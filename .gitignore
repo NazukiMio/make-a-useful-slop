@@ -1,0 +1,8 @@
+artifacts/
+.ruff_cache/
+.mypy_cache/
+__pycache__/
+node_modules/
+.DS_Store
+# Original Conversation
+docs/human/source/梦开始的地方.md
