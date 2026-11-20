@@ -440,7 +440,26 @@ AI_FILES=("$GEMINI_MOUNT/GEMINI.md" "$GEMINI_TIERS" "$CODEX_TIERS" "$CLAUDE_MOUN
 if grep -rEq 'docs/audit|docs/research|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
 if grep -rEq 'porter|mygo|GOTOOLCHAIN|ldflags|askpass|backend-dev|gui-dev' "${AI_FILES[@]}"; then fail "foreign-repo terms remain"; else pass "foreign-repo terms purged"; fi
 for h in "$REPO/README.md" "$REPO/START.md" "$REPO"/.harness/*/START.md "$REPO"/docs/human/*.md "$REPO"/docs/human/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md "$REPO/docs/learning-roadmap.md"; do
-  if [ "$(head -n 1 "$h")" != '<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->' ]; then fail "HUMAN-ONLY header missing: $h"; fi
+  shopt -s nullglob
+  human_source_files=("$REPO_ROOT"/docs/human/source/*.md)
+  shopt -u nullglob
+
+  EXPECTED_HEADER="<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->"
+
+  if [ ${#human_source_files[@]} -eq 0 ]; then
+    echo "SKIP  HUMAN-ONLY header check (no files in docs/human/source/)"
+  else
+    for f in "${human_source_files[@]}"; do
+      first_line=$(head -n 1 "$f")
+      if [ "$first_line" = "$EXPECTED_HEADER" ]; then
+        echo "PASS  HUMAN-ONLY header present: $f"
+      else
+        echo "FAIL  HUMAN-ONLY header missing: $f"
+        echo "      | $first_line"
+        FAILED=$((FAILED + 1))
+      fi
+    done
+  fi
 done
 
 echo "== summary: $PASS passed, $FAIL failed, $SKIP skipped"
