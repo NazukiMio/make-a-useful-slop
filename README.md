@@ -3,7 +3,7 @@
 
 给 AI 编码代理用的确定性工程骨架：客户端中立的核心流程（`.allcodeisslop/`）+ 按端隔离的能力路由（`.harness/`）+ 真实可运行的物理护栏（`.guardrails/`）。**母仓根目录保持中立**，不存放任何单端入口或单端隐藏配置。本文件只给人读，代理不应加载。
 
-> **立即接入目标项目**：请直接阅读总启动页 [START.md](START.md)，或直达 [Gemini / Antigravity 启动指南](.harness/gemini/START.md)、[Codex 启动指南](.harness/codex/START.md)。
+> **立即接入目标项目**：请直接阅读总启动页 [START.md](START.md)，或直达 [Gemini / Antigravity 启动指南](.harness/gemini/START.md)、[Codex 启动指南](.harness/codex/START.md)、[Claude Code 启动指南](.harness/claude/START.md)。
 
 ## 目录结构
 
@@ -27,9 +27,14 @@ AllCodeIsSlop/
 │   │       ├── .agents/skills.json           # Antigravity 原生零复制技能桥接 -> .allcodeisslop/skills
 │   │       ├── .gemini/settings.json         # 仅 Gemini CLI 生效的上下文配置
 │   │       └── .geminiignore                 # 仅 Gemini CLI 生效的忽略规则
-│   └── codex/
-│       ├── START.md                          # [HUMAN-ONLY] Codex 启动手册（与目标仓 AGENTS.md 共存）
-│       └── TIERS.md                          # 能力档位、原生子代理与降级披露（≤35 行）
+│   ├── codex/
+│   │   ├── START.md                          # [HUMAN-ONLY] Codex 启动手册（与目标仓 AGENTS.md 共存）
+│   │   └── TIERS.md                          # 能力档位、原生子代理与降级披露（≤35 行）
+│   └── claude/
+│       ├── START.md                          # [HUMAN-ONLY] Claude Code 启动手册
+│       ├── TIERS.md                          # 能力档位、原生只读审计子代理与降级披露（≤35 行）
+│       └── mount/
+│           └── CLAUDE.md                     # 3 行薄入口 -> .harness/claude/TIERS.md（仅挂载到目标仓）
 ├── .guardrails/                              # 确定性脚本，可直接执行（Error-Driven 报错直指 .allcodeisslop/）
 │   ├── pre-commit                            # 调用 commit-gate.sh
 │   ├── commit-gate.sh                        # 提交门禁：密钥、抑制注释、注释守卫、分语言 lint 与测试；--doctor 查工具

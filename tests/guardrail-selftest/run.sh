@@ -367,9 +367,13 @@ CORE="$REPO/.allcodeisslop"
 CODEX_TIERS="$REPO/.harness/codex/TIERS.md"
 GEMINI_TIERS="$REPO/.harness/gemini/TIERS.md"
 GEMINI_MOUNT="$REPO/.harness/gemini/mount"
+CLAUDE_TIERS="$REPO/.harness/claude/TIERS.md"
+CLAUDE_MOUNT="$REPO/.harness/claude/mount"
 budget "$GEMINI_MOUNT/GEMINI.md" 5
 budget "$CODEX_TIERS" 35
 budget "$GEMINI_TIERS" 35
+budget "$CLAUDE_MOUNT/CLAUDE.md" 5
+budget "$CLAUDE_TIERS" 35
 budget "$CORE/ORCHESTRATOR.md" 45
 for skill in market-product-gate guardrail-forger lang-guardrail-forge evidence-audit; do
   s="$CORE/skills/$skill/SKILL.md"
@@ -405,6 +409,19 @@ if grep -Fq '.harness/gemini/TIERS.md' "$GEMINI_MOUNT/GEMINI.md" \
   && ! grep -Ei 'gpt[- ]?[0-9]|(gemini|claude)[ -]+[0-9]' "$GEMINI_TIERS" "$CODEX_TIERS"; then
   pass "entry follows one capability snapshot before shared orchestration"
 else fail "unexpected instruction link or fixed model"; fi
+if [ ! -e "$REPO/CLAUDE.md" ] && [ ! -L "$REPO/CLAUDE.md" ] && [ ! -e "$REPO/.claude" ] && [ ! -L "$REPO/.claude" ] \
+  && [ "$(cd "$REPO/.harness/claude" && find . \( -type f -o -type l \) | LC_ALL=C sort | tr '\n' ' ')" = "./START.md ./TIERS.md ./mount/CLAUDE.md " ]; then
+  pass "Claude adapter confined to .harness/claude with mount/CLAUDE.md only"
+else fail "Claude root leak, symlink or unexpected file in .harness/claude"; fi
+if grep -Fq '.harness/claude/TIERS.md' "$CLAUDE_MOUNT/CLAUDE.md" \
+  && grep -Fq '.allcodeisslop/ORCHESTRATOR.md' "$CLAUDE_TIERS" \
+  && ! grep -Ei 'codex|gemini|swarm|\.allcodeisslop/|/SKILL\.md' "$CLAUDE_MOUNT/CLAUDE.md" \
+  && ! grep -Ei 'codex|gemini|swarm|\.harness/|/SKILL\.md|AGENTS\.md|GEMINI\.md' "$CLAUDE_TIERS" \
+  && ! grep -Ei 'claude[ -]+[0-9]|claude-(opus|sonnet|haiku|fable)|(opus|sonnet|haiku|fable)[ -]*[0-9]|gpt[- ]?[0-9]' "$CLAUDE_TIERS" "$CLAUDE_MOUNT/CLAUDE.md" \
+  && grep -Fq '轻量' "$CLAUDE_TIERS" && grep -Fq '标准' "$CLAUDE_TIERS" && grep -Fq '深度' "$CLAUDE_TIERS" \
+  && grep -Fq '只读子代理' "$CLAUDE_TIERS" && grep -Fq '降级放行' "$CLAUDE_TIERS" && grep -Fq '跨端复审' "$CLAUDE_TIERS"; then
+  pass "Claude entry routes via TIERS to shared orchestration with tiered, version-free audit rules"
+else fail "Claude entry link, fixed model version or audit downgrade rule"; fi
 
 new_repo gemini-discovery
 cp "$GEMINI_MOUNT/.geminiignore" "$R/.git/info/exclude"
@@ -419,7 +436,7 @@ if python3 -c 'import json, sys; c = json.load(open(sys.argv[1]))["context"]; sy
   pass "Gemini discovery patterns admit its snapshot and shared workflow"
 else fail "Gemini discovery settings or isolation patterns"; fi
 
-AI_FILES=("$GEMINI_MOUNT/GEMINI.md" "$GEMINI_TIERS" "$CODEX_TIERS" "$CORE")
+AI_FILES=("$GEMINI_MOUNT/GEMINI.md" "$GEMINI_TIERS" "$CODEX_TIERS" "$CLAUDE_MOUNT/CLAUDE.md" "$CLAUDE_TIERS" "$CORE")
 if grep -rEq 'docs/audit|docs/research|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
 if grep -rEq 'porter|mygo|GOTOOLCHAIN|ldflags|askpass|backend-dev|gui-dev' "${AI_FILES[@]}"; then fail "foreign-repo terms remain"; else pass "foreign-repo terms purged"; fi
 for h in "$REPO/README.md" "$REPO/START.md" "$REPO"/.harness/*/START.md "$REPO"/docs/human/*.md "$REPO"/docs/human/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md "$REPO/docs/learning-roadmap.md"; do

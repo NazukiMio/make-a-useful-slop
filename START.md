@@ -9,7 +9,7 @@
 | :--- | :--- | :--- | :---: |
 | **Gemini / Antigravity** | [Gemini / Antigravity 启动指南](.harness/gemini/START.md) | `.harness/gemini/` + `mount/` | 就绪 |
 | **Codex** | [Codex 启动指南](.harness/codex/START.md) | `.harness/codex/` | 就绪 |
-| **Claude Code** | `.harness/claude/START.md` | `.harness/claude/` + `mount/` | 待按同构契约接入 |
+| **Claude Code** | [Claude Code 启动指南](.harness/claude/START.md) | `.harness/claude/` + `mount/` | 就绪 |
 
 ## 三端通用 3 步基线
 
