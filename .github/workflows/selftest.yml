@@ -1,0 +1,30 @@
+name: blueprint-selftest
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install gitleaks
+        run: |
+          wget -q https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+          tar -xzf gitleaks_8.21.2_linux_x64.tar.gz gitleaks
+          sudo mv gitleaks /usr/local/bin/
+
+      - name: Run Guardrail Sandbox Selftest
+        run: |
+          chmod +x tests/guardrail-selftest/run.sh
+          bash tests/guardrail-selftest/run.sh
