@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# AllCodeIsSlop v3.1
+# MakeAUsefulSlop v3.1
 
 给 AI 编码代理用的确定性工程骨架：客户端中立的核心流程（`.allcodeisslop/`）+ 按端隔离的能力路由（`.harness/`）+ 真实可运行的物理护栏（`.guardrails/`）。**母仓根目录保持中立**，不存放任何单端入口或单端隐藏配置。本文件只给人读，代理不应加载。
 
