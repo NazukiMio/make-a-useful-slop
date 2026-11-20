@@ -13,31 +13,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.23'
-
       - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v6
-        with:
-          version: v1.62.2
-          skip-mode: install
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sudo sh -s -- -b /usr/local/bin v1.62.2
+          golangci-lint --version
 
       - name: Install Python linters (ruff & mypy)
-        run: pip install ruff mypy
+        run: |
+          pipx install ruff
+          pipx install mypy
 
       - name: Install gitleaks & shellcheck
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck jq
-          wget -q https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
-          tar -xzf gitleaks_8.21.2_linux_x64.tar.gz gitleaks
-          sudo mv gitleaks /usr/local/bin/
+          wget -qO /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/
+          rm -f /tmp/gitleaks.tar.gz
 
       - name: Run Guardrail Sandbox Selftest
         run: |
