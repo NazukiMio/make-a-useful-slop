@@ -97,7 +97,7 @@ MakeAUsefulSlop/
 ├── skills/make-a-useful-slop/         # Cross-client skill package (v5.0)
 │   ├── SKILL.md                       # Entry router (<=30 lines)
 │   ├── profiles/{standard,strict}.md  # Two-level workflow rules
-│   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / slop-audit / security-check / plugin-forge
+│   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / verify-forge / slop-audit / security-check / plugin-forge / model-routing
 │   ├── adapters/{gemini,claude,codex}.md
 │   └── resources/                     # Synced 0-diff copy of .guardrails/ + templates/
 ├── scripts/

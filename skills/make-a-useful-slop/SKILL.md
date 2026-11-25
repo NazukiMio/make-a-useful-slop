@@ -14,7 +14,7 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 ## 路由与按需过程
 - 若技能内 `adapters/` 存在文件，直接读取其中唯一文件（勿凭客户端名称猜测路径）。
 - 最小改动；优先删减而非包一层；不写解释性废话注释，防止下一位审稿者被注释带偏。
-- 按需加载：`procedures/bootstrap.md`、`procedures/product-critique.md`、`procedures/guardrail-forger.md`、`procedures/lang-forge.md`、`procedures/slop-audit.md`、`procedures/security-check.md`、`procedures/plugin-forge.md`、`procedures/model-routing.md`（自配 API / 无法自动识别配额时按需配置临时项目路由）。
+- 按需加载：`procedures/bootstrap.md`、`procedures/product-critique.md`、`procedures/guardrail-forger.md`、`procedures/lang-forge.md`、`procedures/verify-forge.md`、`procedures/slop-audit.md`、`procedures/security-check.md`、`procedures/plugin-forge.md`、`procedures/model-routing.md`（自配 API / 无法自动识别配额时按需配置临时项目路由）。
 
 ## 实现与交付
 - 先按档位和任务类型分流。standard 的低风险局部小修可免审，新项目、新特性、阶段里程碑和 strict 代码改动须独立审稿。涉及安全边界、命中高危路径（`audit_required=true`）或 strict 代码改动，须由独立审稿人叠加安全核查。

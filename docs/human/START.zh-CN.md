@@ -61,7 +61,8 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 | **项目新增 Rust / Shell / SQL / Ruby / C++** | 暂存未覆盖后缀时门禁会拦截并提示 `Invoke skill 'make-a-useful-slop' (procedure: lang-forge)`。 |
 | **仓内曾改过 `internal/auth/`，本次只改 1 行 UI** | 运行 `.guardrails/verify.sh --since <本次动手前SHA>`，仅按本次改动文件判定是否触发 `security-check`。 |
 | **某一行确实必须保留 Lint 豁免** | 人类在 `.guardrails/approved-suppressions.txt` 添加一行 `相对路径:精确子串`。 |
-| **同一类语法或边界错连续犯 >= 2 次** | 走 `guardrail-forger` **Mode B** 将该模式写入 Lint 规则（避免单次微调导致规则膨胀）。 |
+| **同一类语法或边界错连续犯 >= 2 次** | 走 `guardrail-forger` **Mode B** 按「架构隔离 → 强类型 → 带指引 Lint → 回归测试 → 文档」梯队从结构上彻底堵死。 |
+| **冷启动审稿人总在猜怎么启动和验证项目** | 用 `procedures/verify-forge.md` 为项目生成并维护 `docs/spec/verify-playbook.md`，让后续代理直接照剧本复跑，减少人类肉中转。 |
 | **担心本地 `git commit --no-verify` 被绕过** | 本机代理与你共享终端权限，存在本地绕过可能；高危仓须在托管平台配置受保护分支 CI（`templates/github/workflows/verify.yml`）+ `CODEOWNERS` 锁定 `.guardrails/`。 |
 | **从 Skill 升级为插件 / 给新客户端做插件** | 先装好轻量 Skill，再按 `procedures/plugin-forge.md` 与 [plugin-forging.md](../plugin-forging.md) 探测宿主能力并出方案，或直接复制 [HARNESS-INSTALL-PROMPT.zh-CN.md](HARNESS-INSTALL-PROMPT.zh-CN.md) 里的锻造提示词。 |
 | **主仓拉取更新后刷新本机技能或插件** | `git pull` 后跑通 `bash tests/guardrail-selftest/run.sh`，再重跑 `bash scripts/install-skill.sh --target <目标>`（Antigravity 会保留既有 `handoff_mode`；Codex 插件加 `--dest <marketplace_dir> --upgrade` 并刷新缓存后重审 Hook 信任）。 |

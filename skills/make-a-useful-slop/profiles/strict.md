@@ -11,7 +11,7 @@
 | **Gate 1** | 新特性/架构 | **停下来等人类明确批准** | 批准前禁止写源码 |
 | 2 护栏 | `02-arch.md` | `procedures/guardrail-forger.md` / `lang-forge.md` | 锁定 `gate2.sha`、`gate2-init.sha` 与含 `profile` 的 `manifest.sha256` |
 | 3 实现 | 已锁定护栏 | 为每条 `[KEEP]` 建边界测试；遵守**反 ADHD 刹车**；每次提交过门禁 | 零抑制符、零废话注释、测试全绿 |
-| 4 审稿 | **真实证据 + HEAD** | 跑 `.guardrails/verify.sh`，再派全新只读审稿人执行 `slop-audit.md` + `security-check.md` | `profile_level == "strict"`、`overall_pass == true` 且裁决 `PASS` |
+| 4 审稿 | **真实证据 + HEAD** | 按 `docs/spec/verify-playbook.md`（缺则 `verify-forge.md` 生成）实跑并执行 `.guardrails/verify.sh`，再派只读审稿人跑 `slop-audit.md` + `security-check.md` | `profile_level == "strict"`、`overall_pass == true` 且裁决 `PASS` |
 | 5 交付 | 双重闭环通过 | 交付可运行产物、运行证据与审稿模型披露 | 人类验收；同类语法错 >=2 次走 Mode B |
 
 ## 铁律

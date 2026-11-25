@@ -17,5 +17,5 @@
 | **Gate 1** | 核心体验、正常与边界样例、用户可感知的取舍 | **人类明确批准这些结果**；执行方负责最小架构和验证方案 | 批准前禁止写源码 |
 | 2 护栏 | `02-arch.md` | `procedures/guardrail-forger.md`（或 `lang-forge.md`） | 配置边界规则与 `/tmp` 探针（仅设高危路径时封存） |
 | 3 实现 | 已批范围 | 测试与真机交互对齐 `[KEEP]`；遵守**反 ADHD 刹车**；推后项仅进 `deferred.md` | 零废话注释、零私加功能、测试全绿 |
-| 4 审稿 | **真实运行证据** | 先像人类测试员一样跑通 CLI/UI 与测试，再派独立只读审稿人跑 `slop-audit.md` | 最多 2 轮收敛，有据 `PASS`（缺真环境必声明；涉安全加 `security-check.md`） |
+| 4 审稿 | **真实运行证据** | 按 `docs/spec/verify-playbook.md`（缺则 `procedures/verify-forge.md` 生成）实跑 CLI/UI 与测试，再派独立只读审稿人跑 `slop-audit.md` | 最多 2 轮收敛，有据 `PASS`（缺真环境必声明；涉安全加 `security-check.md`） |
 | 5 交付 | 审稿 `PASS` | 交付可运行产物、真实运行/交互证据与改动量统计 | 人类验收；同类语法错 >=2 次走 Mode B |
