@@ -901,7 +901,7 @@ else
 fi
 budget "$SKILL_ROOT/profiles/standard.md" 35
 budget "$SKILL_ROOT/profiles/strict.md" 35
-for p in bootstrap product-critique guardrail-forger lang-forge slop-audit security-check plugin-forge; do
+for p in bootstrap product-critique guardrail-forger lang-forge slop-audit security-check plugin-forge model-routing; do
   budget "$SKILL_ROOT/procedures/$p.md" 35
 done
 for a in gemini claude codex; do

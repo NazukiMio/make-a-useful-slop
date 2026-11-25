@@ -1,7 +1,7 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # Quick Start (v5.0)
 
-[README](README.md) · **English** | [中文快速上手](docs/human/START.zh-CN.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
+[README](README.md) · **English** | [中文快速上手](docs/human/START.zh-CN.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
 Install MakeAUsefulSlop globally **for the client you use**, then turn it on per project (`standard` by default; `strict` only when auth/money/data boundaries require it). Users always keep full control to step between `standard` and `strict` at any stage. *(Skip this framework for tiny throwaway scripts.)*
 

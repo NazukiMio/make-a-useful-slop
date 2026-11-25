@@ -27,7 +27,8 @@
   ],
   "optional_files": [
     "hooks/handoff_core.py",
-    "skills/make-a-useful-slop/procedures/plugin-forge.md"
+    "skills/make-a-useful-slop/procedures/plugin-forge.md",
+    "skills/make-a-useful-slop/procedures/model-routing.md"
   ],
   "config": {
     ".codex-plugin/plugin.json": {

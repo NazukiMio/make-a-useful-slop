@@ -2,7 +2,7 @@
 
 # MakeAUsefulSlop v5.0
 
-English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Plugin Charter & Forging](docs/plugin-forging.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
+English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Plugin Charter & Forging](docs/plugin-forging.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
 **I get it — vibe coding is too fast, the feedback is too addictive, and it feels amazing.**
 

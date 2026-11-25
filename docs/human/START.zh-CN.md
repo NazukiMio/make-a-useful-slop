@@ -1,7 +1,7 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # 中文快速上手（v5.0）
 
-[中文版 README](README.zh-CN.md) · [English Quick Start](../../START.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
+[中文版 README](README.zh-CN.md) · [English Quick Start](../../START.md) · [费用/质量/时间总览](COST-QUALITY-TIME.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
 
 按你实际使用的 AI 客户端安装一次全局技能包，然后在目标项目按需开启（日常默认 `standard`，只有涉及账号/资金/敏感数据时才切 `strict`）。无论在哪个阶段，你都可以随时调整检查档位。*（几十行的一次性草稿脚本可跳过本框架。）*
 
