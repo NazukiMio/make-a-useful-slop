@@ -13,6 +13,7 @@ export default defineConfig(
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-floating-promises": "error",
+      "no-empty": "error",
       "no-restricted-imports": [
         "error",
         {

@@ -1,8 +1,212 @@
 #!/usr/bin/env bash
 # Shared helpers for commit-gate.sh and verify.sh (sourced, never executed).
 
-SUPPRESS_RE='eslint-disable|noqa|type:[[:space:]]*ignore|//[[:space:]]*nolint|#[[:space:]]*nosec|@ts-ignore|@ts-expect-error|shellcheck[[:space:]]+disable'
+SUPPRESS_RE='eslint-disable|noqa|type:[[:space:]]*ignore|mypy:[[:space:]]*ignore-errors|pyright:[[:space:]]*ignore|pylint:[[:space:]]*disable|//[[:space:]]*nolint|/\*[[:space:]]*nolint|//[[:space:]]*lint:ignore|#[[:space:]]*nosec|@ts-ignore|@ts-expect-error|@ts-nocheck|#!?\[allow\(|shellcheck[[:space:]]+disable'
 APPROVED_FILE=".guardrails/approved-suppressions.txt"
+PROFILE_FILE=".guardrails/profile"
+MANIFEST_FILE=".guardrails/manifest.sha256"
+
+validate_high_risk_paths() {
+  local raw=$1 item ws
+  [ -n "$raw" ] || return 0
+  local -a items=()
+  IFS=',' read -r -a items <<<"$raw" || true
+  for item in "${items[@]}"; do
+    ws="${item%%[![:space:]]*}"
+    item="${item#"$ws"}"
+    ws="${item##*[![:space:]]}"
+    item="${item%"$ws"}"
+    [ -n "$item" ] || continue
+    case "$item" in
+      . | ./* | /* | */ | .. | ../* | */.. | */../*) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+read_profile() {
+  local src
+  if [ "${1:-}" = "--staged" ]; then
+    git cat-file -e ":$PROFILE_FILE" 2>/dev/null || return 1
+    src=$(git show ":$PROFILE_FILE") || return 1
+  elif [ -f "$PROFILE_FILE" ]; then
+    src=$(cat "$PROFILE_FILE") || return 1
+  else
+    return 1
+  fi
+  local line found="" seen_hr=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    if [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]]; then
+      continue
+    elif [[ "$line" =~ ^[[:space:]]*level=(standard|strict)[[:space:]]*$ ]]; then
+      [ -z "$found" ] || return 1
+      found="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^[[:space:]]*high_risk_paths=(.*)$ ]]; then
+      [ "$seen_hr" -eq 0 ] || return 1
+      validate_high_risk_paths "${BASH_REMATCH[1]}" || return 1
+      seen_hr=1
+    else
+      return 1
+    fi
+  done <<EOF
+$src
+EOF
+  [ -n "$found" ] || return 1
+  printf '%s\n' "$found"
+}
+
+read_high_risk_paths() {
+  local src
+  if [ "${1:-}" = "--staged" ] && git cat-file -e ":$PROFILE_FILE" 2>/dev/null; then
+    src=$(git show ":$PROFILE_FILE") || return 0
+  elif [ -f "$PROFILE_FILE" ]; then
+    src=$(cat "$PROFILE_FILE") || return 0
+  else
+    return 0
+  fi
+  local line val=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    if [[ "$line" =~ ^[[:space:]]*high_risk_paths=(.*)$ ]]; then
+      val=$(printf '%s' "${BASH_REMATCH[1]}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    fi
+  done <<EOF
+$src
+EOF
+  printf '%s\n' "$val"
+}
+
+match_high_risk_files() {
+  python3 -B -c '
+import re, sys
+
+def glob_to_re(pat):
+    i, n, out = 0, len(pat), ["^"]
+    while i < n:
+        if pat[i:i + 3] == "**/":
+            out.append("(?:.*/)?"); i += 3
+        elif pat[i:i + 2] == "**":
+            out.append(".*"); i += 2
+        elif pat[i] == "*":
+            out.append("[^/]*"); i += 1
+        elif pat[i] == "?":
+            out.append("[^/]"); i += 1
+        else:
+            out.append(re.escape(pat[i])); i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+pats = [glob_to_re(p.strip()) for p in sys.argv[1].split(",") if p.strip()]
+if not pats:
+    sys.exit(0)
+for raw in sys.stdin:
+    path = raw.rstrip("\r\n")
+    if path and any(rx.fullmatch(path) for rx in pats):
+        print(path)
+' "$1"
+}
+
+validate_report_schema() {
+  python3 -B - "$1" "$2" <<'PYEOF'
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    schema = json.load(f)
+with open(sys.argv[2], encoding="utf-8") as f:
+    doc = json.load(f)
+
+if not isinstance(doc, dict):
+    sys.exit(1)
+req = set(schema["required"])
+props = schema["properties"]
+if set(doc.keys()) != req:
+    sys.exit(1)
+for key, spec in props.items():
+    val = doc[key]
+    t = spec["type"]
+    if t == "string" and not isinstance(val, str):
+        sys.exit(1)
+    if t == "boolean" and not isinstance(val, bool):
+        sys.exit(1)
+    if t == "integer" and (isinstance(val, bool) or not isinstance(val, int)):
+        sys.exit(1)
+    if t == "array":
+        if not isinstance(val, list):
+            sys.exit(1)
+        if spec["items"]["type"] == "string" and not all(isinstance(x, str) for x in val):
+            sys.exit(1)
+    if "const" in spec and val != spec["const"]:
+        sys.exit(1)
+    if "enum" in spec and val not in spec["enum"]:
+        sys.exit(1)
+    if "pattern" in spec and not re.fullmatch(spec["pattern"], val):
+        sys.exit(1)
+    if "minimum" in spec and val < spec["minimum"]:
+        sys.exit(1)
+PYEOF
+}
+
+manifest_tracks_file() {
+  local escaped="${1//./\\.}"
+  [ -f "$MANIFEST_FILE" ] && grep -Eq "^[0-9a-fA-F]{64}[[:space:]]+\*?${escaped}$" "$MANIFEST_FILE"
+}
+
+manifest_tracks_profile() {
+  manifest_tracks_file ".guardrails/profile"
+}
+
+manifest_missing_core() {
+  local f
+  local -a req=(
+    .guardrails/profile
+    .guardrails/commit-gate.sh
+    .guardrails/verify.sh
+    .guardrails/comment-guard.py
+    .guardrails/lib.sh
+    .guardrails/pre-commit
+    .guardrails/verify-report.schema.json
+  )
+  [ -f .guardrails/gate2-init.sha ] && req+=(.guardrails/gate2-init.sha)
+  [ -f .guardrails/lang-rules.sh ] && req+=(.guardrails/lang-rules.sh)
+  for f in "${req[@]}"; do
+    manifest_tracks_file "$f" || printf '%s\n' "$f"
+  done
+}
+
+hidden_index_files() {
+  git -c core.quotePath=false ls-files -v | sed -n 's/^[a-zS] //p'
+}
+
+forbidden_symlinks() {
+  local meta path mode
+  while IFS=$'\t' read -r meta path; do
+    [ -n "$path" ] || continue
+    mode="${meta%% *}"
+    [ "$mode" = "120000" ] || continue
+    if [ "$(code_kind "$path")" != "none" ] || is_infra_path "$path"; then
+      printf '%s\n' "$path"
+    else
+      case "$path" in
+        .gitleaks.toml | .golangci.* | eslint.config.* | tsconfig.json | pyproject.toml | ruff.toml | .ruff.toml | mypy.ini | package.json | .github/workflows/*)
+          printf '%s\n' "$path"
+          ;;
+      esac
+    fi
+  done < <(git -c core.quotePath=false ls-files -s)
+}
+
+check_profile_manifest() {
+  [ -f "$MANIFEST_FILE" ] || return 0
+  local entry
+  entry=$(grep -E '^[0-9a-fA-F]{64}[[:space:]]+\*?\.guardrails/profile$' "$MANIFEST_FILE" || true)
+  [ -n "$entry" ] || return 2
+  command -v shasum >/dev/null 2>&1 || return 1
+  printf '%s\n' "$entry" | shasum -a 256 -c >/dev/null 2>&1 || return 1
+  return 0
+}
 
 code_kind() {
   case "$1" in
@@ -17,7 +221,7 @@ code_kind() {
 
 is_infra_path() {
   case "$1" in
-    .guardrails/* | tests/guardrail-selftest/* | templates/* | .allcodeisslop/* | .harness/*) return 0 ;;
+    .guardrails/* | tests/guardrail-selftest/* | templates/* | skills/make-a-useful-slop/resources/*) return 0 ;;
   esac
   return 1
 }
@@ -57,14 +261,19 @@ suppression_hits_file() {
   done < <(grep -nE "$SUPPRESS_RE" -- "$f" 2>/dev/null || true)
 }
 
-# run_py <tool> <args...>: direct binary first, then uv. Returns 127 when neither exists.
+# run_py <tool> <args...>: direct binary first, then offline uv cache. Returns 127 when unavailable.
 run_py() {
   local tool=$1
   shift
   if command -v "$tool" >/dev/null 2>&1; then
     "$tool" "$@"
   elif command -v uv >/dev/null 2>&1; then
-    uv run --quiet --with "$tool" "$tool" "$@"
+    if uv run --offline --quiet --with "$tool" "$tool" --version >/dev/null 2>&1; then
+      uv run --offline --quiet --with "$tool" "$tool" "$@"
+    else
+      printf "[guardrails] Missing Python tool '%s' (not in PATH or local uv cache). Ask the human to approve: uv tool install %s\n" "$tool" "$tool" >&2
+      return 127
+    fi
   else
     printf "[guardrails] Missing Python tool '%s'. Ask the human to approve: uv tool install %s\n" "$tool" "$tool" >&2
     return 127

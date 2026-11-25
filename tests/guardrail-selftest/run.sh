@@ -32,6 +32,8 @@ expect_block() {
 
 new_repo() {
   R="$SANDBOX/$1"
+  local level=${2:-standard}
+  local hr=${3:-}
   mkdir -p "$R"
   git -C "$R" init -q
   git -C "$R" config user.email selftest@example.com
@@ -41,6 +43,10 @@ new_repo() {
   cp -R "$REPO/.guardrails" "$R/.guardrails"
   cp -R "$REPO/templates" "$R/templates"
   cp "$REPO/templates/.gitleaks.toml" "$R/.gitleaks.toml"
+  {
+    printf 'level=%s\n' "$level"
+    [ -n "$hr" ] && printf 'high_risk_paths=%s\n' "$hr"
+  } >"$R/.guardrails/profile"
   printf 'artifacts/\nnode_modules\n.mypy_cache/\n.ruff_cache/\n__pycache__/\n.pytest_cache/\n' >"$R/.gitignore"
 }
 
@@ -53,7 +59,7 @@ gcommit() { OUT=$(cd "$R" && git add -A && git commit -q -m "$1" 2>&1); RC=$?; }
 reset_tree() { git -C "$R" reset -q --hard HEAD && git -C "$R" clean -fdq; }
 
 setup_go() {
-  new_repo "$1"
+  new_repo "$1" "${2:-standard}" "${3:-}"
   mkdir -p "$R/pkg" "$R/internal/safe" "$R/internal/forbidden"
   printf 'module example.com/app\n\ngo 1.22\n' >"$R/go.mod"
   cp "$REPO/templates/go-golangci-base.yml" "$R/.golangci.yml"
@@ -63,14 +69,14 @@ setup_go() {
 }
 
 setup_py() {
-  new_repo "$1"
+  new_repo "$1" "${2:-standard}" "${3:-}"
   mkdir -p "$R/app"
   cp "$REPO/templates/py-ruff-base.toml" "$R/pyproject.toml"
   printf 'MSG: str = "%s"\n\n\ndef add(a: int, b: int) -> int:\n    return a + b\n' "$ZH" >"$R/app/b.py"
 }
 
 setup_ts() {
-  new_repo "$1"
+  new_repo "$1" "${2:-standard}" "${3:-}"
   mkdir -p "$R/src" "$R/forbidden"
   ln -s "$TS_DEPS_DIR/node_modules" "$R/node_modules"
   cp "$REPO/templates/ts-eslint-base.mjs" "$R/eslint.config.mjs"
@@ -217,7 +223,7 @@ EOF
   new_repo other
   printf 'fn main() {}\n' >"$R/main.rs"
   gate
-  expect_block "unguarded language points to forge skill" ".allcodeisslop/skills/lang-guardrail-forge/SKILL.md"
+  expect_block "unguarded language points to forge skill" "Invoke skill 'make-a-useful-slop' (procedure: lang-forge)"
   # shellcheck disable=SC2016
   printf '#!/usr/bin/env bash\ncase "$2" in rs) exit 0 ;; *) [ "$1" = "--covers" ] && exit 1 ;; esac\nexit 0\n' >"$R/.guardrails/lang-rules.sh"
   chmod +x "$R/.guardrails/lang-rules.sh"
@@ -229,14 +235,15 @@ EOF
     setup_py tamper
     git -C "$R" add -A && git -C "$R" commit -q -m "guardrails" 2>&1
     git -C "$R" rev-parse HEAD >"$R/.guardrails/gate2.sha"
-    (cd "$R" && shasum -a 256 .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
     gcommit "seal"
     expect_ok "seal commit passes the hook"
     OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
     RC=$?
     JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ] && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
-      pass "verify.sh passes and binds head_sha"
+    if [ "$RC" -eq 0 ] && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .profile_level "$JSON")" = standard ] && [ "$(jq -r .schema_version "$JSON")" = "5.0" ]; then
+      cp "$JSON" "$SANDBOX/report-standard-clean.json"
+      pass "verify.sh passes and binds head_sha, schema 5.0, and profile_level"
     else fail "verify.sh clean run" "$OUT"; fi
     sed -i.bak 's/, "ERA001"//' "$R/pyproject.toml" && rm -f "$R/pyproject.toml.bak"
     printf 'import os  # no''qa: F401\n' >>"$R/app/b.py"
@@ -259,26 +266,28 @@ EOF
   else skip "tamper detection" "ruff/mypy missing"; fi
 
   if $HAVE_GO; then
-    echo "== 7b pure-Go verify.sh with templates/ mounted"
-    setup_go go-verify
+    echo "== 7b pure-Go verify.sh (strict) without target templates/"
+    setup_go go-verify strict
+    rm -rf "$R/templates"
     git -C "$R" add -A && git -C "$R" commit -q -m "guardrails" 2>&1
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
     gcommit "seal"
-    expect_ok "pure-Go seal commit passes"
+    expect_ok "pure-Go strict seal commit passes"
     OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
     RC=$?
     JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .init_sha "$JSON")" = "$INIT_COMMIT" ]; then
-      pass "pure-Go verify.sh passes with templates/ mounted"
-    else fail "pure-Go verify.sh" "$OUT"; fi
+    if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .init_sha "$JSON")" = "$INIT_COMMIT" ] && [ "$(jq -r .profile_level "$JSON")" = strict ] && [ "$(jq -r .audit_required "$JSON")" = true ]; then
+      cp "$JSON" "$SANDBOX/report-strict-clean.json"
+      pass "pure-Go strict verify.sh passes with audit_required=true"
+    else fail "pure-Go strict verify.sh" "$OUT"; fi
   else skip "pure-Go verify.sh" "golangci-lint/go missing"; fi
 
   if $HAVE_PY; then
     echo "== 7c historical suppression survives re-seal + shellcheck disable in verify.sh"
-    new_repo reseal
+    new_repo reseal standard
     mkdir -p "$R/app" "$R/scripts"
     cp "$REPO/templates/py-ruff-base.toml" "$R/pyproject.toml"
     # shellcheck disable=SC2016
@@ -289,7 +298,7 @@ EOF
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/lang-rules.sh .guardrails/gate2-init.sha .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/lang-rules.sh .guardrails/gate2-init.sha .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
     git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "seal1"
     printf 'import os  # no''qa: F401\n' >"$R/app/old.py"
     printf '#!/usr/bin/env bash\n# shellcheck dis''able=SC2086\necho ok\n' >"$R/scripts/bad.sh"
@@ -310,43 +319,385 @@ EOF
     else fail "reseal + shellcheck verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
   else skip "historical suppression + shellcheck verify.sh" "ruff/mypy missing"; fi
 
+  echo "== 7d profile missing / invalid / legacy L1 fail-closed"
+  new_repo prof-missing
+  rm -f "$R/.guardrails/profile"
+  printf '# doc\n' >"$R/README.md"
+  gate
+  expect_block "missing .guardrails/profile blocked at commit" "procedure: bootstrap"
+  git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "no-profile"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .profile_level "$JSON")" = invalid ] && [ "$(jq -r .manifest_ok "$JSON")" = false ] && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
+    cp "$JSON" "$SANDBOX/report-invalid.json"
+    pass "missing .guardrails/profile caught by verify.sh (exit 2)"
+  else fail "missing profile verify.sh (rc=$RC)" "$OUT"; fi
+
+  for bad_prof in "level=L1" "level=L9" "unknown_key=foo"; do
+    printf '%s\n' "$bad_prof" >"$R/.guardrails/profile"
+    gate
+    expect_block "invalid profile '$bad_prof' blocked at commit" "procedure: bootstrap"
+  done
+  git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "bad-profile"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  RC=$?
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .profile_level "$JSON")" = invalid ]; then
+    pass "invalid profile caught by verify.sh (exit 2)"
+  else fail "invalid profile verify.sh (rc=$RC)" "$OUT"; fi
+
+  echo "== 7e red-team bypass regressions & high_risk_paths"
+  new_repo strict-seal strict
+  printf '# safe\n' >"$R/README.md"
+  git -C "$R" add -A && git -C "$R" commit -q -m "base"
+  INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
+  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  gcommit "seal-strict"
+  expect_ok "strict minimal seal commit passes"
+
+  printf 'level=standard\n' >"$R/.guardrails/profile"
+  gate
+  expect_block "downgrade strict->standard blocked at commit-gate" "downgrade/tamper blocked"
+
+  git -C "$R" checkout -- .guardrails/profile
+  printf 'level=standard\n' >"$R/.guardrails/profile"
+  git -C "$R" add .guardrails/profile
+  printf 'level=strict\n' >"$R/.guardrails/profile"
+  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  expect_block "index/worktree desync on .guardrails/profile blocked at commit-gate" "Partially staged"
+  git -C "$R" reset -q HEAD .guardrails/profile && git -C "$R" checkout -- .guardrails/profile
+
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  printf 'level=standard\n' >"$R/.guardrails/profile"
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "downgrade-with-manifest-rewrite"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | index(".guardrails/profile") != null' "$JSON")" = true ]; then
+    cp "$JSON" "$SANDBOX/report-strict-tamper.json"
+    pass "verify.sh catches --no-verify downgrade even if manifest rewritten"
+  else fail "downgrade + manifest rewrite (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+  git -C "$R" rm -q .guardrails/manifest.sha256 .guardrails/gate2.sha .guardrails/gate2-init.sha
+  git -C "$R" commit -q --no-verify -m "delete-all-3-seal-files"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  RC=$?
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .manifest_ok "$JSON")" = false ] && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
+    pass "verify.sh catches deleting all 3 seal files (no L1 exemption)"
+  else fail "delete all 3 seal files (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+  new_repo untracked-profile strict
+  printf '# safe\n' >"$R/README.md"
+  git -C "$R" add -A && git -C "$R" commit -q -m "base"
+  INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
+  (cd "$R" && shasum -a 256 .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  gate
+  expect_block "sealed manifest omitting profile blocked at commit-gate" "does not track .guardrails/profile"
+  git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "omit-profile-from-manifest"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .manifest_ok "$JSON")" = false ]; then
+    pass "verify.sh rejects sealed manifest omitting .guardrails/profile"
+  else fail "omitted profile verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+  new_repo partial-stage
+  mkdir -p "$R/app"
+  cp "$REPO/templates/py-ruff-base.toml" "$R/pyproject.toml"
+  printf 'def fn(x: int) -> int:\n    return x + 1\n' >"$R/app/a.py"
+  git -C "$R" add -A && git -C "$R" commit -q -m "base"
+  printf 'def fn(x): # TO''DO: fix later\n    return x\n' >"$R/app/a.py"
+  git -C "$R" add "$R/app/a.py"
+  printf 'def fn(x: int) -> int:\n    return x + 1\n' >"$R/app/a.py"
+  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  expect_block "partial-staged dirty file blocked fail-closed" "Partially staged file"
+
+  new_repo redteam-supp
+  printf 'package p\n\nfunc F() {} /* no''lint:errcheck */\n' >"$R/a.go"
+  gate; expect_block "Go /*nolint*/ blocked" "Inline suppression"
+  new_repo redteam-supp2
+  printf 'package p\n\nfunc F() {} //lint:ig''nore U1000\n' >"$R/a.go"
+  gate; expect_block "Go //lint:ignore blocked" "Inline suppression"
+  new_repo redteam-supp3
+  printf '// @ts-no''check\nexport const x = 1;\n' >"$R/a.ts"
+  gate; expect_block "TS @ts-nocheck blocked" "Inline suppression"
+  new_repo redteam-supp4
+  printf '#[all''ow(warnings)]\nfn main() {}\n' >"$R/a.rs"
+  gate; expect_block "Rust #[allow( blocked" "Inline suppression"
+  if $HAVE_PY; then
+    setup_py redteam-mypy
+    printf '# my''py: ignore-errors\ndef bad(x):\n    return x\n' >"$R/app/m.py"
+    gate; expect_block "Python mypy: ignore-errors blocked" "Inline suppression"
+    setup_py redteam-pyright
+    printf 'X = 1  # pyr''ight: ignore\n' >"$R/app/p.py"
+    gate; expect_block "Python pyright: ignore blocked" "Inline suppression"
+    setup_py redteam-pylint
+    printf 'def f() -> int:\n    return 1  # py''lint: disable=invalid-name\n' >"$R/app/p2.py"
+    gate; expect_block "Python pylint: disable blocked" "Inline suppression"
+  fi
+  new_repo redteam-supp-rs-inner
+  printf '#![all''ow(dead_code)]\npub fn f() {}\n' >"$R/a.rs"
+  gate; expect_block "Rust #![allow( blocked" "Inline suppression"
+
+  new_repo redteam-comments
+  printf 'package p\n\n// to''do lowercase\nconst X = 1\n' >"$R/a.go"
+  gate; expect_block "lowercase todo blocked" "COMMENT-SLOP"
+  new_repo redteam-comments2
+  printf 'package p\n\n// temporary fix\nconst X = 1\n' >"$R/a.go"
+  gate; expect_block "EN temporary fix blocked" "COMMENT-SLOP"
+  new_repo redteam-comments3
+  printf 'package p\n\n// 暂时先这样\nconst X = 1\n' >"$R/a.go"
+  gate; expect_block "CJK 暂时先这样 blocked" "COMMENT-SLOP"
+  printf 'SELECT 1; -- TO''DO fix query\n' >"$SANDBOX/bad.sql"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/bad.sql" 2>&1); RC=$?
+  expect_block "SQL -- TODO comment blocked" "COMMENT-SLOP"
+  printf "SELECT '-- TO""DO inside string literal';\n" >"$SANDBOX/ok.sql"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/ok.sql" 2>&1); RC=$?
+  expect_ok "SQL string literal with -- TODO passes"
+  printf 'SELECT $$ -- TO''DO inside dollar quote $$;\n' >"$SANDBOX/dollar-ok.sql"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/dollar-ok.sql" 2>&1); RC=$?
+  expect_ok "SQL dollar-quoted string with -- TODO passes"
+  printf "SELECT \$\$ it's quoted \$\$; -- TO""DO: real trailing comment\n" >"$SANDBOX/dollar-bad.sql"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/dollar-bad.sql" 2>&1); RC=$?
+  expect_block "SQL apostrophe inside dollar quote cannot mask trailing -- TODO" "COMMENT-SLOP"
+  printf '# FIX''ME ruby\nx = 1\n' >"$SANDBOX/bad.rb"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/bad.rb" 2>&1); RC=$?
+  expect_block "Ruby # FIXME comment blocked" "COMMENT-SLOP"
+  printf '=begin\nTO''DO: ruby block hack\n=end\nx = 1\n' >"$SANDBOX/block-bad.rb"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/block-bad.rb" 2>&1); RC=$?
+  expect_block "Ruby =begin...=end TODO comment blocked" "COMMENT-SLOP"
+  printf "x = '# TO""DO inside ruby string'\n" >"$SANDBOX/ok.rb"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/ok.rb" 2>&1); RC=$?
+  expect_ok "Ruby string literal passes"
+
+  OUT=$(bash -c '. "$1/.guardrails/lib.sh" && run_py nonexistent_py_tool_xyz' _ "$REPO" 2>&1); RC=$?
+  if [ "$RC" -eq 127 ] && printf '%s' "$OUT" | grep -q 'uv tool install nonexistent_py_tool_xyz'; then
+    pass "run_py missing tool returns 127 cleanly offline"
+  else fail "run_py offline missing tool (rc=$RC)" "$OUT"; fi
+
   if $HAVE_GO; then
-    echo "== 7d .allcodeisslop/ and .harness/ tamper detection"
-    setup_go core-tamper
-    cp -R "$REPO/.allcodeisslop" "$R/.allcodeisslop"
-    mkdir -p "$R/.harness/gemini"
-    cp "$REPO/.harness/gemini/TIERS.md" "$R/.harness/gemini/TIERS.md"
-    git -C "$R" add -A && git -C "$R" commit -q -m "guardrails" 2>&1
+    echo "== 7f high_risk_paths triggers audit_required"
+    setup_go hr-paths standard "internal/auth/**,internal/billing/**"
+    mkdir -p "$R/internal/ui" "$R/internal/auth"
+    printf 'package ui\n\nfunc Btn() int { return 1 }\n' >"$R/internal/ui/btn.go"
+    git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .allcodeisslop/ORCHESTRATOR.md .harness/gemini/TIERS.md .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
-    gcommit "seal"
-    expect_ok "seal commit with .allcodeisslop and .harness passes"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
-    RC=$?
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
+    gcommit "seal-hr"
+    expect_ok "standard + high_risk_paths seal passes"
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
     JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
-      pass "verify.sh passes with .allcodeisslop and .harness mounted"
-    else fail "verify.sh with .allcodeisslop/.harness" "$OUT"; fi
-    printf '\n<!-- tamper -->\n' >>"$R/.allcodeisslop/ORCHESTRATOR.md"
-    printf '\n<!-- tamper -->\n' >>"$R/.harness/gemini/TIERS.md"
-    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "tamper core" 2>&1
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
-    RC=$?
-    if [ "$RC" -eq 2 ] \
-      && [ "$(jq -r .overall_pass "$JSON")" = false ] \
-      && [ "$(jq -r .manifest_ok "$JSON")" = false ] \
-      && [ "$(jq -r '.tamper_files | index(".allcodeisslop/ORCHESTRATOR.md") != null' "$JSON")" = true ] \
-      && [ "$(jq -r '.tamper_files | index(".harness/gemini/TIERS.md") != null' "$JSON")" = true ]; then
-      pass "verify.sh catches tampering in .allcodeisslop/ and .harness/"
-    else fail "core/harness tamper detection (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
-  else skip ".allcodeisslop/.harness tamper" "golangci-lint/go missing"; fi
+    if [ "$RC" -eq 0 ] && [ "$(jq -r .audit_required "$JSON")" = false ] && [ "$(jq -r '.high_risk_files | length' "$JSON")" -eq 0 ]; then
+      pass "standard non-high-risk commit has audit_required=false"
+    else fail "standard non-high-risk check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+    printf 'package auth\n\nfunc Login() bool { return true }\n' >"$R/internal/auth/login.go"
+    gcommit "touch-auth"
+    expect_ok "standard auth commit passes commit-gate"
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && [ "$(jq -r .audit_required "$JSON")" = true ] && [ "$(jq -r '.high_risk_files | index("internal/auth/login.go") != null' "$JSON")" = true ]; then
+      cp "$JSON" "$SANDBOX/report-hr-triggered.json"
+      pass "high_risk_paths match sets audit_required=true and lists matched file"
+    else fail "high_risk_paths trigger check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+    PRE_UI_SHA=$(git -C "$R" rev-parse HEAD)
+    printf 'package ui\n\nfunc Fmt() string { return "ok" }\n' >"$R/internal/ui/fmt.go"
+    gcommit "touch-ui"
+    expect_ok "Day-2 UI-only commit passes commit-gate"
+    OUT=$(cd "$R" && .guardrails/verify.sh --since "$PRE_UI_SHA" 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] \
+      && [ "$(jq -r .diff_base "$JSON")" = "$PRE_UI_SHA" ] \
+      && [ "$(jq -r .audit_required "$JSON")" = false ] \
+      && [ "$(jq -r '.high_risk_files | length' "$JSON")" -eq 0 ] \
+      && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
+      cp "$JSON" "$SANDBOX/report-since-ui.json"
+      pass "verify.sh --since clears Day-2 high_risk_paths stickiness"
+    else fail "verify.sh --since UI check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+    OUT=$(cd "$R" && .guardrails/verify.sh --since HEAD 2>&1); RC=$?
+    expect_block "verify.sh --since HEAD rejected with exit 2" "equals HEAD"
+
+    PRE_MV_SHA=$(git -C "$R" rev-parse HEAD)
+    git -C "$R" mv internal/auth/login.go internal/ui/login.go
+    printf 'package ui\n\nfunc Login() bool { return true }\n' >"$R/internal/ui/login.go"
+    gcommit "mv-auth-to-ui"
+    OUT=$(cd "$R" && .guardrails/verify.sh --since "$PRE_MV_SHA" 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] \
+      && [ "$(jq -r .audit_required "$JSON")" = true ] \
+      && [ "$(jq -r '.high_risk_files | index("internal/auth/login.go") != null' "$JSON")" = true ]; then
+      pass "verify.sh --no-renames catches git mv out of high_risk_paths"
+    else fail "git mv rename bypass check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+  else skip "high_risk_paths test" "golangci-lint/go missing"; fi
+
+  echo "== 7g v4.1.1 hardening regressions"
+  if $HAVE_PY; then
+    setup_py assume-unchanged
+    git -C "$R" add -A && git -C "$R" commit -q -m "base"
+    INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
+    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    gcommit "seal"
+    printf '# TO''DO: dirty blob\ndef fn(x):\n    return x\n' >"$R/app/a.py"
+    git -C "$R" add app/a.py
+    git -C "$R" update-index --assume-unchanged app/a.py
+    printf 'def fn(x: int) -> int:\n    return x + 1\n' >"$R/app/a.py"
+    OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+    expect_block "assume-unchanged blocked at commit-gate" "Index flags"
+    git -C "$R" commit -q --no-verify -m "stealth-assume-unchanged"
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r .worktree_clean "$JSON")" = false ]; then
+      pass "verify.sh catches --assume-unchanged end-to-end (exit 2)"
+    else fail "verify.sh --assume-unchanged (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+    setup_py symlink-bypass
+    git -C "$R" add -A && git -C "$R" commit -q -m "base"
+    INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
+    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    gcommit "seal"
+    EXT_PY="$SANDBOX/ext-suppress.py"
+    printf 'import os  # no''qa: F401\n' >"$EXT_PY"
+    ln -s "$EXT_PY" "$R/app/sym.py"
+    git -C "$R" add app/sym.py
+    OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+    expect_block "code symlink blocked at commit-gate" "Symlinks are forbidden"
+    git -C "$R" commit -q --no-verify -m "stealth-symlink"
+    rm -f "$EXT_PY"
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | any(contains("forbidden symlink"))' "$JSON")" = true ]; then
+      pass "verify.sh catches dangling code symlink (exit 2)"
+    else fail "verify.sh code symlink (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+  else skip "assume-unchanged and symlink bypass tests" "ruff/mypy missing"; fi
+
+  new_repo seal-tamper-v411 standard
+  printf '# base\n' >"$R/README.md"
+  git -C "$R" add -A && git -C "$R" commit -q -m "base"
+  INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  gcommit "seal"
+  expect_ok "seal-tamper-v411 base passes"
+
+  git -C "$R" rm -q --cached .guardrails/profile
+  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  expect_block "git rm --cached .guardrails/profile blocked at commit-gate" "procedure: bootstrap"
+  git -C "$R" reset -q HEAD .guardrails/profile
+
+  git -C "$R" rm -q .guardrails/manifest.sha256
+  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  expect_block "git rm .guardrails/manifest.sha256 blocked at commit-gate" "deletion blocked"
+  git -C "$R" checkout -q HEAD -- .guardrails/manifest.sha256
+
+  (cd "$R" && shasum -a 256 .guardrails/profile >.guardrails/manifest.sha256)
+  git -C "$R" add .guardrails/manifest.sha256
+  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  expect_block "trimmed manifest omitting core files blocked at commit-gate" "incomplete"
+  git -C "$R" commit -q --no-verify -m "trim-manifest"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .manifest_ok "$JSON")" = false ]; then
+    pass "verify.sh catches trimmed manifest omitting core files (exit 2)"
+  else fail "trimmed manifest verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+  for bad_hr in "./internal/auth/**" "internal/auth/" "a/../b/**"; do
+    printf 'level=standard\nhigh_risk_paths=%s\n' "$bad_hr" >"$R/.guardrails/profile"
+    git -C "$R" add .guardrails/profile
+    OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+    expect_block "malformed high_risk_paths '$bad_hr' rejected" "procedure: bootstrap"
+  done
+
+  new_repo sha-norm standard
+  printf '# base\n' >"$R/README.md"
+  git -C "$R" add -A && git -C "$R" commit -q -m "base"
+  FULL_SHA=$(git -C "$R" rev-parse HEAD)
+  SHORT_SHA=$(git -C "$R" rev-parse --short=7 HEAD)
+  printf '%s\n' "$FULL_SHA" >"$R/.guardrails/gate2.sha"
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  gcommit "seal"
+  printf '%s\n' "$SHORT_SHA" >"$R/.guardrails/gate2.sha"
+  gcommit "short-gate2"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 0 ] && [ "$(jq -r .gate2_sha "$JSON")" = "$FULL_SHA" ] && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
+    pass "verify.sh normalizes 7-char short gate2.sha and passes Schema 5.0"
+  else fail "short gate2.sha normalize (rc=$RC)" "$OUT"; fi
+
+  printf 'not-a-hex-sha\n' >"$R/.guardrails/gate2.sha"
+  git -C "$R" add .guardrails/gate2.sha && git -C "$R" commit -q --no-verify -m "bad-gate2"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  if [ "$RC" -eq 2 ] && [ -f "$JSON" ] && [ "$(jq -r .gate2_sha "$JSON")" = "" ] && [ "$(jq -r '.tamper_files | length > 0' "$JSON")" = true ]; then
+    cp "$JSON" "$SANDBOX/report-corrupt-gate2.json"
+    pass "corrupted non-hex gate2.sha emits valid Schema 5.0 JSON and exits 2"
+  else fail "corrupted gate2.sha (rc=$RC)" "$OUT"; fi
+
+  echo "== 7h v5.0 lightweight standard vs on-demand security sealing"
+  if $HAVE_PY; then
+    setup_py unsealed-std standard
+  else
+    new_repo unsealed-std standard
+    printf '# app\n' >"$R/README.md"
+  fi
+  gcommit "init-unsealed-std"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 0 ] \
+    && [ "$(jq -r .schema_version "$JSON")" = "5.0" ] \
+    && [ "$(jq -r .overall_pass "$JSON")" = true ] \
+    && [ "$(jq -r .manifest_ok "$JSON")" = false ] \
+    && [ "$(jq -r .audit_required "$JSON")" = false ] \
+    && [ "$(jq -r '.tamper_files | length' "$JSON")" -eq 0 ]; then
+    cp "$JSON" "$SANDBOX/report-unsealed-std.json"
+    pass "lightweight unsealed standard passes verify.sh (Schema 5.0, RC=0)"
+  else fail "lightweight unsealed standard (rc=$RC)" "$OUT"; fi
+
+  new_repo was-sealed-std standard
+  printf '# sealed\n' >"$R/README.md"
+  git -C "$R" add -A && git -C "$R" commit -q -m "base"
+  INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  gcommit "seal"
+  git -C "$R" rm -q .guardrails/manifest.sha256 .guardrails/gate2.sha
+  git -C "$R" commit -q --no-verify -m "strip-seal"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r .manifest_ok "$JSON")" = false ]; then
+    pass "previously sealed standard repo deleting seal files still blocked (exit 2)"
+  else fail "was-sealed-std strip check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+  new_repo unsealed-hr standard "internal/auth/**"
+  printf '# hr\n' >"$R/README.md"
+  gcommit "init-unsealed-hr"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | any(contains("gate2.sha"))' "$JSON")" = true ]; then
+    pass "unsealed standard repo with high_risk_paths requires sealing (exit 2)"
+  else fail "unsealed standard high_risk_paths check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+
+  if $HAVE_PY; then
+    setup_py swallow-py standard
+    printf 'def load() -> int:\n    try:\n        return int("1")\n    except Exception:\n        return 0\n' >"$R/app/swallow.py"
+    gate
+    expect_block "Python blind except Exception blocked (BLE001)" "BLE001"
+  else skip "Python silent-error BLE001 test" "ruff/mypy missing"; fi
+
+  if $HAVE_GO; then
+    setup_go swallow-go standard
+    printf 'package pkg\n\nimport "errors"\n\nfunc Bad() error {\n\terr := errors.New("boom")\n\tif err != nil {\n\t\treturn nil\n\t}\n\treturn nil\n}\n' >"$R/pkg/swallow.go"
+    gate
+    expect_block "Go nilerr silent-error return blocked" "nilerr"
+  else skip "Go silent-error nilerr test" "golangci-lint/go missing"; fi
 fi
 
-echo "== 8 static checks"
+echo "== 8 static checks, schema self-validation, resources sync, installer & isolation"
 if have shellcheck; then
-  if (cd "$REPO" && shellcheck -x .guardrails/*.sh .guardrails/pre-commit tests/guardrail-selftest/run.sh); then pass "shellcheck clean"; else fail "shellcheck"; fi
+  if (cd "$REPO" && shellcheck -x .guardrails/*.sh .guardrails/pre-commit scripts/install-skill.sh tests/guardrail-selftest/run.sh); then pass "shellcheck clean"; else fail "shellcheck"; fi
 else skip "shellcheck" "brew install shellcheck"; fi
 if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
@@ -355,7 +706,122 @@ if have ruff; then
   if ruff check "$REPO/.guardrails/comment-guard.py" >/dev/null 2>&1; then pass "ruff check comment-guard.py"; else fail "ruff check comment-guard.py"; fi
 else skip "ruff comment-guard" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+
+if python3 - "$REPO/.guardrails/verify-report.schema.json" <<'PYEOF'
+import json, sys
+s = json.load(open(sys.argv[1], encoding="utf-8"))
+assert s["additionalProperties"] is False
+assert set(s["required"]) == set(s["properties"].keys())
+assert s["properties"]["schema_version"]["const"] == "5.0"
+assert s["properties"]["profile_level"]["enum"] == ["standard", "strict", "invalid"]
+PYEOF
+then
+  pass ".guardrails/verify-report.schema.json valid v5.0 schema"
+else
+  fail ".guardrails/verify-report.schema.json"
+fi
+
+schema_check() {
+  bash -c '. "$1/.guardrails/lib.sh" && validate_report_schema "$1/.guardrails/verify-report.schema.json" "$2"' _ "$REPO" "$1"
+}
+
+shopt -s nullglob
+REPORTS=("$SANDBOX"/report-*.json)
+shopt -u nullglob
+if [ "${#REPORTS[@]}" -gt 0 ]; then
+  ALL_SCHEMA_OK=true
+  for rpt in "${REPORTS[@]}"; do
+    schema_check "$rpt" || ALL_SCHEMA_OK=false
+  done
+  if [ "$ALL_SCHEMA_OK" = true ]; then pass "real verify-report.json outputs pass schema (${#REPORTS[@]} reports)"; else fail "real verify-report.json failed schema"; fi
+fi
+
+SHA256_HEX="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+cat >"$SANDBOX/good-sha256.json" <<EOF
+{"schema_version":"5.0","profile_level":"strict","head_sha":"$SHA256_HEX","gate2_sha":"$SHA256_HEX","init_sha":"$SHA256_HEX","diff_base":"$SHA256_HEX","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":true,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+EOF
+cat >"$SANDBOX/bad-extra.json" <<'EOF'
+{"schema_version":"5.0","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true,"extra":1}
+EOF
+cat >"$SANDBOX/bad-level.json" <<'EOF'
+{"schema_version":"5.0","profile_level":"L2","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+EOF
+cat >"$SANDBOX/bad-bool-int.json" <<'EOF'
+{"schema_version":"5.0","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":true,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+EOF
+cat >"$SANDBOX/bad-missing-audit.json" <<'EOF'
+{"schema_version":"5.0","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+EOF
+if schema_check "$SANDBOX/good-sha256.json" \
+  && ! schema_check "$SANDBOX/bad-extra.json" \
+  && ! schema_check "$SANDBOX/bad-level.json" \
+  && ! schema_check "$SANDBOX/bad-bool-int.json" \
+  && ! schema_check "$SANDBOX/bad-missing-audit.json"; then
+  pass "schema validator accepts SHA-256 and rejects extra key, invalid level, bool-as-int, and missing field"
+else
+  fail "schema validator checks"
+fi
+
+if bash "$REPO/scripts/install-skill.sh" --check-sync >/dev/null 2>&1 \
+  && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$REPO/skills/make-a-useful-slop/resources/.guardrails" >/dev/null \
+  && diff -rq -x '.DS_Store' "$REPO/templates" "$REPO/skills/make-a-useful-slop/resources/templates" >/dev/null; then
+  pass "skills/make-a-useful-slop/resources matches root .guardrails/ and templates/ (0 diff)"
+else
+  fail "resources sync check"
+fi
+
+SANDBOX_HOME="$SANDBOX/home"
+mkdir -p "$SANDBOX_HOME"
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity 2>&1)
+RC=$?
+AGY_DIR="$SANDBOX_HOME/.gemini/config/plugins/make-a-useful-slop"
+if [ "$RC" -eq 0 ] \
+  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop" and d["version"] == "5.0.0" and len(d["suggestedPrompts"]) == 3' "$AGY_DIR/plugin.json" \
+  && [ -f "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini.md" ] \
+  && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/claude.md" ] \
+  && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/codex.md" ] \
+  && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/.guardrails" >/dev/null; then
+  pass "installer --target antigravity isolates gemini adapter + valid v5.0 plugin.json + 0-diff resources"
+else
+  fail "installer --target antigravity" "$OUT"
+fi
+
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude 2>&1)
+RC=$?
+CLAUDE_DIR="$SANDBOX_HOME/.claude/skills/make-a-useful-slop"
+if [ "$RC" -eq 0 ] \
+  && [ ! -e "$CLAUDE_DIR/plugin.json" ] \
+  && [ -f "$CLAUDE_DIR/adapters/claude.md" ] \
+  && [ ! -e "$CLAUDE_DIR/adapters/gemini.md" ] \
+  && [ ! -e "$CLAUDE_DIR/adapters/codex.md" ]; then
+  pass "installer --target claude isolates claude adapter only"
+else
+  fail "installer --target claude" "$OUT"
+fi
+
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target codex 2>&1)
+RC=$?
+CODEX_DIR="$SANDBOX_HOME/.codex/skills/make-a-useful-slop"
+if [ "$RC" -eq 0 ] \
+  && [ ! -e "$CODEX_DIR/plugin.json" ] \
+  && [ -f "$CODEX_DIR/adapters/codex.md" ] \
+  && [ ! -e "$CODEX_DIR/adapters/gemini.md" ] \
+  && [ ! -e "$CODEX_DIR/adapters/claude.md" ]; then
+  pass "installer --target codex isolates codex adapter only"
+else
+  fail "installer --target codex" "$OUT"
+fi
+
+MD_DEST="$SANDBOX/md-only"
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$MD_DEST" --markdown-only --adapter none 2>&1)
+RC=$?
+NON_MD=$(find "$MD_DEST" -type f ! -name '*.md' -print)
+if [ "$RC" -eq 0 ] && [ -f "$MD_DEST/SKILL.md" ] && [ ! -e "$MD_DEST/resources" ] && [ ! -e "$MD_DEST/adapters" ] && [ -z "$NON_MD" ]; then
+  pass "installer --markdown-only emits pure markdown files with zero scripts"
+else
+  fail "installer --markdown-only ($NON_MD)" "$OUT"
+fi
 
 budget() {
   local n
@@ -363,84 +829,67 @@ budget() {
   n=$(wc -l <"$1" | tr -d ' ')
   if [ "$n" -le "$2" ]; then pass "$1 has $n lines (max $2)"; else fail "$1 has $n lines (max $2)"; fi
 }
-CORE="$REPO/.allcodeisslop"
-CODEX_TIERS="$REPO/.harness/codex/TIERS.md"
-GEMINI_TIERS="$REPO/.harness/gemini/TIERS.md"
-GEMINI_MOUNT="$REPO/.harness/gemini/mount"
-CLAUDE_TIERS="$REPO/.harness/claude/TIERS.md"
-CLAUDE_MOUNT="$REPO/.harness/claude/mount"
-budget "$GEMINI_MOUNT/GEMINI.md" 5
-budget "$CODEX_TIERS" 35
-budget "$GEMINI_TIERS" 35
-budget "$CLAUDE_MOUNT/CLAUDE.md" 5
-budget "$CLAUDE_TIERS" 35
-budget "$CORE/ORCHESTRATOR.md" 45
-for skill in market-product-gate guardrail-forger lang-guardrail-forge evidence-audit; do
-  s="$CORE/skills/$skill/SKILL.md"
-  budget "$s" 35
-  if grep -qx "name: $skill" "$s" && grep -q '^description: Use when' "$s"; then
-    pass "$skill frontmatter"
-  else fail "$skill frontmatter"; fi
+SKILL_ROOT="$REPO/skills/make-a-useful-slop"
+budget "$SKILL_ROOT/SKILL.md" 25
+if grep -qx "name: make-a-useful-slop" "$SKILL_ROOT/SKILL.md" && grep -q '^description: Use when' "$SKILL_ROOT/SKILL.md" && grep -Fq 'docs/spec/deferred.md' "$SKILL_ROOT/SKILL.md"; then
+  pass "SKILL.md frontmatter and cold-storage deferred.md rule valid"
+else
+  fail "SKILL.md frontmatter or cold-storage rule"
+fi
+budget "$SKILL_ROOT/profiles/standard.md" 35
+budget "$SKILL_ROOT/profiles/strict.md" 35
+for p in bootstrap product-critique guardrail-forger lang-forge slop-audit security-check; do
+  budget "$SKILL_ROOT/procedures/$p.md" 35
 done
-if [ ! -e "$REPO/skills" ] && [ ! -e "$REPO/templates/commit-gate.sh" ]; then pass "legacy skills/ and templates/commit-gate.sh removed"; else fail "legacy files remain"; fi
+for a in gemini claude codex; do
+  budget "$SKILL_ROOT/adapters/$a.md" 35
+done
+
+LEGACY_CLEAN=true
+for p in engine .makeausefulslop .harness .allcodeisslop plugins templates/commit-gate.sh ORCHESTRATOR.md skills/make-a-useful-slop/profiles/L1-lite.md skills/make-a-useful-slop/profiles/L2-standard.md skills/make-a-useful-slop/profiles/L3-strict.md skills/make-a-useful-slop/procedures/market-gate.md skills/make-a-useful-slop/procedures/evidence-audit.md; do
+  if [ -e "$REPO/$p" ] || [ -L "$REPO/$p" ]; then LEGACY_CLEAN=false; fi
+done
 ROOT_CLEAN=true
-for p in GEMINI.md AGENTS.md CLAUDE.md .gemini .geminiignore .agents .claude ORCHESTRATOR.md; do
+for p in GEMINI.md AGENTS.md CLAUDE.md .gemini .geminiignore .agents .claude; do
   if [ -e "$REPO/$p" ] || [ -L "$REPO/$p" ]; then ROOT_CLEAN=false; fi
 done
-if [ "$ROOT_CLEAN" = true ] \
-  && [ "$(find "$CORE" -type f -name SKILL.md | wc -l | tr -d ' ')" -eq 4 ] \
-  && [ "$(find "$CORE" -type f -name ORCHESTRATOR.md | wc -l | tr -d ' ')" -eq 1 ] \
-  && [ -z "$(find "$REPO/.harness" \( -name ORCHESTRATOR.md -o -name SKILL.md -o -name skills \) -print)" ]; then
-  pass "neutral blueprint root and one shared workflow + four skills"
-else fail "root vendor leak or duplicate workflow/skills remains"; fi
-if python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); sys.exit(0 if {"path": ".allcodeisslop/skills"} in d.get("entries", []) else 1)' "$GEMINI_MOUNT/.agents/skills.json"; then
-  pass "Antigravity .agents/skills.json points to .allcodeisslop/skills"
-else fail "Antigravity .agents/skills.json invalid or missing"; fi
-if ! grep -riEq 'codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]' "$CORE" \
-  && ! grep -riEq 'codex|gemini|claude|swarm|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]' "$REPO/.guardrails"; then
-  pass "shared instructions and guardrails are client-neutral"
-else fail "shared instructions or guardrails contain client-specific references"; fi
-if grep -Fq '.harness/gemini/TIERS.md' "$GEMINI_MOUNT/GEMINI.md" \
-  && grep -Fq '.allcodeisslop/ORCHESTRATOR.md' "$GEMINI_TIERS" \
-  && grep -Fq '.allcodeisslop/ORCHESTRATOR.md' "$CODEX_TIERS" \
-  && ! grep -Ei 'codex|claude|\.allcodeisslop/|/SKILL\.md' "$GEMINI_MOUNT/GEMINI.md" \
-  && ! grep -Ei 'gemini|claude|swarm|\.harness/|/SKILL\.md' "$CODEX_TIERS" \
-  && ! grep -Ei 'codex|claude|\.harness/|/SKILL\.md' "$GEMINI_TIERS" \
-  && ! grep -Ei 'gpt[- ]?[0-9]|(gemini|claude)[ -]+[0-9]' "$GEMINI_TIERS" "$CODEX_TIERS"; then
-  pass "entry follows one capability snapshot before shared orchestration"
-else fail "unexpected instruction link or fixed model"; fi
-if [ ! -e "$REPO/CLAUDE.md" ] && [ ! -L "$REPO/CLAUDE.md" ] && [ ! -e "$REPO/.claude" ] && [ ! -L "$REPO/.claude" ] \
-  && [ "$(cd "$REPO/.harness/claude" && find . \( -type f -o -type l \) | LC_ALL=C sort | tr '\n' ' ')" = "./START.md ./TIERS.md ./mount/CLAUDE.md " ]; then
-  pass "Claude adapter confined to .harness/claude with mount/CLAUDE.md only"
-else fail "Claude root leak, symlink or unexpected file in .harness/claude"; fi
-if grep -Fq '.harness/claude/TIERS.md' "$CLAUDE_MOUNT/CLAUDE.md" \
-  && grep -Fq '.allcodeisslop/ORCHESTRATOR.md' "$CLAUDE_TIERS" \
-  && ! grep -Ei 'codex|gemini|swarm|\.allcodeisslop/|/SKILL\.md' "$CLAUDE_MOUNT/CLAUDE.md" \
-  && ! grep -Ei 'codex|gemini|swarm|\.harness/|/SKILL\.md|AGENTS\.md|GEMINI\.md' "$CLAUDE_TIERS" \
-  && ! grep -Ei 'claude[ -]+[0-9]|claude-(opus|sonnet|haiku|fable)|(opus|sonnet|haiku|fable)[ -]*[0-9]|gpt[- ]?[0-9]' "$CLAUDE_TIERS" "$CLAUDE_MOUNT/CLAUDE.md" \
-  && grep -Fq '轻量' "$CLAUDE_TIERS" && grep -Fq '标准' "$CLAUDE_TIERS" && grep -Fq '深度' "$CLAUDE_TIERS" \
-  && grep -Fq '只读子代理' "$CLAUDE_TIERS" && grep -Fq '降级放行' "$CLAUDE_TIERS" && grep -Fq '跨端复审' "$CLAUDE_TIERS"; then
-  pass "Claude entry routes via TIERS to shared orchestration with tiered, version-free audit rules"
-else fail "Claude entry link, fixed model version or audit downgrade rule"; fi
+if [ "$LEGACY_CLEAN" = true ] && [ "$ROOT_CLEAN" = true ]; then
+  pass "neutral blueprint root and zero legacy engine/L1/.makeausefulslop/.harness/plugins/"
+else
+  fail "root vendor leak or legacy files remain"
+fi
 
-new_repo gemini-discovery
-cp "$GEMINI_MOUNT/.geminiignore" "$R/.git/info/exclude"
-mkdir -p "$R"/.harness/{codex,gemini,claude} "$R/.allcodeisslop"
-if python3 -c 'import json, sys; c = json.load(open(sys.argv[1]))["context"]; sys.exit(not (c["fileName"] == "GEMINI.md" and c["fileFiltering"]["respectGeminiIgnore"] is True))' "$GEMINI_MOUNT/.gemini/settings.json" \
-  && git -C "$R" check-ignore -q AGENTS.md \
-  && git -C "$R" check-ignore -q CLAUDE.md \
-  && git -C "$R" check-ignore -q .harness/codex/TIERS.md \
-  && git -C "$R" check-ignore -q .harness/claude/TIERS.md \
-  && ! git -C "$R" check-ignore -q .harness/gemini/TIERS.md \
-  && ! git -C "$R" check-ignore -q .allcodeisslop/ORCHESTRATOR.md; then
-  pass "Gemini discovery patterns admit its snapshot and shared workflow"
-else fail "Gemini discovery settings or isolation patterns"; fi
+if ! grep -riEq 'codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]' \
+  "$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures" "$REPO/.guardrails"; then
+  pass "shared skill and guardrails are client-neutral"
+else
+  fail "shared instructions or guardrails contain client-specific references"
+fi
 
-AI_FILES=("$GEMINI_MOUNT/GEMINI.md" "$GEMINI_TIERS" "$CODEX_TIERS" "$CLAUDE_MOUNT/CLAUDE.md" "$CLAUDE_TIERS" "$CORE")
+ADAPTER_OK=true
+for a in gemini claude codex; do
+  af="$SKILL_ROOT/adapters/$a.md"
+  grep -Fq 'Model Tier' "$af" || ADAPTER_OK=false
+  if grep -Eqi 'gpt[- ]?[0-9]|(gemini|claude)[ -]+[0-9]|claude-(opus|sonnet|haiku|fable)|(opus|sonnet|haiku|fable)[ -]*[0-9]' "$af"; then
+    ADAPTER_OK=false
+  fi
+done
+if grep -Eqi 'codex|claude' "$SKILL_ROOT/adapters/gemini.md" \
+  || grep -Eqi 'codex|gemini|swarm|AGENTS\.md|GEMINI\.md' "$SKILL_ROOT/adapters/claude.md" \
+  || grep -Eqi 'gemini|claude|swarm|GEMINI\.md|CLAUDE\.md' "$SKILL_ROOT/adapters/codex.md"; then
+  ADAPTER_OK=false
+fi
+if [ "$ADAPTER_OK" = true ]; then
+  pass "adapters use Model Tier, zero model versions, and zero cross-vendor leakage"
+else
+  fail "adapter Model Tier, version-free, or isolation check"
+fi
+
+AI_FILES=("$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures" "$SKILL_ROOT/adapters" "$REPO/.guardrails/verify-report.schema.json")
 if grep -rEq 'docs/audit|docs/research|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
 if grep -rEq 'porter|mygo|GOTOOLCHAIN|ldflags|askpass|backend-dev|gui-dev' "${AI_FILES[@]}"; then fail "foreign-repo terms remain"; else pass "foreign-repo terms purged"; fi
 shopt -s nullglob
-for h in "$REPO/README.md" "$REPO/START.md" "$REPO"/.harness/*/START.md "$REPO"/docs/human/*.md "$REPO"/docs/human/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md "$REPO/docs/learning-roadmap.md"; do
+for h in "$REPO/README.md" "$REPO/START.md" "$REPO"/docs/human/*.md "$REPO"/docs/human/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md "$REPO/docs/learning-roadmap.md"; do
   first_line=$(head -n 1 "$h")
   if [ "$first_line" = "<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->" ]; then
     pass "HUMAN-ONLY header present: $h"

@@ -1,63 +1,112 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# MakeAUsefulSlop v3.1
 
-给 AI 编码代理用的确定性工程骨架：客户端中立的核心流程（`.allcodeisslop/`）+ 按端隔离的能力路由（`.harness/`）+ 真实可运行的物理护栏（`.guardrails/`）。**母仓根目录保持中立**，不存放任何单端入口或单端隐藏配置。本文件只给人读，代理不应加载。
+# MakeAUsefulSlop v5.0
 
-> **立即接入目标项目**：请直接阅读总启动页 [START.md](START.md)，或直达 [Gemini / Antigravity 启动指南](.harness/gemini/START.md)、[Codex 启动指南](.harness/codex/START.md)、[Claude Code 启动指南](.harness/claude/START.md)。
+English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
-## 目录结构
+**I get it — vibe coding is too fast, the feedback is too addictive, and it feels amazing.**
 
-```text
-AllCodeIsSlop/
-├── README.md                                 # [HUMAN-ONLY] 架构总览与边界说明
-├── START.md                                  # [HUMAN-ONLY] 人类快速启动总导航
-├── .allcodeisslop/                           # [AI 共享核心] 唯一真源，客户端中立
-│   ├── ORCHESTRATOR.md                       # v3.1 状态机与 Tier 0–3 门禁（≤45 行）
-│   └── skills/                               # 4 个核心技能，按阶段按需读取（各 ≤35 行）
-│       ├── market-product-gate/SKILL.md      # Phase 1：剥离测试，产出 01-scope / 02-arch
-│       ├── guardrail-forger/SKILL.md         # Phase 2：Go/Py/TS 护栏铸造、/tmp 红队、封存；Mode B 演进
-│       ├── lang-guardrail-forge/SKILL.md     # 其他语言的护栏按需铸造
-│       └── evidence-audit/SKILL.md           # Phase 4：基于 verify-report.json 的独立审计
-├── .harness/                                 # [客户端适配包] 各自收拢，互不污染
-│   ├── gemini/
-│   │   ├── START.md                          # [HUMAN-ONLY] Gemini / Antigravity 启动手册
-│   │   ├── TIERS.md                          # 能力档位、实时物理池识别与安全路由（≤35 行）
-│   │   └── mount/                            # 挂载到目标项目根的入口与发现配置
-│   │       ├── GEMINI.md                     # 3 行薄入口 -> .harness/gemini/TIERS.md
-│   │       ├── .agents/skills.json           # Antigravity 原生零复制技能桥接 -> .allcodeisslop/skills
-│   │       ├── .gemini/settings.json         # 仅 Gemini CLI 生效的上下文配置
-│   │       └── .geminiignore                 # 仅 Gemini CLI 生效的忽略规则
-│   ├── codex/
-│   │   ├── START.md                          # [HUMAN-ONLY] Codex 启动手册（与目标仓 AGENTS.md 共存）
-│   │   └── TIERS.md                          # 能力档位、原生子代理与降级披露（≤35 行）
-│   └── claude/
-│       ├── START.md                          # [HUMAN-ONLY] Claude Code 启动手册
-│       ├── TIERS.md                          # 能力档位、原生只读审计子代理与降级披露（≤35 行）
-│       └── mount/
-│           └── CLAUDE.md                     # 3 行薄入口 -> .harness/claude/TIERS.md（仅挂载到目标仓）
-├── .guardrails/                              # 确定性脚本，可直接执行（Error-Driven 报错直指 .allcodeisslop/）
-│   ├── pre-commit                            # 调用 commit-gate.sh
-│   ├── commit-gate.sh                        # 提交门禁：密钥、抑制注释、注释守卫、分语言 lint 与测试；--doctor 查工具
-│   ├── verify.sh                             # 全量验证，写 artifacts/verify-report.json（含 .allcodeisslop/ 与 .harness/ 防篡改）
-│   ├── comment-guard.py                      # 词法级注释扫描（py/go/ts/js/c/cpp/rs/java/swift/sh）
-│   └── lib.sh                                # 共用函数与基础设施路径豁免
-├── templates/                                # 仅 guardrail-forger 读取：gitleaks、golangci v2、ruff、eslint 基础配置
-├── tests/guardrail-selftest/run.sh           # 在 /tmp 沙盒里验证行为、根目录中立性与隔离规则
-├── .github/workflows/verify.yml              # CI 里重跑 verify.sh
-└── docs/                                     # [HUMAN-ONLY] 调研、审计、学习路线与历史归档
-```
+**And because we can't stop, we are piling floors onto GitHub's mountain of slop at exponential speed.**
 
-## 自测
+**So I wrote this workflow — to stop one casual idea from letting an AI help you churn out 20,000 lines of slop.**
+
+---
+
+MakeAUsefulSlop is a skill for AI coding combining **anti-fake-requirement filtering + design critique + quality review + lightweight Git gates**. At its core, it is an SOP built around better vibe coding: **establish good inputs before writing code, repeatedly verify and cut fake requirements while building, stop mid-build itchiness from bolting on bloatware, and bring in security checks and audits whenever the project actually calls for them.**
+
+---
+
+## What Pain Points Does It Solve?
+
+1. **Bare natural language is the only input**: One-sentence coding sounds magical, except AI hallucinations amplify the ambiguity infinitely when there are no boundaries or concrete examples.
+2. **ADHD coding + sycophantic bloat**: While the AI writes code, you have idle time to overthink — so you get more and more ideas, and an overly agreeable AI happily piles up the slop for you.
+3. **AI mistakes comments for real code**: AI wasn't born knowing how to code; it just keeps predicting the next token. Agents use comments as escape hatches to excuse broken code — and those bad comments sit inside the codebase like hidden prompts that fool the next reviewing AI. The slop becomes the elephant in the room.
+4. **Zero big-picture awareness**: As code grows and context stretches out, AI attention scatters, forgets what the project was trying to win on, and wanders into strange directions.
+5. **Security at two broken extremes**: Left to raw habit, you get either zero security checks at all or bank-vault gates bolted onto a tiny local script.
+
+## How It Solves Them
+
+1. **Start from planning**: We start from a plan — have the agent send a short questionnaire to sharpen your thoughts, pull good reference cases for you to inspect, run an upfront quality sanity check, and seed clean examples as healthy soil before growing features.
+   ~~*Get the rules straight first so the road gets wider, not narrower; spend an extra ten minutes talking rather than dirtying the input and burning out fixing it later.*~~
+
+2. **Mid-task drop-in ideas?**: Teach the agent to put a question mark first and challenge you instead of acting as a yes-man — check whether the new idea actually fits the main goal or just derails it, and park unqualified/unneeded ideas into a separate backlog doc.
+
+3. **Comments doing the talking?**: Use soft rules to curb chatty AI comments, and pair them before kickoff and at review time with deterministic language lint rules that block useless comments outright.
+
+   *~~You aren't even reading the code line by line anymore — who exactly are those flirty little comments written for?~~*
+
+4. **Checkpoint reviews**: Make the AI slow down at real milestones, bring in testing and reviewing agents, and repeatedly challenge both itself and you: *What works well? Is this a fake need? Where is the friction? Is this just vanity engineering? Why would a user actually stick around? Where is the AI hallucinating — and where is the human hallucinating?* Every review must cite real evidence rather than making things up.
+   *~~Yes, you read that right: humans hallucinate way worse than AI, mostly on architecture decisions that matter ten times more.~~*
+
+5. **Agents stop flying blind**: Give agents runtime tools so they launch and interact with the real app like a human tester for end-to-end verification (when the host harness supports those tools).
+
+6. **Right-sized security**: Screen lightweight security boundaries upfront and decide whether deeper checks are actually needed — let security rigor grow with what the project handles.
+
+7. *~~**Wait — the guardrails still didn't stick?!**~~*: When a reviewer finds issues and human fixes intervene, don't stop at a one-line patch for recurring syntax/boundary failures — turn them into deterministic lint rules, strict types, or architecture boundaries.
+
+## What You Get
+
+1. **Shift what humans inspect**: Read less line-by-line boilerplate and focus instead on grounded review reports and concrete verification outputs.
+   ~~*Even if I didn't say so, you wouldn't read every line anyway — might as well look at proof that is actually informative.*~~
+2. **Respect human attention**: Human focus is just as scattershot as an agent's — or worse, quick to fixate or forget. Having the agent ask crisp targeted questions lowers cognitive load and makes decisions clearer.
+3. **Far fewer fake requirements**: Vibe coding loves stacking unused features, overbuilt security theater, and vanity "user journeys" that get clicked once on install day and never again over the next 365 days. We make the agent cut them ruthlessly.
+4. **Catch what you missed**: While fake needs explode, real user gaps get overlooked. Most people using coding agents are just cloning themselves and getting an echo chamber instead of real team pushback. Making the agent less obedient surfaces those blind spots.
+
+## How v5.0 Works Under the Hood (Technical Details)
+
+1. **`procedures/product-critique.md` (10s Screen, Short Quiz & Cold Storage)**: Before writing source code, run a 10-second security boundary screen, proactively send a 3–5 question intake quiz to sharpen fuzzy ideas, and examine 1–2 real reference tools for patterns and pitfalls (strictly without copying enterprise scaffolding into small projects). Critique across Product / User / Engineering lenses into `docs/spec/01-scope.md` and `docs/spec/02-arch.md`, and stop at **Gate 1** for human approval. Mid-task feature creep triggers the Anti-ADHD brake and appends parked ideas into `docs/spec/deferred.md` (`<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`, excluded from coding context unless the human explicitly asks to review it).
+2. **`.guardrails/` & `templates/` (Code Hygiene & Commit Gates)**: On every `git commit`, `commit-gate.sh` and `comment-guard.py` mechanically block conversational/escape-hatch comments (cutting off AI comment collusion), inline suppressions (`//nolint`, `@ts-ignore`, `# noqa`, `pylint: disable`, `#![allow(`, etc.), silent error swallowing (Go `nilerr`/`errorlint`, Python `BLE001`/`S110`, TS `no-empty`/`no-floating-promises`), partial-staging mismatches, `--assume-unchanged` or external symlinks hiding code, and module import violations.
+3. **`procedures/slop-audit.md` (Runtime Proof + Cross-Model Review)**: When the host supports browser/CDP or CLI execution, the builder launches the app like a human tester to gather real interaction outputs, errors/screenshots, and boundary tests first. A fresh read-only reviewer (ideally from a different model family) reads **runtime artifacts + `01-scope.md` BEFORE touching `git diff <diff_base>..HEAD`**. Every finding requires runtime proof or `file:line` grounding, fake in-memory mocks cannot pass for real integration/E2E coverage (missing real dependencies must be explicitly flagged), verdicts use `BLOCK / NEEDS_DECISION / PASS`, and reviews cap at 2 rounds to stop over-polishing.
+4. **`procedures/security-check.md` & `.guardrails/verify.sh` (On-Demand Security Escalation)**: Lightweight `standard` skips SHA sealing rituals and treats `gitleaks` as run-if-installed / warn-if-missing. As soon as changes touch auth, billing/money, PII, public write endpoints, `high_risk_paths`, or `strict`, full `gitleaks`, rule-hash locking, `verify.sh --since <base>` (Schema 5.0 self-validated), and zero-waiver security checks (IDOR, integer overflow, secret masking/error echoes, exposed test hooks) turn on automatically.
+5. **`procedures/guardrail-forger.md` & `lang-forge.md` (Linter Setup & Promotion)**: Configures stack lints and boundary rules verified with `/tmp` probes; promotes recurring syntax or boundary mistakes into lint rules via Mode B only after **>= 2** occurrences (no bloating linters over one-off taste tweaks). Languages beyond Go / Python / TS wire 4-layer checks via `lang-forge.md`.
+
+## Honest Talk: Token Cost & Over-Refinement
+
+~~**Aren't you afraid of burning tokens?**: Sure, but I'm way more afraid of rewriting a mountain of slop three times over. Better to write less code cleanly than trash the workflow — slower at first, way fewer headaches later.~~
+
+**Making AI ask questions first, run real integration tests, and bring in a second reviewer burns more tokens than saying "build me X" in one prompt** — you are trading machine verification cost upfront to avoid rebuilding thousands of lines later. Across larger benchmarks, roughly 70% of verification-driven token usage goes into testing and reviewing, and under 30% into writing code.
+
+For small fixes and small tools, though, cranking up multi-round review backfires — just like changing a multiple-choice answer five times only to realize your first instinct was right, burning extra tokens for a worse answer.
+
+So MakeAUsefulSlop matches effort to task size:
+
+- **`standard` (Default for UI, CLI, and everyday tools)**: Small edits take the fast track (write failing test -> minimal fix -> commit gate, no heavy review rounds). At milestones, evaluate past design choices and deferred ideas across multiple lenses plus real runtime results; security rigor scales with what the code touches.
+- **`strict` (Auth, billing ledgers, multi-tenant backends, core libraries)**: Mandatory `gitleaks`, tamper-checked `.guardrails/` SHA seals + `verify.sh` report verification, and unconditional cross-model `slop-audit` + `security-check` on every code change.
+- **You keep the steering wheel**: Whether it is a major app or a small script, the workflow suggests an initial level, and you can step rigor up or down at any time.
+
+## Run a 60-Second Self-Test First
+
+This script **does not modify your global plugins or any real repository**: it spins up disposable Git repos inside `/tmp`, runs 130+ end-to-end checks (commit gate, comment blocking, silent error swallowing, anti-bypass regressions, Schema 5.0 validation, per-client install isolation, and file line budgets), and cleans up `/tmp` automatically so you can verify your local setup in 60 seconds before installing.
 
 ```bash
-tests/guardrail-selftest/run.sh
+bash tests/guardrail-selftest/run.sh
+# Optional: include TypeScript ESLint/tsc cases (requires typescript <= 6)
+TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-脚本在 `mktemp -d` 的沙盒里建临时仓库，覆盖：纯文档放行、干净 Go/Py/TS 放行（含中文业务字符串）、假密钥拦截且脱敏、对话式注释拦截、三种语言的越界 import、多语言与中日韩/空格文件名、`--no-verify` 加 6 个填充提交及 `.allcodeisslop/` / `.harness/` 篡改检查、Bash heredoc 跳过、历史抑制符跨重封检出，以及 `shellcheck`、`golangci-lint` 配置校验、`ruff`、AI 文件行数预算与**母仓根目录零单端文件**检查。缺少的工具对应用例会输出 `SKIP`，不会静默通过。TS 用例需要已装好依赖的目录（`typescript` 需 ≤6）：`TS_DEPS_DIR=/path/with/node_modules tests/guardrail-selftest/run.sh`。
+Next: **[Quick Start (START.md)](START.md)** · **[Cross-Tool Setup Guide](docs/human/HARNESS-INSTALL-PROMPT.md)** · **[Self-Hosting Guide](docs/human/SELF-HOSTING.md)**.
 
-## 已知边界
+## Repository Structure
 
-- `.agents/skills.json` 仅用于 Antigravity 原生发现 `.allcodeisslop/skills`；`.gemini/settings.json` 与 `.geminiignore` 仅作用于 Gemini CLI，Antigravity 不读取它们。
-- 本地钩子可被 `git commit --no-verify` 跳过，所以它只是快速反馈；硬门禁是 `verify.sh` 与 CI。
-- `verify.sh` 对仓库内的篡改是「留痕」，不是「防写」：能同时改 `gate2.sha` 与 `manifest.sha256` 的写入者可以重新封存。真正的隔离需要 CI 从受保护分支读取封存值，或把封存提交交给人类。
-- `lint`/类型检查之外的缺陷（越权、竞态、状态绕过）只能靠契约测试与 `evidence-audit`。
+```text
+MakeAUsefulSlop/
+├── README.md                          # [HUMAN-ONLY] English overview
+├── START.md                           # [HUMAN-ONLY] English quick start
+├── .guardrails/                       # Git commit gate, verify.sh, comment-guard.py & Schema 5.0
+├── templates/                         # Go / Python / TS base lint configs + downstream CI workflow
+├── skills/make-a-useful-slop/         # Cross-client skill package (v5.0)
+│   ├── SKILL.md                       # Entry router (<=25 lines)
+│   ├── profiles/{standard,strict}.md  # Two-level workflow rules
+│   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / slop-audit / security-check
+│   ├── adapters/{gemini,claude,codex}.md
+│   └── resources/                     # Synced 0-diff copy of .guardrails/ + templates/
+├── scripts/install-skill.sh           # Per-client global snapshot installer & --sync helper
+├── tests/guardrail-selftest/run.sh    # End-to-end sandbox regression & red-team suite
+└── docs/                              # [HUMAN-ONLY] Bilingual docs, prior reports & audit archive
+```
+
+## Honest Boundaries
+
+- **Local Git hooks catch slips, not deliberate terminal bypasses**: `--no-verify` is a standard Git flag (`git commit --no-verify`) that tells Git to skip all local `pre-commit` hooks. Because a local coding agent runs terminal commands inside your workspace with the same shell and file write permissions you have, a corner-cutting model can technically pass `--no-verify` or edit `.guardrails/` locally. For high-risk repos, real tamper resistance comes from remote protected-branch CI (`templates/github/workflows/verify.yml`) plus `CODEOWNERS` locking `.guardrails/`.
+- **Process rigor still depends on host client capabilities**: Mechanisms like intake quizzes, live browser/CLI walkthroughs, fresh read-only cross-model reviewers, and keeping `docs/spec/deferred.md` out of coding context rely on skill discipline and whether your client supports subagents and browser/runtime tools. When the host lacks a capability, the workflow enforces honest disclosure of what real environments went untested rather than faking a full closed loop.
+- **Review amplifies your judgment — it cannot replace your direction**: This SOP cuts fake requirements, blocks sycophantic feature bloat and sloppy shortcuts, and surfaces real tradeoffs as `NEEDS_DECISION` items for you — but deciding whether something is worth building and feels right still belongs to you.

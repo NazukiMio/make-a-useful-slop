@@ -34,18 +34,56 @@ if [ "${1:-}" = "--doctor" ]; then
   exit 0
 fi
 
-# Step 1: secret scan
-need gitleaks "brew install gitleaks"
-GL_CONFIG=""
-if [ -f .gitleaks.toml ]; then
-  GL_CONFIG=".gitleaks.toml"
-elif [ -f templates/.gitleaks.toml ]; then
-  GL_CONFIG="templates/.gitleaks.toml"
+HIDDEN_INDEX=$(hidden_index_files)
+[ -z "$HIDDEN_INDEX" ] || die "Index flags (--assume-unchanged / --skip-worktree) detected on: $(printf '%s' "$HIDDEN_INDEX" | tr '\n' ' '). Clear them before committing."
+
+BAD_SYMLINKS=$(forbidden_symlinks)
+[ -z "$BAD_SYMLINKS" ] || die "Symlinks are forbidden for code/guardrail/config files: $(printf '%s' "$BAD_SYMLINKS" | tr '\n' ' '). Replace with regular files."
+
+if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MANIFEST_FILE" 2>/dev/null)" ]; then
+  die "Partially staged .guardrails/profile or .guardrails/manifest.sha256. Stage all edits before committing."
 fi
-if [ -n "$GL_CONFIG" ]; then
-  gitleaks git --staged --redact --no-banner --config="$GL_CONFIG" . || die "Secret scan failed. Remove the secret and load it from the environment."
+
+if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only -- "$MANIFEST_FILE" 2>/dev/null)" ]; then
+  die ".guardrails/manifest.sha256 deletion blocked. Only a human may re-seal."
+fi
+
+PROFILE_LEVEL=$(read_profile --staged) || die "Missing or invalid .guardrails/profile (expected level=standard|strict and repo-relative high_risk_paths without ./, .., or trailing /). Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
+HR_PATHS=$(read_high_risk_paths --staged)
+if [ -f "$MANIFEST_FILE" ]; then
+  need shasum "install shasum"
+  check_profile_manifest
+  rc=$?
+  if [ "$rc" -eq 2 ]; then
+    die ".guardrails/manifest.sha256 exists but does not track .guardrails/profile. Ask a human to re-seal via skill 'make-a-useful-slop' (procedure: guardrail-forger)."
+  elif [ "$rc" -ne 0 ]; then
+    die ".guardrails/profile checksum mismatch against .guardrails/manifest.sha256 (downgrade/tamper blocked). A human must update both files to re-seal."
+  fi
+  MISSING_CORE=$(manifest_missing_core)
+  if [ -n "$MISSING_CORE" ]; then
+    die ".guardrails/manifest.sha256 is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Ask a human to re-seal via skill 'make-a-useful-slop' (procedure: guardrail-forger)."
+  fi
+  shasum -a 256 -c "$MANIFEST_FILE" >/dev/null 2>&1 ||
+    die ".guardrails/manifest.sha256 checksum mismatch (guardrail tamper blocked). Only a human may re-seal."
+fi
+
+# Step 1: secret scan (mandatory in strict/high-risk/sealed; opportunistic in lightweight standard)
+if command -v gitleaks >/dev/null 2>&1; then
+  GL_CONFIG=""
+  if [ -f .gitleaks.toml ]; then
+    GL_CONFIG=".gitleaks.toml"
+  elif [ -f templates/.gitleaks.toml ]; then
+    GL_CONFIG="templates/.gitleaks.toml"
+  fi
+  if [ -n "$GL_CONFIG" ]; then
+    gitleaks git --staged --redact --no-banner --config="$GL_CONFIG" . || die "Secret scan failed. Remove the secret and load it from the environment."
+  else
+    gitleaks git --staged --redact --no-banner . || die "Secret scan failed. Remove the secret and load it from the environment."
+  fi
+elif [ "$PROFILE_LEVEL" = "strict" ] || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f .guardrails/gate2.sha ]; then
+  need gitleaks "brew install gitleaks"
 else
-  gitleaks git --staged --redact --no-banner . || die "Secret scan failed. Remove the secret and load it from the environment."
+  echo "[commit-gate] Note: gitleaks not installed; skipping secret scan in lightweight standard mode (install: brew install gitleaks)." >&2
 fi
 
 # Step 3: partition staged files
@@ -76,7 +114,7 @@ fi
 
 for f in "${ALL_CODE[@]}"; do
   if [ -n "$(git -c core.quotePath=false diff --name-only -- "$f")" ]; then
-    printf '[commit-gate] WARNING: %s has unstaged working-tree modifications; linters inspect the working tree.\n' "$f" >&2
+    die "Partially staged file '$f' has unstaged working-tree edits (linters inspect working tree). Stage all edits or stash them before committing."
   fi
 done
 
@@ -97,9 +135,9 @@ python3 .guardrails/comment-guard.py "${ALL_CODE[@]}" || exit 1
 
 # Step 5: per-language gates
 if [ "${#GO_FILES[@]}" -gt 0 ]; then
-  [ -f go.mod ] || die "Go files staged but no go.mod. Run .allcodeisslop/skills/guardrail-forger/SKILL.md (Mode A) first."
+  [ -f go.mod ] || die "Go files staged but no go.mod. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A) first."
   has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
-  [ -n "$has_cfg" ] || die "No .golangci config. Run .allcodeisslop/skills/guardrail-forger/SKILL.md (Mode A)."
+  [ -n "$has_cfg" ] || die "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
   need golangci-lint "brew install golangci-lint"
   need go "brew install go"
   if git rev-parse --verify -q HEAD >/dev/null; then
@@ -111,7 +149,7 @@ if [ "${#GO_FILES[@]}" -gt 0 ]; then
 fi
 
 if [ "${#PY_FILES[@]}" -gt 0 ]; then
-  [ -f pyproject.toml ] || die "Python files staged but no pyproject.toml. Run .allcodeisslop/skills/guardrail-forger/SKILL.md (Mode A)."
+  [ -f pyproject.toml ] || die "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
   run_py ruff check "${PY_FILES[@]}" || exit 1
   run_py mypy --strict "${PY_FILES[@]}" || exit 1
   if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
@@ -122,9 +160,9 @@ if [ "${#PY_FILES[@]}" -gt 0 ]; then
 fi
 
 if [ "${#TS_FILES[@]}" -gt 0 ]; then
-  [ -f tsconfig.json ] || die "TS files staged but no tsconfig.json. Run .allcodeisslop/skills/guardrail-forger/SKILL.md (Mode A)."
+  [ -f tsconfig.json ] || die "TS files staged but no tsconfig.json. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
   has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-  [ -n "$has_cfg" ] || die "No eslint.config.*. Run .allcodeisslop/skills/guardrail-forger/SKILL.md (Mode A)."
+  [ -n "$has_cfg" ] || die "No eslint.config.*. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
   run_js tsc typescript --noEmit || exit 1
   run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}" || exit 1
   if has_files '*.test.*' '*.spec.*'; then
@@ -134,7 +172,7 @@ if [ "${#TS_FILES[@]}" -gt 0 ]; then
 fi
 
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
-  PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Invoke .allcodeisslop/skills/lang-guardrail-forge/SKILL.md first."
+  PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge) first."
   [ -f .guardrails/lang-rules.sh ] || die "$PROMPT"
   for f in "${OTHER_CODE[@]}"; do
     bash .guardrails/lang-rules.sh --covers "${f##*.}" || die "$PROMPT"

@@ -1,20 +1,66 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# AllCodeIsSlop 快速启动总导航
+# Quick Start (v5.0)
 
-> 本仓库根目录保持**客户端中立**（不存放单端入口或单端隐藏配置）。请按你正在使用的 AI 客户端进入对应启动手册，照步骤挂载到目标项目即可。
+[README](README.md) · **English** | [中文快速上手](docs/human/START.zh-CN.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
-## 选择你的客户端
+Install MakeAUsefulSlop globally **for the client you use**, then turn it on per project (`standard` by default; `strict` only when auth/money/data boundaries require it). Users always keep full control to step between `standard` and `strict` at any stage. *(Skip this framework for tiny throwaway scripts.)*
 
-| 客户端 | 启动手册（含复制命令与首句启动词） | 适配包路径 | 状态 |
-| :--- | :--- | :--- | :---: |
-| **Gemini / Antigravity** | [Gemini / Antigravity 启动指南](.harness/gemini/START.md) | `.harness/gemini/` + `mount/` | 就绪 |
-| **Codex** | [Codex 启动指南](.harness/codex/START.md) | `.harness/codex/` | 就绪 |
-| **Claude Code** | [Claude Code 启动指南](.harness/claude/START.md) | `.harness/claude/` + `mount/` | 就绪 |
+---
 
-## 三端通用 3 步基线
+## Step 0: Check Everything Works Locally (60s)
 
-1. **检查本机护栏工具**：在任意终端运行 `.guardrails/commit-gate.sh --doctor`，确认 `git`、`python3`、`jq`、`gitleaks` 及目标语言检查器（如 `golangci-lint`、`ruff`+`mypy`、`bun`）可用。
-2. **按上表进入对应客户端 `START.md`**：把 `.allcodeisslop/`、`.guardrails/`、`templates/` 以及该端专属的 `.harness/<client>/`（和对应 `mount/` 内容）复制到目标项目根目录，并在目标 `TIERS.md` 顶部记录母仓来源 Git SHA。
-3. **激活本地 Git 门禁**：在目标项目根目录执行 `git config core.hooksPath .guardrails`，然后用手册中的首句启动词开启会话。
+This script touches **zero** real repositories or global plugins: it spins up temporary git repos in `/tmp`, runs 130+ checks (commit gate, comment filter, silent error swallowing, bypass regressions, Schema 5.0 report validation, per-client isolation, line budgets), and deletes `/tmp` automatically.
 
-> **维护母仓提醒**：切勿直接在本母仓根目录提交单端入口文件（`GEMINI.md`、`AGENTS.md`、`CLAUDE.md`、`.gemini/`、`.agents/`、`.claude/`）；需要新增客户端时，请全部收拢在 `.harness/<client>/` 内。
+```bash
+bash tests/guardrail-selftest/run.sh
+# Optional: include TypeScript ESLint/tsc tests (requires typescript <= 6)
+TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
+```
+
+## Step 1: Install Globally for Your Client
+
+| Client | Command | Installed Location |
+| :--- | :--- | :--- |
+| **Antigravity** | `bash scripts/install-skill.sh --target antigravity` | `~/.gemini/config/plugins/make-a-useful-slop/` (`plugin.json` + `gemini.md`) |
+| **Claude Code** | `bash scripts/install-skill.sh --target claude` | `~/.claude/skills/make-a-useful-slop/` (`claude.md` only) |
+| **Codex** | `bash scripts/install-skill.sh --target codex` | `~/.codex/skills/make-a-useful-slop/` (`codex.md` only) |
+| **Markdown-only IDEs (Cursor, Windsurf, etc.)** | `bash scripts/install-skill.sh --target custom --dest <path> --markdown-only` | Strips scripts; set `MAKEAUSEFULSLOP_HOME=<repo-path>` |
+| **Any other tool** | Use [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md) | Installs only its native path without altering rules |
+
+*(Use `--dry-run` to preview without writing files.)*
+
+## Step 2: Check Host Tools
+
+Run `.guardrails/commit-gate.sh --doctor` inside MakeAUsefulSlop:
+- **Core**: `git`, `python3`, `jq`. (`gitleaks` is **optional** in lightweight `standard` — run if installed, skipped with a note if absent — and **required** in `strict` or when `high_risk_paths` is set.)
+- **By stack**: Go (`go`, `golangci-lint` v2) · Python (`ruff`, `mypy`) · TypeScript (`bun` or `npx`).
+
+## Step 3: Copy-Paste Prompts for Your Target Project
+
+Open your target project directory and pick the prompt matching your task:
+
+- **New project or major feature (`standard` default — UI, CLI, everyday tools)**:
+  > Use skill `make-a-useful-slop`: initialize this repo as **`standard`** (`procedures/bootstrap.md`), then run `procedures/product-critique.md` — run a 10s security screen, send me a 3–5 question intake quiz to clarify intent, study 1–2 reference tools for patterns only (no heavy scaffolding), run the 5-part critique across product/user/engineering lenses, write `docs/spec/01-scope.md` & `02-arch.md` (parking deferred items in `docs/spec/deferred.md`), and STOP at Gate 1 before writing source code. Goal: `<describe what you want to build>`
+
+- **Small bugfix on an existing `standard` repo (Fast Path, 1–3 files)**:
+  > Use skill `make-a-useful-slop`: follow the `standard` small-fix path (reproduce or write a failing test -> minimal fix -> `.guardrails/commit-gate.sh`; only add `.guardrails/verify.sh --since <base-sha>` + `security-check.md` if touching auth/money/data). Fix: `<describe the bug>`
+
+- **Milestone verification & review (`slop-audit`)**:
+  > Use skill `make-a-useful-slop`: drive the real CLI/UI and run all tests first (no fake in-memory mocks passing for E2E; disclose any missing real environment), then launch a fresh read-only `procedures/slop-audit.md` review (reading runtime evidence + `docs/spec/01-scope.md` before `git diff`), adding `procedures/security-check.md` if security boundaries apply.
+
+- **Security-critical / payment / multi-tenant backend (`strict`)**:
+  > Use skill `make-a-useful-slop`: initialize as **`strict`** (optional `high_risk_paths=internal/auth/**,internal/billing/**`), complete `product-critique.md` and stop at Gate 1, seal `.guardrails/`, and before delivery run `.guardrails/verify.sh` + fresh read-only `slop-audit.md` + `security-check.md`. Goal: `<describe your system>`
+
+## Day-2 Operational Reference
+
+| Situation | How It Works |
+| :--- | :--- |
+| **Unrequested feature pops up mid-task** | `product-critique.md` triggers the Anti-ADHD brake in <=5 lines and appends parked ideas into cold-storage `docs/spec/deferred.md` (never loaded into coding context by default). |
+| **Reviewing previously deferred ideas** | Explicitly tell the agent: *"Check `docs/spec/deferred.md` and summarize what ideas we deferred earlier."* |
+| **Silent-error lint failure (`nilerr`, `BLE001`, `no-empty`)** | Base lint configs reject swallowing or ignoring errors silently; handle, wrap, or explicitly propagate the error. |
+| **Adding Rust, Shell, SQL, Ruby, C++** | Staging a new extension prompts `Invoke skill 'make-a-useful-slop' (procedure: lang-forge)` to wire stack checks. |
+| **Small UI tweak on a repo that also has `internal/auth/`** | Run `.guardrails/verify.sh --since <pre-task-sha>` so only files changed in this task trigger `security-check`. |
+| **Legitimate one-line linter exception** | Human adds one `relative/path:exact-substring` line in `.guardrails/approved-suppressions.txt`. |
+| **AI repeats the same syntax mistake >= 2x** | Ask for `guardrail-forger` **Mode B** to promote it into a permanent lint rule (avoid one-off rule bloat). |
+| **Local `git commit --no-verify` bypass risk** | Agents with local terminal access share your shell permissions; enforce remote CI (`templates/github/workflows/verify.yml`) + `CODEOWNERS` locking `.guardrails/` on protected branches. |
+| **Upgrading after `git pull`** | Run `bash tests/guardrail-selftest/run.sh`, then re-run `bash scripts/install-skill.sh --target <client>`. |

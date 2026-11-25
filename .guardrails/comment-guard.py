@@ -15,13 +15,17 @@ SLASH_EXTS = {
 }
 PY_EXTS = {".py", ".pyi"}
 SH_EXTS = {".sh", ".bash"}
+RB_EXTS = {".rb"}
+SQL_EXTS = {".sql"}
 
-TAGS = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b")
-NARRATION_CJK = re.compile("修复了|更新了|解决了|新增了|修改了|改好了|临时方案|按要求|根据反馈")
+TAGS = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b", re.IGNORECASE)
+NARRATION_CJK = re.compile("修复了|更新了|解决了|新增了|修改了|改好了|临时方案|按要求|根据反馈|暂时先这样|临时先这样")
 NARRATION_EN = re.compile(
-    r"\b(here we|fixed the|updated to|workaround for|as requested)\b", re.IGNORECASE
+    r"\b(here we|fixed the|updated to|workaround for|as requested|temporary fix|quick hack)\b",
+    re.IGNORECASE,
 )
 RUST_CHAR = re.compile(r"'(?:\\[^'\n]*|[^\\'\n])'")
+SQL_DOLLAR = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 MESSAGE = (
     "[COMMENT-SLOP] Conversational or escape-hatch comment detected ({}). "
     "Delete narration; encode intent in types, function names, or tests."
@@ -148,6 +152,109 @@ def shell_comments(src: str) -> Iterator[Comment]:
             i += 1
 
 
+def sql_comments(src: str) -> Iterator[Comment]:
+    i, n, line = 0, len(src), 1
+    while i < n:
+        c = src[i]
+        pair = src[i:i + 2]
+        if c == "\n":
+            line += 1
+            i += 1
+        elif pair == "--":
+            end = src.find("\n", i)
+            end = n if end < 0 else end
+            yield line, src[i + 2:end]
+            i = end
+        elif pair == "/*":
+            close = src.find("*/", i + 2)
+            end = n if close < 0 else close + 2
+            body = src[i + 2:n if close < 0 else close]
+            for offset, part in enumerate(body.split("\n")):
+                yield line + offset, part
+            line += src.count("\n", i, end)
+            i = end
+        elif c == "$":
+            hit = SQL_DOLLAR.match(src, i)
+            if hit:
+                tag = hit.group(0)
+                close = src.find(tag, hit.end())
+                end = n if close < 0 else close + len(tag)
+                line += src.count("\n", i, end)
+                i = end
+            else:
+                i += 1
+        elif c in "'\"":
+            i += 1
+            while i < n:
+                if src[i] == c:
+                    if i + 1 < n and src[i + 1] == c:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                if src[i] == "\n":
+                    line += 1
+                i += 1
+        else:
+            i += 1
+
+
+def _is_rb_marker(src: str, pos: int, marker: str) -> bool:
+    if pos > 0 and src[pos - 1] != "\n":
+        return False
+    if not src.startswith(marker, pos):
+        return False
+    after = pos + len(marker)
+    return after == len(src) or src[after] in " \t\n"
+
+
+def ruby_comments(src: str) -> Iterator[Comment]:
+    i, n, line = 0, len(src), 1
+    while i < n:
+        c = src[i]
+        if c == "\n":
+            line += 1
+            i += 1
+        elif c == "\\":
+            line += src.count("\n", i, i + 2)
+            i += 2
+        elif c in "'\"":
+            end = skip_quoted(src, i, backslash=True)
+            line += src.count("\n", i, end)
+            i = end
+        elif c == "=" and _is_rb_marker(src, i, "=begin"):
+            start_nl = src.find("\n", i)
+            if start_nl < 0:
+                yield line, src[i + 6:]
+                i = n
+            else:
+                first_body = src[i + 6:start_nl]
+                if first_body.strip():
+                    yield line, first_body
+                line += 1
+                pos = start_nl + 1
+                while pos < n:
+                    end_nl = src.find("\n", pos)
+                    line_end = n if end_nl < 0 else end_nl
+                    if _is_rb_marker(src, pos, "=end"):
+                        pos = line_end
+                        break
+                    yield line, src[pos:line_end]
+                    if end_nl < 0:
+                        pos = n
+                        break
+                    line += 1
+                    pos = end_nl + 1
+                i = pos
+        elif c == "#" and (i == 0 or src[i - 1] in " \t\n;()[]{},="):
+            end = src.find("\n", i)
+            end = n if end < 0 else end
+            yield line, src[i + 1:end]
+            i = end
+        else:
+            i += 1
+
+
 def comments_of(path: str, src: str) -> Iterator[Comment]:
     ext = os.path.splitext(path)[1].lower()
     if ext in PY_EXTS:
@@ -156,6 +263,10 @@ def comments_of(path: str, src: str) -> Iterator[Comment]:
         return slash_comments(src, ext)
     if ext in SH_EXTS:
         return shell_comments(src)
+    if ext in RB_EXTS:
+        return ruby_comments(src)
+    if ext in SQL_EXTS:
+        return sql_comments(src)
     return iter(())
 
 
