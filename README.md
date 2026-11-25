@@ -2,7 +2,7 @@
 
 # MakeAUsefulSlop v5.0
 
-English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
+English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Plugin Charter & Forging](docs/plugin-forging.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
 **I get it — vibe coding is too fast, the feedback is too addictive, and it feels amazing.**
 
@@ -76,7 +76,7 @@ So MakeAUsefulSlop matches effort to task size:
 
 ## Run a 60-Second Self-Test First
 
-This script **does not modify your global plugins or any real repository**: it spins up disposable Git repos inside `/tmp`, runs 130+ end-to-end checks (commit gate, comment blocking, silent error swallowing, anti-bypass regressions, Schema 5.0 validation, per-client install isolation, and file line budgets), and cleans up `/tmp` automatically so you can verify your local setup in 60 seconds before installing.
+This script **does not modify your global plugins or any real repository**: it spins up disposable Git repos inside `/tmp`, runs 150+ end-to-end checks (commit gate, comment blocking, silent error swallowing, anti-bypass regressions, Schema 5.0 validation, per-client install isolation, plugin hook & upgrade verification, and file line budgets), and cleans up `/tmp` automatically so you can verify your local setup in 60 seconds before installing.
 
 ```bash
 bash tests/guardrail-selftest/run.sh
@@ -84,7 +84,7 @@ bash tests/guardrail-selftest/run.sh
 TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-Next: **[Quick Start (START.md)](START.md)** · **[Cross-Tool Setup Guide](docs/human/HARNESS-INSTALL-PROMPT.md)** · **[Self-Hosting Guide](docs/human/SELF-HOSTING.md)**.
+Next: **[Quick Start (START.md)](START.md)** · **[Cross-Tool Setup Guide](docs/human/HARNESS-INSTALL-PROMPT.md)** · **[Plugin Charter & Forging](docs/plugin-forging.md)** · **[Self-Hosting Guide](docs/human/SELF-HOSTING.md)**.
 
 ## Repository Structure
 
@@ -95,14 +95,18 @@ MakeAUsefulSlop/
 ├── .guardrails/                       # Git commit gate, verify.sh, comment-guard.py & Schema 5.0
 ├── templates/                         # Go / Python / TS base lint configs + downstream CI workflow
 ├── skills/make-a-useful-slop/         # Cross-client skill package (v5.0)
-│   ├── SKILL.md                       # Entry router (<=25 lines)
+│   ├── SKILL.md                       # Entry router (<=30 lines)
 │   ├── profiles/{standard,strict}.md  # Two-level workflow rules
-│   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / slop-audit / security-check
+│   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / slop-audit / security-check / plugin-forge
 │   ├── adapters/{gemini,claude,codex}.md
 │   └── resources/                     # Synced 0-diff copy of .guardrails/ + templates/
-├── scripts/install-skill.sh           # Per-client global snapshot installer & --sync helper
-├── tests/guardrail-selftest/run.sh    # End-to-end sandbox regression & red-team suite
-└── docs/                              # [HUMAN-ONLY] Bilingual docs, prior reports & audit archive
+├── scripts/
+│   ├── install-skill.sh               # Skill & native plugin installer, --upgrade & --sync helper
+│   ├── lib/handoff_core.py            # Shared verification-report & Git handoff check core
+│   ├── antigravity-plugin/            # Antigravity root hooks.json, maus_hook.py & maus-reviewer agent
+│   └── codex-plugin/                  # Codex marketplace manifest, handoff hooks & upgrade packager
+├── tests/guardrail-selftest/          # End-to-end sandbox regression, plugin & red-team suite
+└── docs/                              # Bilingual human guides, plugin docs, prior reports & audit archive
 ```
 
 ## Honest Boundaries

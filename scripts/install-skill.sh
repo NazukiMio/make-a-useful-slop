@@ -18,12 +18,14 @@ Usage:
   scripts/install-skill.sh --target <antigravity|antigravity-skill|claude|codex|codex-plugin|all|custom> [options]
 
 Options:
-  --dest <path>       Install path (required for custom and codex-plugin)
-  --adapter <name>    Adapter to bundle: gemini|claude|codex|none (default per target)
-  --markdown-only     Omit resources/ scripts and configs (for no-script harnesses)
-  --link              Symlink skill instead of copying snapshot (disables frozen v(N) judge)
-  --dry-run           Print planned operations without writing files
-  -h, --help          Show this help message
+  --dest <path>           Install path (required for custom and codex-plugin)
+  --adapter <name>        Adapter to bundle: gemini|claude|codex|none (default per target)
+  --handoff-mode <mode>   Antigravity delivery check mode: remind|enforce (default: remind)
+  --upgrade              Update a managed local Codex marketplace (codex-plugin only)
+  --markdown-only         Omit resources/ scripts and configs (for no-script harnesses)
+  --link                  Symlink skill instead of copying snapshot (disables frozen v(N) judge)
+  --dry-run               Print planned operations without writing files
+  -h, --help              Show this help message
 EOF
 }
 
@@ -79,30 +81,44 @@ copy_filtered_skill() {
 }
 
 package_codex_plugin() (
-  local dest=$1 stage plugin_dir source_dir="$REPO/scripts/codex-plugin"
+  local dest=$1 stage plugin_dir source_dir="$REPO/scripts/codex-plugin" operation=install
   [ -n "$dest" ] || die "--dest is required when --target codex-plugin"
   [ -z "$ADAPTER" ] && [ "$MD_ONLY" = false ] && [ "$LINK_MODE" = false ] ||
-    die "codex-plugin packages a complete Codex snapshot. Use only --dest and optional --dry-run."
-  dest=${dest%/}
-  [ -n "$dest" ] || die "Invalid Codex marketplace destination"
-  [ ! -e "$dest" ] && [ ! -L "$dest" ] || die "Codex marketplace destination already exists: $dest"
+    die "codex-plugin packages a complete Codex snapshot. Use --dest with optional --upgrade and --dry-run."
+  if [ "$UPGRADE" = true ]; then operation=upgrade; fi
+  dest=$(python3 "$source_dir/package_marketplace.py" prepare "$dest" "$UPGRADE" && printf '.')
+  dest=${dest%.}
   check_sync
+  local codex_home="${CODEX_HOME:-$HOME/.codex}" loose_skill
+  for loose_skill in "$codex_home/skills/make-a-useful-slop" "$HOME/.agents/skills/make-a-useful-slop"; do
+    if [ -e "$loose_skill" ] || [ -L "$loose_skill" ]; then
+      printf '[install-skill] WARNING: standalone Skill at %s may shadow the Codex plugin toggle.\n' "$loose_skill" >&2
+    fi
+  done
   if [ "$DRY_RUN" = true ]; then
-    printf '[dry-run] target=codex-plugin dest=%s\n' "$dest"
+    printf '[dry-run] target=codex-plugin operation=%s dest=%s\n' "$operation" "$dest"
     return
   fi
 
-  mkdir -p "$(dirname "$dest")"
-  stage=$(mktemp -d "$(dirname "$dest")/.makeausefulslop-marketplace.XXXXXX")
+  local parent=${dest%/*}
+  parent=${parent:-/}
+  mkdir -p "$parent"
+  stage=$(mktemp -d "$parent/.makeausefulslop-marketplace.XXXXXX")
   trap 'rm -rf "$stage"' EXIT
   plugin_dir="$stage/make-a-useful-slop"
   mkdir -p "$stage/.agents/plugins" "$plugin_dir/.codex-plugin"
   cp "$source_dir/marketplace.json" "$stage/.agents/plugins/marketplace.json"
   cp "$source_dir/plugin.json" "$plugin_dir/.codex-plugin/plugin.json"
   cp -R "$source_dir/hooks" "$plugin_dir/hooks"
+  cp "$REPO/scripts/lib/handoff_core.py" "$plugin_dir/hooks/handoff_core.py"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
-  mv "$stage" "$dest"
-  printf '[install-skill] Packaged Codex marketplace -> %s\n' "$dest"
+  python3 "$source_dir/package_marketplace.py" publish "$dest" "$UPGRADE" "$stage"
+  if [ "$UPGRADE" = true ]; then
+    printf '[install-skill] Upgraded Codex marketplace source -> %s\n' "$dest"
+    printf '[install-skill] Refresh the installed copy in Codex when ready. Then start a new chat and review Hook trust again in /hooks or Settings > Hooks.\n'
+  else
+    printf '[install-skill] Packaged Codex marketplace -> %s\n' "$dest"
+  fi
 )
 
 atomic_swap() {
@@ -169,9 +185,23 @@ install_one() {
     printf '[install-skill] WARNING: --link disables frozen v(N) judge isolation during self-hosting.\n' >&2
   fi
 
+  local effective_handoff_mode="$HANDOFF_MODE"
+  if [ "$target" = "antigravity" ] && [ "$HANDOFF_MODE_SET" != "true" ] && [ -f "$dest/hooks/handoff-mode.txt" ]; then
+    local prev_mode
+    prev_mode=$(tr -d '[:space:]' <"$dest/hooks/handoff-mode.txt" 2>/dev/null || true)
+    case "$prev_mode" in
+      remind | enforce) effective_handoff_mode="$prev_mode" ;;
+    esac
+  fi
+
   if [ "$dry_run" = "true" ]; then
-    printf '[dry-run] target=%s dest=%s adapter=%s markdown_only=%s link=%s\n' \
-      "$target" "$dest" "$adapter" "$md_only" "$link_mode"
+    if [ "$target" = "antigravity" ]; then
+      printf '[dry-run] target=%s dest=%s adapter=%s handoff_mode=%s markdown_only=%s link=%s\n' \
+        "$target" "$dest" "$adapter" "$effective_handoff_mode" "$md_only" "$link_mode"
+    else
+      printf '[dry-run] target=%s dest=%s adapter=%s markdown_only=%s link=%s\n' \
+        "$target" "$dest" "$adapter" "$md_only" "$link_mode"
+    fi
     return 0
   fi
 
@@ -182,6 +212,15 @@ install_one() {
 
   if [ "$target" = "antigravity" ]; then
     write_plugin_json "$stage"
+    if [ "$md_only" != "true" ]; then
+      local agy_src="$REPO/scripts/antigravity-plugin"
+      cp "$agy_src/hooks.json" "$stage/hooks.json"
+      mkdir -p "$stage/hooks" "$stage/agents"
+      cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
+      cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
+      printf '%s\n' "$effective_handoff_mode" >"$stage/hooks/handoff-mode.txt"
+      cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
+    fi
     if [ "$link_mode" = "true" ]; then
       mkdir -p "$stage/skills"
       ln -s "$SKILL_SRC" "$stage/skills/make-a-useful-slop"
@@ -199,8 +238,13 @@ install_one() {
 
   atomic_swap "$stage" "$dest"
   trap - RETURN
-  printf '[install-skill] Installed (%s) -> %s [adapter=%s, markdown_only=%s, link=%s]\n' \
-    "$target" "$dest" "$adapter" "$md_only" "$link_mode"
+  if [ "$target" = "antigravity" ]; then
+    printf '[install-skill] Installed (%s) -> %s [adapter=%s, handoff_mode=%s, markdown_only=%s, link=%s]\n' \
+      "$target" "$dest" "$adapter" "$effective_handoff_mode" "$md_only" "$link_mode"
+  else
+    printf '[install-skill] Installed (%s) -> %s [adapter=%s, markdown_only=%s, link=%s]\n' \
+      "$target" "$dest" "$adapter" "$md_only" "$link_mode"
+  fi
   if [ "$md_only" = "true" ]; then
     printf '[install-skill] Set MAKEAUSEFULSLOP_HOME=%s in your environment for bootstrap/forger fallback.\n' "$REPO"
   fi
@@ -210,9 +254,12 @@ MODE=""
 TARGET=""
 DEST=""
 ADAPTER=""
+HANDOFF_MODE="remind"
+HANDOFF_MODE_SET="false"
 MD_ONLY="false"
 LINK_MODE="false"
 DRY_RUN="false"
+UPGRADE="false"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -243,6 +290,15 @@ while [ "$#" -gt 0 ]; do
       ADAPTER="$2"
       shift 2
       ;;
+    --handoff-mode)
+      [ "$#" -ge 2 ] || die "--handoff-mode requires a value"
+      case "$2" in
+        remind | enforce) HANDOFF_MODE="$2" ;;
+        *) die "Unknown handoff mode '$2' (expected remind|enforce)" ;;
+      esac
+      HANDOFF_MODE_SET="true"
+      shift 2
+      ;;
     --markdown-only)
       MD_ONLY="true"
       shift
@@ -255,6 +311,10 @@ while [ "$#" -gt 0 ]; do
       DRY_RUN="true"
       shift
       ;;
+    --upgrade)
+      UPGRADE="true"
+      shift
+      ;;
     -h | --help)
       usage
       exit 0
@@ -264,6 +324,10 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ "$UPGRADE" = "true" ] && { [ "$MODE" != "install" ] || [ "$TARGET" != "codex-plugin" ]; }; then
+  die "--upgrade is only supported with --target codex-plugin"
+fi
 
 case "$MODE" in
   sync)
@@ -276,6 +340,9 @@ case "$MODE" in
   install)
     if [ "$MD_ONLY" = "true" ] && [ "$LINK_MODE" = "true" ]; then
       die "--markdown-only cannot be combined with --link"
+    fi
+    if [ "$HANDOFF_MODE_SET" = "true" ] && [ "$TARGET" != "antigravity" ] && [ "$TARGET" != "all" ]; then
+      die "--handoff-mode is only supported with --target antigravity (or --target all)"
     fi
     if [ "$TARGET" = "codex-plugin" ]; then
       package_codex_plugin "$DEST"

@@ -1,0 +1,69 @@
+{
+  "files": [
+    ".codex-plugin/plugin.json",
+    "hooks/handoff.py",
+    "hooks/hooks.json",
+    "skills/make-a-useful-slop/SKILL.md",
+    "skills/make-a-useful-slop/adapters/codex.md",
+    "skills/make-a-useful-slop/procedures/bootstrap.md",
+    "skills/make-a-useful-slop/procedures/guardrail-forger.md",
+    "skills/make-a-useful-slop/procedures/lang-forge.md",
+    "skills/make-a-useful-slop/procedures/product-critique.md",
+    "skills/make-a-useful-slop/procedures/security-check.md",
+    "skills/make-a-useful-slop/procedures/slop-audit.md",
+    "skills/make-a-useful-slop/profiles/standard.md",
+    "skills/make-a-useful-slop/profiles/strict.md",
+    "skills/make-a-useful-slop/resources/.guardrails/comment-guard.py",
+    "skills/make-a-useful-slop/resources/.guardrails/commit-gate.sh",
+    "skills/make-a-useful-slop/resources/.guardrails/lib.sh",
+    "skills/make-a-useful-slop/resources/.guardrails/pre-commit",
+    "skills/make-a-useful-slop/resources/.guardrails/verify-report.schema.json",
+    "skills/make-a-useful-slop/resources/.guardrails/verify.sh",
+    "skills/make-a-useful-slop/resources/templates/.gitleaks.toml",
+    "skills/make-a-useful-slop/resources/templates/github/workflows/verify.yml",
+    "skills/make-a-useful-slop/resources/templates/go-golangci-base.yml",
+    "skills/make-a-useful-slop/resources/templates/py-ruff-base.toml",
+    "skills/make-a-useful-slop/resources/templates/ts-eslint-base.mjs"
+  ],
+  "optional_files": [
+    "hooks/handoff_core.py",
+    "skills/make-a-useful-slop/procedures/plugin-forge.md"
+  ],
+  "config": {
+    ".codex-plugin/plugin.json": {
+      "name": "make-a-useful-slop",
+      "description": "Evidence-first product review and an opt-in delivery check for Codex.",
+      "skills": "./skills/",
+      "hooks": "./hooks/hooks.json",
+      "interface": {
+        "displayName": "MakeAUsefulSlop"
+      }
+    },
+    "hooks/hooks.json": {
+      "hooks": {
+        "UserPromptSubmit": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "python3 \"${PLUGIN_ROOT}/hooks/handoff.py\"",
+                "timeout": 10
+              }
+            ]
+          }
+        ],
+        "Stop": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "python3 \"${PLUGIN_ROOT}/hooks/handoff.py\"",
+                "timeout": 10
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@
   3. 仅当改动触及认证/权限/资金/隐私/公网写操作或 `audit_required == true` 时，拉起只读审稿人执行 `slop-audit.md` + `security-check.md`；否则不拉多轮重型审稿，避免把小改改复杂。
 
 ## 新项目 / 新特性 / 阶段里程碑
+仅在进入此中长型路径时，若当前以独立技能运行且本机未记拒绝，按 `procedures/plugin-forge.md` 轻问一次是否升级插件（局部小修与单次审计绝不打扰）。
 | 阶段 | 输入 | 动作 | 出口 |
 | :--- | :--- | :--- | :--- |
 | 0 初始化 | 人类选 standard | `procedures/bootstrap.md` | `.guardrails/profile` + 已验证的提交门禁（无安全需求免封存） |

@@ -3,6 +3,7 @@
 在 `product-critique.md` 与 `slop-audit.md` 基础上，强制开启全套物理防篡改（`gitleaks`、`gate2.sha`、`manifest.sha256`、`.guardrails/verify.sh`），且**任何代码改动无条件叠加 `procedures/security-check.md`**。
 
 ## 强制生命周期（阶段 0–5）
+若当前以独立技能运行且本机未记拒绝，可在定级阶段按 `procedures/plugin-forge.md` 轻问一次是否升级插件（单次审计不打扰）。
 | 阶段 | 输入 | 动作 | 出口 |
 | :--- | :--- | :--- | :--- |
 | 0 初始化 | 人类定级 strict | `procedures/bootstrap.md` | 已验证的提交门禁 + `level=strict` + `gate2.sha` + 强制 `gitleaks` + 建议 CI `CODEOWNERS` |

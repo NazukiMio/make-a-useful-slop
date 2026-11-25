@@ -1,3 +1,5 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
+
 # 验证报告与行为验收
 
 `standard` 的新功能在 Gate 1 确认一个正常场景、一个失败或边界场景的预期结果，以及用户可感知的取舍。执行方负责最小架构和验证方案。审稿人通过真实 CLI 或 UI 重跑两个场景，并记录预期与实际结果。

@@ -1,0 +1,48 @@
+{
+  "maus-session": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -B ./hooks/maus_hook.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "maus-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B ./hooks/maus_hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "maus-handoff": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 -B ./hooks/maus_hook.py",
+        "timeout": 10
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "python3 -B ./hooks/maus_hook.py",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 -B ./hooks/maus_hook.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

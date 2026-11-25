@@ -9,7 +9,7 @@
 
 ## Step 0：花 60 秒确认本机环境正常
 
-该脚本**不会修改你本机全局插件或任何真实工程**：它只在 `/tmp` 内创建用完即删的临时 Git 仓库，跑完 130+ 项端到端验证（提交门禁、废话注释拦截、静默吞错检查、防绕过回归、Schema 5.0 自检、各端安装隔离与行数预算），方便安装前先确认本地工具链正常。
+该脚本**不会修改你本机全局插件或任何真实工程**：它只在 `/tmp` 内创建用完即删的临时 Git 仓库，跑完 150+ 项端到端验证（提交门禁、废话注释拦截、静默吞错检查、防绕过回归、Schema 5.0 自检、各端安装隔离与行数预算），方便安装前先确认本地工具链正常。
 
 ```bash
 bash tests/guardrail-selftest/run.sh
@@ -17,15 +17,15 @@ bash tests/guardrail-selftest/run.sh
 TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-## Step 1：给你用的客户端装好技能
+## Step 1：给你用的客户端装好技能或插件
 
-| 工具 | 命令 | 安装位置 |
+| 工具 | 轻量 Skill（层级 1） | 原生 Plugin（层级 2） |
 | :--- | :--- | :--- |
-| **Antigravity** | `bash scripts/install-skill.sh --target antigravity` | `~/.gemini/config/plugins/make-a-useful-slop/`（可在插件管理中开关） |
-| **Claude Code** | `bash scripts/install-skill.sh --target claude` | `~/.claude/skills/make-a-useful-slop/` |
-| **Codex** | `bash scripts/install-skill.sh --target codex` | `~/.codex/skills/make-a-useful-slop/` |
-| **纯 Markdown 规则 IDE（Cursor 等）** | `bash scripts/install-skill.sh --target custom --dest <目录> --markdown-only` | 不复制脚本；需设置环境变量 `MAKEAUSEFULSLOP_HOME=<本仓路径>` |
-| **其他客户端** | 参考 [HARNESS-INSTALL-PROMPT.zh-CN.md](HARNESS-INSTALL-PROMPT.zh-CN.md) | 仅接入对应加载路径，不改写规则 |
+| **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`（`~/.gemini/config/skills/...`） | `bash scripts/install-skill.sh --target antigravity`（`~/.gemini/config/plugins/...`，详看 [antigravity-plugin.md](../antigravity-plugin.md)） |
+| **Codex** | `bash scripts/install-skill.sh --target codex`（`~/.codex/skills/...`） | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>`（详看 [codex-plugin.md](../codex-plugin.md)） |
+| **Claude Code** | `bash scripts/install-skill.sh --target claude`（`~/.claude/skills/...`） | 先装轻量 Skill，再按 [plugin-forging.md](../plugin-forging.md) 与 `procedures/plugin-forge.md` 锻造插件 |
+| **纯 Markdown 规则 IDE（Cursor 等）** | `bash scripts/install-skill.sh --target custom --dest <目录> --markdown-only`（设 `MAKEAUSEFULSLOP_HOME=<本仓路径>`） | 仅在宿主支持插件/Hook 时锻造；否则保留纯 Markdown Skill |
+| **其他客户端** | 参考 [HARNESS-INSTALL-PROMPT.zh-CN.md](HARNESS-INSTALL-PROMPT.zh-CN.md) | 使用 [HARNESS-INSTALL-PROMPT.zh-CN.md](HARNESS-INSTALL-PROMPT.zh-CN.md) 中的锻造提示词 |
 
 *（加上 `--dry-run` 可预览计划写入的文件清单。）*
 
@@ -63,4 +63,5 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 | **某一行确实必须保留 Lint 豁免** | 人类在 `.guardrails/approved-suppressions.txt` 添加一行 `相对路径:精确子串`。 |
 | **同一类语法或边界错连续犯 >= 2 次** | 走 `guardrail-forger` **Mode B** 将该模式写入 Lint 规则（避免单次微调导致规则膨胀）。 |
 | **担心本地 `git commit --no-verify` 被绕过** | 本机代理与你共享终端权限，存在本地绕过可能；高危仓须在托管平台配置受保护分支 CI（`templates/github/workflows/verify.yml`）+ `CODEOWNERS` 锁定 `.guardrails/`。 |
-| **主仓拉取更新后刷新本机技能** | `git pull` 后跑通 `bash tests/guardrail-selftest/run.sh`，再重跑 `bash scripts/install-skill.sh --target <客户端>`。 |
+| **从 Skill 升级为插件 / 给新客户端做插件** | 先装好轻量 Skill，再按 `procedures/plugin-forge.md` 与 [plugin-forging.md](../plugin-forging.md) 探测宿主能力并出方案，或直接复制 [HARNESS-INSTALL-PROMPT.zh-CN.md](HARNESS-INSTALL-PROMPT.zh-CN.md) 里的锻造提示词。 |
+| **主仓拉取更新后刷新本机技能或插件** | `git pull` 后跑通 `bash tests/guardrail-selftest/run.sh`，再重跑 `bash scripts/install-skill.sh --target <目标>`（Antigravity 会保留既有 `handoff_mode`；Codex 插件加 `--dest <marketplace_dir> --upgrade` 并刷新缓存后重审 Hook 信任）。 |

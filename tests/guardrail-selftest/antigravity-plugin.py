@@ -1,0 +1,258 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+plugin, sandbox = map(Path, sys.argv[1:])
+
+manifest = json.loads((plugin / 'plugin.json').read_text(encoding='utf-8'))
+allowed_manifest = {'name', 'displayName', 'version', 'description', 'repository', 'suggestedPrompts'}
+assert set(manifest.keys()) == allowed_manifest
+assert manifest['name'] == 'make-a-useful-slop'
+
+hooks_cfg = json.loads((plugin / 'hooks.json').read_text(encoding='utf-8'))
+assert set(hooks_cfg.keys()) == {'maus-session', 'maus-guard', 'maus-handoff'}
+assert 'SessionStart' in hooks_cfg['maus-session']
+assert hooks_cfg['maus-guard']['PreToolUse'][0]['matcher'] == 'read_file|run_command'
+assert set(hooks_cfg['maus-handoff'].keys()) == {'PreInvocation', 'PostInvocation', 'Stop'}
+assert (plugin / 'hooks/maus_hook.py').is_file()
+assert (plugin / 'hooks/handoff_core.py').is_file()
+assert (plugin / 'hooks/handoff-mode.txt').read_text(encoding='utf-8').strip() == 'remind'
+
+reviewer = (plugin / 'agents/maus-reviewer.md').read_text(encoding='utf-8')
+assert 'name: maus-reviewer' in reviewer
+assert 'subagent: true' in reviewer
+assert 'mainAgent: false' in reviewer
+assert 'edit_file' not in reviewer and 'write_file' not in reviewer
+
+plugin_data = sandbox / 'agy-data'
+transcript = sandbox / 'agy-transcript.jsonl'
+
+
+def run_hook_raw(command, event, data_dir=plugin_data):
+    env = {**os.environ, 'PLUGIN_ROOT': str(plugin), 'PLUGIN_DATA': str(data_dir)}
+    return subprocess.run(
+        ['bash', '-c', command],
+        cwd=plugin,
+        env=env,
+        input=json.dumps(event, ensure_ascii=False),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def run_hook(command, event, data_dir=plugin_data):
+    result = run_hook_raw(command, event, data_dir=data_dir)
+    if result.stdout.strip() == '':
+        return {}
+    return json.loads(result.stdout)
+
+
+CMD_SESSION = hooks_cfg['maus-session']['SessionStart'][0]['command']
+CMD_PRE_TOOL = hooks_cfg['maus-guard']['PreToolUse'][0]['hooks'][0]['command']
+CMD_PRE_INV = hooks_cfg['maus-handoff']['PreInvocation'][0]['command']
+CMD_POST_INV = hooks_cfg['maus-handoff']['PostInvocation'][0]['command']
+CMD_STOP = hooks_cfg['maus-handoff']['Stop'][0]['command']
+
+plain_repo = sandbox / 'agy-plain-repo'
+plain_repo.mkdir()
+subprocess.run(['git', 'init', '-q'], cwd=plain_repo, check=True)
+assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}
+assert run_hook_raw(CMD_PRE_TOOL, {
+    'hookEventName': 'PreToolUse',
+    'cwd': str(plain_repo),
+    'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/human/x.md'}},
+}).stdout == ''
+assert run_hook_raw(CMD_PRE_TOOL, {
+    'hookEventName': 'PreToolUse',
+    'cwd': str(plain_repo),
+    'toolCall': {'name': 'run_command', 'args': {'CommandLine': 'git commit --no-verify -m x'}},
+}).stdout == ''
+assert run_hook(CMD_PRE_INV, {
+    'hookEventName': 'PreInvocation',
+    'cwd': str(plain_repo),
+    'conversationId': 'conv-plain',
+    'lastUserInput': 'MAUS 交付检查',
+}) == {}
+assert run_hook(CMD_POST_INV, {
+    'hookEventName': 'PostInvocation',
+    'cwd': str(plain_repo),
+    'conversationId': 'conv-plain',
+}) == {}
+assert run_hook(CMD_STOP, {
+    'hookEventName': 'Stop',
+    'cwd': str(plain_repo),
+    'conversationId': 'conv-plain',
+    'terminationReason': 'NO_TOOL_CALL',
+}) == {}
+
+repo = sandbox / 'agy-maus-repo'
+repo.mkdir()
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
+
+
+git('init', '-q')
+git('config', 'core.hooksPath', '/dev/null')
+git('config', 'user.name', 'Selftest')
+git('config', 'user.email', 'selftest@example.com')
+git('config', 'commit.gpgsign', 'false')
+(repo / '.guardrails').mkdir()
+(repo / '.guardrails/profile').write_text('level=standard\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
+(repo / 'README.md').write_text('# app\n', encoding='utf-8')
+git('add', '.')
+git('commit', '-qm', 'Initialize fixture')
+
+session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
+session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
+assert 'level=standard' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+
+for protected in ('docs/human/README.zh-CN.md', 'docs/spec/deferred.md'):
+    res = run_hook(CMD_PRE_TOOL, {
+        'hookEventName': 'PreToolUse',
+        'cwd': str(repo),
+        'toolCall': {'name': 'read_file', 'args': {'Path': protected}},
+    })
+    assert res.get('decision') == 'force_ask', (protected, res)
+
+assert run_hook_raw(CMD_PRE_TOOL, {
+    'hookEventName': 'PreToolUse',
+    'cwd': str(repo),
+    'toolCall': {'name': 'read_file', 'args': {'Path': 'README.md'}},
+}).stdout == ''
+
+for bad_cmd in (
+    'git commit --no-verify -m x',
+    'git commit -nm x',
+    'git commit -an -m x',
+    'git -c core.hooksPath=/dev/null commit -m x',
+    'echo ok && git commit --no-verify -m x',
+):
+    res = run_hook(CMD_PRE_TOOL, {
+        'hookEventName': 'PreToolUse',
+        'cwd': str(repo),
+        'toolCall': {'name': 'run_command', 'args': {'CommandLine': bad_cmd}},
+    })
+    assert res.get('decision') == 'deny', (bad_cmd, res)
+
+for safe_cmd in (
+    'git commit -m "do not use --no-verify"',
+    'git commit -am "ok"',
+    'git commit -mno-verify',
+    './tests/guardrail-selftest/run.sh',
+):
+    res = run_hook_raw(CMD_PRE_TOOL, {
+        'hookEventName': 'PreToolUse',
+        'cwd': str(repo),
+        'toolCall': {'name': 'run_command', 'args': {'CommandLine': safe_cmd}},
+    })
+    assert res.stdout == '', (safe_cmd, res.stdout)
+
+
+def write_transcript(step_idx, prompt, responses):
+    lines = [json.dumps({'step_index': step_idx, 'type': 'USER_INPUT', 'content': prompt}, ensure_ascii=False)]
+    for offset, resp in enumerate(responses, start=1):
+        lines.append(json.dumps({
+            'step_index': step_idx + offset,
+            'type': 'PLANNER_RESPONSE',
+            'content': resp.get('content', ''),
+            'tool_calls': resp.get('tool_calls', []),
+        }, ensure_ascii=False))
+    transcript.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
+def base_event(name, prompt):
+    return {
+        'hookEventName': name,
+        'cwd': str(repo),
+        'conversationId': 'conv-1',
+        'transcriptPath': str(transcript),
+        'lastUserInput': prompt,
+    }
+
+
+write_transcript(0, '普通对话\nMAUS 交付检查', [{'content': '完成。'}])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '普通对话\nMAUS 交付检查')) == {}
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', '普通对话\nMAUS 交付检查')) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', '普通对话\nMAUS 交付检查'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+
+wrapped_prompt = '<USER_REQUEST>\nMAUS 交付检查\n检查证据\n</USER_REQUEST>'
+write_transcript(10, wrapped_prompt, [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', wrapped_prompt)) == {}
+write_transcript(10, wrapped_prompt, [{'content': '', 'tool_calls': [{'name': 'run_command'}]}])
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt)) == {}
+write_transcript(10, wrapped_prompt, [{'content': '已完成。'}])
+post_out = run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt))
+assert '缺少 artifacts/verify-report.json' in post_out['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+assert post_out['injectSteps'][0]['systemMessage']['systemMessage'] == ''
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt)) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', wrapped_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+
+
+def run_remind_turn(step_idx, prompt='MAUS 交付检查\n核验'):
+    write_transcript(step_idx, prompt, [])
+    assert run_hook(CMD_PRE_INV, base_event('PreInvocation', prompt)) == {}
+    write_transcript(step_idx, prompt, [{'content': '已核验。'}])
+    out = run_hook(CMD_POST_INV, base_event('PostInvocation', prompt))
+    assert run_hook(CMD_POST_INV, base_event('PostInvocation', prompt)) == {}
+    assert run_hook(CMD_STOP, {**base_event('Stop', prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+    if out:
+        return out['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+    return ''
+
+
+report = repo / 'artifacts/verify-report.json'
+report.parent.mkdir()
+report.write_text('{invalid', encoding='utf-8')
+assert '不符合 v5.0' in run_remind_turn(20)
+
+document = {
+    'schema_version': '5.0', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
+    'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
+    'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
+    'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
+    'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
+}
+report.write_text(json.dumps(document), encoding='utf-8')
+assert run_remind_turn(30) == ''
+
+(repo / 'untracked.txt').touch()
+assert '未提交变更' in run_remind_turn(40)
+git('add', 'untracked.txt')
+git('commit', '-qm', 'Advance fixture')
+assert '旧提交' in run_remind_turn(50)
+document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
+report.write_text(json.dumps(document), encoding='utf-8')
+assert '验证未通过' in run_remind_turn(60)
+
+enforce_prompt = 'MAUS 交付检查 拦回\n检查'
+write_transcript(70, enforce_prompt, [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', enforce_prompt)) == {}
+write_transcript(70, enforce_prompt, [{'content': '计划完成', 'tool_calls': [{'name': 'exit_plan_mode'}]}])
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', enforce_prompt)) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+write_transcript(70, enforce_prompt, [{'content': '执行完成。'}])
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', enforce_prompt)) == {}
+stop_out = run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'})
+assert stop_out.get('decision') == 'continue'
+assert '验证未通过' in stop_out.get('reason', '')
+assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+
+write_transcript(80, enforce_prompt, [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', enforce_prompt)) == {}
+write_transcript(80, enforce_prompt, [{'content': '取消。'}])
+assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'USER_CANCELED'}) == {}
+
+plugin_data.mkdir(parents=True, exist_ok=True)
+(plugin_data / 'handoff-mode').write_text('enforce\n', encoding='utf-8')
+write_transcript(90, 'MAUS 交付检查\n默认变拦回', [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', 'MAUS 交付检查\n默认变拦回')) == {}
+write_transcript(90, 'MAUS 交付检查\n默认变拦回', [{'content': '完成。'}])
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', 'MAUS 交付检查\n默认变拦回')) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', 'MAUS 交付检查\n默认变拦回'), 'terminationReason': 'NO_TOOL_CALL'}).get('decision') == 'continue'
+assert '验证未通过' in run_remind_turn(100, 'MAUS 交付检查 提醒\n本轮改回提醒')
+assert not (plugin / 'hooks/__pycache__').exists()

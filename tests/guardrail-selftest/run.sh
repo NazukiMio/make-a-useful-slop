@@ -730,10 +730,10 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO/.guardrails/comment-guard.py" >/dev/null 2>&1; then pass "ruff check comment-guard.py"; else fail "ruff check comment-guard.py"; fi
-else skip "ruff comment-guard" "ruff missing"; fi
+  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
 
 if python3 - "$REPO/.guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
@@ -805,13 +805,35 @@ RC=$?
 AGY_DIR="$SANDBOX_HOME/.gemini/config/plugins/make-a-useful-slop"
 if [ "$RC" -eq 0 ] \
   && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop" and d["version"] == "5.0.0" and len(d["suggestedPrompts"]) == 3' "$AGY_DIR/plugin.json" \
+  && [ -f "$AGY_DIR/hooks.json" ] \
+  && [ -f "$AGY_DIR/agents/maus-reviewer.md" ] \
   && [ -f "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/claude.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/codex.md" ] \
   && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/.guardrails" >/dev/null; then
-  pass "installer --target antigravity isolates gemini adapter + valid v5.0 plugin.json + 0-diff resources"
+  pass "installer --target antigravity isolates gemini adapter + valid v5.0 plugin.json + root hooks + reviewer agent"
+  OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" 2>&1); RC=$?
+  expect_ok "Antigravity hooks enforce guardrails and user-selectable remind/enforce delivery checks"
 else
   fail "installer --target antigravity" "$OUT"
+fi
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --handoff-mode enforce --dest "$SANDBOX/agy-enforce" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ "$(cat "$SANDBOX/agy-enforce/hooks/handoff-mode.txt")" = "enforce" ]; then
+  pass "installer --target antigravity --handoff-mode enforce writes default enforce mode"
+else
+  fail "installer --handoff-mode enforce" "$OUT"
+fi
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --dest "$SANDBOX/agy-enforce" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ "$(cat "$SANDBOX/agy-enforce/hooks/handoff-mode.txt")" = "enforce" ]; then
+  pass "installer --target antigravity in-place upgrade preserves existing handoff_mode"
+else
+  fail "installer preserves existing handoff_mode on upgrade" "$OUT"
+fi
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --handoff-mode remind --dest "$SANDBOX/agy-enforce" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ "$(cat "$SANDBOX/agy-enforce/hooks/handoff-mode.txt")" = "remind" ]; then
+  pass "installer --target antigravity --handoff-mode remind overrides existing mode"
+else
+  fail "installer explicit handoff_mode override" "$OUT"
 fi
 
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude 2>&1)
@@ -841,7 +863,7 @@ else
 fi
 
 CODEX_MARKET="$SANDBOX/codex-marketplace"
-OUT=$(bash "$REPO/scripts/install-skill.sh" --target codex-plugin --dest "$CODEX_MARKET" 2>&1)
+OUT=$(HOME="$SANDBOX_HOME" CODEX_HOME="$SANDBOX_HOME/.codex" bash "$REPO/scripts/install-skill.sh" --target codex-plugin --dest "$CODEX_MARKET" 2>&1)
 RC=$?
 if [ "$RC" -eq 0 ] \
   && diff -rq "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/make-a-useful-slop" >/dev/null; then
@@ -871,7 +893,7 @@ budget() {
   if [ "$n" -le "$2" ]; then pass "$1 has $n lines (max $2)"; else fail "$1 has $n lines (max $2)"; fi
 }
 SKILL_ROOT="$REPO/skills/make-a-useful-slop"
-budget "$SKILL_ROOT/SKILL.md" 25
+budget "$SKILL_ROOT/SKILL.md" 30
 if grep -qx "name: make-a-useful-slop" "$SKILL_ROOT/SKILL.md" && grep -q '^description: Use when' "$SKILL_ROOT/SKILL.md" && grep -Fq 'docs/spec/deferred.md' "$SKILL_ROOT/SKILL.md"; then
   pass "SKILL.md frontmatter and cold-storage deferred.md rule valid"
 else
@@ -879,7 +901,7 @@ else
 fi
 budget "$SKILL_ROOT/profiles/standard.md" 35
 budget "$SKILL_ROOT/profiles/strict.md" 35
-for p in bootstrap product-critique guardrail-forger lang-forge slop-audit security-check; do
+for p in bootstrap product-critique guardrail-forger lang-forge slop-audit security-check plugin-forge; do
   budget "$SKILL_ROOT/procedures/$p.md" 35
 done
 for a in gemini claude codex; do

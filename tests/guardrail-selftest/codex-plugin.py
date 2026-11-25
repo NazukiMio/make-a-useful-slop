@@ -1,10 +1,157 @@
 import json
 import os
+import py_compile
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
+installer = Path(__file__).resolve().parents[2] / 'scripts/install-skill.sh'
+home = sandbox / 'codex-upgrade-home'
+codex_home = home / 'custom-codex'
+codex_home.mkdir(parents=True)
+user_config = codex_home / 'config.toml'
+user_config.write_text('[plugins."make-a-useful-slop@make-a-useful-slop-local"]\nenabled = false\n')
+cache = codex_home / 'plugins/cache/make-a-useful-slop-local/make-a-useful-slop/local'
+cache.mkdir(parents=True)
+plugin_data = sandbox / 'codex-upgrade-data'
+plugin_data.mkdir()
+user_prefs = home / '.config/make-a-useful-slop/plugin-prefs.json'
+user_prefs.parent.mkdir(parents=True)
+sentinels = {user_config: user_config.read_bytes(), user_prefs: b'{"codex":"declined"}',
+             cache / 'cached': b'cached', plugin_data / 'state': b'state'}
+for path, content in sentinels.items():
+    path.write_bytes(content)
+upgrade_env = {**os.environ, 'HOME': str(home), 'CODEX_HOME': str(codex_home),
+               'XDG_CONFIG_HOME': str(home / '.config'), 'PLUGIN_DATA': str(plugin_data)}
+
+
+def install_args(dest, *flags):
+    return ['bash', str(installer), '--target', 'codex-plugin', '--dest', str(dest), *flags]
+
+
+def package(dest, *flags, expected=None):
+    result = subprocess.run(install_args(dest, *flags), check=False, env=upgrade_env, cwd=sandbox,
+                            capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    if expected is None:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0 and expected in output, output
+    return output
+
+
+legacy = sandbox / 'legacy marketplace'
+shutil.copytree(marketplace, legacy)
+legacy_plugin = legacy / 'make-a-useful-slop'
+legacy_marker = legacy_plugin / '.maus-package.json'
+legacy_marker.unlink()
+core = legacy_plugin / 'hooks/handoff_core.py'
+py_compile.compile(str(core), doraise=True)
+bytecode_dir = core.parent / '__pycache__'
+core.unlink()
+legacy_hook = legacy_plugin / 'hooks/handoff.py'
+legacy_hook.write_text('# Hook implementation from an older checkout\n')
+hook_config = legacy_plugin / 'hooks/hooks.json'
+new_hook_config = hook_config.read_bytes()
+hook_config.write_bytes(new_hook_config.replace(b'python3 -B ', b'python3 '))
+legacy_skill = legacy_plugin / 'skills/make-a-useful-slop/SKILL.md'
+legacy_skill.write_text('Skill snapshot from an older checkout\n')
+legacy_index = legacy / '.agents/plugins/marketplace.json'
+catalog = json.loads(legacy_index.read_text())
+catalog['plugins'][0]['source'] = './make-a-useful-slop'
+catalog['plugins'][0]['policy'] = {'installation': 'NOT_AVAILABLE', 'authentication': 'ON_INSTALL'}
+catalog['plugins'].append({'name': 'custom', 'source': './custom'})
+catalog['interface']['displayName'] = 'My Marketplace'
+legacy_index.write_text(json.dumps(catalog, indent=4) + '\n')
+index_bytes = legacy_index.read_bytes()
+index_inode = legacy_index.stat().st_ino
+custom = legacy / 'custom'
+custom.mkdir()
+(custom / 'sentinel').write_text('Other plugin data')
+
+loose = codex_home / 'skills/make-a-useful-slop'
+loose.parent.mkdir()
+loose.symlink_to(home / 'old-skill')
+preview = package(legacy.name, '--upgrade', '--dry-run')
+assert 'operation=upgrade' in preview and 'may shadow' in preview and str(loose) in preview, preview
+assert not legacy_marker.exists() and not (legacy_plugin / 'hooks/handoff_core.py').exists()
+assert not (sandbox / 'missing-parent').exists()
+package('missing-parent/fresh', '--dry-run')
+assert not (sandbox / 'missing-parent').exists()
+package(legacy, expected='already exists')
+package('does-not-exist', '--upgrade', expected='requires an existing')
+package(custom, '--upgrade', expected='Expected an installer-managed')
+package(cache, '--upgrade', expected='registered local marketplace source')
+
+alias = sandbox / 'marketplace-link'
+alias.symlink_to(legacy, target_is_directory=True)
+package(alias, '--upgrade', expected='symbolic link')
+catalog['plugins'].append({'name': 'other', 'source': './make-a-useful-slop'})
+legacy_index.write_text(json.dumps(catalog))
+package(legacy, '--upgrade', expected='shares the Codex plugin directory')
+legacy_index.write_bytes(index_bytes)
+original_hook = legacy_hook.read_bytes()
+legacy_hook.unlink()
+legacy_hook.symlink_to(custom / 'sentinel')
+package(legacy, '--upgrade', expected='Unsupported file or link')
+legacy_hook.unlink()
+legacy_hook.write_bytes(original_hook)
+unpackaged = legacy_plugin / 'notes.txt'
+unpackaged.write_text('Local changes')
+package(legacy, '--upgrade', expected='notes.txt')
+assert unpackaged.read_text() == 'Local changes'
+unpackaged.unlink()
+unpackaged_cache = bytecode_dir / 'notes.txt'
+unpackaged_cache.write_text('Local cache data')
+package(legacy, '--upgrade', expected='notes.txt')
+unpackaged_cache.unlink()
+original_hook_config = hook_config.read_bytes()
+custom_hooks = json.loads(original_hook_config)
+custom_hooks['hooks']['Stop'][0]['hooks'][0]['timeout'] = 45
+hook_config.write_text(json.dumps(custom_hooks))
+package(legacy, '--upgrade', expected='hooks/hooks.json')
+assert json.loads(hook_config.read_text()) == custom_hooks
+hook_config.write_bytes(original_hook_config)
+
+failing_bin = sandbox / 'codex-staging-failure-bin'
+failing_bin.mkdir()
+failing_cp = failing_bin / 'cp'
+failing_cp.write_text('#!/bin/bash\ncase "$1" in\n  */handoff_core.py) exit 77 ;;\nesac\nexec /bin/cp "$@"\n')
+failing_cp.chmod(0o755)
+failed = subprocess.run(install_args(legacy, '--upgrade'), check=False, cwd=sandbox,
+                        env={**upgrade_env, 'PATH': f'{failing_bin}{os.pathsep}{upgrade_env["PATH"]}'},
+                        capture_output=True, text=True)
+assert failed.returncode == 77, failed.stdout + failed.stderr
+assert legacy_hook.read_text() == '# Hook implementation from an older checkout\n'
+assert not legacy_marker.exists()
+
+(legacy_plugin / '.DS_Store').write_bytes(b'finder')
+updated = package(legacy, '--upgrade')
+assert 'review Hook trust again' in updated, updated
+assert not (legacy_plugin / '.DS_Store').exists()
+assert legacy_marker.is_file() and (legacy_plugin / 'hooks/handoff_core.py').is_file()
+assert not bytecode_dir.exists()
+assert legacy_hook.read_bytes() == (marketplace / 'make-a-useful-slop/hooks/handoff.py').read_bytes()
+assert legacy_index.read_bytes() == index_bytes and legacy_index.stat().st_ino == index_inode
+assert (custom / 'sentinel').read_text() == 'Other plugin data'
+assert all(path.read_bytes() == content for path, content in sentinels.items())
+
+hook_config.write_text(json.dumps(custom_hooks))
+package(legacy, '--upgrade', expected='hooks/hooks.json')
+hook_config.write_bytes(new_hook_config)
+package(legacy, '--upgrade')
+
+concurrent = sandbox / 'concurrent-marketplace'
+for flags, statuses in [((), [0, 1]), (('--upgrade',), [0, 0])]:
+    jobs = [subprocess.Popen(install_args(concurrent, *flags), env=upgrade_env, cwd=sandbox,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
+    messages = [job.communicate() for job in jobs]
+    assert sorted(job.returncode for job in jobs) == statuses, messages
+assert (concurrent / 'make-a-useful-slop/.maus-package.json').is_file()
+assert not list(sandbox.glob('.makeausefulslop-marketplace.*'))
+
 index = json.loads((marketplace / '.agents/plugins/marketplace.json').read_text())
 plugin = marketplace / index['plugins'][0]['source']['path']
 manifest = json.loads((plugin / '.codex-plugin/plugin.json').read_text())
@@ -110,3 +257,4 @@ assert not hook('UserPromptSubmit', 15)
 assert '验证未通过' in hook('Stop', 15, transcript_suffix=long_turn)
 assert not hook('UserPromptSubmit', 16)
 assert not hook('Stop', 16, mode='plan', transcript_suffix=long_turn)
+assert not (plugin / 'hooks/__pycache__').exists()

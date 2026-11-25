@@ -9,7 +9,7 @@ Install MakeAUsefulSlop globally **for the client you use**, then turn it on per
 
 ## Step 0: Check Everything Works Locally (60s)
 
-This script touches **zero** real repositories or global plugins: it spins up temporary git repos in `/tmp`, runs 130+ checks (commit gate, comment filter, silent error swallowing, bypass regressions, Schema 5.0 report validation, per-client isolation, line budgets), and deletes `/tmp` automatically.
+This script touches **zero** real repositories or global plugins: it spins up temporary git repos in `/tmp`, runs 150+ checks (commit gate, comment filter, silent error swallowing, bypass regressions, Schema 5.0 report validation, per-client isolation, line budgets), and deletes `/tmp` automatically.
 
 ```bash
 bash tests/guardrail-selftest/run.sh
@@ -17,15 +17,15 @@ bash tests/guardrail-selftest/run.sh
 TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-## Step 1: Install Globally for Your Client
+## Step 1: Install Globally (Lightweight Skill or Native Plugin)
 
-| Client | Command | Installed Location |
+| Client | Lightweight Skill (Tier 1) | Native Plugin (Tier 2) |
 | :--- | :--- | :--- |
-| **Antigravity** | `bash scripts/install-skill.sh --target antigravity` | `~/.gemini/config/plugins/make-a-useful-slop/` (`plugin.json` + `gemini.md`) |
-| **Claude Code** | `bash scripts/install-skill.sh --target claude` | `~/.claude/skills/make-a-useful-slop/` (`claude.md` only) |
-| **Codex** | `bash scripts/install-skill.sh --target codex` | `~/.codex/skills/make-a-useful-slop/` (`codex.md` only) |
-| **Markdown-only IDEs (Cursor, Windsurf, etc.)** | `bash scripts/install-skill.sh --target custom --dest <path> --markdown-only` | Strips scripts; set `MAKEAUSEFULSLOP_HOME=<repo-path>` |
-| **Any other tool** | Use [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md) | Installs only its native path without altering rules |
+| **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill` (`~/.gemini/config/skills/...`) | `bash scripts/install-skill.sh --target antigravity` (`~/.gemini/config/plugins/...`, see [antigravity-plugin.md](docs/antigravity-plugin.md)) |
+| **Codex** | `bash scripts/install-skill.sh --target codex` (`~/.codex/skills/...`) | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>` (see [codex-plugin.md](docs/codex-plugin.md)) |
+| **Claude Code** | `bash scripts/install-skill.sh --target claude` (`~/.claude/skills/...`) | Install Skill first, then forge via [plugin-forging.md](docs/plugin-forging.md) & `procedures/plugin-forge.md` |
+| **Markdown-only IDEs (Cursor, Windsurf, etc.)** | `bash scripts/install-skill.sh --target custom --dest <path> --markdown-only` (set `MAKEAUSEFULSLOP_HOME=<repo-path>`) | Stay on Skill unless host supports plugins/hooks; see [plugin-forging.md](docs/plugin-forging.md) |
+| **Any other tool** | Use [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md) | Use the Plugin Forging prompt in [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md) |
 
 *(Use `--dry-run` to preview without writing files.)*
 
@@ -63,4 +63,5 @@ Open your target project directory and pick the prompt matching your task:
 | **Legitimate one-line linter exception** | Human adds one `relative/path:exact-substring` line in `.guardrails/approved-suppressions.txt`. |
 | **AI repeats the same syntax mistake >= 2x** | Ask for `guardrail-forger` **Mode B** to promote it into a permanent lint rule (avoid one-off rule bloat). |
 | **Local `git commit --no-verify` bypass risk** | Agents with local terminal access share your shell permissions; enforce remote CI (`templates/github/workflows/verify.yml`) + `CODEOWNERS` locking `.guardrails/` on protected branches. |
-| **Upgrading after `git pull`** | Run `bash tests/guardrail-selftest/run.sh`, then re-run `bash scripts/install-skill.sh --target <client>`. |
+| **Upgrading Skill -> Plugin or forging for another client** | Start with the Lightweight Skill, then invoke `procedures/plugin-forge.md` (following [plugin-forging.md](docs/plugin-forging.md)) or use the forging prompt in [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md). |
+| **Upgrading after `git pull`** | Run `bash tests/guardrail-selftest/run.sh`, then re-run `bash scripts/install-skill.sh --target <client>` (Antigravity preserves existing `handoff_mode` unless `--handoff-mode` is passed; Codex plugins use `--target codex-plugin --dest <marketplace_dir> --upgrade` and re-review Hook trust). |
