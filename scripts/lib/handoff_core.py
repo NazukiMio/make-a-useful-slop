@@ -4,6 +4,10 @@ from pathlib import Path
 
 REPORT = 'artifacts/verify-report.json'
 TRIGGER = 'MAUS 交付检查'
+TRIGGER_MODES = {
+    f'{TRIGGER} 提醒': 'remind', f'{TRIGGER} --remind': 'remind',
+    f'{TRIGGER} 拦回': 'enforce', f'{TRIGGER} --enforce': 'enforce',
+}
 
 
 def run(cwd, args, *, input_text=None):
@@ -83,3 +87,23 @@ def check_report(repo, profile, guardrails_dir):
     if not report['overall_pass'] or not report['worktree_clean']:
         return '当前提交的护栏验证未通过。'
     return None
+
+
+def default_handoff_mode(candidates):
+    for path in candidates:
+        try:
+            mode = path.read_text(encoding='utf-8').strip()
+        except OSError:
+            continue
+        if mode in ('remind', 'enforce'):
+            return mode
+    return 'remind'
+
+
+def requested_mode(text, default_mode):
+    if not isinstance(text, str):
+        return None
+    first = next((line.strip() for line in text.splitlines() if line.strip()), '')
+    if first == TRIGGER:
+        return default_mode
+    return TRIGGER_MODES.get(first)

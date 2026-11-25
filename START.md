@@ -23,7 +23,7 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 | :--- | :--- | :--- |
 | **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill` (`~/.gemini/config/skills/...`) | `bash scripts/install-skill.sh --target antigravity` (`~/.gemini/config/plugins/...`, see [antigravity-plugin.md](docs/antigravity-plugin.md)) |
 | **Codex** | `bash scripts/install-skill.sh --target codex` (`~/.codex/skills/...`) | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>` (see [codex-plugin.md](docs/codex-plugin.md)) |
-| **Claude Code** | `bash scripts/install-skill.sh --target claude` (`~/.claude/skills/...`) | Install Skill first, then forge via [plugin-forging.md](docs/plugin-forging.md) & `procedures/plugin-forge.md` |
+| **Claude Code** | `bash scripts/install-skill.sh --target claude` (`~/.claude/skills/...`) | `bash scripts/install-skill.sh --target claude-plugin --dest <marketplace_dir>` (see [claude-plugin.md](docs/claude-plugin.md)) |
 | **Markdown-only IDEs (Cursor, Windsurf, etc.)** | `bash scripts/install-skill.sh --target custom --dest <path> --markdown-only` (set `MAKEAUSEFULSLOP_HOME=<repo-path>`) | Stay on Skill unless host supports plugins/hooks; see [plugin-forging.md](docs/plugin-forging.md) |
 | **Any other tool** | Use [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md) | Use the Plugin Forging prompt in [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md) |
 

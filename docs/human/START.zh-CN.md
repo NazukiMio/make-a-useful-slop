@@ -23,7 +23,7 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 | :--- | :--- | :--- |
 | **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`（`~/.gemini/config/skills/...`） | `bash scripts/install-skill.sh --target antigravity`（`~/.gemini/config/plugins/...`，详看 [antigravity-plugin.md](../antigravity-plugin.md)） |
 | **Codex** | `bash scripts/install-skill.sh --target codex`（`~/.codex/skills/...`） | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>`（详看 [codex-plugin.md](../codex-plugin.md)） |
-| **Claude Code** | `bash scripts/install-skill.sh --target claude`（`~/.claude/skills/...`） | 先装轻量 Skill，再按 [plugin-forging.md](../plugin-forging.md) 与 `procedures/plugin-forge.md` 锻造插件 |
+| **Claude Code** | `bash scripts/install-skill.sh --target claude`（`~/.claude/skills/...`） | `bash scripts/install-skill.sh --target claude-plugin --dest <marketplace_dir>`（详看 [claude-plugin.zh-CN.md](../claude-plugin.zh-CN.md)） |
 | **纯 Markdown 规则 IDE（Cursor 等）** | `bash scripts/install-skill.sh --target custom --dest <目录> --markdown-only`（设 `MAKEAUSEFULSLOP_HOME=<本仓路径>`） | 仅在宿主支持插件/Hook 时锻造；否则保留纯 Markdown Skill |
 | **其他客户端** | 参考 [HARNESS-INSTALL-PROMPT.zh-CN.md](HARNESS-INSTALL-PROMPT.zh-CN.md) | 使用 [HARNESS-INSTALL-PROMPT.zh-CN.md](HARNESS-INSTALL-PROMPT.zh-CN.md) 中的锻造提示词 |
 

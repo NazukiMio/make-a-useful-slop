@@ -6,7 +6,7 @@
 MakeAUsefulSlop 提供**两个层级的安装方式**，按需要选择（互不冲突、可随时保留或升级）：
 
 1. **层级 1：轻量 Skill（独立技能 / 纯 Markdown 规则）**：只安装共享工作流 + 当前端适配器，零 Hook 侵入、开箱即用。适合快速体验、单次代码审计或局部小修；在没有官方插件的客户端上，也作为制作专属插件的起点。
-2. **层级 2：Harness 原生 Plugin（中长型项目推荐）**：在同源技能之外，打包宿主专属生命周期 Hook、只读审稿代理与原地升级保护。已有官方包的客户端可直接安装；暂无官方包的客户端（如 Claude Code 等）可先装轻量 Skill，再按 [plugin-forging.md](../plugin-forging.md) 与 [plugin-forge.md](../../skills/make-a-useful-slop/procedures/plugin-forge.md) 引导客户端根据自身能力锻造专属插件。*(中长型项目定级时 Skill 也会轻问一次是否升级，拒绝后记录在本机用户级偏好中，不再重复打扰。)*
+2. **层级 2：Harness 原生 Plugin（中长型项目推荐）**：在同源技能之外，打包宿主专属生命周期 Hook、只读审稿代理与原地升级保护。已有官方包的客户端（Antigravity、Codex、Claude Code）可直接安装；暂无官方包的客户端可先装轻量 Skill，再按 [plugin-forging.md](../plugin-forging.md) 与 [plugin-forge.md](../../skills/make-a-useful-slop/procedures/plugin-forge.md) 引导客户端根据自身能力锻造专属插件。*(中长型项目定级时 Skill 也会轻问一次是否升级，拒绝后记录在本机用户级偏好中，不再重复打扰。)*
 
 ## 各工具安装位置、层级与命令
 
@@ -14,7 +14,7 @@ MakeAUsefulSlop 提供**两个层级的安装方式**，按需要选择（互不
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`<br>（`~/.gemini/config/skills/make-a-useful-slop/`） | `bash scripts/install-skill.sh --target antigravity`<br>（`~/.gemini/config/plugins/make-a-useful-slop/`，可选 `--handoff-mode remind\|enforce`；详看 [Antigravity 插件](../antigravity-plugin.md)） | 允许 | `gemini.md` |
 | **Codex** | `bash scripts/install-skill.sh --target codex`<br>（`~/.codex/skills/make-a-useful-slop/`） | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>`<br>（原地升级加 `--upgrade`；详看 [Codex 插件](../codex-plugin.md)） | 允许 | `codex.md` |
-| **Claude Code** | `bash scripts/install-skill.sh --target claude`<br>（`~/.claude/skills/make-a-useful-slop/`） | 暂未内置官方包；先装轻量 Skill，再用下方「升级/锻造插件」提示词让 Claude Code 按原生能力制作并自测 | 允许 | `claude.md` |
+| **Claude Code** | `bash scripts/install-skill.sh --target claude`<br>（`~/.claude/skills/make-a-useful-slop/`） | `bash scripts/install-skill.sh --target claude-plugin --dest <marketplace_dir>`<br>（再执行 `claude plugin marketplace add` 与 `claude plugin install`；原地升级加 `--upgrade`；详看 [Claude Code 插件](../claude-plugin.zh-CN.md)） | 允许 | `claude.md` |
 | **Gemini CLI / Extensions** | 纯规则模式加 `--markdown-only` 或用下方提示词 | 若宿主机支持扩展，按下方锻造提示词接入（不可削弱宿主权限检查） | 扩展允许 / 纯 `GEMINI.md` 禁止 | `gemini.md` |
 | **Cursor / Windsurf / Copilot / 受限 IDE** | `bash scripts/install-skill.sh --target custom --dest <目录> --markdown-only` | 仅当宿主真实支持插件与 Hook 时才按锻造流程生成；否则保持轻量纯 Markdown Skill | **不允许（仅纯 Markdown）** | `none` 或单份 `<=35L` |
 
@@ -49,7 +49,7 @@ MakeAUsefulSlop 提供**两个层级的安装方式**，按需要选择（互不
 
 ---
 
-## 二、先装 Skill 再升级 / 制作专属插件（发给 Claude Code 等尚未打包官方插件的客户端）
+## 二、先装 Skill 再升级 / 制作专属插件（发给尚未打包官方插件的客户端）
 
 当目标客户端已装好轻量 Skill（或直接打开了 MakeAUsefulSlop 源仓），把以下提示词发给它，让它严格按统一规章先探明自身能力并出方案：
 

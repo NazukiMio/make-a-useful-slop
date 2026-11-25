@@ -1,0 +1,12 @@
+{
+  "name": "make-a-useful-slop-local",
+  "owner": { "name": "NazukiMio" },
+  "description": "Local marketplace packaged by MakeAUsefulSlop scripts/install-skill.sh --target claude-plugin.",
+  "plugins": [
+    {
+      "name": "make-a-useful-slop",
+      "source": "./make-a-useful-slop",
+      "description": "MakeAUsefulSlop skill, maus-* hooks, and the read-only maus-reviewer agent."
+    }
+  ]
+}

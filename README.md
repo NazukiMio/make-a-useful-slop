@@ -103,7 +103,9 @@ MakeAUsefulSlop/
 ├── scripts/
 │   ├── install-skill.sh               # Skill & native plugin installer, --upgrade & --sync helper
 │   ├── lib/handoff_core.py            # Shared verification-report & Git handoff check core
+│   ├── lib/commit_guard.py            # Shared git commit --no-verify / core.hooksPath detector
 │   ├── antigravity-plugin/            # Antigravity root hooks.json, maus_hook.py & maus-reviewer agent
+│   ├── claude-plugin/                 # Claude Code manifest, maus_hook.py, maus-reviewer agent & upgrade packager
 │   └── codex-plugin/                  # Codex marketplace manifest, handoff hooks & upgrade packager
 ├── tests/guardrail-selftest/          # End-to-end sandbox regression, plugin & red-team suite
 └── docs/                              # Bilingual human guides, plugin docs, prior reports & audit archive

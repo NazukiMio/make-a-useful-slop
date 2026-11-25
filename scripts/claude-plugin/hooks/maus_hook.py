@@ -1,0 +1,177 @@
+import hashlib
+import importlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HOOKS_DIR = Path(__file__).resolve().parent
+if str(HOOKS_DIR) not in sys.path:
+    sys.path.insert(0, str(HOOKS_DIR))
+_core = importlib.import_module('handoff_core')
+is_blocked_git_commit = importlib.import_module('commit_guard').is_blocked_git_commit
+
+GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/.guardrails'
+DEFAULT_MODE_FILE = HOOKS_DIR / 'handoff-mode.txt'
+PROTECTED_DIR = 'docs/human'
+PROTECTED_FILE = 'docs/spec/deferred.md'
+
+
+def event_cwd(event):
+    cwd = event.get('cwd')
+    if isinstance(cwd, str) and cwd and Path(cwd).is_dir():
+        return Path(cwd)
+    return None
+
+
+def maus_repo(cwd):
+    if cwd is None:
+        return None
+    repo = _core.git_root(cwd)
+    if repo is None or _core.read_profile(repo, GUARDRAILS) is None:
+        return None
+    return repo
+
+
+def session_start(event):
+    cwd = event_cwd(event)
+    repo = _core.git_root(cwd) if cwd else None
+    details = _core.read_profile_details(repo, GUARDRAILS) if repo else None
+    if details is None:
+        return None
+    context = f"MakeAUsefulSlop plugin active: level={details['level']}"
+    if details['high_risk_paths']:
+        context += f"; high_risk_paths={details['high_risk_paths']}"
+    context += (". Load skill 'make-a-useful-slop' for planning, coding, or review; "
+                "use the read-only 'maus-reviewer' agent for independent review.")
+    return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': context}}
+
+
+def protected_path(raw, cwd):
+    if not isinstance(raw, str) or not raw or cwd is None:
+        return None
+    try:
+        typed = Path(os.path.normpath(Path(raw) if Path(raw).is_absolute() else cwd.resolve() / raw))
+        candidates = {typed, typed.resolve()}
+    except (OSError, RuntimeError):
+        return None
+    if not any(PROTECTED_DIR in path.as_posix().casefold() or PROTECTED_FILE in path.as_posix().casefold()
+               for path in candidates):
+        return None
+    for path in candidates:
+        anchor = next((parent for parent in path.parents if parent.is_dir() and not parent.is_symlink()), None)
+        repo = maus_repo(anchor)
+        try:
+            rel = path.relative_to(repo).as_posix() if repo else None
+        except ValueError:
+            continue
+        if rel is None:
+            continue
+        folded = rel.casefold()
+        if folded in (PROTECTED_DIR, PROTECTED_FILE) or folded.startswith(f'{PROTECTED_DIR}/'):
+            return rel
+    return None
+
+
+def pre_tool_use(event):
+    tool_input = event.get('tool_input')
+    if not isinstance(tool_input, dict):
+        return None
+    cwd = event_cwd(event)
+    name = event.get('tool_name')
+    if name == 'Bash':
+        reason = is_blocked_git_commit(tool_input.get('command'))
+        if reason is None or maus_repo(cwd) is None:
+            return None
+        decision = 'deny'
+    else:
+        raw = tool_input.get('file_path') if name == 'Read' else tool_input.get('path') if name == 'Grep' else None
+        rel = protected_path(raw, cwd)
+        if rel is None:
+            return None
+        decision = 'ask'
+        reason = f'MakeAUsefulSlop 规则限制读取 {rel}，请人类明确确认后再放行。'
+    return {'hookSpecificOutput': {
+        'hookEventName': 'PreToolUse', 'permissionDecision': decision, 'permissionDecisionReason': reason,
+    }}
+
+
+def marker_path(event):
+    data = os.environ.get('CLAUDE_PLUGIN_DATA')
+    session = event.get('session_id')
+    if not (isinstance(data, str) and data and isinstance(session, str) and session):
+        return None
+    return Path(data) / 'handoff' / hashlib.sha256(session.encode('utf-8')).hexdigest()
+
+
+def default_mode():
+    data = os.environ.get('CLAUDE_PLUGIN_DATA')
+    return _core.default_handoff_mode([*([Path(data) / 'handoff-mode'] if data else []), DEFAULT_MODE_FILE])
+
+
+def user_prompt_submit(event):
+    marker = marker_path(event)
+    if marker is None:
+        return
+    marker.unlink(missing_ok=True)
+    if event.get('permission_mode') == 'plan':
+        return
+    mode = _core.requested_mode(event.get('prompt'), default_mode())
+    repo = maus_repo(event_cwd(event)) if mode else None
+    if repo is None:
+        return
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
+        json.dump({'repo': str(repo), 'mode': mode}, pending)
+    os.replace(pending.name, marker)
+
+
+def stop(event):
+    marker = marker_path(event)
+    if marker is None:
+        return None
+    try:
+        registration = json.loads(marker.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    marker.unlink(missing_ok=True)
+    if event.get('stop_hook_active') or event.get('permission_mode') == 'plan':
+        return None
+    if not isinstance(registration, dict) or registration.get('mode') not in ('remind', 'enforce'):
+        return None
+    cwd = event_cwd(event)
+    repo = _core.git_root(cwd) if cwd else None
+    if repo is None or str(repo) != registration.get('repo'):
+        return None
+    try:
+        profile = _core.read_profile(repo, GUARDRAILS)
+        message = (_core.check_report(repo, profile, GUARDRAILS) if profile
+                   else '当前仓库的 .guardrails/profile 缺失或无效。')
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        message = '无法读取或检查本轮交付证据。'
+    if not message:
+        return None
+    if registration['mode'] == 'remind':
+        return {'systemMessage': f'MakeAUsefulSlop 交付检查：{message}'}
+    return {'decision': 'block', 'reason': (
+        f'MakeAUsefulSlop · {message} 请先补齐提交并运行 .guardrails/verify.sh，或在回复中明确说明原因后结束。'
+    )}
+
+
+HANDLERS = {
+    'SessionStart': session_start, 'PreToolUse': pre_tool_use,
+    'UserPromptSubmit': user_prompt_submit, 'Stop': stop,
+}
+
+
+if __name__ == '__main__':
+    try:
+        payload = json.load(sys.stdin)
+        handler = HANDLERS.get(payload.get('hook_event_name')) if isinstance(payload, dict) else None
+        response = handler(payload) if handler else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+        response = None
+    if response:
+        print(json.dumps(response, ensure_ascii=False))

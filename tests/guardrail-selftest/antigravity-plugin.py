@@ -131,6 +131,10 @@ for bad_cmd in (
     'git commit -an -m x',
     'git -c core.hooksPath=/dev/null commit -m x',
     'echo ok && git commit --no-verify -m x',
+    '# commit the staged fix\ngit commit -n -m x',
+    'git commit -m fix#12 -n',
+    "git co''mmit -n -m x",
+    'git -c alias.ci=commit ci -n -m x',
 ):
     res = run_hook(CMD_PRE_TOOL, {
         'hookEventName': 'PreToolUse',

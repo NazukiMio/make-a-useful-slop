@@ -3,7 +3,6 @@ import importlib
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -18,23 +17,14 @@ def _load_core():
 
 
 _core = _load_core()
-TRIGGER = _core.TRIGGER
 check_report = _core.check_report
 git_root = _core.git_root
 read_profile = _core.read_profile
 read_profile_details = _core.read_profile_details
+is_blocked_git_commit = importlib.import_module('commit_guard').is_blocked_git_commit
 
 GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/.guardrails'
 DEFAULT_MODE_FILE = Path(__file__).resolve().parent / 'handoff-mode.txt'
-GIT_GLOBAL_VALUE_FLAGS = {
-    '-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--exec-path', '--config-env',
-}
-GIT_COMMIT_VALUE_FLAGS = {
-    '-m', '--message', '-F', '--file', '-C', '--reuse-message', '-c', '--reedit-message',
-    '-t', '--template', '--author', '--date', '--fixup', '--squash', '--cleanup',
-    '--untracked-files', '-u', '-S', '--gpg-sign', '--trailer',
-}
-GIT_COMMIT_SHORT_VALUE_CHARS = {'m', 'F', 'C', 'c', 't', 'u', 'S'}
 
 
 def resolve_cwd(event):
@@ -56,34 +46,14 @@ def default_handoff_mode(plugin_data):
     if isinstance(plugin_data, str) and plugin_data:
         candidates.append(Path(plugin_data) / 'handoff-mode')
     candidates.append(DEFAULT_MODE_FILE)
-    for path in candidates:
-        try:
-            mode = path.read_text(encoding='utf-8').strip()
-        except OSError:
-            continue
-        if mode in ('remind', 'enforce'):
-            return mode
-    return 'remind'
+    return _core.default_handoff_mode(candidates)
 
 
 def parse_trigger(raw_input, default_mode):
     if not isinstance(raw_input, str):
         return None
     match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw_input, re.DOTALL)
-    body = match.group(1) if match else raw_input
-    first_line = ''
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped:
-            first_line = stripped
-            break
-    if first_line == TRIGGER:
-        return default_mode
-    if first_line in (f'{TRIGGER} 提醒', f'{TRIGGER} --remind'):
-        return 'remind'
-    if first_line in (f'{TRIGGER} 拦回', f'{TRIGGER} --enforce'):
-        return 'enforce'
-    return None
+    return _core.requested_mode(match.group(1) if match else raw_input, default_mode)
 
 
 def inspect_transcript(event):
@@ -136,136 +106,6 @@ def inspect_transcript(event):
         digest = hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
         result['turn_key'] = f"init:{event.get('initialNumSteps', 0)}:{digest}"
     return result
-
-
-def split_shell_segments(command):
-    segments = []
-    current = []
-    quote = None
-    i = 0
-    n = len(command)
-    while i < n:
-        ch = command[i]
-        if quote == "'":
-            if ch == "'":
-                quote = None
-            current.append(ch)
-            i += 1
-        elif quote == '"':
-            if ch == '\\' and i + 1 < n:
-                current.append(command[i:i + 2])
-                i += 2
-                continue
-            if ch == '"':
-                quote = None
-            current.append(ch)
-            i += 1
-        else:
-            if ch == '\\' and i + 1 < n:
-                current.append(command[i:i + 2])
-                i += 2
-                continue
-            if ch in ("'", '"'):
-                quote = ch
-                current.append(ch)
-                i += 1
-                continue
-            if command[i:i + 2] in ('&&', '||'):
-                segments.append(''.join(current))
-                current = []
-                i += 2
-                continue
-            if ch in (';', '\n', '|'):
-                segments.append(''.join(current))
-                current = []
-                i += 1
-                continue
-            current.append(ch)
-            i += 1
-    segments.append(''.join(current))
-    return segments
-
-
-def tokenize_segment(segment):
-    try:
-        return shlex.split(segment)
-    except ValueError:
-        return segment.split()
-
-
-def is_env_assignment(token):
-    return '=' in token and not token.startswith('-') and token.split('=', 1)[0].replace('_', 'a').isalnum()
-
-
-def is_blocked_git_commit(command):
-    if not isinstance(command, str) or 'commit' not in command:
-        return None
-    for segment in split_shell_segments(command):
-        tokens = tokenize_segment(segment)
-        idx = 0
-        while idx < len(tokens) and is_env_assignment(tokens[idx]):
-            idx += 1
-        if idx >= len(tokens) or Path(tokens[idx]).name != 'git':
-            continue
-        idx += 1
-        hooks_override = False
-        subcommand = None
-        while idx < len(tokens):
-            tok = tokens[idx]
-            if tok == '--':
-                idx += 1
-                if idx < len(tokens):
-                    subcommand = tokens[idx]
-                    idx += 1
-                break
-            if tok == '-c':
-                if idx + 1 < len(tokens) and tokens[idx + 1].lower().startswith('core.hookspath='):
-                    hooks_override = True
-                idx += 2
-                continue
-            if tok.startswith('-c') and len(tok) > 2:
-                if tok[2:].lower().startswith('core.hookspath='):
-                    hooks_override = True
-                idx += 1
-                continue
-            if tok.startswith('--config-env='):
-                if tok.split('=', 1)[1].lower().startswith('core.hookspath='):
-                    hooks_override = True
-                idx += 1
-                continue
-            if tok in GIT_GLOBAL_VALUE_FLAGS:
-                idx += 2
-                continue
-            if tok.startswith('-'):
-                idx += 1
-                continue
-            subcommand = tok
-            idx += 1
-            break
-        if subcommand != 'commit':
-            continue
-        if hooks_override:
-            return 'MakeAUsefulSlop 禁止在提交时通过 -c core.hooksPath 绕过提交门禁。'
-        while idx < len(tokens):
-            tok = tokens[idx]
-            if tok == '--':
-                break
-            if tok == '--no-verify':
-                return 'MakeAUsefulSlop 禁止使用 git commit --no-verify 绕过提交门禁。'
-            if tok in GIT_COMMIT_VALUE_FLAGS:
-                idx += 2
-                continue
-            if tok.startswith('--'):
-                idx += 1
-                continue
-            if tok.startswith('-') and len(tok) >= 2:
-                for ch in tok[1:]:
-                    if ch in GIT_COMMIT_SHORT_VALUE_CHARS:
-                        break
-                    if ch == 'n':
-                        return 'MakeAUsefulSlop 禁止使用 git commit -n/--no-verify 绕过提交门禁。'
-            idx += 1
-    return None
 
 
 def write_json_atomic(path, payload):

@@ -6,7 +6,7 @@
 MakeAUsefulSlop supports **two installation tiers** (non-conflicting — keep Lightweight Skill or upgrade to a Plugin whenever you want):
 
 1. **Tier 1: Lightweight Skill (Standalone Skill / Markdown Rules)**: Installs only the shared workflow and single-client adapter, with zero lifecycle hooks. Best for fast local fixes, one-off audits, or as the starting point on clients without an official plugin yet.
-2. **Tier 2: Harness-Native Plugin (Recommended for Medium/Long-Term Projects)**: Bundles the same skill alongside host-specific lifecycle hooks, read-only reviewer subagents, and upgrade-safe preference preservation. Clients with an official package can install directly; clients without one (such as Claude Code today) start from the Lightweight Skill and use `procedures/plugin-forge.md` + `docs/plugin-forging.md` to forge a native plugin tailored to their real capabilities. *(When entering a medium/long-term project in Skill mode, the workflow also asks once whether to upgrade; declining is saved in user-level config and never asked again unless you bring it up.)*
+2. **Tier 2: Harness-Native Plugin (Recommended for Medium/Long-Term Projects)**: Bundles the same skill alongside host-specific lifecycle hooks, read-only reviewer subagents, and upgrade-safe preference preservation. Clients with an official package (Antigravity, Codex, Claude Code) can install directly; clients without one start from the Lightweight Skill and use `procedures/plugin-forge.md` + `docs/plugin-forging.md` to forge a native plugin tailored to their real capabilities. *(When entering a medium/long-term project in Skill mode, the workflow also asks once whether to upgrade; declining is saved in user-level config and never asked again unless you bring it up.)*
 
 ## Supported Tools, Tiers & Commands
 
@@ -14,7 +14,7 @@ MakeAUsefulSlop supports **two installation tiers** (non-conflicting — keep Li
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`<br>(`~/.gemini/config/skills/make-a-useful-slop/`) | `bash scripts/install-skill.sh --target antigravity`<br>(`~/.gemini/config/plugins/make-a-useful-slop/`, optional `--handoff-mode remind\|enforce`; see [Antigravity Plugin](../antigravity-plugin.md)) | Yes | `gemini.md` |
 | **Codex** | `bash scripts/install-skill.sh --target codex`<br>(`~/.codex/skills/make-a-useful-slop/`) | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>`<br>(pass `--upgrade` for in-place updates; see [Codex Plugin](../codex-plugin.md)) | Yes | `codex.md` |
-| **Claude Code** | `bash scripts/install-skill.sh --target claude`<br>(`~/.claude/skills/make-a-useful-slop/`) | No official package yet; install the Skill first, then use the Plugin Forging prompt below so Claude Code designs and verifies its native plugin | Yes | `claude.md` |
+| **Claude Code** | `bash scripts/install-skill.sh --target claude`<br>(`~/.claude/skills/make-a-useful-slop/`) | `bash scripts/install-skill.sh --target claude-plugin --dest <marketplace_dir>`<br>(then `claude plugin marketplace add` + `claude plugin install`; pass `--upgrade` for in-place updates; see [Claude Code Plugin](../claude-plugin.md)) | Yes | `claude.md` |
 | **Gemini CLI / Extensions** | `--markdown-only` or prompt below | Only if host extension hooks/manifest are supported (without weakening host permission gates) | Yes (extension) / No (`GEMINI.md`) | `gemini.md` |
 | **Cursor / Windsurf / Copilot / Restricted IDEs** | `bash scripts/install-skill.sh --target custom --dest <dir> --markdown-only` | Only if host supports plugins & hooks; otherwise stay on Lightweight Markdown Skill | **No (Markdown only)** | `none` or one `<=35L` file |
 
@@ -49,7 +49,7 @@ Install the skill at `<MAKEAUSEFULSLOP_PATH>/skills/make-a-useful-slop/` into th
 
 ---
 
-## 2. Upgrade Skill to Plugin / Forge a Custom Plugin (for Claude Code & Other Clients Without an Official Package)
+## 2. Upgrade Skill to Plugin / Forge a Custom Plugin (for Clients Without an Official Package)
 
 Once the client has the Lightweight Skill installed (or is opened inside the MakeAUsefulSlop repository), send this prompt so it probes its real capabilities against the unified charter first:
 

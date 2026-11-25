@@ -101,7 +101,12 @@ MakeAUsefulSlop/
 │   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / slop-audit / security-check
 │   ├── adapters/{gemini,claude,codex}.md
 │   └── resources/                     # 与根目录 .guardrails/、templates/ 保持 0-diff 同步的副本
-├── scripts/install-skill.sh           # 按端安装全局快照与 --sync 脚本
+├── scripts/
+│   ├── install-skill.sh               # 技能与原生插件安装器（含 --upgrade 与 --sync）
+│   ├── lib/                           # 共享交付核验核心与提交绕过检测
+│   ├── antigravity-plugin/            # Antigravity Hook、maus_hook.py 与 maus-reviewer 代理
+│   ├── claude-plugin/                 # Claude Code 清单、maus_hook.py、maus-reviewer 代理与升级打包器
+│   └── codex-plugin/                  # Codex marketplace 清单、交付 Hook 与升级打包器
 ├── tests/guardrail-selftest/run.sh    # 端到端沙盒回归与红队用例集
 └── docs/                              # [HUMAN-ONLY] 中英双语文档、历史实测报告与审计档案
 ```

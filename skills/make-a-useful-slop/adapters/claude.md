@@ -17,7 +17,7 @@
 | 编排者 | Standard，复杂架构用 Deep。主会话持有契约、决策和证据，贯穿任务全程 |
 | 领域开发 | Standard，核心改动用 Deep。按特性委派，限于业务与测试代码 |
 | 构建验证 | Light。运行契约测试、收集真实运行/交互证据（已锁定或需要时跑 `.guardrails/verify.sh`）并回传结果 |
-| 独立审稿 | Deep。每次启动全新只读子代理，先看运行证据与 `01-scope.md` 再审 `procedures/slop-audit.md`（涉安全叠加 `security-check.md`） |
+| 独立审稿 | Deep。每次启动全新只读子代理（插件模式优先内置 `maus-reviewer`），先看运行证据与 `01-scope.md` 再审 `procedures/slop-audit.md`（涉安全叠加 `security-check.md`） |
 | 专项调研 | Light，复杂问题用 Deep。只读，按题结束 |
 
 - 使用 Claude Code 原生子代理，委派时按 Model Tier 指定模型。并行写入先划分互斥范围，重叠时串行或用隔离 worktree。取回结果后不再续用临时子代理。委派不可用时主会话可完成普通任务，高危（`audit_required=true`）与 strict 独立审稿仍需新只读子代理。

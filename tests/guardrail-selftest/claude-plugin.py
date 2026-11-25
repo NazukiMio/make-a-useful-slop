@@ -1,0 +1,286 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+marketplace, sandbox = map(Path, sys.argv[1:])
+repo_root = Path(__file__).resolve().parents[2]
+installer = repo_root / 'scripts/install-skill.sh'
+plugin = marketplace / 'make-a-useful-slop'
+
+catalog = json.loads((marketplace / '.claude-plugin/marketplace.json').read_text(encoding='utf-8'))
+assert catalog['name'] == 'make-a-useful-slop-local'
+assert catalog['plugins'] == [{'name': 'make-a-useful-slop', 'source': './make-a-useful-slop',
+                               'description': catalog['plugins'][0]['description']}]
+manifest = json.loads((plugin / '.claude-plugin/plugin.json').read_text(encoding='utf-8'))
+assert manifest['name'] == 'make-a-useful-slop' and manifest['version'] == '5.0.0'
+hooks = json.loads((plugin / 'hooks/hooks.json').read_text(encoding='utf-8'))['hooks']
+assert set(hooks) == {'SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop'}
+assert hooks['PreToolUse'][0]['matcher'] == 'Read|Grep|Bash'
+commands = {group['hooks'][0]['command'] for groups in hooks.values() for group in groups}
+assert commands == {'python3 -B "${CLAUDE_PLUGIN_ROOT}/hooks/maus_hook.py"'}
+assert (plugin / 'hooks/handoff-mode.txt').read_text(encoding='utf-8') == 'remind\n'
+
+reviewer = (plugin / 'agents/maus-reviewer.md').read_text(encoding='utf-8')
+_, front, body = reviewer.split('---\n', 2)
+assert 'name: maus-reviewer\n' in front and 'model: opus\n' in front
+tools = next(line for line in front.splitlines() if line.startswith('tools:')).partition(':')[2]
+assert {tool.strip() for tool in tools.split(',')} == {'Read', 'Grep', 'Glob', 'Bash', 'Skill'}
+agy_reviewer = (repo_root / 'scripts/antigravity-plugin/agents/maus-reviewer.md').read_text(encoding='utf-8')
+assert body == agy_reviewer.split('---\n', 2)[2]
+assert sorted(p.name for p in (plugin / 'skills/make-a-useful-slop/adapters').iterdir()) == ['claude.md']
+
+data = sandbox / 'claude-data'
+env = {**os.environ, 'CLAUDE_PLUGIN_ROOT': str(plugin), 'CLAUDE_PLUGIN_DATA': str(data)}
+command = next(iter(commands))
+
+
+def hook(name, cwd, data_dir=data, **fields):
+    event = {'hook_event_name': name, 'session_id': 'session', 'cwd': str(cwd),
+             'transcript_path': str(sandbox / 'claude-transcript.jsonl'), 'permission_mode': 'default', **fields}
+    run_env = {**env, 'CLAUDE_PLUGIN_DATA': str(data_dir)} if data_dir else {
+        key: value for key, value in env.items() if key != 'CLAUDE_PLUGIN_DATA'}
+    result = subprocess.run(['bash', '-c', command], cwd=cwd, env=run_env, input=json.dumps(event),
+                            capture_output=True, text=True, check=True)
+    assert result.stderr == '', result.stderr
+    return json.loads(result.stdout) if result.stdout else None
+
+
+def tool(cwd, name, **tool_input):
+    output = hook('PreToolUse', cwd, tool_name=name, tool_input=tool_input)
+    if output is None:
+        return None
+    specific = output['hookSpecificOutput']
+    assert set(output) == {'hookSpecificOutput'} and specific['hookEventName'] == 'PreToolUse'
+    return specific['permissionDecision'], specific['permissionDecisionReason']
+
+
+def prompt(cwd, text, **fields):
+    assert hook('UserPromptSubmit', cwd, prompt=text, **fields) is None
+
+
+def git(repo, *args):
+    return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
+
+
+def make_repo(name):
+    repo = sandbox / name
+    repo.mkdir()
+    git(repo, 'init', '-q')
+    for key, value in (('core.hooksPath', '/dev/null'), ('user.name', 'Selftest'),
+                       ('user.email', 'selftest@example.com'), ('commit.gpgsign', 'false')):
+        git(repo, 'config', key, value)
+    (repo / 'docs/human').mkdir(parents=True)
+    (repo / 'docs/human/notes.md').write_text('private\n')
+    return repo
+
+
+plain = make_repo('claude-plain-repo')
+assert hook('SessionStart', plain, source='startup') is None
+assert tool(plain, 'Read', file_path=str(plain / 'docs/human/notes.md')) is None
+assert tool(plain, 'Bash', command='git commit --no-verify -m x') is None
+prompt(plain, 'MAUS 交付检查')
+assert hook('Stop', plain, stop_hook_active=False) is None
+assert not data.exists()
+
+repo = make_repo('claude-maus-repo')
+(repo / '.guardrails').mkdir()
+(repo / '.guardrails/profile').write_text('level=strict\nhigh_risk_paths=src/auth/**\n')
+(repo / 'docs/spec/outside').mkdir(parents=True)
+(repo / 'docs/spec/deferred.md').write_text('later\n')
+(repo / 'link-to-human').symlink_to(repo / 'docs/human', target_is_directory=True)
+outside = sandbox / 'claude-outside-notes'
+outside.mkdir()
+(outside / 'n.md').write_text('outside\n')
+(repo / 'docs/human/external').symlink_to(outside, target_is_directory=True)
+(repo / 'README.md').write_text('readme\n')
+git(repo, 'add', '.')
+git(repo, 'commit', '-qm', 'Initialize fixture')
+
+context = hook('SessionStart', repo, source='startup')['hookSpecificOutput']
+assert context['hookEventName'] == 'SessionStart'
+assert 'level=strict' in context['additionalContext'] and 'high_risk_paths=src/auth/**' in context['additionalContext']
+assert 'maus-reviewer' in context['additionalContext']
+
+for raw in (str(repo / 'docs/human/notes.md'), 'docs/human/notes.md', 'link-to-human/notes.md',
+            'Docs/Human/notes.md', 'docs/human'):
+    decision, reason = tool(repo, 'Read', file_path=raw)
+    assert decision == 'ask' and 'docs/human' in reason.casefold(), (raw, decision, reason)
+assert tool(repo / 'docs', 'Read', file_path='human/notes.md')[0] == 'ask'
+assert tool(repo, 'Read', file_path='docs/human/external/n.md')[0] == 'ask'
+assert tool(repo, 'Read', file_path='docs/spec/outside/../../human/notes.md')[0] == 'ask'
+assert tool(repo, 'Grep', pattern='x', path='docs/spec/deferred.md')[0] == 'ask'
+assert tool(repo, 'Grep', pattern='x', path='docs/human')[0] == 'ask'
+assert tool(repo, 'Read', file_path='README.md') is None
+assert tool(repo, 'Read', file_path='docs/humanities.md') is None
+assert tool(repo, 'Read', file_path=str(plain / 'docs/human/notes.md')) is None
+assert tool(repo, 'Glob', pattern='docs/human/*') is None
+assert tool(repo, 'Grep', pattern='x') is None
+
+BLOCKED = [
+    'git commit --no-verify -m x', 'git commit -nm x', 'git commit -an -m x', 'git -c core.hooksPath=/dev/null commit -m x',
+    'cd sub && FOO=1 git commit -am x --no-verify', 'git \\\n  commit --no-verify -m x', 'git commit --no-verify\\\n  -m x',
+    'git commit --no-veri -m x', 'env git commit --no-verify -m x', 'env -u HOME git commit --no-verify -m x',
+    'env -C . git commit -n -m x', 'exec -a foo git commit --no-verify -m x', 'sudo -u "$USER" -n git commit --no-verify -m x',
+    'git commit -u -n -m x', 'git commit --untracked-files --no-verify -m x', 'true & git commit --no-verify -m x',
+    '(git commit --no-verify -m x)', '{ git commit --no-verify -m x; }', '! git commit --no-verify -m x',
+    'if git commit --no-verify -m x; then :; fi', 'time git commit -n -m x', 'timeout 20 git commit --no-verify -m x',
+    'bash -c "git commit --no-verify -m x"', "sh -lc 'git commit -n -m x'", 'eval "git commit --no-verify -m x"',
+    'echo $(git commit -n -m x)', '`git commit -n -m x`', 'git commit -m x >/dev/null --no-verify',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x',
+    'git --config-env=core.hooksPath=X commit -m x', 'git -C sub commit -n -m x',
+    '# commit the staged fix\ngit commit -n -m x', 'git add -A # stage\ngit commit --no-verify -m wip',
+    'git commit -m wip#2 --no-verify', 'git commit -m fix#12 -n', "git commit $'--no-verify' -m x",
+    "git -c alias.ci='commit -n' ci -m x", "git -c alias.ci='!git commit --no-verify' ci", "bash -c -- 'git commit -n -m x'",
+    "git co''mmit -n -m x", 'git "com"mit --no-verify -m x', 'git c\\ommit -n -m x', 'git -c alias.ci=commit ci -n -m x',
+    "git -c alias.ci='!git commit' ci -n -m x", "git commit $'\\x2dn' -m x", "git $'\\x63ommit' -n -m x",
+    'git --attr-source HEAD commit -n -m x',
+]
+ALLOWED = [
+    'git commit -m "--no-verify"', 'git status', 'echo commit --no-verify', 'git log -n 3', "git commit -m 'a\\\n--no-verify'",
+    'git commit --no-ver -m x', 'git commit -mno-verify', 'git commit -Sn -m x', 'git commit -un -m x',
+    'echo "git commit --no-verify"', 'git commit -m "a; git commit -n"', 'bash -c "echo commit"',
+    'git -c alias.ci=commit ci -m x', '# git commit\ngit status',
+]
+for blocked in BLOCKED:
+    decision, reason = tool(repo, 'Bash', command=blocked)
+    assert decision == 'deny' and 'MakeAUsefulSlop' in reason, blocked
+for allowed in ALLOWED:
+    assert tool(repo, 'Bash', command=allowed) is None, allowed
+assert tool(repo.parent, 'Read', file_path=str(repo / 'docs/human/notes.md'))[0] == 'ask'
+
+report = repo / 'artifacts/verify-report.json'
+
+
+def handoff(text='MAUS 交付检查', **stop_fields):
+    prompt(repo, text)
+    result = hook('Stop', repo, **{'stop_hook_active': False, **stop_fields})
+    assert hook('Stop', repo, stop_hook_active=False) is None
+    return result
+
+
+assert handoff('普通对话\nMAUS 交付检查') is None
+prompt(repo, 'MAUS 交付检查', permission_mode='plan')
+assert hook('Stop', repo, stop_hook_active=False) is None
+missing = handoff()
+assert missing == {'systemMessage': 'MakeAUsefulSlop 交付检查：缺少 artifacts/verify-report.json。'}, missing
+assert handoff('\n  MAUS 交付检查 提醒  \n其余说明')['systemMessage'].endswith('缺少 artifacts/verify-report.json。')
+blocked = handoff('MAUS 交付检查 拦回')
+assert set(blocked) == {'decision', 'reason'} and blocked['decision'] == 'block'
+assert '缺少 artifacts/verify-report.json' in blocked['reason'] and '.guardrails/verify.sh' in blocked['reason']
+assert handoff('MAUS 交付检查 --enforce')['decision'] == 'block'
+assert handoff('MAUS 交付检查', stop_hook_active=True) is None
+assert handoff('MAUS 交付检查', permission_mode='plan') is None
+prompt(repo, 'MAUS 交付检查')
+assert hook('Stop', repo, session_id='other-session', stop_hook_active=False) is None
+assert 'systemMessage' in hook('Stop', repo, stop_hook_active=False)
+prompt(repo, 'MAUS 交付检查')
+prompt(repo, '继续')
+assert hook('Stop', repo, stop_hook_active=False) is None
+prompt(repo, 'MAUS 交付检查')
+assert hook('Stop', plain, stop_hook_active=False) is None
+assert hook('Stop', repo, stop_hook_active=False) is None
+
+(data / 'handoff-mode').write_text('enforce\n')
+assert handoff()['decision'] == 'block'
+(data / 'handoff-mode').write_text('bogus\n')
+assert 'systemMessage' in handoff()
+(data / 'handoff-mode').unlink()
+
+report.parent.mkdir()
+report.write_text('{invalid')
+assert '不符合 v5.0' in handoff()['systemMessage']
+document = {
+    'schema_version': '5.0', 'profile_level': 'strict', 'head_sha': git(repo, 'rev-parse', 'HEAD'),
+    'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
+    'manifest_ok': True, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
+    'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
+    'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
+}
+report.write_text(json.dumps(document))
+assert handoff() is None
+assert handoff('MAUS 交付检查 拦回') is None
+(repo / 'untracked.txt').touch()
+assert '未提交变更' in handoff()['systemMessage']
+git(repo, 'add', 'untracked.txt')
+git(repo, 'commit', '-qm', 'Advance fixture')
+assert '旧提交' in handoff()['systemMessage']
+document.update(head_sha=git(repo, 'rev-parse', 'HEAD'), profile_level='standard')
+report.write_text(json.dumps(document))
+assert '档位不一致' in handoff()['systemMessage']
+prompt(repo, 'MAUS 交付检查')
+(repo / '.guardrails/profile').write_text('level=bogus\n')
+assert '.guardrails/profile 缺失或无效' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
+(repo / '.guardrails/profile').write_text('level=strict\nhigh_risk_paths=src/auth/**\n')
+assert hook('Stop', repo, data_dir=None, stop_hook_active=False) is None
+assert hook('UserPromptSubmit', repo, data_dir=None, prompt='MAUS 交付检查') is None
+assert hook('Stop', repo, prompt='x', hook_event_name='Unknown') is None
+broken = subprocess.run(['bash', '-c', command], cwd=repo, env=env, input='not json',
+                        capture_output=True, text=True, check=True)
+assert broken.stdout == '' and broken.stderr == ''
+assert not list((data / 'handoff').iterdir())
+assert not (plugin / 'hooks/__pycache__').exists()
+
+home = sandbox / 'claude-upgrade-home'
+(home / '.claude/skills/make-a-useful-slop').mkdir(parents=True)
+install_env = {**os.environ, 'HOME': str(home)}
+install_env.pop('CLAUDE_CONFIG_DIR', None)
+
+
+def install(dest, *flags, expected=None):
+    result = subprocess.run(['bash', str(installer), '--target', 'claude-plugin', '--dest', str(dest), *flags],
+                            cwd=sandbox, env=install_env, capture_output=True, text=True, check=False)
+    output = result.stdout + result.stderr
+    if expected is None:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0 and expected in output, output
+    return output
+
+
+managed = sandbox / 'claude-market'
+mode_file = managed / 'make-a-useful-slop/hooks/handoff-mode.txt'
+install(managed, '--dry-run')
+assert not managed.exists()
+fresh = install(managed, '--handoff-mode', 'enforce')
+assert 'standalone Skill' in fresh and 'claude plugin marketplace add' in fresh
+assert mode_file.read_text() == 'enforce\n'
+install(managed, expected='already exists')
+install(sandbox / 'claude-missing', '--upgrade', expected='requires an existing')
+install(managed, '--adapter', 'codex', expected='complete Claude Code snapshot')
+install(managed, '--markdown-only', expected='complete Claude Code snapshot')
+install(home / '.claude/plugins/marketplaces/x', expected='outside Claude Code plugin storage')
+install(home / '.claude', expected='outside Claude Code plugin storage')
+custom = sandbox / 'claude-custom'
+custom.mkdir()
+(custom / 'keep.txt').write_text('mine')
+install(custom, '--upgrade', expected='installer-managed')
+alias = sandbox / 'claude-market-link'
+alias.symlink_to(managed, target_is_directory=True)
+install(alias, '--upgrade', expected='symbolic link')
+
+assert 'handoff_mode=enforce' in install(managed, '--upgrade', '--dry-run')
+upgraded = install(managed, '--upgrade')
+assert '/reload-plugins' in upgraded and 'handoff_mode=enforce' in upgraded
+assert mode_file.read_text() == 'enforce\n'
+mode_file.write_text('remind\n')
+install(managed, '--upgrade')
+assert mode_file.read_text() == 'remind\n'
+install(managed, '--upgrade', '--handoff-mode', 'enforce')
+assert mode_file.read_text() == 'enforce\n'
+
+skill = managed / 'make-a-useful-slop/skills/make-a-useful-slop/SKILL.md'
+original = skill.read_bytes()
+skill.write_text('edited\n')
+install(managed, '--upgrade', expected='SKILL.md')
+assert skill.read_text() == 'edited\n'
+skill.write_bytes(original)
+extra = managed / 'make-a-useful-slop/notes.txt'
+extra.write_text('local')
+install(managed, '--upgrade', expected='notes.txt')
+extra.unlink()
+(managed / '.maus-package.json').write_text('[]')
+install(managed, '--upgrade', expected='installer-managed')
+assert (custom / 'keep.txt').read_text() == 'mine'
+assert not list(sandbox.glob('.makeausefulslop-claude.*')) and not list(sandbox.glob('.claude-market.prev.*'))

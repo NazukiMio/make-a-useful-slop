@@ -15,13 +15,13 @@ usage() {
 Usage:
   scripts/install-skill.sh --sync
   scripts/install-skill.sh --check-sync
-  scripts/install-skill.sh --target <antigravity|antigravity-skill|claude|codex|codex-plugin|all|custom> [options]
+  scripts/install-skill.sh --target <antigravity|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom> [options]
 
 Options:
-  --dest <path>           Install path (required for custom and codex-plugin)
+  --dest <path>           Install path (required for custom, claude-plugin and codex-plugin)
   --adapter <name>        Adapter to bundle: gemini|claude|codex|none (default per target)
-  --handoff-mode <mode>   Antigravity delivery check mode: remind|enforce (default: remind)
-  --upgrade              Update a managed local Codex marketplace (codex-plugin only)
+  --handoff-mode <mode>   Delivery check default for antigravity and claude-plugin: remind|enforce (default: remind)
+  --upgrade               Update a managed local marketplace (claude-plugin and codex-plugin only)
   --markdown-only         Omit resources/ scripts and configs (for no-script harnesses)
   --link                  Symlink skill instead of copying snapshot (disables frozen v(N) judge)
   --dry-run               Print planned operations without writing files
@@ -121,6 +121,48 @@ package_codex_plugin() (
   fi
 )
 
+package_claude_plugin() (
+  local dest=$1 source_dir="$REPO/scripts/claude-plugin" checked previous mode="$HANDOFF_MODE" operation=install stage plugin_dir
+  [ -n "$dest" ] || die "--dest is required when --target claude-plugin"
+  [ -z "$ADAPTER" ] && [ "$MD_ONLY" = false ] && [ "$LINK_MODE" = false ] ||
+    die "claude-plugin packages a complete Claude Code snapshot. Use --dest with optional --upgrade, --handoff-mode and --dry-run."
+  if [ "$UPGRADE" = true ]; then operation=upgrade; fi
+  checked=$(python3 "$source_dir/package.py" check "$dest" "$UPGRADE")
+  previous=${checked%%$'\n'*}
+  dest=${checked#*$'\n'}
+  if [ "$HANDOFF_MODE_SET" != true ] && [ -n "$previous" ]; then mode=$previous; fi
+  check_sync
+  local loose_skill="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/make-a-useful-slop"
+  if [ -e "$loose_skill" ] || [ -L "$loose_skill" ]; then
+    printf '[install-skill] WARNING: standalone Skill at %s also loads in Claude Code; remove it to use only the plugin copy.\n' "$loose_skill" >&2
+  fi
+  if [ "$DRY_RUN" = true ]; then
+    printf '[dry-run] target=claude-plugin operation=%s dest=%s handoff_mode=%s\n' "$operation" "$dest" "$mode"
+    return
+  fi
+
+  mkdir -p "${dest%/*}"
+  stage=$(mktemp -d "${dest%/*}/.makeausefulslop-claude.XXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  plugin_dir="$stage/make-a-useful-slop"
+  mkdir -p "$stage/.claude-plugin" "$plugin_dir/.claude-plugin" "$plugin_dir/hooks" "$plugin_dir/agents"
+  cp "$source_dir/marketplace.json" "$stage/.claude-plugin/marketplace.json"
+  cp "$source_dir/plugin.json" "$plugin_dir/.claude-plugin/plugin.json"
+  cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$REPO/scripts/lib/handoff_core.py" \
+    "$REPO/scripts/lib/commit_guard.py" "$plugin_dir/hooks/"
+  printf '%s\n' "$mode" >"$plugin_dir/hooks/handoff-mode.txt"
+  cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
+  copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
+  python3 "$source_dir/package.py" publish "$dest" "$UPGRADE" "$stage"
+  if [ "$UPGRADE" = true ]; then
+    printf '[install-skill] Upgraded Claude marketplace source -> %s [handoff_mode=%s]\n' "$dest" "$mode"
+    printf '[install-skill] Claude Code reads this folder directly. Start a new session or run /reload-plugins to load it.\n'
+  else
+    printf '[install-skill] Packaged Claude marketplace -> %s [handoff_mode=%s]\n' "$dest" "$mode"
+    printf '[install-skill] Install it with: claude plugin marketplace add "%s" && claude plugin install make-a-useful-slop@make-a-useful-slop-local\n' "$dest"
+  fi
+)
+
 atomic_swap() {
   local stage=$1 dest=$2 backup=""
   if [ -L "$dest" ]; then
@@ -164,7 +206,7 @@ install_one() {
       adapter="${adapter_override:-none}"
       ;;
     *)
-      die "Unknown target '$target' (expected antigravity|antigravity-skill|claude|codex|codex-plugin|all|custom)"
+      die "Unknown target '$target' (expected antigravity|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom)"
       ;;
   esac
 
@@ -218,6 +260,7 @@ install_one() {
       mkdir -p "$stage/hooks" "$stage/agents"
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
       cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
+      cp "$REPO/scripts/lib/commit_guard.py" "$stage/hooks/commit_guard.py"
       printf '%s\n' "$effective_handoff_mode" >"$stage/hooks/handoff-mode.txt"
       cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
     fi
@@ -325,8 +368,8 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-if [ "$UPGRADE" = "true" ] && { [ "$MODE" != "install" ] || [ "$TARGET" != "codex-plugin" ]; }; then
-  die "--upgrade is only supported with --target codex-plugin"
+if [ "$UPGRADE" = "true" ] && { [ "$MODE" != "install" ] || { [ "$TARGET" != "codex-plugin" ] && [ "$TARGET" != "claude-plugin" ]; }; }; then
+  die "--upgrade is only supported with --target claude-plugin or codex-plugin"
 fi
 
 case "$MODE" in
@@ -341,10 +384,12 @@ case "$MODE" in
     if [ "$MD_ONLY" = "true" ] && [ "$LINK_MODE" = "true" ]; then
       die "--markdown-only cannot be combined with --link"
     fi
-    if [ "$HANDOFF_MODE_SET" = "true" ] && [ "$TARGET" != "antigravity" ] && [ "$TARGET" != "all" ]; then
-      die "--handoff-mode is only supported with --target antigravity (or --target all)"
+    if [ "$HANDOFF_MODE_SET" = "true" ] && [ "$TARGET" != "antigravity" ] && [ "$TARGET" != "claude-plugin" ] && [ "$TARGET" != "all" ]; then
+      die "--handoff-mode is only supported with --target antigravity, claude-plugin (or --target all)"
     fi
-    if [ "$TARGET" = "codex-plugin" ]; then
+    if [ "$TARGET" = "claude-plugin" ]; then
+      package_claude_plugin "$DEST"
+    elif [ "$TARGET" = "codex-plugin" ]; then
       package_codex_plugin "$DEST"
     elif [ "$TARGET" = "all" ]; then
       [ -z "$DEST" ] || die "--dest cannot be combined with --target all"
