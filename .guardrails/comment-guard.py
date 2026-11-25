@@ -21,7 +21,7 @@ SQL_EXTS = {".sql"}
 TAGS = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b", re.IGNORECASE)
 NARRATION_CJK = re.compile("修复了|更新了|解决了|新增了|修改了|改好了|临时方案|按要求|根据反馈|暂时先这样|临时先这样")
 NARRATION_EN = re.compile(
-    r"\b(here we|fixed the|updated to|workaround for|as requested|temporary fix|quick hack)\b",
+    r"\b(here we|fixed the|updated to|as requested|temporary fix|quick hack)\b",
     re.IGNORECASE,
 )
 RUST_CHAR = re.compile(r"'(?:\\[^'\n]*|[^\\'\n])'")

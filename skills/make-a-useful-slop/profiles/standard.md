@@ -11,9 +11,9 @@
 ## 新项目 / 新特性 / 阶段里程碑
 | 阶段 | 输入 | 动作 | 出口 |
 | :--- | :--- | :--- | :--- |
-| 0 初始化 | 人类选 standard | `procedures/bootstrap.md` | `.guardrails/profile` + `core.hooksPath`（无安全需求免封存） |
-| 1 砍需求 | 人类想法 | `procedures/product-critique.md`（10 秒安全初筛 + 短问卷 + 五维批判） | `01-scope.md`、`02-arch.md`、冷存 `deferred.md` |
-| **Gate 1** | 两份短文档 | **停下来等人类明确批准** | 批准前禁止写源码 |
+| 0 初始化 | 人类选 standard | `procedures/bootstrap.md` | `.guardrails/profile` + 已验证的提交门禁（无安全需求免封存） |
+| 1 砍需求 | 人类想法或已批规格 | `procedures/product-critique.md`（安全初筛、复用已批决定、补齐缺口） | `01-scope.md`、`02-arch.md`、冷存 `deferred.md` |
+| **Gate 1** | 核心体验、正常与边界样例、用户可感知的取舍 | **人类明确批准这些结果**；执行方负责最小架构和验证方案 | 批准前禁止写源码 |
 | 2 护栏 | `02-arch.md` | `procedures/guardrail-forger.md`（或 `lang-forge.md`） | 配置边界规则与 `/tmp` 探针（仅设高危路径时封存） |
 | 3 实现 | 已批范围 | 测试与真机交互对齐 `[KEEP]`；遵守**反 ADHD 刹车**；推后项仅进 `deferred.md` | 零废话注释、零私加功能、测试全绿 |
 | 4 审稿 | **真实运行证据** | 先像人类测试员一样跑通 CLI/UI 与测试，再派独立只读审稿人跑 `slop-audit.md` | 最多 2 轮收敛，有据 `PASS`（缺真环境必声明；涉安全加 `security-check.md`） |

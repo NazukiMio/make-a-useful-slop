@@ -169,15 +169,32 @@ fi
 LINT_EXIT=0
 TEST_EXIT=0
 lint() { "$@" || LINT_EXIT=1; }
-unit() { "$@" || TEST_EXIT=1; }
+unit() {
+  local runner=$1 rc=0
+  shift
+  "$@" || rc=$?
+  if [ "$runner" = pytest ] && [ "$rc" -eq 5 ]; then
+    printf '[verify] %s: no tests collected (exit 5).\n' "$runner" >&2
+  elif [ "$rc" -eq 0 ]; then
+    printf '[verify] %s: command succeeded (exit 0). See runner output for test counts.\n' "$runner" >&2
+  else
+    if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+      printf '[verify] %s: command could not start (exit %s).\n' "$runner" "$rc" >&2
+    else
+      printf '[verify] %s: command failed (exit %s).\n' "$runner" "$rc" >&2
+    fi
+    TEST_EXIT=1
+  fi
+}
 
 if [ "${#GO_FILES[@]}" -gt 0 ]; then
   has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
   if [ -f go.mod ] && [ -n "$has_cfg" ] && command -v golangci-lint >/dev/null 2>&1 && command -v go >/dev/null 2>&1; then
     lint golangci-lint run ./...
-    unit go test ./...
+    unit 'go test' go test ./...
   else
     echo "[verify] Go present but go.mod, .golangci.*, go, or golangci-lint missing." >&2
+    echo '[verify] go test: command not run.' >&2
     LINT_EXIT=1
   fi
 fi
@@ -186,12 +203,13 @@ if [ "${#PY_FILES[@]}" -gt 0 ]; then
     lint run_py ruff check "${PY_FILES[@]}"
     lint run_py mypy --strict "${PY_FILES[@]}"
     if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
-      run_py pytest -q
-      rc=$?
-      [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || TEST_EXIT=1
+      unit pytest run_py pytest -q
+    else
+      echo '[verify] pytest: command not run (no test files found).' >&2
     fi
   else
     echo "[verify] Python present but no pyproject.toml." >&2
+    echo '[verify] pytest: command not run.' >&2
     LINT_EXIT=1
   fi
 fi
@@ -201,12 +219,18 @@ if [ "${#TS_FILES[@]}" -gt 0 ]; then
     lint run_js tsc typescript --noEmit
     lint run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}"
     if has_files '*.test.*' '*.spec.*'; then
-      unit bun test
+      unit 'bun test' bun test
+    else
+      echo '[verify] bun test: command not run (no test files found).' >&2
     fi
   else
     echo "[verify] TS present but tsconfig.json or eslint.config.* missing." >&2
+    echo '[verify] bun test: command not run.' >&2
     LINT_EXIT=1
   fi
+fi
+if [ "$(( ${#GO_FILES[@]} + ${#PY_FILES[@]} + ${#TS_FILES[@]} ))" -eq 0 ]; then
+  echo '[verify] No built-in test command run (no Go, Python, or JS/TS code).' >&2
 fi
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   if [ -f .guardrails/lang-rules.sh ]; then

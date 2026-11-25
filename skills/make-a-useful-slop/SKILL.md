@@ -15,3 +15,9 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 - 若技能内 `adapters/` 存在文件，直接读取其中唯一文件（勿凭客户端名称猜测路径）。
 - 最小改动；优先删减而非包一层；不写解释性废话注释，防止下一位审稿者被注释带偏。
 - 按需加载：`procedures/bootstrap.md`、`procedures/product-critique.md`、`procedures/guardrail-forger.md`、`procedures/lang-forge.md`、`procedures/slop-audit.md`、`procedures/security-check.md`。
+
+## 实现与交付
+- 先按档位和任务类型分流。standard 的低风险局部小修可免审，新项目、新特性、阶段里程碑和 strict 代码改动须独立审稿。涉及安全边界、命中高危路径（`audit_required=true`）或 strict 代码改动，须由独立审稿人叠加安全核查。
+- 新功能首次跑通时，若仍有会改变用户下一步操作的取舍，展示实际输出或可操作预览，说明选择的影响。暂停依赖该选择的工作；用户决定后更新原验收样例，用同一输入重跑并展示结果。已约定的行为直接验证。
+- 应审任务须能定位本次独立审稿人的原生回复，核对其审过的版本、变更范围和结论。缺回复、仅有旧回复或合格审稿人不可用时标为「待审」。`BLOCK` 退回修复并复审，`NEEDS_DECISION` 说明待人决定的具体问题，覆盖当前变更的 `PASS` 才满足审稿条件。
+- 交付先说用户现在能做什么、怎么亲自试，以及影响使用的限制或待决定事项。把运行证据和适用的审稿回复附在对应结论后。

@@ -1,6 +1,6 @@
 # security-check
 
-按需安全核查清单：**仅当**项目或改动涉及认证鉴权、权限边界、资金/账本、密钥、隐私数据、公网写接口，或 `.guardrails/verify-report.json` 含 `audit_required=true` / `strict` 时由只读审稿人叠加执行；普通纯 UI 或本地无敏感小工具跳过本文件。
+按需安全核查清单：**仅当**项目或改动涉及认证鉴权、权限边界、资金/账本、密钥、隐私数据、公网写接口，或 `artifacts/verify-report.json` 标明 `audit_required=true` 或 `profile_level=strict` 时由只读审稿人叠加执行；普通纯 UI 或本地无敏感小工具跳过本文件。
 
 ## 核查项（严禁将实锤安全缺陷降级为 Low/Info 放行）
 1. **证据与锁定校验**：在已锁定/`strict` 仓核验 `head_sha == git rev-parse HEAD`、`diff_base` 匹配任务基线、`profile_level` 一致、`manifest_ok`/`worktree_clean`/`overall_pass` 为 `true`、`tamper_files`/`suppression_hits` 为空、`gitleaks_exit == 0`；不符直接 `BLOCK`。

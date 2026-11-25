@@ -5,7 +5,7 @@
 ## 强制生命周期（阶段 0–5）
 | 阶段 | 输入 | 动作 | 出口 |
 | :--- | :--- | :--- | :--- |
-| 0 初始化 | 人类定级 strict | `procedures/bootstrap.md` | `level=strict` + `gate2.sha` + 强制 `gitleaks` + 建议 CI `CODEOWNERS` |
+| 0 初始化 | 人类定级 strict | `procedures/bootstrap.md` | 已验证的提交门禁 + `level=strict` + `gate2.sha` + 强制 `gitleaks` + 建议 CI `CODEOWNERS` |
 | 1 砍需求 | 人类想法 | `procedures/product-critique.md`（单点小修先写边界失败测试） | `01-scope.md` + 含威胁边界的 `02-arch.md` |
 | **Gate 1** | 新特性/架构 | **停下来等人类明确批准** | 批准前禁止写源码 |
 | 2 护栏 | `02-arch.md` | `procedures/guardrail-forger.md` / `lang-forge.md` | 锁定 `gate2.sha`、`gate2-init.sha` 与含 `profile` 的 `manifest.sha256` |

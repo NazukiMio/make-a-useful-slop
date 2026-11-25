@@ -142,6 +142,12 @@ else
   printf 'package pkg\n\n/* 临时方案 */\nconst X = 1\n' >"$R/a.go"
   gate
   expect_block "block comment blocked" "COMMENT-SLOP"
+  printf '%s\n' '# Workaround for filesystems that reject renaming an open file. Close it first.' 'X = 1' >"$R/explanation.py"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$R/explanation.py" 2>&1); RC=$?
+  expect_ok "comment guard preserves platform constraints and operation order"
+  printf '%s\n' '# As requested, the rename now closes the file first.' 'X = 1' >"$R/narration.py"
+  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$R/narration.py" 2>&1); RC=$?
+  expect_block "comment guard still rejects narration about the change" "COMMENT-SLOP"
 
   echo "== 5 boundary violations"
   if $HAVE_GO; then
@@ -646,6 +652,9 @@ EOF
   gcommit "init-unsealed-std"
   OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
+  if $HAVE_PY && ! printf '%s\n' "$OUT" | grep -Fq 'pytest: command not run (no test files found).'; then
+    fail "verify.sh explains when pytest was never started" "$OUT"
+  fi
   if [ "$RC" -eq 0 ] \
     && [ "$(jq -r .schema_version "$JSON")" = "5.0" ] \
     && [ "$(jq -r .overall_pass "$JSON")" = true ] \
@@ -655,6 +664,24 @@ EOF
     cp "$JSON" "$SANDBOX/report-unsealed-std.json"
     pass "lightweight unsealed standard passes verify.sh (Schema 5.0, RC=0)"
   else fail "lightweight unsealed standard (rc=$RC)" "$OUT"; fi
+
+  if $HAVE_GO; then
+    setup_go test-output
+    printf 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n if Add(2, 3) != 5 { t.Fatal("incorrect sum") }\n}\n' >"$R/pkg/a_test.go"
+    gofmt -w "$R/pkg/a_test.go"
+    gcommit "passing-test"
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -Fq 'go test: command succeeded (exit 0)'; then
+      pass "verify.sh labels a successful test command"
+    else fail "successful test command status (rc=$RC)" "$OUT"; fi
+    printf 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n if Add(2, 3) != 6 { t.Fatal("incorrect sum") }\n}\n' >"$R/pkg/a_test.go"
+    git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm failing-test
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -Fq 'go test: command failed (exit 1)' \
+      && jq -e '.test_exit == 1 and (.overall_pass | not)' "$R/artifacts/verify-report.json" >/dev/null; then
+      pass "verify.sh reports real test failure with the existing report contract"
+    else fail "failed test command status (rc=$RC)" "$OUT"; fi
+  fi
 
   new_repo was-sealed-std standard
   printf '# sealed\n' >"$R/README.md"
@@ -811,6 +838,20 @@ if [ "$RC" -eq 0 ] \
   pass "installer --target codex isolates codex adapter only"
 else
   fail "installer --target codex" "$OUT"
+fi
+
+CODEX_MARKET="$SANDBOX/codex-marketplace"
+OUT=$(bash "$REPO/scripts/install-skill.sh" --target codex-plugin --dest "$CODEX_MARKET" 2>&1)
+RC=$?
+if [ "$RC" -eq 0 ] \
+  && diff -rq "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/make-a-useful-slop" >/dev/null; then
+  pass "Codex plugin bundles the same Codex skill snapshot"
+  OUT=$(python3 "$REPO/tests/guardrail-selftest/codex-plugin.py" "$CODEX_MARKET" "$SANDBOX" 2>&1); RC=$?
+  expect_ok "Codex hook verifies opt-in, single reminder, and report states"
+  OUT=$(python3 "$REPO/tests/guardrail-selftest/bootstrap-hooks.py" "$CODEX_DIR" "$SANDBOX" 2>&1); RC=$?
+  expect_ok "bootstrap preserves existing hooks and propagates both commit failures" "$OUT"
+else
+  fail "installer --target codex-plugin" "$OUT"
 fi
 
 MD_DEST="$SANDBOX/md-only"

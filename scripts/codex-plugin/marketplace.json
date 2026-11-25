@@ -1,0 +1,10 @@
+{
+  "name": "make-a-useful-slop-local",
+  "interface": { "displayName": "MakeAUsefulSlop Local" },
+  "plugins": [
+    {
+      "name": "make-a-useful-slop",
+      "source": { "source": "local", "path": "./make-a-useful-slop" }
+    }
+  ]
+}

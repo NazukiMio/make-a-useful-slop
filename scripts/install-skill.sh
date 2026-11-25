@@ -15,10 +15,10 @@ usage() {
 Usage:
   scripts/install-skill.sh --sync
   scripts/install-skill.sh --check-sync
-  scripts/install-skill.sh --target <antigravity|antigravity-skill|claude|codex|all|custom> [options]
+  scripts/install-skill.sh --target <antigravity|antigravity-skill|claude|codex|codex-plugin|all|custom> [options]
 
 Options:
-  --dest <path>       Install path (required for custom; overrides default target path)
+  --dest <path>       Install path (required for custom and codex-plugin)
   --adapter <name>    Adapter to bundle: gemini|claude|codex|none (default per target)
   --markdown-only     Omit resources/ scripts and configs (for no-script harnesses)
   --link              Symlink skill instead of copying snapshot (disables frozen v(N) judge)
@@ -78,6 +78,33 @@ copy_filtered_skill() {
   fi
 }
 
+package_codex_plugin() (
+  local dest=$1 stage plugin_dir source_dir="$REPO/scripts/codex-plugin"
+  [ -n "$dest" ] || die "--dest is required when --target codex-plugin"
+  [ -z "$ADAPTER" ] && [ "$MD_ONLY" = false ] && [ "$LINK_MODE" = false ] ||
+    die "codex-plugin packages a complete Codex snapshot. Use only --dest and optional --dry-run."
+  dest=${dest%/}
+  [ -n "$dest" ] || die "Invalid Codex marketplace destination"
+  [ ! -e "$dest" ] && [ ! -L "$dest" ] || die "Codex marketplace destination already exists: $dest"
+  check_sync
+  if [ "$DRY_RUN" = true ]; then
+    printf '[dry-run] target=codex-plugin dest=%s\n' "$dest"
+    return
+  fi
+
+  mkdir -p "$(dirname "$dest")"
+  stage=$(mktemp -d "$(dirname "$dest")/.makeausefulslop-marketplace.XXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  plugin_dir="$stage/make-a-useful-slop"
+  mkdir -p "$stage/.agents/plugins" "$plugin_dir/.codex-plugin"
+  cp "$source_dir/marketplace.json" "$stage/.agents/plugins/marketplace.json"
+  cp "$source_dir/plugin.json" "$plugin_dir/.codex-plugin/plugin.json"
+  cp -R "$source_dir/hooks" "$plugin_dir/hooks"
+  copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
+  mv "$stage" "$dest"
+  printf '[install-skill] Packaged Codex marketplace -> %s\n' "$dest"
+)
+
 atomic_swap() {
   local stage=$1 dest=$2 backup=""
   if [ -L "$dest" ]; then
@@ -121,7 +148,7 @@ install_one() {
       adapter="${adapter_override:-none}"
       ;;
     *)
-      die "Unknown target '$target' (expected antigravity|antigravity-skill|claude|codex|all|custom)"
+      die "Unknown target '$target' (expected antigravity|antigravity-skill|claude|codex|codex-plugin|all|custom)"
       ;;
   esac
 
@@ -250,7 +277,9 @@ case "$MODE" in
     if [ "$MD_ONLY" = "true" ] && [ "$LINK_MODE" = "true" ]; then
       die "--markdown-only cannot be combined with --link"
     fi
-    if [ "$TARGET" = "all" ]; then
+    if [ "$TARGET" = "codex-plugin" ]; then
+      package_codex_plugin "$DEST"
+    elif [ "$TARGET" = "all" ]; then
       [ -z "$DEST" ] || die "--dest cannot be combined with --target all"
       [ -z "$ADAPTER" ] || die "--adapter cannot be combined with --target all"
       for t in antigravity claude codex; do
