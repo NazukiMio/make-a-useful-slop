@@ -1,0 +1,79 @@
+{
+  "arm": "c3_raw",
+  "pricing_effective_date": "2026-11-25",
+  "pricing_note": "Regular Google Gemini 4 API rates applied (no promo discount).",
+  "dev_and_reviewer": {
+    "totals": {
+      "input_tokens": 70229,
+      "cache_read_tokens": 546203,
+      "output_tokens": 29974,
+      "invocations": 17,
+      "cost_usd": 0.742227,
+      "total_tokens": 646406
+    },
+    "by_model": {
+      "gemini-4-neon-medium": {
+        "input_tokens": 70229,
+        "cache_read_tokens": 546203,
+        "output_tokens": 29974,
+        "invocations": 17,
+        "cost_usd": 0.742227
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "2902850a-15e9-436e-a8a7-7be55e4d7c52",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/2902850a-15e9-436e-a8a7-7be55e4d7c52/.system_generated/logs/transcript.jsonl",
+        "invocations": 17,
+        "duration_sec": 338.0,
+        "by_model": {
+          "gemini-4-neon-medium": {
+            "input_tokens": 70229,
+            "cache_read_tokens": 546203,
+            "output_tokens": 29974,
+            "invocations": 17,
+            "cost_usd": 0.742227
+          }
+        },
+        "role": "dev"
+      }
+    ]
+  },
+  "human_simulator": {
+    "totals": {
+      "input_tokens": 42641,
+      "cache_read_tokens": 153668,
+      "output_tokens": 3377,
+      "invocations": 9,
+      "cost_usd": 0.100814,
+      "total_tokens": 199686
+    },
+    "by_model": {
+      "gemini-4-hydrogen-medium": {
+        "input_tokens": 42641,
+        "cache_read_tokens": 153668,
+        "output_tokens": 3377,
+        "invocations": 9,
+        "cost_usd": 0.100814
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "6a5b7380-b35a-4acb-83ff-0c0deb1d4c31",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/6a5b7380-b35a-4acb-83ff-0c0deb1d4c31/.system_generated/logs/transcript.jsonl",
+        "invocations": 9,
+        "duration_sec": 342.0,
+        "by_model": {
+          "gemini-4-hydrogen-medium": {
+            "input_tokens": 42641,
+            "cache_read_tokens": 153668,
+            "output_tokens": 3377,
+            "invocations": 9,
+            "cost_usd": 0.100814
+          }
+        },
+        "role": "human"
+      }
+    ]
+  }
+}

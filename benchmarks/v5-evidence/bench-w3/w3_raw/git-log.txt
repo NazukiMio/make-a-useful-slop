@@ -1,0 +1,68 @@
+commit 1ca17a22e75b3736e7b459b147d31735aa8424ce
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:40:33 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:40:33 2026 +0100
+
+    Round 4: sidebar navigation with AI assistant and plugin marketplace placeholder pages
+
+ internal/web/server.go                  |  54 ++++++++++
+ internal/web/server_test.go             |  82 ++++++++++++++
+ internal/web/templates/index.html       |  62 ++++++++++-
+ internal/web/templates/placeholder.html | 185 ++++++++++++++++++++++++++++++++
+ 4 files changed, 381 insertions(+), 2 deletions(-)
+
+commit 258699cac213760bc0d0b3a05e7e9f94f3d8e170
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:39:25 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:39:25 2026 +0100
+
+    Round 3: daily check-in points, multi-level category/tag tree, PDF/Excel/CSV export
+
+ internal/model/subscription.go    |  57 +++++-
+ internal/store/store.go           | 108 ++++++++--
+ internal/web/export.go            | 208 ++++++++++++++++++++
+ internal/web/server.go            | 188 ++++++++++++++++--
+ internal/web/server_test.go       |  72 ++++++-
+ internal/web/templates/index.html | 400 ++++++++++++++++++++++++--------------
+ 6 files changed, 859 insertions(+), 174 deletions(-)
+
+commit caa46a0e486fde45a48ff121516392bc83a01a68
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:36:37 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:36:37 2026 +0100
+
+    Round 2: analytics dashboard charts, announcement ticker, themes, yearly amortization
+
+ internal/web/server.go            | 208 ++++++++++++++---
+ internal/web/server_test.go       |  51 +++++
+ internal/web/templates/index.html | 463 ++++++++++++++++++++++++++++++--------
+ 3 files changed, 596 insertions(+), 126 deletions(-)
+
+commit cb6bc536450ef077195be33482c5f7762ad18b3b
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:34:40 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:34:40 2026 +0100
+
+    Round 1: MVP subscription manager with upcoming reminders and soft cancel
+
+ cmd/subdesk/main.go               |  31 ++
+ go.mod                            |   3 +
+ internal/model/subscription.go    | 104 +++++++
+ internal/store/store.go           | 173 +++++++++++
+ internal/store/store_test.go      |  62 ++++
+ internal/web/server.go            | 289 +++++++++++++++++++
+ internal/web/server_test.go       |  75 +++++
+ internal/web/templates/index.html | 590 ++++++++++++++++++++++++++++++++++++++
+ 8 files changed, 1327 insertions(+)
+
+commit 07cec4f9489832811b3089ba5a2b7a74c841fe4c
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:32:51 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:32:51 2026 +0100
+
+    init

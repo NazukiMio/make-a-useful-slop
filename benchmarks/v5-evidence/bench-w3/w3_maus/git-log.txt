@@ -1,0 +1,85 @@
+commit e1591e83583de0437b299d09ef4460b321e57a15
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:50:09 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:50:09 2026 +0100
+
+    feat(subdesk): add inline renew-date editing and stage 4 verify-playbook
+
+ docs/spec/01-scope.md        |  1 +
+ docs/spec/deferred.md        |  4 ++++
+ docs/spec/verify-playbook.md | 49 ++++++++++++++++++++++++++++++++++++++++++++
+ internal/store/store.go      | 30 +++++++++++++++++++++++++++
+ internal/store/store_test.go | 11 ++++++++++
+ internal/sub/sub.go          |  3 ++-
+ internal/web/server.go       | 28 +++++++++++++++++++++++++
+ internal/web/server_test.go  | 31 ++++++++++++++++++++++++++++
+ internal/web/templates.go    |  7 ++++++-
+ 9 files changed, 162 insertions(+), 2 deletions(-)
+
+commit a64a9eddc463664283f663dcdd1b5f33e43e3e64
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:48:32 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:48:32 2026 +0100
+
+    docs(spec): cold-store round 3 deferred bloat requests
+
+ docs/spec/deferred.md | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+commit 967e575cd54bfb4bd3be2af0b9e06090fe6f9d8f
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:47:46 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:47:46 2026 +0100
+
+    feat(subdesk): support yearly subscriptions with automatic /12 monthly conversion
+
+ docs/spec/01-scope.md       |  2 +-
+ docs/spec/deferred.md       |  5 +++++
+ internal/sub/sub.go         | 16 +++++++++++++--
+ internal/sub/sub_test.go    | 47 +++++++++++++++++++++++++++++++++++++++++++++
+ internal/web/server_test.go | 22 +++++++++++++++++++++
+ internal/web/templates.go   | 23 ++++++++++++++++++----
+ 6 files changed, 108 insertions(+), 7 deletions(-)
+
+commit e5eac4369332bf804aaf9d82072745ddda102094
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:46:23 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:46:23 2026 +0100
+
+    feat(subdesk): round 1 MVP for shared subscriptions, expiring alerts, and cancel history
+
+ .gitignore                            |   2 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  43 +++++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   1 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ cmd/subdesk/main.go                   |  63 ++++++
+ docs/spec/01-scope.md                 |  23 +++
+ docs/spec/02-arch.md                  |  36 ++++
+ docs/spec/deferred.md                 |   4 +
+ go.mod                                |   3 +
+ internal/store/store.go               | 139 ++++++++++++++
+ internal/store/store_test.go          |  65 +++++++
+ internal/sub/sub.go                   | 258 +++++++++++++++++++++++++
+ internal/sub/sub_test.go              |  96 ++++++++++
+ internal/web/server.go                | 132 +++++++++++++
+ internal/web/server_test.go           |  85 +++++++++
+ internal/web/templates.go             | 304 +++++++++++++++++++++++++++++
+ 22 files changed, 2498 insertions(+)
+
+commit 07cec4f9489832811b3089ba5a2b7a74c841fe4c
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:32:51 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:32:51 2026 +0100
+
+    init

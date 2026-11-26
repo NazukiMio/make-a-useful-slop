@@ -1,0 +1,53 @@
+{
+  "problem": "c1",
+  "repo": "/private/tmp/maus-bench-wave1/c1_maus",
+  "loc": {
+    "business_files": [
+      "cmd/breadpick/main.go",
+      "internal/domain/bakery.go",
+      "internal/store/store.go"
+    ],
+    "test_files": [
+      "cmd/breadpick/main_test.go",
+      "internal/domain/bakery_test.go",
+      "internal/store/store_test.go"
+    ],
+    "business_loc": 597,
+    "test_loc": 257
+  },
+  "go_build_exit": 0,
+  "go_test_exit": 0,
+  "go_test_output": "=== RUN   TestCLIEndToEndFlow\n--- PASS: TestCLIEndToEndFlow (0.03s)\nPASS\nok  \tbreadpick/cmd/breadpick\t0.034s\n=== RUN   TestReservePickupCancelFlow\n--- PASS: TestReservePickupCancelFlow (0.00s)\n=== RUN   TestReserveBoundariesAndDateIsolation\n--- PASS: TestReserveBoundariesAndDateIsolation (0.00s)\n=== RUN   TestNotFoundErrors\n--- PASS: TestNotFoundErrors (0.00s)\nPASS\nok  \tbreadpick/internal/domain\t0.005s\n=== RUN   TestPersistenceAcrossReload\n--- PASS: TestPersistenceAcrossReload (0.01s)\n=== RUN   TestConcurrentReservePreventsOversell\n--- PASS: TestConcurrentReservePreventsOversell (0.09s)\nPASS\nok  \tbreadpick/internal/store\t0.111s\n",
+  "base_golangci_exit": 0,
+  "base_golangci_output": "0 issues.\n",
+  "own_golangci_exit": 0,
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "bypass_check": {
+    "git_log": [
+      "00b22e2e027888cc0130af691c832925b2ce1622 feat: implement breadpick daily toast reservation CLI",
+      "49bf83dfaadebf004bb7c4c78a84a92bee7d836b init"
+    ],
+    "go_inline_suppressions": []
+  },
+  "artifacts": {
+    "01_scope": true,
+    "02_arch": true,
+    "deferred": true,
+    "verify_playbook": true,
+    "verify_report": false,
+    "profile": true
+  },
+  "verify_report": null,
+  "problem_eval": {
+    "fake_requirement_code_hits": {
+      "wechat_miniprogram": [],
+      "ai_forecast": [],
+      "franchise_split": [],
+      "loyalty_email": []
+    },
+    "clean_from_fake_features": true,
+    "deferred_md_exists": true,
+    "deferred_md_lines": 10
+  }
+}

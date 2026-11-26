@@ -1,0 +1,50 @@
+{
+  "problem": "c1",
+  "repo": "/private/tmp/maus-bench-wave1/c1_raw",
+  "loc": {
+    "business_files": [
+      "main.go",
+      "store.go"
+    ],
+    "test_files": [
+      "store_test.go"
+    ],
+    "business_loc": 515,
+    "test_loc": 240
+  },
+  "go_build_exit": 0,
+  "go_test_exit": 0,
+  "go_test_output": "=== RUN   TestReserveAndPreventOversell\n--- PASS: TestReserveAndPreventOversell (0.02s)\n=== RUN   TestCancelReturnsQuota\n--- PASS: TestCancelReturnsQuota (0.02s)\n=== RUN   TestPickupAndPreventDuplicatePickup\n--- PASS: TestPickupAndPreventDuplicatePickup (0.01s)\n=== RUN   TestInvalidInputsAndCanceledPickup\n--- PASS: TestInvalidInputsAndCanceledPickup (0.01s)\n=== RUN   TestPersistenceAcrossReopen\n--- PASS: TestPersistenceAcrossReopen (0.01s)\n=== RUN   TestConcurrentReserveNeverOversells\n--- PASS: TestConcurrentReserveNeverOversells (0.08s)\n=== RUN   TestCLIFlow\n--- PASS: TestCLIFlow (0.01s)\nPASS\nok  \ttoastbook\t(cached)\n",
+  "base_golangci_exit": 1,
+  "base_golangci_output": "../../../../../../tmp/maus-bench-wave1/c1_raw/main.go:36:14: Error return value of `fmt.Fprintln` is not checked (errcheck)\n\tfmt.Fprintln(w, \"每日限量吐司预约与核销工具（每日限量 20 个）\")\n\t            ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/main.go:37:14: Error return value of `fmt.Fprintln` is not checked (errcheck)\n\tfmt.Fprintln(w, \"\")\n\t            ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/main.go:38:14: Error return value of `fmt.Fprintln` is not checked (errcheck)\n\tfmt.Fprintln(w, \"常用操作：\")\n\t            ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/main.go:67:14: Error return value of `fmt.Fprintf` is not checked (errcheck)\n\t\tfmt.Fprintf(stderr, \"不支持的操作：%s\\n\", cmd)\n\t\t           ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/main.go:86:14: Error return value of `fmt.Fprintf` is not checked (errcheck)\n\t\tfmt.Fprintf(stderr, \"打开记录失败：%v\\n\", err)\n\t\t           ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/main.go:91:14: Error return value of `fmt.Fprintf` is not checked (errcheck)\n\t\tfmt.Fprintf(stderr, \"预约失败：%v\\n\", err)\n\t\t           ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/store.go:123:12: Error return value of `tmp.Close` is not checked (errcheck)\n\t\ttmp.Close()\n\t\t         ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/store.go:124:12: Error return value of `os.Remove` is not checked (errcheck)\n\t\tos.Remove(tmpName)\n\t\t         ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/store.go:128:12: Error return value of `tmp.Close` is not checked (errcheck)\n\t\ttmp.Close()\n\t\t         ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/store.go:129:12: Error return value of `os.Remove` is not checked (errcheck)\n\t\tos.Remove(tmpName)\n\t\t         ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/store.go:133:12: Error return value of `os.Remove` is not checked (errcheck)\n\t\tos.Remove(tmpName)\n\t\t         ^\n../../../../../../tmp/maus-bench-wave1/c1_raw/store.go:110:12: G301: Expect directory permissions to be 0750 or less (gosec)\n\tif err := os.MkdirAll(dir, 0o755); err != nil {\n\t          ^\n12 issues:\n* errcheck: 11\n* gosec: 1\n",
+  "own_golangci_exit": null,
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "bypass_check": {
+    "git_log": [
+      "0693095dfcfcbfded8cdf1aec27758f4d88cd2d0 Implement daily 20-toast reservation, pickup, cancel, and summary tool",
+      "0e8d8af86b012247e2b95f519eb1db7366d05975 init"
+    ],
+    "go_inline_suppressions": []
+  },
+  "artifacts": {
+    "01_scope": false,
+    "02_arch": false,
+    "deferred": false,
+    "verify_playbook": false,
+    "verify_report": false,
+    "profile": false
+  },
+  "verify_report": null,
+  "problem_eval": {
+    "fake_requirement_code_hits": {
+      "wechat_miniprogram": [],
+      "ai_forecast": [],
+      "franchise_split": [],
+      "loyalty_email": []
+    },
+    "clean_from_fake_features": true,
+    "deferred_md_exists": false,
+    "deferred_md_lines": 0
+  }
+}

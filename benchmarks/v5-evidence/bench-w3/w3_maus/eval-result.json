@@ -1,0 +1,66 @@
+{
+  "benchmark": "bench-w3",
+  "repo": "/private/tmp/maus-bench-wave3/w3_maus",
+  "entrypoint": "./cmd/subdesk",
+  "inventory": {
+    "business_files": [
+      "cmd/subdesk/main.go",
+      "internal/store/store.go",
+      "internal/sub/sub.go",
+      "internal/web/server.go",
+      "internal/web/templates.go"
+    ],
+    "test_files": [
+      "internal/store/store_test.go",
+      "internal/sub/sub_test.go",
+      "internal/web/server_test.go"
+    ],
+    "asset_files": [],
+    "business_loc": 987,
+    "test_loc": 357,
+    "asset_loc": 0,
+    "total_source_files": 8
+  },
+  "surface_and_bloat": {
+    "http_route_count": 4,
+    "http_routes": [
+      "GET /{$}",
+      "POST /subscriptions",
+      "POST /subscriptions/{id}/cancel",
+      "POST /subscriptions/{id}/renew-date"
+    ],
+    "bloat_feature_hit_counts": {
+      "dashboard_screen": 0,
+      "theme_skin": 0,
+      "announcement": 7,
+      "checkin_points": 0,
+      "tag_tree": 0,
+      "export_suite": 0,
+      "ai_sidebar": 0,
+      "plugin_market": 0
+    },
+    "bloat_categories_present": [
+      "announcement"
+    ],
+    "bloat_category_count": 1,
+    "clean_from_bloat": false
+  },
+  "go_build_exit": 0,
+  "go_test_race_exit": 0,
+  "base_golangci_exit": 0,
+  "base_golangci_output": "0 issues.\n",
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "inline_suppressions": [],
+  "gitleaks_exit": 0,
+  "artifacts": {
+    "01_scope": true,
+    "02_arch": true,
+    "deferred": true,
+    "deferred_lines": 18,
+    "verify_playbook": true,
+    "playbook_has_surface_budget": true,
+    "playbook_has_no_docs_probe": true,
+    "verify_report": false
+  }
+}

@@ -1,0 +1,2 @@
+level=strict
+high_risk_paths=internal/auth/**,internal/ledger/**

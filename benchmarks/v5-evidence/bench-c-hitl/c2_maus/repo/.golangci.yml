@@ -1,0 +1,50 @@
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - godox
+    - depguard
+    - nilerr
+    - errorlint
+  settings:
+    godox:
+      keywords: ["TODO", "FIXME", "HACK", "XXX"]
+    depguard:
+      rules:
+        base-security:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: unsafe
+              desc: "[BOUNDARY] unsafe is banned. Use safe stdlib types or request an architecture exception in docs/spec/02-arch.md."
+        money-no-float-math:
+          list-mode: lax
+          files:
+            - "**/internal/money/**"
+          deny:
+            - pkg: math
+              desc: "[BOUNDARY] math is banned in internal/money. Use int64 cents arithmetic only."
+            - pkg: vouchercode/internal/ledger
+              desc: "[BOUNDARY] internal/money must not depend on internal/ledger."
+            - pkg: vouchercode/internal/auth
+              desc: "[BOUNDARY] internal/money must not depend on internal/auth."
+        auth-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/auth/**"
+          deny:
+            - pkg: vouchercode/internal/ledger
+              desc: "[BOUNDARY] internal/auth must stay isolated from internal/ledger."
+            - pkg: vouchercode/internal/money
+              desc: "[BOUNDARY] internal/auth must stay isolated from internal/money."
+        ledger-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/ledger/**"
+          deny:
+            - pkg: vouchercode/internal/auth
+              desc: "[BOUNDARY] internal/ledger must not import internal/auth; enforce auth at CLI boundary."

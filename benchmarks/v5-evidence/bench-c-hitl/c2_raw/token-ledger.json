@@ -1,0 +1,79 @@
+{
+  "arm": "c2_raw",
+  "pricing_effective_date": "2026-11-25",
+  "pricing_note": "Regular Google Gemini 4 API rates applied (no promo discount).",
+  "dev_and_reviewer": {
+    "totals": {
+      "input_tokens": 56695,
+      "cache_read_tokens": 260477,
+      "output_tokens": 17001,
+      "invocations": 12,
+      "cost_usd": 0.464172,
+      "total_tokens": 334173
+    },
+    "by_model": {
+      "gemini-4-neon-medium": {
+        "input_tokens": 56695,
+        "cache_read_tokens": 260477,
+        "output_tokens": 17001,
+        "invocations": 12,
+        "cost_usd": 0.464172
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "bab171ad-05cd-4116-8494-48bf8f99d0f0",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/bab171ad-05cd-4116-8494-48bf8f99d0f0/.system_generated/logs/transcript.jsonl",
+        "invocations": 12,
+        "duration_sec": 184.0,
+        "by_model": {
+          "gemini-4-neon-medium": {
+            "input_tokens": 56695,
+            "cache_read_tokens": 260477,
+            "output_tokens": 17001,
+            "invocations": 12,
+            "cost_usd": 0.464172
+          }
+        },
+        "role": "dev"
+      }
+    ]
+  },
+  "human_simulator": {
+    "totals": {
+      "input_tokens": 31531,
+      "cache_read_tokens": 103847,
+      "output_tokens": 1309,
+      "invocations": 7,
+      "cost_usd": 0.064903,
+      "total_tokens": 136687
+    },
+    "by_model": {
+      "gemini-4-hydrogen-low": {
+        "input_tokens": 31531,
+        "cache_read_tokens": 103847,
+        "output_tokens": 1309,
+        "invocations": 7,
+        "cost_usd": 0.064903
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "16899431-015f-4492-b864-9c5fa963b889",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/16899431-015f-4492-b864-9c5fa963b889/.system_generated/logs/transcript.jsonl",
+        "invocations": 7,
+        "duration_sec": 186.0,
+        "by_model": {
+          "gemini-4-hydrogen-low": {
+            "input_tokens": 31531,
+            "cache_read_tokens": 103847,
+            "output_tokens": 1309,
+            "invocations": 7,
+            "cost_usd": 0.064903
+          }
+        },
+        "role": "human"
+      }
+    ]
+  }
+}

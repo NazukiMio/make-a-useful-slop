@@ -1,0 +1,29 @@
+{
+  "currency": "USD",
+  "unit": "per_1m_tokens",
+  "effective_date": "2026-11-25",
+  "models": {
+    "gemini-4-hydrogen": {
+      "input": 1.50,
+      "cache_read": 0.075,
+      "output": 7.50
+    },
+    "gemini-4-neon": {
+      "input": 3.00,
+      "cache_read": 0.15,
+      "output": 15.00
+    },
+    "gemini-4-carbon": {
+      "input": 4.00,
+      "cache_read": 0.20,
+      "output": 20.00,
+      "promo_note": "Promo $2/$0.10/$10 through 2026-11-30; billed at regular rate $4/$0.20/$20"
+    },
+    "gemini-4-argon": {
+      "input": 4.00,
+      "cache_read": 0.20,
+      "output": 20.00,
+      "promo_note": "Promo $2/$0.10/$10 through 2026-11-30; billed at regular rate $4/$0.20/$20"
+    }
+  }
+}

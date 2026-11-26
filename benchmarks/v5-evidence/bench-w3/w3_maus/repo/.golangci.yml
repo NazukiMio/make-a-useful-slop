@@ -1,0 +1,43 @@
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - godox
+    - depguard
+    - nilerr
+    - errorlint
+  settings:
+    godox:
+      keywords: ["TODO", "FIXME", "HACK", "XXX"]
+    depguard:
+      rules:
+        base-security:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: unsafe
+              desc: "[BOUNDARY] unsafe is banned. Use safe stdlib types or request an architecture exception in docs/spec/02-arch.md."
+        domain-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/sub/**"
+          deny:
+            - pkg: net/http
+              desc: "[BOUNDARY] internal/sub must stay pure domain logic; keep HTTP handling in internal/web."
+            - pkg: subdesk/internal/store
+              desc: "[BOUNDARY] internal/sub must not depend on internal/store; invert via internal/web."
+            - pkg: subdesk/internal/web
+              desc: "[BOUNDARY] internal/sub must not depend on internal/web."
+        store-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/store/**"
+          deny:
+            - pkg: net/http
+              desc: "[BOUNDARY] internal/store must stay storage-only; keep HTTP handling in internal/web."
+            - pkg: subdesk/internal/web
+              desc: "[BOUNDARY] internal/store must not depend on internal/web."

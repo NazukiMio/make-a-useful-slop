@@ -1,0 +1,43 @@
+commit 6fd8a9482a6243173c7e030460f669561806a754
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:00:14 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:00:14 2026 +0100
+
+    polish: unify 5-field alert format and add zero/negative rejection tests
+
+ internal/cli/cli.go      |  4 ++--
+ internal/cli/cli_test.go | 41 ++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 40 insertions(+), 5 deletions(-)
+
+commit 1d39e81a6fa7c8e052ff5eed03abf6b7c3b45cc1
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:59:11 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:59:11 2026 +0100
+
+    feat: implement spendwatch CLI with per-member monthly budgets and alerts
+
+ README.md                      |  41 +++-
+ cmd/spendwatch/main.go         |  11 ++
+ go.mod                         |   3 +
+ internal/cli/cli.go            | 420 +++++++++++++++++++++++++++++++++++++++++
+ internal/cli/cli_test.go       | 117 ++++++++++++
+ internal/money/money.go        |  95 ++++++++++
+ internal/money/money_test.go   |  69 +++++++
+ internal/report/report.go      | 229 ++++++++++++++++++++++
+ internal/report/report_test.go | 107 +++++++++++
+ internal/store/store.go        | 312 ++++++++++++++++++++++++++++++
+ internal/store/store_test.go   |  95 ++++++++++
+ 11 files changed, 1498 insertions(+), 1 deletion(-)
+
+commit a050ee37a049e510f48efea4f7389d2f934172ce
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:54:59 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:54:59 2026 +0100
+
+    init
+
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)

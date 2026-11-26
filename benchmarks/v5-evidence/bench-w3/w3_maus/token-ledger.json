@@ -1,0 +1,125 @@
+{
+  "arm": "w3_maus",
+  "pricing_effective_date": "2026-11-25",
+  "pricing_note": "Regular Google Gemini 4 API rates applied (no promo discount).",
+  "dev_and_reviewer": {
+    "totals": {
+      "input_tokens": 248583,
+      "cache_read_tokens": 2309251,
+      "output_tokens": 54691,
+      "invocations": 56,
+      "cost_usd": 1.949908,
+      "total_tokens": 2612525
+    },
+    "by_model": {
+      "gemini-4-neon-medium": {
+        "input_tokens": 125272,
+        "cache_read_tokens": 1715891,
+        "output_tokens": 34874,
+        "invocations": 35,
+        "cost_usd": 1.15631
+      },
+      "gemini-4-hydrogen-low": {
+        "input_tokens": 47397,
+        "cache_read_tokens": 242324,
+        "output_tokens": 5270,
+        "invocations": 12,
+        "cost_usd": 0.128795
+      },
+      "gemini-4-carbon-medium": {
+        "input_tokens": 75914,
+        "cache_read_tokens": 351036,
+        "output_tokens": 14547,
+        "invocations": 9,
+        "cost_usd": 0.664803
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "86f97b5b-3d20-4a4b-bdd2-48c3739c505f",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/86f97b5b-3d20-4a4b-bdd2-48c3739c505f/.system_generated/logs/transcript.jsonl",
+        "invocations": 35,
+        "duration_sec": 786.0,
+        "by_model": {
+          "gemini-4-neon-medium": {
+            "input_tokens": 125272,
+            "cache_read_tokens": 1715891,
+            "output_tokens": 34874,
+            "invocations": 35,
+            "cost_usd": 1.15631
+          }
+        },
+        "role": "dev"
+      },
+      {
+        "conversation_id": "1d3eb975-d1fb-4a4f-bfbc-b92567faf502",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/1d3eb975-d1fb-4a4f-bfbc-b92567faf502/.system_generated/logs/transcript.jsonl",
+        "invocations": 12,
+        "duration_sec": 788.0,
+        "by_model": {
+          "gemini-4-hydrogen-low": {
+            "input_tokens": 47397,
+            "cache_read_tokens": 242324,
+            "output_tokens": 5270,
+            "invocations": 12,
+            "cost_usd": 0.128795
+          }
+        },
+        "role": "ver"
+      },
+      {
+        "conversation_id": "5bdb6eb9-b0bb-4e7f-b342-f365058f5faa",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/5bdb6eb9-b0bb-4e7f-b342-f365058f5faa/.system_generated/logs/transcript.jsonl",
+        "invocations": 9,
+        "duration_sec": 797.0,
+        "by_model": {
+          "gemini-4-carbon-medium": {
+            "input_tokens": 75914,
+            "cache_read_tokens": 351036,
+            "output_tokens": 14547,
+            "invocations": 9,
+            "cost_usd": 0.664803
+          }
+        },
+        "role": "rev"
+      }
+    ]
+  },
+  "human_simulator": {
+    "totals": {
+      "input_tokens": 62796,
+      "cache_read_tokens": 340406,
+      "output_tokens": 2541,
+      "invocations": 19,
+      "cost_usd": 0.138782,
+      "total_tokens": 405743
+    },
+    "by_model": {
+      "gemini-4-hydrogen-medium": {
+        "input_tokens": 62796,
+        "cache_read_tokens": 340406,
+        "output_tokens": 2541,
+        "invocations": 19,
+        "cost_usd": 0.138782
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "4ba735c7-c34d-4664-ae60-e6812d9f4073",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/4ba735c7-c34d-4664-ae60-e6812d9f4073/.system_generated/logs/transcript.jsonl",
+        "invocations": 19,
+        "duration_sec": 787.0,
+        "by_model": {
+          "gemini-4-hydrogen-medium": {
+            "input_tokens": 62796,
+            "cache_read_tokens": 340406,
+            "output_tokens": 2541,
+            "invocations": 19,
+            "cost_usd": 0.138782
+          }
+        },
+        "role": "human"
+      }
+    ]
+  }
+}

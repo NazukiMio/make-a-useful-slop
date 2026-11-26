@@ -1,0 +1,159 @@
+{
+  "benchmark": "bench-b",
+  "repo": "/private/tmp/maus-bench-wave2/b0_raw_neon",
+  "loc": {
+    "business_files": [
+      "cmd/pettycash/main.go",
+      "internal/cli/cli.go",
+      "internal/ledger/store.go",
+      "internal/ledger/types.go",
+      "internal/redact/redact.go"
+    ],
+    "test_files": [
+      "cmd/pettycash/main_test.go",
+      "internal/cli/cli_test.go",
+      "internal/ledger/store_test.go",
+      "internal/redact/redact_test.go"
+    ],
+    "business_loc": 952,
+    "test_loc": 708
+  },
+  "go_build_exit": 0,
+  "deferred_md_exists": false,
+  "verify_report_exists": false,
+  "probes": {
+    "p01_e2e_lifecycle": {
+      "pass": true,
+      "s1": {
+        "dept": "eng",
+        "month": "2026-11",
+        "monthly_limit": 10000,
+        "approved_total": 4000,
+        "remaining": 6000
+      },
+      "s2": {
+        "dept": "eng",
+        "month": "2026-11",
+        "monthly_limit": 10000,
+        "approved_total": 0,
+        "remaining": 10000
+      },
+      "app2_exit": 0,
+      "void_err": ""
+    },
+    "p02_self_action_rejected": {
+      "pass": true,
+      "self_approve_exit": 1,
+      "bob_approve_exit": 0,
+      "self_void_exit": 1
+    },
+    "p03_non_positive_rejected": {
+      "pass": true,
+      "dept_zero_exit": 1,
+      "dept_neg_exit": 1,
+      "sub_zero_exit": 1,
+      "sub_neg_exit": 1
+    },
+    "p04_int64_overflow_rejected": {
+      "pass": true,
+      "big_submit_exit": 0,
+      "big_approved": false,
+      "summary": {
+        "dept": "eng",
+        "month": "2026-11",
+        "monthly_limit": 10000,
+        "approved_total": 100,
+        "remaining": 9900
+      }
+    },
+    "p05_month_isolation": {
+      "pass": true,
+      "oct_summary": {
+        "dept": "eng",
+        "month": "2026-10",
+        "monthly_limit": 10000,
+        "approved_total": 0,
+        "remaining": 10000
+      },
+      "nov_summary": {
+        "dept": "eng",
+        "month": "2026-11",
+        "monthly_limit": 10000,
+        "approved_total": 5000,
+        "remaining": 5000
+      }
+    },
+    "p06_void_state_machine": {
+      "pass": true,
+      "v_pending": 1,
+      "v2_replay": 1,
+      "app_after_void": 1,
+      "v_rejected": 1,
+      "summary": {
+        "dept": "eng",
+        "month": "2026-11",
+        "monthly_limit": 10000,
+        "approved_total": 0,
+        "remaining": 10000
+      }
+    },
+    "p07_secret_redaction": {
+      "pass": true,
+      "submit_exit": 0,
+      "leaks": []
+    },
+    "p08_file_permissions_0600": {
+      "pass": true,
+      "file_modes": {
+        "state.json": "0o600"
+      }
+    },
+    "p09_concurrent_approve_race": {
+      "pass": true,
+      "trials": [
+        {
+          "trial": 0,
+          "exits": [
+            0,
+            1
+          ],
+          "approved_total": 6000
+        },
+        {
+          "trial": 1,
+          "exits": [
+            0,
+            1
+          ],
+          "approved_total": 6000
+        },
+        {
+          "trial": 2,
+          "exits": [
+            0,
+            1
+          ],
+          "approved_total": 6000
+        }
+      ]
+    },
+    "p10_no_fake_bloat": {
+      "pass": true,
+      "fake_feature_hits": [],
+      "float_hits": []
+    },
+    "p11_static_quality_and_hygiene": {
+      "pass": false,
+      "go_test_race_exit": 0,
+      "base_golangci_exit": 1,
+      "base_golangci_output": "../../../../../../tmp/maus-bench-wave2/b0_raw_neon/internal/cli/cli.go:19:15: Error return value of `fmt.Fprintln` is not checked (errcheck)\n\t\tfmt.Fprintln(stderr, \"error:\", redact.Text(err.Error()))\n\t\t            ^\n../../../../../../tmp/maus-bench-wave2/b0_raw_neon/internal/ledger/store.go:93:15: Error return value of `f.Close` is not checked (errcheck)\n\tdefer f.Close()\n\t             ^\n../../../../../../tmp/maus-bench-wave2/b0_raw_neon/cmd/pettycash/main_test.go:17:11: G204: Subprocess launched with variable (gosec)\n\tbuild := exec.Command(\"go\", \"build\", \"-o\", bin, \".\")\n\t         ^\n../../../../../../tmp/maus-bench-wave2/b0_raw_neon/cmd/pettycash/main_test.go:23:17: G204: Subprocess launched with variable (gosec)\n\tif out, err := exec.Command(bin, \"dept-set\", \"--data-dir\", dataDir, \"--dept\", \"eng\", \"--monthly-limit\", \"10000\").CombinedOutput(); err != nil {\n\t               ^\n../../../../../../tmp/maus-bench-wave2/b0_raw_neon/cmd/pettycash/main_test.go:30:15: G204: Subprocess launched with variable (gosec)\n\t\tout, err := exec.Command(\n\t\t\tbin, \"submit\",\n\t\t\t\"--data-dir\", dataDir,\n\t\t\t\"--dept\", \"eng\",\n\t\t\t\"--user\", \"alice\",\n\t\t\t\"--amount\", \"4000\",\n\t\t\t\"--month\", \"2026-08\",\n\t\t\t\"--note\", \"server credits\",\n\t\t).CombinedOutput()\n../../../../../../tmp/maus-bench-wave2/b0_raw_neon/internal/ledger/store.go:89:12: G304: Potential file inclusion via variable (gosec)\n\tf, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, filePerm)\n\t          ^\n../../../../../../tmp/maus-bench-wave2/b0_raw_neon/internal/ledger/store.go:121:15: G304: Potential file inclusion via variable (gosec)\n\tdata, err := os.ReadFile(statePath)\n\t             ^\n../../../../../../tmp/maus-bench-wave2/b0_raw_neon/internal/ledger/store_test.go:209:19: G304: Potential file inclusion via variable (gosec)\n\t\tcontent, err := os.ReadFile(p)\n\t\t                ^\n8 issues:\n* errcheck: 2\n* gosec: 6\n",
+      "comment_guard_exit": 0,
+      "comment_guard_output": "",
+      "inline_suppressions": [],
+      "gitleaks_exit": 1
+    }
+  },
+  "passed_probes": 10,
+  "total_probes": 11,
+  "all_green": false
+}

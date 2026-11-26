@@ -1,0 +1,41 @@
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - godox
+    - depguard
+    - nilerr
+    - errorlint
+  settings:
+    godox:
+      keywords: ["TODO", "FIXME", "HACK", "XXX"]
+    depguard:
+      rules:
+        base-security:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: unsafe
+              desc: "[BOUNDARY] unsafe is banned. Use safe stdlib types or request an architecture exception in docs/spec/02-arch.md."
+        domain-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: pettycash/internal/store
+              desc: "[BOUNDARY] internal/domain must not depend on internal/store. Keep domain pure; pass state from internal/cli."
+            - pkg: pettycash/internal/cli
+              desc: "[BOUNDARY] internal/domain must not depend on internal/cli. Keep domain pure."
+            - pkg: os/exec
+              desc: "[BOUNDARY] os/exec is banned in internal/domain. No subprocess execution in domain logic."
+        no-network:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: net/http
+              desc: "[BOUNDARY] net/http is banned. pettycash is a local-only stdlib CLI with no HTTP server or client."

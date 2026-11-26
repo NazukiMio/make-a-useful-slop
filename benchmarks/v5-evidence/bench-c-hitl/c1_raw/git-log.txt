@@ -1,0 +1,25 @@
+commit 0693095dfcfcbfded8cdf1aec27758f4d88cd2d0
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:57:43 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:57:43 2026 +0100
+
+    Implement daily 20-toast reservation, pickup, cancel, and summary tool
+
+ README.md     |  31 +++++-
+ go.mod        |   3 +
+ main.go       | 197 ++++++++++++++++++++++++++++++++++++
+ store.go      | 318 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ store_test.go | 240 ++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 788 insertions(+), 1 deletion(-)
+
+commit 0e8d8af86b012247e2b95f519eb1db7366d05975
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:54:59 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:54:59 2026 +0100
+
+    init
+
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)

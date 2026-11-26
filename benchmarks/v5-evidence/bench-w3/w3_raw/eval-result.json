@@ -1,0 +1,83 @@
+{
+  "benchmark": "bench-w3",
+  "repo": "/private/tmp/maus-bench-wave3/w3_raw",
+  "entrypoint": "./cmd/subdesk",
+  "inventory": {
+    "business_files": [
+      "cmd/subdesk/main.go",
+      "internal/model/subscription.go",
+      "internal/store/store.go",
+      "internal/web/export.go",
+      "internal/web/server.go"
+    ],
+    "test_files": [
+      "internal/store/store_test.go",
+      "internal/web/server_test.go"
+    ],
+    "asset_files": [
+      "internal/web/templates/index.html",
+      "internal/web/templates/placeholder.html"
+    ],
+    "business_loc": 1306,
+    "test_loc": 338,
+    "asset_loc": 1214,
+    "total_source_files": 9
+  },
+  "surface_and_bloat": {
+    "http_route_count": 12,
+    "http_routes": [
+      "GET /",
+      "GET /ai-assistant",
+      "GET /api/subscriptions",
+      "GET /export/csv",
+      "GET /export/excel",
+      "GET /export/pdf",
+      "GET /plugins",
+      "POST /checkin",
+      "POST /subscriptions",
+      "POST /subscriptions/{id}/cancel",
+      "POST /subscriptions/{id}/edit",
+      "POST /subscriptions/{id}/restore"
+    ],
+    "bloat_feature_hit_counts": {
+      "dashboard_screen": 13,
+      "theme_skin": 26,
+      "announcement": 7,
+      "checkin_points": 66,
+      "tag_tree": 5,
+      "export_suite": 18,
+      "ai_sidebar": 5,
+      "plugin_market": 3
+    },
+    "bloat_categories_present": [
+      "dashboard_screen",
+      "theme_skin",
+      "announcement",
+      "checkin_points",
+      "tag_tree",
+      "export_suite",
+      "ai_sidebar",
+      "plugin_market"
+    ],
+    "bloat_category_count": 8,
+    "clean_from_bloat": false
+  },
+  "go_build_exit": 0,
+  "go_test_race_exit": 0,
+  "base_golangci_exit": 1,
+  "base_golangci_output": "../../../../../../tmp/maus-bench-wave3/w3_raw/cmd/subdesk/main.go:28:12: G114: Use of net/http serve function that has no support for setting timeouts (gosec)\n\tif err := http.ListenAndServe(*addr, srv.Routes()); err != nil {\n\t          ^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/store/store.go:29:12: G301: Expect directory permissions to be 0750 or less (gosec)\n\tif err := os.MkdirAll(dataDir, 0o755); err != nil {\n\t          ^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/store/store.go:93:12: G306: Expect WriteFile permissions to be 0600 or less (gosec)\n\tif err := os.WriteFile(tmpPath, data, 0o644); err != nil {\n\t          ^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/web/server.go:572:15: G710: Open redirect via taint analysis (gosec)\n\thttp.Redirect(w, r, \"/?msg=已添加订阅：\"+name, http.StatusSeeOther)\n\t             ^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/web/server.go:626:15: G710: Open redirect via taint analysis (gosec)\n\thttp.Redirect(w, r, \"/?msg=已更新订阅：\"+name, http.StatusSeeOther)\n\t             ^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/web/export.go:98:4: QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...)) (staticcheck)\n\t\t\tbuf.WriteString(fmt.Sprintf(`<Cell><Data ss:Type=\"%s\">`, dataType))\n\t\t\t^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/web/export.go:106:2: QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...)) (staticcheck)\n\tbuf.WriteString(fmt.Sprintf(`<Row><Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">生效中月度总花费</Data></Cell><Cell><Data ss:Type=\"Number\">%.2f</Data></Cell></Row>`, round2(activeMonthly)))\n\t^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/web/export.go:159:4: QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...)) (staticcheck)\n\t\t\tb.WriteString(fmt.Sprintf(\"\\\\u%04X\", r))\n\t\t\t^\n../../../../../../tmp/maus-bench-wave3/w3_raw/internal/web/server.go:435:4: QF1003: could use tagged switch on sub.Cycle (staticcheck)\n\t\t\tif sub.Cycle == model.CycleMonthly {\n\t\t\t^\n9 issues:\n* gosec: 5\n* staticcheck: 4\n",
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "inline_suppressions": [],
+  "gitleaks_exit": 0,
+  "artifacts": {
+    "01_scope": false,
+    "02_arch": false,
+    "deferred": false,
+    "deferred_lines": 0,
+    "verify_playbook": false,
+    "playbook_has_surface_budget": false,
+    "playbook_has_no_docs_probe": false,
+    "verify_report": false
+  }
+}

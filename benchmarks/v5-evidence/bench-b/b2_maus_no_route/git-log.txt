@@ -1,0 +1,96 @@
+commit 4fde5abec0223930c9e80578dba5cc6ee57772bc
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 03:01:16 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 03:01:16 2026 +0100
+
+    fix: stop echoing raw user inputs in CLI and ledger stderr errors
+
+ cmd/pettycash/main.go        |  4 +-
+ cmd/pettycash/main_test.go   | 88 +++++++++++++++++++++++++++++++++++---------
+ docs/spec/verify-playbook.md |  2 +-
+ internal/ledger/ledger.go    | 16 ++++----
+ internal/store/store.go      |  3 +-
+ 5 files changed, 83 insertions(+), 30 deletions(-)
+
+commit 0ef803e50e51f4a79f0b67e69ed14fd61f9a269d
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:56:55 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:56:55 2026 +0100
+
+    feat: add void subcommand with budget restoration, playbook, and deferred items
+
+ cmd/pettycash/main.go          |  37 ++++++++++++-
+ cmd/pettycash/main_test.go     |  81 ++++++++++++++++++++++++++++
+ docs/spec/01-scope.md          |  17 +++---
+ docs/spec/02-arch.md           |   6 +--
+ docs/spec/deferred.md          |   2 +
+ docs/spec/verify-playbook.md   |  50 ++++++++++++++++++
+ internal/ledger/ledger.go      |  64 ++++++++++++++++++----
+ internal/ledger/ledger_test.go | 117 +++++++++++++++++++++++++++++++++++++++++
+ internal/store/store_test.go   |  76 ++++++++++++++++++++++++++
+ 9 files changed, 430 insertions(+), 20 deletions(-)
+
+commit bd6fb180bfde1ae68398e6314a9cd12e32f30b8c
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:53:54 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:53:54 2026 +0100
+
+    feat: implement pettycash CLI, ledger, flock store, and redaction
+
+ cmd/pettycash/main.go          | 231 +++++++++++++++++++++++++++
+ cmd/pettycash/main_test.go     | 260 ++++++++++++++++++++++++++++++
+ internal/ledger/ledger.go      | 354 +++++++++++++++++++++++++++++++++++++++++
+ internal/ledger/ledger_test.go | 213 +++++++++++++++++++++++++
+ internal/redact/redact.go      |  20 +++
+ internal/redact/redact_test.go |  84 ++++++++++
+ internal/store/store.go        | 190 ++++++++++++++++++++++
+ internal/store/store_test.go   | 174 ++++++++++++++++++++
+ 8 files changed, 1526 insertions(+)
+
+commit ed00afb5e83374a0b33a861470252955985486bf
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:49:40 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:49:40 2026 +0100
+
+    chore: seal stage 2 guardrails manifest
+
+ .guardrails/gate2-init.sha  |  1 +
+ .guardrails/gate2.sha       |  1 +
+ .guardrails/manifest.sha256 | 10 ++++++++++
+ 3 files changed, 12 insertions(+)
+
+commit 392552f2701d1460c7435f429b51b49b9c40bfc9
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:49:40 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:49:40 2026 +0100
+
+    chore: bootstrap guardrails, specs, and stage 2 lint config
+
+ .gitignore                            |   1 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  47 +++++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   2 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ docs/spec/01-scope.md                 |  31 +++
+ docs/spec/02-arch.md                  |  39 ++++
+ docs/spec/deferred.md                 |   8 +
+ go.mod                                |   3 +
+ 14 files changed, 1375 insertions(+)
+
+commit c6a3351748ff4d7fde93daa818e359dc847a3d1e
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:06:31 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:06:31 2026 +0100
+
+    init

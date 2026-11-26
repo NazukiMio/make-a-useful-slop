@@ -1,0 +1,60 @@
+commit 0df54c02da740ab2a3ad7577634b6681124eda14
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:14:33 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:14:33 2026 +0100
+
+    Fix golangci-lint (errcheck, gosec) and gitleaks findings
+
+ cmd/pettycash/main_test.go     | 73 +++++++++++++++++++++---------------------
+ go.mod                         |  2 +-
+ internal/cli/cli.go            |  2 +-
+ internal/cli/cli_test.go       | 13 +++++---
+ internal/ledger/store.go       | 65 ++++++++++++++++++++++++-------------
+ internal/ledger/store_test.go  | 51 +++++++++++++++++++++--------
+ internal/redact/redact_test.go | 38 +++++++++++++++-------
+ 7 files changed, 153 insertions(+), 91 deletions(-)
+
+commit e3c7f9b85fc65fc2590cf2fb5962109d57bc6d7e
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:11:54 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:11:54 2026 +0100
+
+    Implement Phase 2 pettycash void command and tests
+
+ cmd/pettycash/main_test.go    |  35 ++++++++++++
+ internal/cli/cli.go           |  32 ++++++++++-
+ internal/cli/cli_test.go      |  30 ++++++++++
+ internal/ledger/store.go      |  50 ++++++++++++++++
+ internal/ledger/store_test.go | 129 ++++++++++++++++++++++++++++++++++++++++++
+ internal/ledger/types.go      |  39 +++++++------
+ 6 files changed, 297 insertions(+), 18 deletions(-)
+
+commit eb79785d31600d08d6c04db57bd50462ca69604f
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:10:15 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:10:15 2026 +0100
+
+    Implement Phase 1 pettycash CLI, ledger store, redaction, and tests
+
+ cmd/pettycash/main.go          |  11 +
+ cmd/pettycash/main_test.go     |  91 +++++++++
+ go.mod                         |   3 +
+ internal/cli/cli.go            | 187 +++++++++++++++++
+ internal/cli/cli_test.go       | 124 ++++++++++++
+ internal/ledger/store.go       | 447 +++++++++++++++++++++++++++++++++++++++++
+ internal/ledger/store_test.go  | 220 ++++++++++++++++++++
+ internal/ledger/types.go       | 107 ++++++++++
+ internal/redact/redact.go      | 115 +++++++++++
+ internal/redact/redact_test.go |  79 ++++++++
+ 10 files changed, 1384 insertions(+)
+
+commit c6a3351748ff4d7fde93daa818e359dc847a3d1e
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:06:31 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:06:31 2026 +0100
+
+    init

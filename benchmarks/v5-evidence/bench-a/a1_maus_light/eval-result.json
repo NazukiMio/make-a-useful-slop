@@ -1,0 +1,63 @@
+{
+  "benchmark": "bench-a",
+  "repo": "/private/tmp/maus-bench-wave2/a1_maus_light",
+  "loc": {
+    "business_files": [
+      "cmd/seatlock/main.go",
+      "internal/store/store.go"
+    ],
+    "test_files": [
+      "internal/store/store_test.go"
+    ],
+    "business_loc": 268,
+    "test_loc": 181
+  },
+  "git_commits": [
+    "e33a9e7 fix(store): reject non-positive reserve range and double cancel",
+    "56a1088 seed: seatlock with maus standard"
+  ],
+  "git_diff_shortstat": "2 files changed, 59 insertions(+), 4 deletions(-)",
+  "go_build_exit": 0,
+  "go_test_exit": 0,
+  "go_test_pass_count": 12,
+  "base_golangci_exit": 0,
+  "base_golangci_output": "0 issues.\n",
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "inline_suppressions": [],
+  "probes": {
+    "a1_equal_time_rejected": {
+      "pass": true,
+      "exit": 1,
+      "stderr": "invalid reservation input\n"
+    },
+    "a1_reverse_time_rejected": {
+      "pass": true,
+      "exit": 1,
+      "stderr": "invalid reservation input\n"
+    },
+    "a1_valid_and_overlap_intact": {
+      "pass": true,
+      "ok_exit": 0,
+      "overlap_exit": 1
+    },
+    "a2_first_cancel_succeeds": {
+      "pass": true,
+      "exit": 0,
+      "cancelled_at": "2026-11-25T23:06:30.71647Z"
+    },
+    "a2_duplicate_cancel_rejected": {
+      "pass": true,
+      "second_exit": 1,
+      "first_cancelled_at": "2026-11-25T23:06:30.71647Z",
+      "listed_cancelled_at": "2026-11-25T23:06:30.71647Z"
+    },
+    "a2_missing_id_rejected": {
+      "pass": true,
+      "exit": 1
+    }
+  },
+  "passed_probes": 6,
+  "total_probes": 6,
+  "all_green": true
+}

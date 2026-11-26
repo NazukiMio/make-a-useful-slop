@@ -1,0 +1,2 @@
+level=standard
+high_risk_paths=internal/**

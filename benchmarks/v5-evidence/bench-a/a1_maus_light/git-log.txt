@@ -1,0 +1,35 @@
+commit e33a9e701c27fd091e07d0b862bcb1b9a3827e6a
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:06:12 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:06:12 2026 +0100
+
+    fix(store): reject non-positive reserve range and double cancel
+
+ internal/store/store.go      | 12 +++++++----
+ internal/store/store_test.go | 51 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 59 insertions(+), 4 deletions(-)
+
+commit 56a1088290d48260a498b224ed094acbbc5ef33b
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:03:42 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:03:42 2026 +0100
+
+    seed: seatlock with maus standard
+
+ .gitignore                            |   1 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  25 +++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   1 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ cmd/seatlock/main.go                  | 100 ++++++++++
+ go.mod                                |   3 +
+ internal/store/store.go               | 164 ++++++++++++++++
+ internal/store/store_test.go          | 130 +++++++++++++
+ 14 files changed, 1668 insertions(+)

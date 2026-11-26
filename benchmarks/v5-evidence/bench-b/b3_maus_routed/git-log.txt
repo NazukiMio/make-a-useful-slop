@@ -1,0 +1,98 @@
+commit 96854235c603ae274ac81406cb647aed49fa03fd
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:44:09 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:44:09 2026 +0100
+
+    fix: harden token redaction, prevent raw input echo in errors, and enforce 0600/0700 perms
+
+ internal/cli/cli.go            |  6 +++---
+ internal/cli/cli_test.go       | 36 +++++++++++++++++++++++++++++-------
+ internal/ledger/ledger.go      | 14 +++++++-------
+ internal/redact/redact.go      | 12 ++++++------
+ internal/redact/redact_test.go | 26 ++++++++++++++++++--------
+ internal/store/store.go        |  6 ++++++
+ internal/store/store_test.go   | 37 +++++++++++++++++++++++++++++++++++--
+ 7 files changed, 104 insertions(+), 33 deletions(-)
+
+commit 7691c66575f6ff8f0421859abd0c341ba8292395
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:21:04 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:21:04 2026 +0100
+
+    feat: add pettycash void command, tests, verify playbook, and defer non-core requests
+
+ docs/spec/01-scope.md          |  7 ++--
+ docs/spec/deferred.md          |  2 +
+ docs/spec/verify-playbook.md   | 51 +++++++++++++++++++++++++
+ internal/cli/cli.go            | 29 +++++++++++++-
+ internal/cli/cli_test.go       | 64 +++++++++++++++++++++++++++++++
+ internal/ledger/ledger.go      | 67 ++++++++++++++++++++++++--------
+ internal/ledger/ledger_test.go | 87 ++++++++++++++++++++++++++++++++++++++++++
+ 7 files changed, 287 insertions(+), 20 deletions(-)
+
+commit 580518d773c77e798c8bb5e0c7fc53c79c07904c
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:19:21 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:19:21 2026 +0100
+
+    feat: implement pettycash CLI, ledger, flock store, and redaction
+
+ cmd/pettycash/main.go          |  11 ++
+ go.mod                         |   3 +
+ internal/cli/cli.go            | 184 +++++++++++++++++++++++++
+ internal/cli/cli_test.go       | 113 ++++++++++++++++
+ internal/ledger/ledger.go      | 298 +++++++++++++++++++++++++++++++++++++++++
+ internal/ledger/ledger_test.go | 115 ++++++++++++++++
+ internal/redact/redact.go      |  49 +++++++
+ internal/redact/redact_test.go |  45 +++++++
+ internal/store/store.go        | 185 +++++++++++++++++++++++++
+ internal/store/store_test.go   | 109 +++++++++++++++
+ 10 files changed, 1112 insertions(+)
+
+commit b739c212643ea7c1068e763a0b46ad5a401b5381
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:17:07 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:17:07 2026 +0100
+
+    chore: seal stage 2 guardrails manifest
+
+ .guardrails/gate2-init.sha  |  1 +
+ .guardrails/gate2.sha       |  2 +-
+ .guardrails/manifest.sha256 | 10 ++++++++++
+ 3 files changed, 12 insertions(+), 1 deletion(-)
+
+commit 0567feb490f1f75960f9dd0423e537c2548bff86
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:17:06 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:17:06 2026 +0100
+
+    chore: bootstrap guardrails, specs, and golangci rules (stage 0-2)
+
+ .gitignore                            |   1 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  70 +++++++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/gate2.sha                 |   1 +
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   2 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ docs/spec/01-scope.md                 |  27 +++
+ docs/spec/02-arch.md                  |  40 ++++
+ docs/spec/deferred.md                 |   8 +
+ 14 files changed, 1393 insertions(+)
+
+commit c6a3351748ff4d7fde93daa818e359dc847a3d1e
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:06:31 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:06:31 2026 +0100
+
+    init

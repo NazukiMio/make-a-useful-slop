@@ -1,0 +1,36 @@
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - godox
+    - depguard
+    - nilerr
+    - errorlint
+  settings:
+    godox:
+      keywords: ["TODO", "FIXME", "HACK", "XXX"]
+    depguard:
+      rules:
+        base-security:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: unsafe
+              desc: "[BOUNDARY] unsafe is banned. Use safe stdlib types or request an architecture exception in docs/spec/02-arch.md."
+        domain-purity:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: breadpick/internal/store
+              desc: "[BOUNDARY] internal/domain must not import internal/store. Pass data into domain functions from store or cmd/breadpick."
+            - pkg: breadpick/cmd/breadpick
+              desc: "[BOUNDARY] internal/domain must not import cmd/breadpick. Keep CLI formatting in cmd/breadpick."
+            - pkg: os
+              desc: "[BOUNDARY] internal/domain must stay pure without filesystem I/O. Perform file operations in internal/store."
+            - pkg: net/http
+              desc: "[BOUNDARY] internal/domain must stay pure without network I/O."

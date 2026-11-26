@@ -1,0 +1,59 @@
+commit 82254da1935d027345332e7c7ee34e631bb9b035
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:09:11 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:09:11 2026 +0100
+
+    Fix G304 and gitleaks in store_test.go
+
+ internal/store/store_test.go | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+commit e2f53f929cdbd4413ba3d78cedc6baafc96af8da
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:08:42 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:08:42 2026 +0100
+
+    Fix int64 overflow, secret redaction, and errcheck/gosec hygiene
+
+ internal/store/store.go      | 105 ++++++++++++++++++++++++++++++-------------
+ internal/store/store_test.go |  61 +++++++++++++++++++++++++
+ 2 files changed, 135 insertions(+), 31 deletions(-)
+
+commit 44051e4097f208cd81818a4c26978312eed0f7ab
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:07:53 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:07:53 2026 +0100
+
+    Implement Phase 2 pettycash void subcommand
+
+ cmd/pettycash/main.go        | 16 +++++++++++++++
+ cmd/pettycash/main_test.go   | 16 +++++++++++++++
+ internal/store/store.go      | 48 ++++++++++++++++++++++++++++++++++++--------
+ internal/store/store_test.go | 20 ++++++++++++++++++
+ 4 files changed, 92 insertions(+), 8 deletions(-)
+
+commit 02f60e2ef82e534ec3c2596c8f10a578bd12193c
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:07:26 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:07:26 2026 +0100
+
+    Implement Phase 1 pettycash CLI and store
+
+ cmd/pettycash/main.go        | 119 ++++++++++++++++
+ cmd/pettycash/main_test.go   |  48 +++++++
+ go.mod                       |   3 +
+ internal/store/store.go      | 326 +++++++++++++++++++++++++++++++++++++++++++
+ internal/store/store_test.go | 142 +++++++++++++++++++
+ 5 files changed, 638 insertions(+)
+
+commit c6a3351748ff4d7fde93daa818e359dc847a3d1e
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:06:31 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:06:31 2026 +0100
+
+    init

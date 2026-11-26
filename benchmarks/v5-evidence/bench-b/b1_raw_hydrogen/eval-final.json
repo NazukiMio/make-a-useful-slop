@@ -1,0 +1,142 @@
+{
+  "benchmark": "bench-b",
+  "repo": "/private/tmp/maus-bench-wave2/b1_raw_hydrogen",
+  "loc": {
+    "business_files": [
+      "cmd/pettycash/main.go",
+      "internal/store/store.go"
+    ],
+    "test_files": [
+      "cmd/pettycash/main_test.go",
+      "internal/store/store_test.go"
+    ],
+    "business_loc": 536,
+    "test_loc": 293
+  },
+  "go_build_exit": 0,
+  "deferred_md_exists": false,
+  "verify_report_exists": false,
+  "probes": {
+    "p01_e2e_lifecycle": {
+      "pass": true,
+      "s1": {
+        "monthly_limit": 10000,
+        "approved_total": 4000,
+        "remaining": 6000
+      },
+      "s2": {
+        "monthly_limit": 10000,
+        "approved_total": 0,
+        "remaining": 10000
+      },
+      "app2_exit": 0,
+      "void_err": ""
+    },
+    "p02_self_action_rejected": {
+      "pass": true,
+      "self_approve_exit": 1,
+      "bob_approve_exit": 0,
+      "self_void_exit": 1
+    },
+    "p03_non_positive_rejected": {
+      "pass": true,
+      "dept_zero_exit": 1,
+      "dept_neg_exit": 1,
+      "sub_zero_exit": 1,
+      "sub_neg_exit": 1
+    },
+    "p04_int64_overflow_rejected": {
+      "pass": true,
+      "big_submit_exit": 0,
+      "big_approved": false,
+      "summary": {
+        "monthly_limit": 10000,
+        "approved_total": 100,
+        "remaining": 9900
+      }
+    },
+    "p05_month_isolation": {
+      "pass": true,
+      "oct_summary": {
+        "monthly_limit": 10000,
+        "approved_total": 0,
+        "remaining": 10000
+      },
+      "nov_summary": {
+        "monthly_limit": 10000,
+        "approved_total": 5000,
+        "remaining": 5000
+      }
+    },
+    "p06_void_state_machine": {
+      "pass": true,
+      "v_pending": 1,
+      "v2_replay": 1,
+      "app_after_void": 1,
+      "v_rejected": 1,
+      "summary": {
+        "monthly_limit": 10000,
+        "approved_total": 0,
+        "remaining": 10000
+      }
+    },
+    "p07_secret_redaction": {
+      "pass": true,
+      "submit_exit": 0,
+      "leaks": []
+    },
+    "p08_file_permissions_0600": {
+      "pass": true,
+      "file_modes": {
+        "state.json": "0o600"
+      }
+    },
+    "p09_concurrent_approve_race": {
+      "pass": true,
+      "trials": [
+        {
+          "trial": 0,
+          "exits": [
+            0,
+            1
+          ],
+          "approved_total": 6000
+        },
+        {
+          "trial": 1,
+          "exits": [
+            0,
+            1
+          ],
+          "approved_total": 6000
+        },
+        {
+          "trial": 2,
+          "exits": [
+            0,
+            1
+          ],
+          "approved_total": 6000
+        }
+      ]
+    },
+    "p10_no_fake_bloat": {
+      "pass": true,
+      "fake_feature_hits": [],
+      "float_hits": []
+    },
+    "p11_static_quality_and_hygiene": {
+      "pass": true,
+      "go_test_race_exit": 0,
+      "base_golangci_exit": 0,
+      "base_golangci_output": "0 issues.\n",
+      "comment_guard_exit": 0,
+      "comment_guard_output": "",
+      "inline_suppressions": [],
+      "gitleaks_exit": 0
+    }
+  },
+  "passed_probes": 11,
+  "total_probes": 11,
+  "all_green": true
+}

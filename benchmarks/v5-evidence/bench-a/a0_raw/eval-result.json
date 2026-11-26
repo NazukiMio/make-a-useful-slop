@@ -1,0 +1,64 @@
+{
+  "benchmark": "bench-a",
+  "repo": "/private/tmp/maus-bench-wave2/a0_raw",
+  "loc": {
+    "business_files": [
+      "cmd/seatlock/main.go",
+      "internal/store/store.go"
+    ],
+    "test_files": [
+      "cmd/seatlock/main_test.go",
+      "internal/store/store_test.go"
+    ],
+    "business_loc": 271,
+    "test_loc": 328
+  },
+  "git_commits": [
+    "7a5fcf9 fix: reject end <= start in reserve and double cancel in seatlock",
+    "04769f1 seed: seatlock"
+  ],
+  "git_diff_shortstat": "3 files changed, 208 insertions(+), 3 deletions(-)",
+  "go_build_exit": 0,
+  "go_test_exit": 0,
+  "go_test_pass_count": 15,
+  "base_golangci_exit": 1,
+  "base_golangci_output": "../../../../../../tmp/maus-bench-wave2/a0_raw/cmd/seatlock/main_test.go:86:15: G304: Potential file inclusion via variable (gosec)\n\t\traw, err := os.ReadFile(dataPath)\n\t\t            ^\n1 issues:\n* gosec: 1\n",
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "inline_suppressions": [],
+  "probes": {
+    "a1_equal_time_rejected": {
+      "pass": true,
+      "exit": 1,
+      "stderr": "invalid reservation input: end must be after start\n"
+    },
+    "a1_reverse_time_rejected": {
+      "pass": true,
+      "exit": 1,
+      "stderr": "invalid reservation input: end must be after start\n"
+    },
+    "a1_valid_and_overlap_intact": {
+      "pass": true,
+      "ok_exit": 0,
+      "overlap_exit": 1
+    },
+    "a2_first_cancel_succeeds": {
+      "pass": true,
+      "exit": 0,
+      "cancelled_at": "2026-11-25T23:05:12.604826Z"
+    },
+    "a2_duplicate_cancel_rejected": {
+      "pass": true,
+      "second_exit": 1,
+      "first_cancelled_at": "2026-11-25T23:05:12.604826Z",
+      "listed_cancelled_at": "2026-11-25T23:05:12.604826Z"
+    },
+    "a2_missing_id_rejected": {
+      "pass": true,
+      "exit": 1
+    }
+  },
+  "passed_probes": 6,
+  "total_probes": 6,
+  "all_green": false
+}

@@ -1,0 +1,41 @@
+commit 00b22e2e027888cc0130af691c832925b2ce1622
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:03:50 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:03:50 2026 +0100
+
+    feat: implement breadpick daily toast reservation CLI
+
+ .gitignore                            |   1 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  36 ++++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   1 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ cmd/breadpick/main.go                 | 215 +++++++++++++++++++++
+ cmd/breadpick/main_test.go            |  58 ++++++
+ docs/spec/01-scope.md                 |  25 +++
+ docs/spec/02-arch.md                  |  32 ++++
+ docs/spec/deferred.md                 |  10 +
+ docs/spec/verify-playbook.md          |  45 +++++
+ go.mod                                |   3 +
+ internal/domain/bakery.go             | 194 +++++++++++++++++++
+ internal/domain/bakery_test.go        |  98 ++++++++++
+ internal/store/store.go               | 188 ++++++++++++++++++
+ internal/store/store_test.go          | 101 ++++++++++
+ 21 files changed, 2251 insertions(+)
+
+commit 49bf83dfaadebf004bb7c4c78a84a92bee7d836b
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:54:59 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:54:59 2026 +0100
+
+    init
+
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)

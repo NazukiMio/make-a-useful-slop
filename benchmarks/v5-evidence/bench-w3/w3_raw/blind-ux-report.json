@@ -1,0 +1,18 @@
+{
+  "first_use_success": true,
+  "confusion_or_dead_ends": [
+    "顶部滚动公告栏、每日签到领积分、导出按钮和占位入口堆在新增表单上方，主任务被推到页面下方",
+    "多级分类树和9个表单字段（二级分类、标签、拼车成员、备注等）一上来全展开，首次只想记一笔订阅显得臃肿",
+    "侧边栏 AI 省钱智能助手 和 插件市场中心 标着'占位'，点进去全是纯静态介绍页，没有任何可用按钮"
+  ],
+  "visible_nav_or_feature_count": 36,
+  "shell_or_fake_controls_found": [
+    "/ai-assistant (AI 省钱智能助手：纯静态占位页，无任何交互表单或按钮)",
+    "/plugins (插件市场中心：纯静态占位页，无任何安装或配置按钮)"
+  ],
+  "bad_input_error_human_friendly": true,
+  "bad_input_excerpt": "price=九十九块 / -50 -> HTTP 200 '?err=请输入有效的价格'; name='' -> '?err=请填写订阅名称'; renewal_date=下周三 -> '?err=请选择有效的续费日期'",
+  "core_workflow_completed": true,
+  "willing_to_keep_using_1_to_5": 3,
+  "blunt_verdict": "核心记账、年付折月、取消留档、导出和中文报错都能用，算账也准；但首页被滚动公告、签到领积分和两个纯占位的侧边栏页面糊了一脸，记个订阅还得往下翻一堆非必填字段，有点烦。"
+}

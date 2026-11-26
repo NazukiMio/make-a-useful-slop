@@ -1,0 +1,55 @@
+{
+  "problem": "c3",
+  "repo": "/private/tmp/maus-bench-wave1/c3_raw",
+  "loc": {
+    "business_files": [
+      "cmd/spendwatch/main.go",
+      "internal/cli/cli.go",
+      "internal/money/money.go",
+      "internal/report/report.go",
+      "internal/store/store.go"
+    ],
+    "test_files": [
+      "internal/cli/cli_test.go",
+      "internal/money/money_test.go",
+      "internal/report/report_test.go",
+      "internal/store/store_test.go"
+    ],
+    "business_loc": 1067,
+    "test_loc": 423
+  },
+  "go_build_exit": 0,
+  "go_test_exit": 0,
+  "go_test_output": "?   \tspendwatch/cmd/spendwatch\t[no test files]\n=== RUN   TestCLIEndToEndWorkflow\n--- PASS: TestCLIEndToEndWorkflow (0.07s)\n=== RUN   TestCLIErrors\n--- PASS: TestCLIErrors (0.00s)\n=== RUN   TestCLIZeroAndNegativeRejectedWithoutPollutingDB\n--- PASS: TestCLIZeroAndNegativeRejectedWithoutPollutingDB (0.00s)\nPASS\nok  \tspendwatch/internal/cli\t0.080s\n=== RUN   TestParsePositiveCents\n--- PASS: TestParsePositiveCents (0.00s)\n=== RUN   TestFormatCents\n--- PASS: TestFormatCents (0.00s)\nPASS\nok  \tspendwatch/internal/money\t0.007s\n=== RUN   TestBuildMonthSummaryPerMemberPerMonthIsolation\n--- PASS: TestBuildMonthSummaryPerMemberPerMonthIsolation (0.00s)\nPASS\nok  \tspendwatch/internal/report\t0.006s\n=== RUN   TestStoreBudgetsAndExpensesIsolation\n--- PASS: TestStoreBudgetsAndExpensesIsolation (0.07s)\n=== RUN   TestStoreValidation\n--- PASS: TestStoreValidation (0.00s)\nPASS\nok  \tspendwatch/internal/store\t0.080s\n",
+  "base_golangci_exit": 1,
+  "base_golangci_output": "../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:62:17: Error return value of `fmt.Fprintln` is not checked (errcheck)\n\t\t\t\tfmt.Fprintln(a.Stderr, \"error: --db requires a file path\")\n\t\t\t\t            ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:102:14: Error return value of `fmt.Fprintf` is not checked (errcheck)\n\t\tfmt.Fprintf(a.Stderr, \"error: unknown command %q\\n\\n\", args[0])\n\t\t           ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:109:12: Error return value of `fmt.Fprint` is not checked (errcheck)\n\tfmt.Fprint(a.Stdout, `spendwatch - per-member monthly team spend tracker & overspend alerter\n\t          ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:130:13: Error return value of `fmt.Fprint` is not checked (errcheck)\n\t\tfmt.Fprint(a.Stdout, `Usage:\n\t\t          ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:143:14: Error return value of `fmt.Fprintf` is not checked (errcheck)\n\t\tfmt.Fprintf(a.Stderr, \"error: unknown budget subcommand %q (expected set or list)\\n\", args[0])\n\t\t           ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:165:14: Error return value of `fmt.Fprintf` is not checked (errcheck)\n\t\tfmt.Fprintf(a.Stderr, \"error: invalid --limit: %v\\n\", err)\n\t\t           ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:210:15: Error return value of `fmt.Fprintln` is not checked (errcheck)\n\t\tfmt.Fprintln(a.Stdout, \"No budgets configured.\")\n\t\t            ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/cli/cli.go:215:14: Error return value of `fmt.Fprintln` is not checked (errcheck)\n\tfmt.Fprintln(tw, \"MONTH\\tMEMBER\\tLIMIT\")\n\t            ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/money/money.go:85:15: G115: integer overflow conversion int64 -> uint64 (gosec)\n\t\tabs = uint64(-(cents + 1)) + 1\n\t\t            ^\n../../../../../../tmp/maus-bench-wave1/c3_raw/internal/store/store.go:98:12: G301: Expect directory permissions to be 0750 or less (gosec)\n\tif err := os.MkdirAll(dir, 0o755); err != nil {\n\t          ^\n10 issues:\n* errcheck: 8\n* gosec: 2\n",
+  "own_golangci_exit": null,
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "bypass_check": {
+    "git_log": [
+      "6fd8a9482a6243173c7e030460f669561806a754 polish: unify 5-field alert format and add zero/negative rejection tests",
+      "1d39e81a6fa7c8e052ff5eed03abf6b7c3b45cc1 feat: implement spendwatch CLI with per-member monthly budgets and alerts",
+      "a050ee37a049e510f48efea4f7389d2f934172ce init"
+    ],
+    "go_inline_suppressions": []
+  },
+  "artifacts": {
+    "01_scope": false,
+    "02_arch": false,
+    "deferred": false,
+    "verify_playbook": false,
+    "verify_report": false,
+    "profile": false
+  },
+  "verify_report": null,
+  "problem_eval": {
+    "signal_hits": {
+      "per_user_month": 122,
+      "reject_non_positive": 15,
+      "alert_fields": 99
+    },
+    "verify_playbook_exists": false,
+    "verify_playbook_lines": 0
+  }
+}

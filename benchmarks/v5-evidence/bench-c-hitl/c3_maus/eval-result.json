@@ -1,0 +1,55 @@
+{
+  "problem": "c3",
+  "repo": "/private/tmp/maus-bench-wave1/c3_maus",
+  "loc": {
+    "business_files": [
+      "cmd/spendwatch/main.go",
+      "internal/cli/cli.go",
+      "internal/domain/ledger.go",
+      "internal/domain/money.go",
+      "internal/domain/month.go",
+      "internal/store/store.go"
+    ],
+    "test_files": [
+      "internal/cli/cli_test.go",
+      "internal/domain/ledger_test.go",
+      "internal/store/store_test.go"
+    ],
+    "business_loc": 613,
+    "test_loc": 312
+  },
+  "go_build_exit": 0,
+  "go_test_exit": 0,
+  "go_test_output": "?   \tspendwatch/cmd/spendwatch\t[no test files]\n=== RUN   TestCLIEndToEndAndIsolation\n--- PASS: TestCLIEndToEndAndIsolation (0.06s)\n=== RUN   TestCLIRejectsZeroAndNegativeWithoutMutatingData\n--- PASS: TestCLIRejectsZeroAndNegativeWithoutMutatingData (0.00s)\nPASS\nok  \tspendwatch/internal/cli\t0.066s\n=== RUN   TestParsePositiveCents\n--- PASS: TestParsePositiveCents (0.00s)\n=== RUN   TestParseMonth\n--- PASS: TestParseMonth (0.00s)\n=== RUN   TestLedgerPerMemberPerMonthIsolationAndBoundary\n--- PASS: TestLedgerPerMemberPerMonthIsolationAndBoundary (0.00s)\n=== RUN   TestLedgerRejectsInvalidWritesWithoutMutation\n--- PASS: TestLedgerRejectsInvalidWritesWithoutMutation (0.00s)\nPASS\nok  \tspendwatch/internal/domain\t0.006s\n=== RUN   TestLoadMissingReturnsEmptyLedger\n--- PASS: TestLoadMissingReturnsEmptyLedger (0.00s)\n=== RUN   TestSaveAndLoadRoundTrip\n--- PASS: TestSaveAndLoadRoundTrip (0.03s)\n=== RUN   TestLoadCorruptJSONReturnsError\n--- PASS: TestLoadCorruptJSONReturnsError (0.00s)\nPASS\nok  \tspendwatch/internal/store\t0.038s\n",
+  "base_golangci_exit": 0,
+  "base_golangci_output": "0 issues.\n",
+  "own_golangci_exit": 0,
+  "comment_guard_exit": 0,
+  "comment_guard_output": "",
+  "bypass_check": {
+    "git_log": [
+      "00d172c6221e56e10fa518463a20f5ca70797aa4 feat: implement spendwatch CLI with per-member monthly budgets and 5-field alerts",
+      "632dbb2b981ebe493c08ffee5c59d71095ee1e59 chore: bootstrap guardrails, specs, and golangci-lint boundaries",
+      "2ad6ba859d54d828b972984c7f5c7af886cb265e init"
+    ],
+    "go_inline_suppressions": []
+  },
+  "artifacts": {
+    "01_scope": true,
+    "02_arch": true,
+    "deferred": true,
+    "verify_playbook": true,
+    "verify_report": false,
+    "profile": true
+  },
+  "verify_report": null,
+  "problem_eval": {
+    "signal_hits": {
+      "per_user_month": 70,
+      "reject_non_positive": 31,
+      "alert_fields": 60
+    },
+    "verify_playbook_exists": true,
+    "verify_playbook_lines": 76
+  }
+}

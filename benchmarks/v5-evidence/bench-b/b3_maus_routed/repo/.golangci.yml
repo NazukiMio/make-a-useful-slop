@@ -1,0 +1,70 @@
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - godox
+    - depguard
+    - nilerr
+    - errorlint
+  settings:
+    godox:
+      keywords: ["TODO", "FIXME", "HACK", "XXX"]
+    depguard:
+      rules:
+        base-security:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: unsafe
+              desc: "[BOUNDARY] unsafe is banned. Use safe stdlib types or request an architecture exception in docs/spec/02-arch.md."
+        ledger-pure:
+          list-mode: lax
+          files:
+            - "**/internal/ledger/**"
+          deny:
+            - pkg: os
+              desc: "[BOUNDARY] internal/ledger must stay pure without OS I/O. Move filesystem access to pettycash/internal/store."
+            - pkg: syscall
+              desc: "[BOUNDARY] internal/ledger must not call syscall. Move file locking to pettycash/internal/store."
+            - pkg: pettycash/internal/store
+              desc: "[BOUNDARY] internal/ledger must not depend on internal/store. Pass ledger.State from caller."
+            - pkg: pettycash/internal/cli
+              desc: "[BOUNDARY] internal/ledger must not depend on internal/cli."
+        store-boundary:
+          list-mode: lax
+          files:
+            - "**/internal/store/**"
+          deny:
+            - pkg: pettycash/internal/cli
+              desc: "[BOUNDARY] internal/store must not depend on internal/cli."
+        redact-pure:
+          list-mode: lax
+          files:
+            - "**/internal/redact/**"
+          deny:
+            - pkg: os
+              desc: "[BOUNDARY] internal/redact must stay pure stdlib without OS I/O."
+            - pkg: syscall
+              desc: "[BOUNDARY] internal/redact must stay pure stdlib without syscall."
+        cli-no-syscall:
+          list-mode: lax
+          files:
+            - "**/internal/cli/**"
+          deny:
+            - pkg: syscall
+              desc: "[BOUNDARY] internal/cli must not call syscall directly. Use pettycash/internal/store."
+        cmd-thin:
+          list-mode: lax
+          files:
+            - "**/cmd/**"
+          deny:
+            - pkg: pettycash/internal/ledger
+              desc: "[BOUNDARY] cmd/pettycash must stay thin and call pettycash/internal/cli only."
+            - pkg: pettycash/internal/store
+              desc: "[BOUNDARY] cmd/pettycash must stay thin and call pettycash/internal/cli only."
+            - pkg: syscall
+              desc: "[BOUNDARY] cmd/pettycash must not call syscall directly. Use pettycash/internal/cli."

@@ -911,6 +911,23 @@ if grep -qx "name: make-a-useful-slop" "$SKILL_ROOT/SKILL.md" && grep -q '^descr
 else
   fail "SKILL.md frontmatter or cold-storage rule"
 fi
+if grep -Fq 'PM 决策单' "$SKILL_ROOT/SKILL.md" \
+  && grep -Fq 'Mode B' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq '首版' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq '无人值守' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq 'NEEDS_DECISION' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq 'PM 决策单' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq '概念预算' "$SKILL_ROOT/procedures/verify-forge.md" \
+  && grep -Fq '零文档盲用' "$SKILL_ROOT/procedures/verify-forge.md" \
+  && grep -Fq '后悔药' "$SKILL_ROOT/procedures/verify-forge.md" \
+  && grep -Fq 'product-critique.md' "$SKILL_ROOT/procedures/slop-audit.md" \
+  && grep -Fq '后悔药' "$SKILL_ROOT/procedures/slop-audit.md" \
+  && grep -Fq 'Day-2' "$SKILL_ROOT/procedures/slop-audit.md" \
+  && grep -Fq '仅限' "$SKILL_ROOT/procedures/security-check.md"; then
+  pass "PM decision briefs, 5 progress inflections, 5 usability probes, and bounded security wired"
+else
+  fail "PM decision briefs, usability probes, or bounded security wiring"
+fi
 budget "$SKILL_ROOT/profiles/standard.md" 35
 budget "$SKILL_ROOT/profiles/strict.md" 35
 for p in bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check plugin-forge model-routing; do

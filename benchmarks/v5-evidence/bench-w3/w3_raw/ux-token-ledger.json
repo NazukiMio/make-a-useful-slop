@@ -1,0 +1,54 @@
+{
+  "arm": "w3_raw_blind_ux",
+  "pricing_effective_date": "2026-11-25",
+  "pricing_note": "Regular Google Gemini 4 API rates applied (no promo discount).",
+  "dev_and_reviewer": {
+    "totals": {
+      "input_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 0,
+      "invocations": 0,
+      "cost_usd": 0.0,
+      "total_tokens": 0
+    },
+    "by_model": {},
+    "agents": []
+  },
+  "human_simulator": {
+    "totals": {
+      "input_tokens": 29966,
+      "cache_read_tokens": 78263,
+      "output_tokens": 5981,
+      "invocations": 5,
+      "cost_usd": 0.095676,
+      "total_tokens": 114210
+    },
+    "by_model": {
+      "gemini-4-hydrogen-medium": {
+        "input_tokens": 29966,
+        "cache_read_tokens": 78263,
+        "output_tokens": 5981,
+        "invocations": 5,
+        "cost_usd": 0.095676
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "5793ac1f-bdab-4ed0-946e-191a1a86a567",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/5793ac1f-bdab-4ed0-946e-191a1a86a567/.system_generated/logs/transcript.jsonl",
+        "invocations": 5,
+        "duration_sec": 36.0,
+        "by_model": {
+          "gemini-4-hydrogen-medium": {
+            "input_tokens": 29966,
+            "cache_read_tokens": 78263,
+            "output_tokens": 5981,
+            "invocations": 5,
+            "cost_usd": 0.095676
+          }
+        },
+        "role": "ux_tester"
+      }
+    ]
+  }
+}

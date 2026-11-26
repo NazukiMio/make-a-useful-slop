@@ -1,0 +1,31 @@
+commit dfd0f948b88349020c1e5b0e26689349edfe2256
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:58:03 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:58:03 2026 +0100
+
+    feat: implement vouchercode CLI with integer cents, admin auth, and atomic JSON store
+
+ README.md                    |  41 +++++-
+ cmd/vouchercode/main.go      |  11 ++
+ go.mod                       |   3 +
+ internal/auth/auth.go        |  40 ++++++
+ internal/auth/auth_test.go   |  31 +++++
+ internal/cli/cli.go          | 216 +++++++++++++++++++++++++++++
+ internal/cli/cli_test.go     | 126 +++++++++++++++++
+ internal/money/money.go      | 108 +++++++++++++++
+ internal/money/money_test.go |  90 ++++++++++++
+ internal/store/store.go      | 321 +++++++++++++++++++++++++++++++++++++++++++
+ internal/store/store_test.go | 120 ++++++++++++++++
+ 11 files changed, 1106 insertions(+), 1 deletion(-)
+
+commit 47addd4825c4af73aaa76416901a222e62cb692b
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:54:59 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:54:59 2026 +0100
+
+    init
+
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)

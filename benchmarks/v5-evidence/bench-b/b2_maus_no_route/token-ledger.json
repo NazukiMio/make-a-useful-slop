@@ -1,0 +1,123 @@
+{
+  "arm": "b2_maus_no_route",
+  "pricing_effective_date": "2026-11-25",
+  "pricing_note": "Regular Google Gemini 4 API rates applied (no promo discount).",
+  "dev_and_reviewer": {
+    "totals": {
+      "input_tokens": 228999,
+      "cache_read_tokens": 2866210,
+      "output_tokens": 86033,
+      "invocations": 45,
+      "cost_usd": 2.407423,
+      "total_tokens": 3181242
+    },
+    "by_model": {
+      "gemini-4-neon-high": {
+        "input_tokens": 228999,
+        "cache_read_tokens": 2866210,
+        "output_tokens": 86033,
+        "invocations": 45,
+        "cost_usd": 2.407423
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "970dfc11-3bbd-4c66-b047-4bd0d859142b",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/970dfc11-3bbd-4c66-b047-4bd0d859142b/.system_generated/logs/transcript.jsonl",
+        "invocations": 30,
+        "duration_sec": 954.0,
+        "by_model": {
+          "gemini-4-neon-high": {
+            "input_tokens": 152153,
+            "cache_read_tokens": 2373075,
+            "output_tokens": 66357,
+            "invocations": 30,
+            "cost_usd": 1.807775
+          }
+        },
+        "before_cutoff": {
+          "gemini-4-neon-high": {
+            "input_tokens": 152153,
+            "cache_read_tokens": 2373075,
+            "output_tokens": 66357,
+            "invocations": 30,
+            "cost_usd": 1.807775
+          }
+        },
+        "after_cutoff": {},
+        "role": "dev"
+      },
+      {
+        "conversation_id": "29207f9e-ade3-4510-9fd0-e0f38e5edbeb",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/29207f9e-ade3-4510-9fd0-e0f38e5edbeb/.system_generated/logs/transcript.jsonl",
+        "invocations": 15,
+        "duration_sec": 479.0,
+        "by_model": {
+          "gemini-4-neon-high": {
+            "input_tokens": 76846,
+            "cache_read_tokens": 493135,
+            "output_tokens": 19676,
+            "invocations": 15,
+            "cost_usd": 0.599648
+          }
+        },
+        "before_cutoff": {
+          "gemini-4-neon-high": {
+            "input_tokens": 76846,
+            "cache_read_tokens": 493135,
+            "output_tokens": 19676,
+            "invocations": 15,
+            "cost_usd": 0.599648
+          }
+        },
+        "after_cutoff": {},
+        "role": "rev"
+      }
+    ]
+  },
+  "human_simulator": {
+    "totals": {
+      "input_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 0,
+      "invocations": 0,
+      "cost_usd": 0.0,
+      "total_tokens": 0
+    },
+    "by_model": {},
+    "agents": []
+  },
+  "cutoff_iso": "2026-11-26T02:04:00Z",
+  "phase_split": {
+    "build_and_iteration": {
+      "totals": {
+        "input_tokens": 228999,
+        "cache_read_tokens": 2866210,
+        "output_tokens": 86033,
+        "invocations": 45,
+        "cost_usd": 2.407423,
+        "total_tokens": 3181242
+      },
+      "by_model": {
+        "gemini-4-neon-high": {
+          "input_tokens": 228999,
+          "cache_read_tokens": 2866210,
+          "output_tokens": 86033,
+          "invocations": 45,
+          "cost_usd": 2.407423
+        }
+      }
+    },
+    "phase3_rework": {
+      "totals": {
+        "input_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 0,
+        "invocations": 0,
+        "cost_usd": 0.0,
+        "total_tokens": 0
+      },
+      "by_model": {}
+    }
+  }
+}

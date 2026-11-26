@@ -1,0 +1,43 @@
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - godox
+    - depguard
+    - nilerr
+    - errorlint
+  settings:
+    godox:
+      keywords: ["TODO", "FIXME", "HACK", "XXX"]
+    depguard:
+      rules:
+        base-security:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: unsafe
+              desc: "[BOUNDARY] unsafe is banned. Use safe stdlib types or request an architecture exception in docs/spec/02-arch.md."
+        domain-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: spendwatch/internal/store
+              desc: "[BOUNDARY] internal/domain must stay pure and must not import internal/store. Orchestrate persistence in internal/cli."
+            - pkg: spendwatch/internal/cli
+              desc: "[BOUNDARY] internal/domain must not import internal/cli. Keep CLI parsing in internal/cli."
+            - pkg: os
+              desc: "[BOUNDARY] internal/domain must stay I/O-free and must not import os. Move file/env access to internal/store or internal/cli."
+            - pkg: net/http
+              desc: "[BOUNDARY] internal/domain must stay offline and must not import net/http."
+        store-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/store/**"
+          deny:
+            - pkg: spendwatch/internal/cli
+              desc: "[BOUNDARY] internal/store must not import internal/cli. Pass domain types from internal/cli instead."

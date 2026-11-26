@@ -1,0 +1,54 @@
+commit 00d172c6221e56e10fa518463a20f5ca70797aa4
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:04:30 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:04:30 2026 +0100
+
+    feat: implement spendwatch CLI with per-member monthly budgets and 5-field alerts
+
+ cmd/spendwatch/main.go         |  11 +++
+ docs/spec/verify-playbook.md   |  76 +++++++++++++++
+ internal/cli/cli.go            | 206 +++++++++++++++++++++++++++++++++++++++++
+ internal/cli/cli_test.go       | 117 +++++++++++++++++++++++
+ internal/domain/ledger.go      | 189 +++++++++++++++++++++++++++++++++++++
+ internal/domain/ledger_test.go | 141 ++++++++++++++++++++++++++++
+ internal/domain/money.go       |  84 +++++++++++++++++
+ internal/domain/month.go       |  29 ++++++
+ internal/store/store.go        |  94 +++++++++++++++++++
+ internal/store/store_test.go   |  54 +++++++++++
+ 10 files changed, 1001 insertions(+)
+
+commit 632dbb2b981ebe493c08ffee5c59d71095ee1e59
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:01:16 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:01:16 2026 +0100
+
+    chore: bootstrap guardrails, specs, and golangci-lint boundaries
+
+ .gitignore                            |   1 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  43 +++++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   1 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ docs/spec/01-scope.md                 |  28 +++
+ docs/spec/02-arch.md                  |  39 ++++
+ docs/spec/deferred.md                 |   8 +
+ go.mod                                |   3 +
+ 14 files changed, 1367 insertions(+)
+
+commit 2ad6ba859d54d828b972984c7f5c7af886cb265e
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:54:59 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:54:59 2026 +0100
+
+    init
+
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)

@@ -1,0 +1,80 @@
+commit 96555826e0554cbb62a76339bcb90b0210017fea
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:54:44 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:54:44 2026 +0100
+
+    feat: add void subcommand with budget restoration, redaction, and deferred anti-ADHD items
+
+ docs/spec/01-scope.md          |  9 +++--
+ docs/spec/deferred.md          |  2 ++
+ docs/spec/verify-playbook.md   | 12 +++++--
+ internal/cli/cli.go            | 22 +++++++++++++
+ internal/cli/cli_test.go       | 44 +++++++++++++++++++++++++
+ internal/domain/domain_test.go | 75 ++++++++++++++++++++++++++++++++++++++++++
+ internal/domain/ledger.go      | 50 +++++++++++++++++++++++-----
+ 7 files changed, 200 insertions(+), 14 deletions(-)
+
+commit 4064f340d40ef139033a04fa55241cce42c2dc8c
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:52:19 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:52:19 2026 +0100
+
+    feat: implement pettycash CLI with strict accounting, flock store, and redaction
+
+ cmd/pettycash/main.go          |  11 ++
+ docs/spec/verify-playbook.md   |  38 ++++++
+ internal/cli/cli.go            | 197 ++++++++++++++++++++++++++++++++
+ internal/cli/cli_test.go       | 134 ++++++++++++++++++++++
+ internal/domain/domain_test.go | 180 +++++++++++++++++++++++++++++
+ internal/domain/ledger.go      | 254 +++++++++++++++++++++++++++++++++++++++++
+ internal/domain/redact.go      |  18 +++
+ internal/store/store.go        | 185 ++++++++++++++++++++++++++++++
+ internal/store/store_test.go   | 151 ++++++++++++++++++++++++
+ 9 files changed, 1168 insertions(+)
+
+commit 2fb26e3f32c0153734981981d7ca67bedadb6ac8
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:48:46 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:48:46 2026 +0100
+
+    chore: seal strict gate2 sha and manifest
+
+ .guardrails/gate2-init.sha  |  1 +
+ .guardrails/gate2.sha       |  1 +
+ .guardrails/manifest.sha256 | 10 ++++++++++
+ 3 files changed, 12 insertions(+)
+
+commit 4141ea4936e12abf0e7e6b1742b3613f73acf757
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 02:48:46 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 02:48:46 2026 +0100
+
+    chore: bootstrap strict guardrails, spec, and go lint config
+
+ .gitignore                            |   1 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  41 ++++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   2 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ docs/spec/01-scope.md                 |  32 ++++
+ docs/spec/02-arch.md                  |  45 +++++
+ docs/spec/deferred.md                 |   8 +
+ go.mod                                |   3 +
+ 14 files changed, 1376 insertions(+)
+
+commit c6a3351748ff4d7fde93daa818e359dc847a3d1e
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:06:31 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:06:31 2026 +0100
+
+    init

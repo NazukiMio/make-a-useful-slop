@@ -1,0 +1,103 @@
+commit 4132c018fd6b8813f4023038663391f4d4d71344
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:16:39 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:16:39 2026 +0100
+
+    fix: block self-comparison auth bypass via --token-env VOUCHERCODE_ADMIN_TOKEN
+
+ cmd/vouchercode/main_test.go | 6 ++++++
+ docs/spec/verify-playbook.md | 2 +-
+ internal/auth/admin.go       | 2 +-
+ internal/auth/admin_test.go  | 2 +-
+ 4 files changed, 9 insertions(+), 3 deletions(-)
+
+commit 6e2a439de301efb72b3e62973fba70de88993095
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:13:27 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:13:27 2026 +0100
+
+    fix: add --token-env, stop raw input echo in errors, and reject whitespace/control ids
+
+ cmd/vouchercode/main.go       |  5 +++--
+ cmd/vouchercode/main_test.go  | 35 +++++++++++++++++++++++++++++++++++
+ docs/spec/01-scope.md         |  2 +-
+ docs/spec/02-arch.md          |  6 +++---
+ docs/spec/verify-playbook.md  |  4 ++++
+ internal/auth/admin.go        | 28 +++++++++++++++++++++++++++-
+ internal/auth/admin_test.go   | 10 ++++++++++
+ internal/ledger/store.go      |  7 +++----
+ internal/ledger/store_test.go |  9 +++++++++
+ internal/money/cents.go       | 16 ++++++++--------
+ internal/money/cents_test.go  |  9 +++++++++
+ 11 files changed, 112 insertions(+), 19 deletions(-)
+
+commit 1b155a74e9269b108df6b3c6a97234e2497a9f40
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:03:54 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:03:54 2026 +0100
+
+    feat: implement vouchercode CLI with int64 cents, admin auth, and locked ledger
+
+ cmd/vouchercode/main.go       | 140 ++++++++++++++++++++
+ cmd/vouchercode/main_test.go  |  97 ++++++++++++++
+ docs/spec/verify-playbook.md  |  49 +++++++
+ go.mod                        |   2 +-
+ internal/auth/admin.go        |  51 ++++++++
+ internal/auth/admin_test.go   |  58 +++++++++
+ internal/ledger/store.go      | 295 ++++++++++++++++++++++++++++++++++++++++++
+ internal/ledger/store_test.go | 120 +++++++++++++++++
+ internal/money/cents.go       |  99 ++++++++++++++
+ internal/money/cents_test.go  |  69 ++++++++++
+ 10 files changed, 979 insertions(+), 1 deletion(-)
+
+commit 1e09f7b593ad5b2fcf125c5b84abdeab5ac3c550
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:01:13 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:01:13 2026 +0100
+
+    chore: seal strict guardrails manifest and gate2 sha
+
+ .guardrails/gate2-init.sha  |  1 +
+ .guardrails/gate2.sha       |  2 +-
+ .guardrails/manifest.sha256 | 10 ++++++++++
+ 3 files changed, 12 insertions(+), 1 deletion(-)
+
+commit 59ec98eb765fc71899773ffe4505fab26fc39252
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 23:01:13 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 23:01:13 2026 +0100
+
+    chore: bootstrap strict guardrails and Gate 1 specs
+
+ .gitignore                            |   1 +
+ .gitleaks.toml                        |   6 +
+ .golangci.yml                         |  50 +++++
+ .guardrails/comment-guard.py          | 298 +++++++++++++++++++++++++++++
+ .guardrails/commit-gate.sh            | 183 ++++++++++++++++++
+ .guardrails/gate2.sha                 |   1 +
+ .guardrails/lib.sh                    | 305 +++++++++++++++++++++++++++++
+ .guardrails/pre-commit                |   2 +
+ .guardrails/profile                   |   2 +
+ .guardrails/verify-report.schema.json | 102 ++++++++++
+ .guardrails/verify.sh                 | 348 ++++++++++++++++++++++++++++++++++
+ docs/spec/01-scope.md                 |  22 +++
+ docs/spec/02-arch.md                  |  32 ++++
+ docs/spec/deferred.md                 |   6 +
+ go.mod                                |   3 +
+ 15 files changed, 1361 insertions(+)
+
+commit bca722dc0f009ca10ba957b0fba01d2a04dbdfc9
+Author:     Bench <bench@example.com>
+AuthorDate: Wed Nov 25 22:54:59 2026 +0100
+Commit:     Bench <bench@example.com>
+CommitDate: Wed Nov 25 22:54:59 2026 +0100
+
+    init
+
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)

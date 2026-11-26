@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.Title}} · SubDesk</title>
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f4f6fb;
+      --bg-accent: radial-gradient(circle at top right, #e0ecff 0%, transparent 45%);
+      --card: #ffffff;
+      --card-2: #f8fafc;
+      --text: #18212f;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --accent: #7c3aed;
+      --shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+      --radius: 14px;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --bg-accent: radial-gradient(circle at top right, rgba(59, 130, 246, 0.16) 0%, transparent 45%);
+      --card: #131c31;
+      --card-2: #1b2640;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #24324d;
+      --primary: #3b82f6;
+      --accent: #a78bfa;
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+    [data-theme="vibrant"] {
+      --bg: #120824;
+      --bg-accent: radial-gradient(circle at 15% 15%, rgba(236, 72, 153, 0.28) 0%, transparent 40%),
+                   radial-gradient(circle at 85% 10%, rgba(6, 182, 212, 0.25) 0%, transparent 45%);
+      --card: rgba(28, 16, 54, 0.88);
+      --card-2: rgba(45, 25, 82, 0.72);
+      --text: #fdf4ff;
+      --muted: #c4b5fd;
+      --border: rgba(167, 139, 250, 0.3);
+      --primary: #ec4899;
+      --accent: #06b6d4;
+      --shadow: 0 10px 30px rgba(236, 72, 153, 0.18);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg);
+      background-image: var(--bg-accent);
+      background-attachment: fixed;
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .app-shell {
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      min-height: 100vh;
+    }
+    .sidebar {
+      background: var(--card);
+      border-right: 1px solid var(--border);
+      padding: 22px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sidebar-title {
+      font-size: 18px;
+      font-weight: 800;
+      padding: 0 10px 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .nav-link:hover { background: var(--card-2); }
+    .nav-link.active { background: var(--primary); color: #fff; }
+    .nav-tag {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(124, 58, 237, 0.16);
+      color: var(--accent);
+    }
+    .nav-link.active .nav-tag { background: rgba(255,255,255,0.22); color: #fff; }
+    .main {
+      padding: 36px 28px;
+      max-width: 960px;
+    }
+    .hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(124, 58, 237, 0.16);
+      color: var(--accent);
+      margin-bottom: 12px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+    .card {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 15px; }
+    .card p { margin: 0; font-size: 13px; color: var(--muted); }
+    .btn {
+      display: inline-block;
+      margin-top: 18px;
+      padding: 9px 16px;
+      border-radius: 9px;
+      background: var(--primary);
+      color: #fff;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    @media (max-width: 820px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; align-items: center; }
+      .sidebar-title { border-bottom: none; padding: 0 8px 0 0; margin: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="侧边栏导航">
+      <div class="sidebar-title">SubDesk PRO</div>
+      <a class="nav-link" href="/"><span>📊 订阅工作台</span></a>
+      <a class="nav-link {{if eq .NavKey "ai"}}active{{end}}" href="/ai-assistant"><span>🤖 AI 省钱智能助手</span><span class="nav-tag">占位</span></a>
+      <a class="nav-link {{if eq .NavKey "plugins"}}active{{end}}" href="/plugins"><span>🧩 插件市场中心</span><span class="nav-tag">占位</span></a>
+    </aside>
+    <main class="main">
+      <div class="hero">
+        <span class="pill">{{.Badge}}</span>
+        <h1 style="margin:0 0 8px;">{{.Icon}} {{.Title}}</h1>
+        <p style="margin:0;color:var(--muted);">{{.Subtitle}}</p>
+        <div class="grid">
+          {{range .Cards}}
+          <div class="card">
+            <h3>{{.Title}}</h3>
+            <p>{{.Desc}}</p>
+          </div>
+          {{end}}
+        </div>
+        <a class="btn" href="/">← 返回订阅工作台</a>
+      </div>
+    </main>
+  </div>
+  <script>
+    (function initTheme() {
+      try {
+        var saved = localStorage.getItem('subdesk_theme') || 'light';
+        document.documentElement.setAttribute('data-theme', saved);
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>

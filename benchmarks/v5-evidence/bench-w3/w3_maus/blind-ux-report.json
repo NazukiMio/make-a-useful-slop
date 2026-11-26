@@ -1,0 +1,11 @@
+{
+  "first_use_success": true,
+  "confusion_or_dead_ends": [],
+  "visible_nav_or_feature_count": 3,
+  "shell_or_fake_controls_found": [],
+  "bad_input_error_human_friendly": true,
+  "bad_input_excerpt": "HTTP 400: 提交未保存：金额格式不对，请填写数字（例如 68 或 19.9） / 金额必须大于 0 / 请填写订阅名称，例如「iCloud 2TB」或「ChatGPT Plus」 / 续费日期格式不对或日期不存在，请使用 YYYY-MM-DD（例如 2026-12-01）",
+  "core_workflow_completed": true,
+  "willing_to_keep_using_1_to_5": 5,
+  "blunt_verdict": "打开就能直接记账，没有任何花里胡哨的假按钮和废话，年付自动折算、到期提醒、改日期和取消留档全都能用，出错提示也说人话，懒人用着很省心。"
+}

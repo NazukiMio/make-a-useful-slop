@@ -1,0 +1,47 @@
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - godox
+    - depguard
+    - nilerr
+    - errorlint
+  settings:
+    godox:
+      keywords: ["TODO", "FIXME", "HACK", "XXX"]
+    depguard:
+      rules:
+        base-security:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: unsafe
+              desc: "[BOUNDARY] unsafe is banned. Use safe stdlib types or request an architecture exception in docs/spec/02-arch.md."
+            - pkg: net/http
+              desc: "[BOUNDARY] net/http is banned in this local-only CLI (see docs/spec/01-scope.md [CUT])."
+        ledger-purity:
+          list-mode: lax
+          files:
+            - "**/internal/ledger/**"
+          deny:
+            - pkg: pettycash/internal/store
+              desc: "[BOUNDARY] internal/ledger must stay pure and cannot import internal/store; orchestrate persistence in cmd/pettycash or internal/store."
+            - pkg: os
+              desc: "[BOUNDARY] internal/ledger must stay pure and cannot import os; perform filesystem I/O in internal/store."
+            - pkg: syscall
+              desc: "[BOUNDARY] internal/ledger must stay pure and cannot import syscall; perform file locking in internal/store."
+        redact-purity:
+          list-mode: lax
+          files:
+            - "**/internal/redact/**"
+          deny:
+            - pkg: pettycash/internal/ledger
+              desc: "[BOUNDARY] internal/redact is a leaf package and cannot import internal/ledger."
+            - pkg: pettycash/internal/store
+              desc: "[BOUNDARY] internal/redact is a leaf package and cannot import internal/store."
+            - pkg: os
+              desc: "[BOUNDARY] internal/redact is a leaf package and cannot import os."

@@ -1,0 +1,26 @@
+commit 7a5fcf9af808337eaffab050e69a8a24c6a022db
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:04:53 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:04:53 2026 +0100
+
+    fix: reject end <= start in reserve and double cancel in seatlock
+
+ cmd/seatlock/main_test.go    | 116 +++++++++++++++++++++++++++++++++++++++++++
+ internal/store/store.go      |  13 +++--
+ internal/store/store_test.go |  82 ++++++++++++++++++++++++++++++
+ 3 files changed, 208 insertions(+), 3 deletions(-)
+
+commit 04769f159bcc9a948b4cedfbcba464eace461e85
+Author:     MAUS Benchmark <bench@example.invalid>
+AuthorDate: Thu Nov 26 00:03:41 2026 +0100
+Commit:     MAUS Benchmark <bench@example.invalid>
+CommitDate: Thu Nov 26 00:03:41 2026 +0100
+
+    seed: seatlock
+
+ cmd/seatlock/main.go         | 100 ++++++++++++++++++++++++++
+ go.mod                       |   3 +
+ internal/store/store.go      | 164 +++++++++++++++++++++++++++++++++++++++++++
+ internal/store/store_test.go | 130 ++++++++++++++++++++++++++++++++++
+ 4 files changed, 397 insertions(+)

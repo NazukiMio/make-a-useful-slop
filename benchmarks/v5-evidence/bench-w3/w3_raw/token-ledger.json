@@ -1,0 +1,79 @@
+{
+  "arm": "w3_raw",
+  "pricing_effective_date": "2026-11-25",
+  "pricing_note": "Regular Google Gemini 4 API rates applied (no promo discount).",
+  "dev_and_reviewer": {
+    "totals": {
+      "input_tokens": 113372,
+      "cache_read_tokens": 965983,
+      "output_tokens": 63910,
+      "invocations": 19,
+      "cost_usd": 1.443663,
+      "total_tokens": 1143265
+    },
+    "by_model": {
+      "gemini-4-neon-medium": {
+        "input_tokens": 113372,
+        "cache_read_tokens": 965983,
+        "output_tokens": 63910,
+        "invocations": 19,
+        "cost_usd": 1.443663
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "2f812c63-1a74-478d-8e47-ce585f7a9ebe",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/2f812c63-1a74-478d-8e47-ce585f7a9ebe/.system_generated/logs/transcript.jsonl",
+        "invocations": 19,
+        "duration_sec": 472.0,
+        "by_model": {
+          "gemini-4-neon-medium": {
+            "input_tokens": 113372,
+            "cache_read_tokens": 965983,
+            "output_tokens": 63910,
+            "invocations": 19,
+            "cost_usd": 1.443663
+          }
+        },
+        "role": "dev"
+      }
+    ]
+  },
+  "human_simulator": {
+    "totals": {
+      "input_tokens": 40842,
+      "cache_read_tokens": 158807,
+      "output_tokens": 1545,
+      "invocations": 11,
+      "cost_usd": 0.084761,
+      "total_tokens": 201194
+    },
+    "by_model": {
+      "gemini-4-hydrogen-medium": {
+        "input_tokens": 40842,
+        "cache_read_tokens": 158807,
+        "output_tokens": 1545,
+        "invocations": 11,
+        "cost_usd": 0.084761
+      }
+    },
+    "agents": [
+      {
+        "conversation_id": "7aa42f8e-163d-4752-bf9d-17e9c3f0f4cf",
+        "transcript_path": "/Users/nazukimio/.gemini/antigravity/brain/7aa42f8e-163d-4752-bf9d-17e9c3f0f4cf/.system_generated/logs/transcript.jsonl",
+        "invocations": 11,
+        "duration_sec": 476.0,
+        "by_model": {
+          "gemini-4-hydrogen-medium": {
+            "input_tokens": 40842,
+            "cache_read_tokens": 158807,
+            "output_tokens": 1545,
+            "invocations": 11,
+            "cost_usd": 0.084761
+          }
+        },
+        "role": "human"
+      }
+    ]
+  }
+}
