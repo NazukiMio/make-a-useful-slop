@@ -3,7 +3,6 @@
 在 `product-critique.md` 五拐点、PM 决策单与 5 项产品可用性硬检基础上，强制开启全套物理防篡改（`gitleaks`、`gate2.sha`、`manifest.sha256`、`.guardrails/verify.sh`），且**任何代码改动无条件叠加 `procedures/security-check.md`**（注意防回显仅限凭据与隐私字段，禁反噬常规报错）。
 
 ## 强制生命周期（阶段 0–5 + 五拐点推送）
-若当前以独立技能运行且本机未记拒绝，可在定级阶段按 `procedures/plugin-forge.md` 轻问一次是否升级插件。
 | 阶段 / 拐点 | 输入 | Agent 环内动作 | 出口 |
 | :--- | :--- | :--- | :--- |
 | 0 初始化 | 人类定级 strict | `procedures/bootstrap.md` | 提交门禁 + `level=strict` + `gate2.sha` + 强制 `gitleaks` + 建议 CI `CODEOWNERS` |

@@ -27,6 +27,8 @@ assert 'mainAgent: false' in reviewer
 assert 'edit_file' not in reviewer and 'write_file' not in reviewer
 
 plugin_data = sandbox / 'agy-data'
+agy_xdg = sandbox / 'agy-xdg'
+os.environ['XDG_CONFIG_HOME'] = str(agy_xdg)
 transcript = sandbox / 'agy-transcript.jsonl'
 
 
@@ -110,6 +112,15 @@ git('commit', '-qm', 'Initialize fixture')
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
 assert 'level=standard' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+assert '未定汇报档位' in session_msg
+agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
+agy_prefs.parent.mkdir(parents=True)
+agy_prefs.write_text('{"report": "plain", "ask": "thorough"}')
+plain_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg
+agy_prefs.write_text('{"report": 1}')
+assert '未定汇报档位' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+agy_prefs.unlink()
 
 for protected in ('docs/human/README.zh-CN.md', 'docs/Human/README.zh-CN.md', 'docs/spec/Deferred.md', 'docs/spec/deferred.md'):
     res = run_hook(CMD_PRE_TOOL, {
@@ -232,6 +243,34 @@ assert '旧提交' in run_remind_turn(50)
 document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
 report.write_text(json.dumps(document), encoding='utf-8')
 assert '验证未通过' in run_remind_turn(60)
+
+
+def run_auto_turn(step_idx, prompt, change, reply, followup=None):
+    write_transcript(step_idx, prompt, [])
+    assert run_hook(CMD_PRE_INV, base_event('PreInvocation', prompt)) == {}
+    change()
+    write_transcript(step_idx, prompt, [{'content': reply}])
+    assert run_hook(CMD_POST_INV, base_event('PostInvocation', prompt)) == {}
+    stop = run_hook(CMD_STOP, {**base_event('Stop', prompt), 'terminationReason': 'NO_TOOL_CALL'})
+    if not stop:
+        return '', ''
+    assert stop.get('decision') == 'continue', stop
+    write_transcript(step_idx, prompt, [{'content': reply}, {'content': followup or '好了'}])
+    out = run_hook(CMD_POST_INV, base_event('PostInvocation', prompt))
+    assert run_hook(CMD_STOP, {**base_event('Stop', prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+    return stop['reason'], out['injectSteps'][0]['systemMessage']['metadata']['user_markdown'] if out else ''
+
+
+auto_code = repo / 'tool.py'
+bounce, notice = run_auto_turn(200, '修一下导出按钮', lambda: auto_code.write_text('V = 1\n'), '已修好，可以试了。')
+assert '交付核对没通过' in bounce and 'verify.sh' in bounce, bounce
+assert '补救过一次' in notice and 'verify.sh' not in notice, notice
+assert run_auto_turn(210, '再改一下', lambda: auto_code.write_text('V = 2\n'), '想先问你：按钮用哪个颜色？') == ('', '')
+assert run_auto_turn(220, '只改文档', lambda: (repo / 'notes.md').write_text('docs\n'), 'done') == ('', '')
+assert run_auto_turn(230, '改样式', lambda: (repo / 'style.css').write_text('a{}\n'), '已完成')[0]
+auto_code.unlink()
+(repo / 'notes.md').unlink()
+(repo / 'style.css').unlink()
 
 enforce_prompt = 'MAUS 交付检查 拦回\n检查'
 write_transcript(70, enforce_prompt, [])

@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -57,7 +58,7 @@ def parse_trigger(raw_input, default_mode):
 
 
 def inspect_transcript(event):
-    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False}
+    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False, 'final_text': None}
     path = event.get('transcriptPath')
     if isinstance(path, str) and path:
         try:
@@ -94,6 +95,7 @@ def inspect_transcript(event):
                     and bool(content.strip())
                 ):
                     result['is_ending'] = True
+                    result['final_text'] = content
                 for rec in reversed(after):
                     if rec.get('type') == 'PLANNER_RESPONSE':
                         tool_calls = rec.get('tool_calls') or []
@@ -125,6 +127,20 @@ def load_marker(marker):
     return data
 
 
+def prune_markers(directory, max_age=7 * 86400):
+    cutoff = time.time() - max_age
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_file(follow_symlinks=False) and entry.stat().st_mtime < cutoff:
+                os.unlink(entry.path)
+        except OSError:
+            continue
+
+
 def marker_path(event, turn_key):
     plugin_data = os.environ.get('PLUGIN_DATA')
     conv_id = event.get('conversationId')
@@ -145,6 +161,7 @@ def handle_session_start(cwd):
     if details['high_risk_paths']:
         msg += f"; high_risk_paths={details['high_risk_paths']}"
     msg += ". Load skill 'make-a-useful-slop' for planning, coding, or review."
+    msg += _core.report_context()
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}
 
 
@@ -181,15 +198,16 @@ def handle_pre_tool_use(event, cwd):
         reason = _guard.is_blocked_git_commit(command, known_aliases=_guard.configured_aliases(cwd))
         if reason:
             return {'decision': 'deny', 'reason': reason}
-        reason = _guard.uninstall_request(command)
+        reason = _guard.confirm_request(command)
         if reason:
             return {'decision': 'force_ask', 'reason': reason}
     return {}
 
 
 def handle_pre_invocation(event, cwd):
-    mode = parse_trigger(event.get('lastUserInput'), default_handoff_mode(os.environ.get('PLUGIN_DATA')))
-    if mode is None or cwd is None:
+    fallback = default_handoff_mode(os.environ.get('PLUGIN_DATA'))
+    mode = parse_trigger(event.get('lastUserInput'), fallback)
+    if cwd is None:
         return {}
     repo = git_root(cwd)
     if repo is None or read_profile(repo, GUARDRAILS) is None:
@@ -198,20 +216,37 @@ def handle_pre_invocation(event, cwd):
     marker = marker_path(event, turn_info['turn_key'])
     if marker is None or marker.exists():
         return {}
-    write_json_atomic(marker, {'repo': str(repo), 'mode': mode, 'consumed': False})
+    prune_markers(marker.parent)
+    write_json_atomic(marker, {'repo': str(repo), 'mode': mode or fallback, 'explicit': mode is not None,
+                               'start': _core.code_state(repo), 'consumed': False})
     return {}
 
 
-def verify_repo_state(cwd, expected_repo):
+def verify_repo_state(cwd, registration, final_text, *, due_checked=False):
     if cwd is None:
         return None
     repo = git_root(cwd)
-    if repo is None or str(repo) != expected_repo:
+    if repo is None or str(repo) != registration.get('repo'):
+        return None
+    if not due_checked and not _core.delivery_due(repo, registration, final_text):
         return None
     profile = read_profile(repo, GUARDRAILS)
     if profile is None:
         return '当前仓库的 .guardrails/profile 缺失或无效。'
     return check_report(repo, profile, GUARDRAILS)
+
+
+def checked(cwd, registration, final_text, **kwargs):
+    try:
+        return verify_repo_state(cwd, registration, final_text, **kwargs)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return '无法读取或检查本轮交付证据。'
+
+
+def user_note(text):
+    return {'injectSteps': [{'systemMessage': {
+        'systemMessage': '', 'metadata': {'user_markdown': f'> **MakeAUsefulSlop 交付检查**：{text}'},
+    }}]}
 
 
 def handle_post_invocation(event, cwd):
@@ -220,27 +255,18 @@ def handle_post_invocation(event, cwd):
     if marker is None:
         return {}
     registration = load_marker(marker)
-    if not registration or registration.get('consumed') or registration.get('mode') != 'remind':
+    if not registration or registration.get('consumed'):
+        return {}
+    auto = not registration.get('explicit', True)
+    if (auto and not registration.get('bounced')) or (not auto and registration.get('mode') != 'remind'):
         return {}
     if not turn_info['is_ending'] or turn_info['exited_plan']:
         return {}
     write_json_atomic(marker, {**registration, 'consumed': True})
-    try:
-        message = verify_repo_state(cwd, registration.get('repo'))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        message = '无法读取或检查本轮交付证据。'
+    message = checked(cwd, registration, turn_info['final_text'], due_checked=auto)
     if not message:
         return {}
-    return {
-        'injectSteps': [
-            {
-                'systemMessage': {
-                    'systemMessage': '',
-                    'metadata': {'user_markdown': f'> **MakeAUsefulSlop 交付检查**：{message}'},
-                }
-            }
-        ]
-    }
+    return user_note(_core.still_failing_notice(message) if auto else message)
 
 
 def handle_stop(event, cwd):
@@ -251,18 +277,21 @@ def handle_stop(event, cwd):
     registration = load_marker(marker)
     if not registration or registration.get('consumed'):
         return {}
-    if event.get('terminationReason') != 'NO_TOOL_CALL':
+    if event.get('terminationReason') != 'NO_TOOL_CALL' or registration.get('bounced'):
         write_json_atomic(marker, {**registration, 'consumed': True})
         return {}
     if turn_info['exited_plan']:
         return {}
     write_json_atomic(marker, {**registration, 'consumed': True})
+    if not registration.get('explicit', True):
+        message = checked(cwd, registration, turn_info['final_text'])
+        if not message:
+            return {}
+        write_json_atomic(marker, {**registration, 'bounced': True})
+        return {'decision': 'continue', 'reason': _core.bounce_reason(message)}
     if registration.get('mode') != 'enforce':
         return {}
-    try:
-        message = verify_repo_state(cwd, registration.get('repo'))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        message = '无法读取或检查本轮交付证据。'
+    message = checked(cwd, registration, turn_info['final_text'])
     if not message:
         return {}
     return {

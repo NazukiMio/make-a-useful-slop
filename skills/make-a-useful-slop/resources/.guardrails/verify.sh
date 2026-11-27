@@ -193,7 +193,10 @@ if [ "${#GO_FILES[@]}" -gt 0 ]; then
     LINT_EXIT=1
   fi
 fi
-if [ "${#PY_FILES[@]}" -gt 0 ]; then
+if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS"; then
+  check_plain_py "${PY_FILES[@]}" || LINT_EXIT=1
+  echo '[verify] pytest: command not run (no pyproject.toml).' >&2
+elif [ "${#PY_FILES[@]}" -gt 0 ]; then
   if [ -f pyproject.toml ]; then
     lint run_py ruff check "${PY_FILES[@]}"
     lint run_py mypy --strict "${PY_FILES[@]}"
@@ -208,7 +211,9 @@ if [ "${#PY_FILES[@]}" -gt 0 ]; then
     LINT_EXIT=1
   fi
 fi
-if [ "${#TS_FILES[@]}" -gt 0 ]; then
+if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
+  check_plain_js "${TS_FILES[@]}" || LINT_EXIT=1
+elif [ "${#TS_FILES[@]}" -gt 0 ]; then
   has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
   if [ -f tsconfig.json ] && [ -n "$has_cfg" ]; then
     lint run_js tsc typescript --noEmit
@@ -227,6 +232,23 @@ fi
 if [ "$(( ${#GO_FILES[@]} + ${#PY_FILES[@]} + ${#TS_FILES[@]} ))" -eq 0 ]; then
   echo '[verify] No built-in test command run (no Go, Python, or JS/TS code).' >&2
 fi
+PLAIN_SH=()
+GUARDED=()
+for f in ${OTHER_CODE[@]+"${OTHER_CODE[@]}"}; do
+  case "$f" in
+    *.sh | *.bash)
+      if syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS" && sh_unguarded "$f"; then
+        PLAIN_SH+=("$f")
+        continue
+      fi
+      ;;
+  esac
+  GUARDED+=("$f")
+done
+if [ "${#PLAIN_SH[@]}" -gt 0 ]; then
+  check_plain_sh "${PLAIN_SH[@]}" || LINT_EXIT=1
+fi
+OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   if [ -f .guardrails/lang-rules.sh ]; then
     for f in "${OTHER_CODE[@]}"; do

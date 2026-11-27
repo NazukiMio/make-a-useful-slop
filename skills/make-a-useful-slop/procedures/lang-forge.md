@@ -11,4 +11,4 @@
    - unsafe/SAST 禁令与内联抑制指令禁令（同步列入 `.guardrails/lib.sh` `SUPPRESS_RE`）。
 3. `lang-rules.sh` 接口：`--covers EXT` 已覆盖退出 0 否则非零；其余参数为文件列表，违规退出非零。
 4. `/tmp` 自测（用 shell 写 `mktemp -d`）：3 个反例（对话/逃生舱注释、越界导入、unsafe/抑制指令）全非零，1 个干净正例零退出。
-5. 若目标仓已启用锁定（存在 `.guardrails/manifest.sha256` 或 `strict`），更新 `gate2.sha` 与 `manifest.sha256`（含 `profile` 与 `verify-report.schema.json`）须先获人类批准并保留 `gate2-init.sha`。
+5. 若目标仓已启用锁定（存在 `.guardrails/manifest.sha256` 或 `strict`），运行 `.guardrails/reseal.sh`（先 `--dry-run` 把变动文件列给人类，再正式运行，人类点一次同意；它会经门禁自动提交改动与封存，不用 `--no-verify`），它会保留 `gate2-init.sha`。

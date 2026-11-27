@@ -31,7 +31,9 @@ bash scripts/install-skill.sh --target antigravity --handoff-mode enforce
 
 ## 用户可选交付检查（`remind` / `enforce`）
 
-在已初始化 MakeAUsefulSlop 的 Git 仓库中，把触发指令写在提示第一行，下一行照常描述任务：
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop 的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。
+
+下面这些首行指令仍然可用，作用是“不管有没有改代码，这一轮都检查”，或临时切换模式：
 
 | 首行指令 | 行为 |
 | :--- | :--- |

@@ -24,23 +24,27 @@ HOOKS_OVERRIDE = 'MakeAUsefulSlop 禁止在提交时通过 core.hooksPath 绕过
 HOOKS_CONFIG = ('MakeAUsefulSlop 禁止改写或取消 core.hooksPath，否则之后的提交会静默跳过门禁。'
                 '如需撤销接入，请人类按 bootstrap.md 的「撤销接入」执行。')
 UNINSTALL = 'MakeAUsefulSlop：这条命令会撤销本仓门禁接入（删除 .guardrails/ 并取消 core.hooksPath），需要人类确认。'
+RESEAL = ('MakeAUsefulSlop：这条命令会重新封存门禁，把当前门禁与 linter 配置认定为可信基线，需要人类确认；'
+          '可先看 .guardrails/reseal.sh --dry-run 列出的变动文件。')
+CONFIRM_SCRIPTS = {'uninstall.sh': UNINSTALL, 'reseal.sh': RESEAL}
 GATE_HOOKS = {'.guardrails', './.guardrails'}
 CONFIG_VALUE_FLAGS = {'-f', '--file', '--blob', '--type', '--default', '--comment', '--value'}
 CONFIG_READ_FLAGS = {'--get', '--get-all', '--get-regexp', '--get-urlmatch', '-l', '--list'}
 CONFIG_SUBCOMMANDS = {'get', 'set', 'unset', 'list', 'edit', 'rename-section', 'remove-section'}
 
 
-def uninstall_request(command):
-    if not isinstance(command, str) or 'uninstall.sh' not in command:
+def confirm_request(command):
+    if not isinstance(command, str) or not any(name in command for name in CONFIRM_SCRIPTS):
         return None
     tokens = tokenize(command)
     for idx, tok in enumerate(tokens):
-        if Path(tok).name != 'uninstall.sh':
+        reason = CONFIRM_SCRIPTS.get(Path(tok).name)
+        if reason is None:
             continue
         words = command_words(tokens, idx + 1)
         comment = next((pos for pos, word in enumerate(words) if word.startswith('#')), len(words))
-        if '--dry-run' not in words[:comment]:
-            return UNINSTALL
+        if words[:comment] != ['--dry-run']:
+            return reason
     return None
 
 

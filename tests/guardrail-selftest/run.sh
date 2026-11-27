@@ -244,6 +244,49 @@ EOF
   chmod +x "$R/.guardrails/lang-rules.sh"
   gate
   expect_ok "registered language passes"
+  new_repo plain-js
+  printf '<script src="app.js"></script>\n' >"$R/index.html"
+  printf 'document.querySelector("#go").addEventListener("click", () => alert("hi"));\n' >"$R/app.js"
+  gate
+  expect_ok "plain browser JS without tsconfig passes"
+  if have node; then
+    printf 'function (\n' >"$R/broken.js"
+    gate
+    expect_block "plain JS syntax error blocked" "broken.js"
+  else skip "plain JS syntax error blocked" "needs node"; fi
+  new_repo ts-no-config
+  printf 'export const n: number = 1;\n' >"$R/a.ts"
+  gate
+  expect_block "real TypeScript without tsconfig still blocked" "no tsconfig.json"
+  new_repo plain-sh-py
+  printf '#!/usr/bin/env bash\necho "hi"\n' >"$R/run.sh"
+  printf 'print("hi")\n' >"$R/hello.py"
+  gate
+  expect_ok "standard: lone .sh and .py without lint config pass with a syntax check"
+  gcommit "plain sh and py"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
+    pass "standard: verify.sh accepts lone .sh and .py without lint config"
+  else fail "verify plain sh/py (rc=$RC)" "$OUT"; fi
+  printf 'if then\n' >"$R/broken.sh"
+  gate
+  expect_block "standard: .sh syntax error blocked" "broken.sh"
+  rm -f "$R/broken.sh"
+  printf 'def (:\n' >"$R/broken.py"
+  gate
+  expect_block "standard: .py syntax error blocked" "broken.py"
+  new_repo plain-py-strict strict
+  printf 'print("hi")\n' >"$R/hello.py"
+  gate
+  expect_block "strict: Python without pyproject.toml still blocked" "no pyproject.toml"
+  new_repo plain-py-hr standard 'src/auth/**'
+  printf 'print("hi")\n' >"$R/hello.py"
+  gate
+  expect_block "standard with high_risk_paths: Python without pyproject.toml still blocked" "no pyproject.toml"
+  new_repo plain-sh-strict strict
+  printf '#!/usr/bin/env bash\necho hi\n' >"$R/run.sh"
+  gate
+  expect_block "strict: .sh without a lang-forge rule still blocked" "lang-forge"
 
   echo "== 7 --no-verify tamper caught by verify.sh"
   if $HAVE_PY; then
@@ -333,6 +376,97 @@ EOF
       pass "verify.sh catches historical noqa after re-seal and shellcheck disable"
     else fail "reseal + shellcheck verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
   else skip "historical suppression + shellcheck verify.sh" "ruff/mypy missing"; fi
+
+  echo "== 7c2 reseal.sh: one human-approved run commits and seals, no gate bypass"
+  if have gitleaks && have jq; then
+    new_repo seal-flow strict
+    gcommit base
+    [ "$RC" -eq 0 ] || fail "strict base commit through the gate" "$OUT"
+    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails/gate2.sha" ] && printf '%s' "$OUT" | grep -q 'First seal'; then
+      pass "reseal --dry-run lists the baseline and writes nothing"
+    else fail "reseal --dry-run (rc=$RC)" "$OUT"; fi
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 0 ] && [ -z "$(git -C "$R" status --porcelain)" ] && [ "$(jq -r .manifest_ok "$JSON")" = true ] \
+      && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ] && grep -q 'VERSION' "$R/.guardrails/manifest.sha256"; then
+      pass "first seal: reseal.sh commits the seal through the gate, verify.sh sees no tamper"
+    else fail "first seal (rc=$RC verify rc=$VRC)" "$OUT $VOUT"; fi
+    printf '# local tweak\n' >>"$R/.guardrails/verify.sh"
+    gcommit "sneak gate edit"
+    expect_block "sealed repo: plain commit of a changed gate file is blocked" "reseal.sh"
+    git -C "$R" reset -q
+    printf 'level=standard\n' >"$R/.guardrails/profile"
+    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'verify.sh' && printf '%s' "$OUT" | grep -q 'profile' \
+      && git -C "$R" diff --quiet -- .guardrails/manifest.sha256 .guardrails/gate2.sha; then
+      pass "sealed repo: reseal --dry-run lists the uncommitted gate edits and writes nothing"
+    else fail "sealed dry-run (rc=$RC)" "$OUT"; fi
+    printf 'x = 1\n' >"$R/app.py"
+    git -C "$R" add app.py
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'app.py'; then
+      pass "reseal refuses to sweep unrelated staged files into the seal commit"
+    else fail "reseal with unrelated staged file (rc=$RC)" "$OUT"; fi
+    git -C "$R" reset -q && rm -f "$R/app.py"
+    BEFORE=$(git -C "$R" rev-list --count HEAD)
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && [ "$(git -C "$R" rev-list --count HEAD)" -eq $((BEFORE + 2)) ] \
+      && [ -z "$(git -C "$R" status --porcelain)" ] && [ "$(jq -r .profile_level "$JSON")" = standard ] \
+      && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ]; then
+      pass "sealed repo: one reseal run lands the gate edit and the new seal, verify.sh passes"
+    else fail "sealed reseal (rc=$RC verify rc=$VRC)" "$OUT $VOUT"; fi
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'Already sealed'; then pass "reseal is a no-op when nothing changed"; else fail "reseal no-op (rc=$RC)" "$OUT"; fi
+    OUT=$(cd "$R" && .guardrails/reseal.sh "" --dry-run 2>&1); RC=$?
+    if [ "$RC" -eq 2 ] && [ -z "$(git -C "$R" status --porcelain)" ] \
+      && python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import commit_guard as c; sys.exit(c.confirm_request(sys.argv[2]) is None)" \
+        "$REPO/scripts/lib" '.guardrails/reseal.sh "" --dry-run'; then
+      pass "reseal rejects extra arguments and the hook still asks for them"
+    else fail "reseal argument smuggling (rc=$RC)" "$OUT"; fi
+    printf '[lint]\n' >"$R/ruff.toml"
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    git -C "$R" rm -q ruff.toml
+    OUT2=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC2=$?
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$VRC" -eq 0 ] && ! grep -q ruff.toml "$R/.guardrails/manifest.sha256"; then
+      pass "reseal handles a linter config added, then removed with git rm"
+    else fail "reseal add/git rm config (rc=$RC rc2=$RC2 verify=$VRC)" "$OUT $OUT2 $VOUT"; fi
+    git -C "$R" rev-parse HEAD >"$R/.guardrails/gate2-init.sha"
+    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1)
+    if printf '%s' "$OUT" | grep -q 'WARNING: the audit baseline'; then pass "reseal --dry-run flags a hand-moved audit baseline"
+    else fail "moved gate2-init.sha not shown" "$OUT"; fi
+    git -C "$R" checkout -q -- .guardrails/gate2-init.sha
+    printf 'token = "ghp_%s"\n' "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5" >>"$R/.guardrails/approved-suppressions.txt"
+    SEAL_BEFORE=$(cat "$R/.guardrails/manifest.sha256")
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    if [ "$RC" -ne 0 ] && [ "$(cat "$R/.guardrails/manifest.sha256")" = "$SEAL_BEFORE" ] \
+      && [ -z "$(git -C "$R" diff --cached --name-only)" ] && printf '%s' "$OUT" | grep -q 'seal files are restored'; then
+      pass "a gate-rejected reseal restores the seal files and leaves nothing staged"
+    else fail "rejected reseal cleanup (rc=$RC)" "$OUT $(git -C "$R" status --short)"; fi
+    git -C "$R" checkout -q -- .guardrails/approved-suppressions.txt
+
+    new_repo seal-rebase standard
+    gcommit base
+    printf 'a\n' >"$R/f.txt" && gcommit feature
+    git -C "$R" branch -q upstream HEAD~1
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1)
+    git -C "$R" checkout -q upstream && printf 'b\n' >"$R/g.txt" && gcommit upstream-work && git -C "$R" checkout -q -
+    git -C "$R" rebase -q upstream >/dev/null 2>&1
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC1=$?
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    if [ "$VRC1" -ne 0 ] && [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'no longer in this branch'; then
+      pass "after a rebase, reseal explains the moved baseline and verify.sh passes again"
+    else fail "reseal after rebase (verify-before=$VRC1 rc=$RC verify=$VRC)" "$OUT $VOUT"; fi
+    R="$SANDBOX/seal-flow"
+    printf 'a.py:x\n' >"$R/.guardrails/approved-suppressions.txt"
+    git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm "allow"
+    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1)
+    if printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then pass "reseal --dry-run shows guardrail files committed past the seal"; else fail "reseal change list" "$OUT"; fi
+  else skip "reseal.sh flow" "needs gitleaks and jq"; fi
 
   echo "== 7d profile missing / invalid / legacy L1 fail-closed"
   new_repo prof-missing
@@ -1029,9 +1163,38 @@ if grep -Fq 'PM 决策单' "$SKILL_ROOT/SKILL.md" \
 else
   fail "PM decision briefs, usability probes, or bounded security wiring"
 fi
+if grep -Fq 'procedures/onboarding.md' "$SKILL_ROOT/SKILL.md" && grep -Fq 'docs/spec/decisions.md' "$SKILL_ROOT/SKILL.md" \
+  && grep -Fq 'prefs.json' "$SKILL_ROOT/SKILL.md" && grep -Fq '大白话' "$SKILL_ROOT/SKILL.md" \
+  && grep -Fq 'prefs.json' "$SKILL_ROOT/procedures/onboarding.md" && grep -Fq '大白话' "$SKILL_ROOT/procedures/onboarding.md" \
+  && grep -Fq '打扰频率不存长期偏好' "$SKILL_ROOT/procedures/onboarding.md" && ! grep -Eq 'cadence|频率.{0,8}写入' "$SKILL_ROOT/procedures/onboarding.md" \
+  && grep -Fq 'decisions.md' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq 'thorough' "$SKILL_ROOT/procedures/onboarding.md" && grep -Fq 'brief' "$SKILL_ROOT/procedures/bootstrap.md" \
+  && grep -Fq '绝不主动' "$SKILL_ROOT/procedures/plugin-forge.md" && grep -Fq '绝不主动' "$SKILL_ROOT/procedures/model-routing.md" \
+  && ! grep -q 'plugin-forge' "$SKILL_ROOT/profiles/standard.md" "$SKILL_ROOT/profiles/strict.md" \
+  && grep -Fq 'procedures/lite.md' "$SKILL_ROOT/SKILL.md" && grep -Fq 'lite.md' "$SKILL_ROOT/procedures/onboarding.md" \
+  && grep -Fq 'reseal.sh' "$SKILL_ROOT/procedures/bootstrap.md" && grep -Fq 'reseal.sh' "$SKILL_ROOT/procedures/guardrail-forger.md" \
+  && grep -Fq 'onboarding.md' "$SKILL_ROOT/procedures/bootstrap.md" \
+  && grep -Fq 'AskUserQuestion' "$SKILL_ROOT/adapters/claude.md" \
+  && grep -Fq 'onboarding.md' "$SKILL_ROOT/adapters/gemini.md" \
+  && grep -Fq '编号文本选项' "$SKILL_ROOT/adapters/codex.md"; then
+  pass "onboarding, report tiers, decision log, and per-host question tools wired"
+else
+  fail "onboarding / report tier / decision log wiring"
+fi
 budget "$SKILL_ROOT/profiles/standard.md" 35
 budget "$SKILL_ROOT/profiles/strict.md" 35
-for p in bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check plugin-forge model-routing; do
+OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import handoff_core as c
+cases = {'已完成，可以试试': True, 'All done.': True, '还没完成': False, '无法完成：缺少 key': False,
+         '尚未交付': False, 'Not done yet': False, "isn't finished": False}
+print(' '.join(t for t, want in cases.items() if bool(c.DELIVERY.search(t)) != want))
+PYEOF
+)
+if [ -z "$OUT" ]; then pass "auto delivery check ignores 'not finished yet' replies"; else fail "delivery claim regex misfires" "$OUT"; fi
+
+for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check plugin-forge model-routing; do
   budget "$SKILL_ROOT/procedures/$p.md" 35
 done
 for a in gemini claude codex; do
@@ -1044,7 +1207,7 @@ for p in engine .makeausefulslop .harness .allcodeisslop plugins templates/commi
 done
 ROOT_CLEAN=true
 for p in GEMINI.md AGENTS.md CLAUDE.md .gemini .geminiignore .agents .claude; do
-  if [ -e "$REPO/$p" ] || [ -L "$REPO/$p" ]; then ROOT_CLEAN=false; fi
+  if [ -n "$(git -C "$REPO" ls-files -co --exclude-standard -- "$p")" ] || ! git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then ROOT_CLEAN=false; fi
 done
 if [ "$LEGACY_CLEAN" = true ] && [ "$ROOT_CLEAN" = true ]; then
   pass "neutral blueprint root and zero legacy engine/L1/.makeausefulslop/.harness/plugins/"

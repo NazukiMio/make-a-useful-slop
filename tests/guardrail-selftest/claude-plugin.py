@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -32,7 +33,8 @@ assert body == agy_reviewer.split('---\n', 2)[2]
 assert sorted(p.name for p in (plugin / 'skills/make-a-useful-slop/adapters').iterdir()) == ['claude.md']
 
 data = sandbox / 'claude-data'
-env = {**os.environ, 'CLAUDE_PLUGIN_ROOT': str(plugin), 'CLAUDE_PLUGIN_DATA': str(data)}
+xdg = sandbox / 'claude-xdg'
+env = {**os.environ, 'CLAUDE_PLUGIN_ROOT': str(plugin), 'CLAUDE_PLUGIN_DATA': str(data), 'XDG_CONFIG_HOME': str(xdg)}
 command = next(iter(commands))
 
 
@@ -102,6 +104,30 @@ context = hook('SessionStart', repo, source='startup')['hookSpecificOutput']
 assert context['hookEventName'] == 'SessionStart'
 assert 'level=strict' in context['additionalContext'] and 'high_risk_paths=src/auth/**' in context['additionalContext']
 assert 'maus-reviewer' in context['additionalContext']
+assert '未定汇报档位' in context['additionalContext'] and '大白话优先' in context['additionalContext']
+prefs_file = xdg / 'make-a-useful-slop/prefs.json'
+prefs_file.parent.mkdir(parents=True)
+prefs_file.write_text('{"report": "technical", "updated_at": "2026-11-27"}')
+started = hook('SessionStart', repo, source='startup')['hookSpecificOutput']['additionalContext']
+assert '汇报档位=technical' in started and '提问节奏=brief' in started
+prefs_file.write_text('{"report": "plain", "ask": "thorough"}')
+assert '提问节奏=thorough' in hook('SessionStart', repo, source='startup')['hookSpecificOutput']['additionalContext']
+prefs_file.write_text('{"report": "plain", "ask": "always"}')
+assert '提问节奏=brief' in hook('SessionStart', repo, source='startup')['hookSpecificOutput']['additionalContext']
+for broken in ('not json', '{"report": "verbose"}', '[]', '{"report": "plain", "pad": "' + 'x' * 5000 + '"}'):
+    prefs_file.write_text(broken)
+    assert '未定汇报档位' in hook('SessionStart', repo, source='startup')['hookSpecificOutput']['additionalContext'], broken[:40]
+prefs_file.unlink()
+os.mkfifo(prefs_file)
+assert '未定汇报档位' in hook('SessionStart', repo, source='startup')['hookSpecificOutput']['additionalContext']
+prefs_file.unlink()
+rel_prefs = repo / 'rel-xdg/make-a-useful-slop/prefs.json'
+rel_prefs.parent.mkdir(parents=True)
+rel_prefs.write_text('{"report": "technical"}')
+env['XDG_CONFIG_HOME'] = 'rel-xdg'
+assert '汇报档位=technical' not in hook('SessionStart', repo, source='startup')['hookSpecificOutput']['additionalContext']
+env['XDG_CONFIG_HOME'] = str(xdg)
+shutil.rmtree(repo / 'rel-xdg')
 
 for raw in (str(repo / 'docs/human/notes.md'), 'docs/human/notes.md', 'link-to-human/notes.md',
             'Docs/Human/notes.md', 'docs/human'):
@@ -174,6 +200,8 @@ for allowed in CONFIG_ALLOWED:
     assert tool(repo, 'Bash', command=allowed) is None, allowed
 assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh')[0] == 'ask'
 assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run') is None
+assert tool(repo, 'Bash', command='.guardrails/reseal.sh')[0] == 'ask'
+assert tool(repo, 'Bash', command='bash .guardrails/reseal.sh --dry-run') is None
 assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh # --dry-run')[0] == 'ask'
 assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run && .guardrails/uninstall.sh')[0] == 'ask'
 assert tool(plain, 'Bash', command='.guardrails/uninstall.sh') is None
@@ -245,6 +273,34 @@ assert '旧提交' in handoff()['systemMessage']
 document.update(head_sha=git(repo, 'rev-parse', 'HEAD'), profile_level='standard')
 report.write_text(json.dumps(document))
 assert '档位不一致' in handoff()['systemMessage']
+auto_code = repo / 'src/auto_fix.py'
+auto_code.parent.mkdir(parents=True, exist_ok=True)
+prompt(repo, '帮我修一下导出按钮')
+auto_code.write_text('VALUE = 1\n')
+auto = hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修好，可以试一下导出了。')
+assert auto and auto.get('decision') == 'block' and '交付核对没通过' in auto['reason'] and 'verify.sh' in auto['reason'], auto
+notice = hook('Stop', repo, stop_hook_active=True, last_assistant_message='好了')
+assert notice and '补救过一次' in notice['systemMessage'] and 'verify.sh' not in notice['systemMessage'], notice
+assert hook('Stop', repo, stop_hook_active=True) is None
+prompt(repo, '再改一下')
+auto_code.write_text('VALUE = 2\n')
+assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='想先问你：按钮用哪个颜色？') is None
+prompt(repo, '看看文档')
+(repo / 'notes.md').write_text('docs only\n')
+assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='done') is None
+transcript_file = sandbox / 'claude-transcript.jsonl'
+transcript_file.write_text(json.dumps({'type': 'assistant', 'message': {'content': [
+    {'type': 'text', 'text': 'Fixed the export button, ready to try.'}]}}) + '\n')
+prompt(repo, 'one more fix')
+auto_code.write_text('VALUE = 3\n')
+(repo / 'notes.md').unlink()
+assert hook('Stop', repo, stop_hook_active=False)['decision'] == 'block'
+git(repo, 'add', 'src/auto_fix.py')
+git(repo, 'commit', '-qm', 'Auto fix')
+report.write_text(json.dumps({**document, 'head_sha': git(repo, 'rev-parse', 'HEAD'), 'profile_level': 'strict'}))
+assert hook('Stop', repo, stop_hook_active=True) is None
+transcript_file.unlink()
+auto_code.unlink()
 prompt(repo, 'MAUS 交付检查')
 (repo / '.guardrails/profile').write_text('level=bogus\n')
 assert '.guardrails/profile 缺失或无效' in hook('Stop', repo, stop_hook_active=False)['systemMessage']

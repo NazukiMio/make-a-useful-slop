@@ -59,8 +59,9 @@ def handle(event):
     marker = Path(data) / 'handoff' / key
 
     if name == 'UserPromptSubmit':
-        if event.get('permission_mode') == 'plan' or event.get('prompt', '').partition('\n')[0].strip() != TRIGGER:
+        if event.get('permission_mode') == 'plan':
             return None
+        explicit = event.get('prompt', '').partition('\n')[0].strip() == TRIGGER
         repo = git_root(event['cwd'])
         if repo is not None and read_profile(repo, GUARDRAILS) is not None:
             path = event.get('transcript_path')
@@ -68,10 +69,12 @@ def handle(event):
                 submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
             except OSError:
                 submitted_at = 0
+            registration = {'repo': str(repo), 'submitted_at': submitted_at, 'explicit': explicit,
+                            'start': _core.code_state(repo)}
             marker.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent,
                                              delete=False) as pending:
-                json.dump({'repo': str(repo), 'submitted_at': submitted_at}, pending)
+                json.dump(registration, pending)
             os.replace(pending.name, marker)
         return None
 
@@ -85,6 +88,9 @@ def handle(event):
     registration = json.loads(contents)
     if not isinstance(registration, dict) or not isinstance(registration.get('submitted_at'), int):
         return None
+    bounced = registration.get('bounced') is True
+    if event.get('stop_hook_active') and not bounced:
+        return None
     try:
         if not is_default_turn(event, registration['submitted_at']):
             return None
@@ -94,19 +100,27 @@ def handle(event):
         repo = git_root(event['cwd'])
         if repo is None or str(repo) != registration['repo']:
             return None
+        if not bounced and not _core.delivery_due(repo, registration, _core.last_assistant_text(event)):
+            return None
         profile = read_profile(repo, GUARDRAILS)
-        if profile is None:
-            return '当前仓库的 .guardrails/profile 缺失或无效。'
-        return check_report(repo, profile, GUARDRAILS)
+        message = check_report(repo, profile, GUARDRAILS) if profile else '当前仓库的 .guardrails/profile 缺失或无效。'
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return '无法读取或检查本轮交付证据。'
+        message = '无法读取或检查本轮交付证据。'
+    if not message:
+        return None
+    if bounced:
+        return {'systemMessage': f'MakeAUsefulSlop · {_core.still_failing_notice(message)}'}
+    if not registration.get('explicit', True):
+        marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
+        return {'decision': 'block', 'reason': _core.bounce_reason(message)}
+    return {'systemMessage': f'MakeAUsefulSlop · {message}'}
 
 
 if __name__ == '__main__':
     try:
         event = json.load(sys.stdin)
-        message = handle(event) if isinstance(event, dict) else None
+        output = handle(event) if isinstance(event, dict) else None
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
-        message = None
-    if message:
-        print(json.dumps({'systemMessage': f'MakeAUsefulSlop · {message}'}, ensure_ascii=False))
+        output = None
+    if output:
+        print(json.dumps(output, ensure_ascii=False))

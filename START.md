@@ -35,9 +35,47 @@ Run `.guardrails/commit-gate.sh --doctor` inside MakeAUsefulSlop:
 - **Core**: `git`, `python3`, `jq`. (`gitleaks` is **optional** in lightweight `standard` — run if installed, skipped with a note if absent — and **required** in `strict` or when `high_risk_paths` is set.)
 - **By stack**: Go (`go`, `golangci-lint` v2) · Python (`ruff`, `mypy`) · TypeScript (`bun` or `npx`).
 
-## Step 3: Copy-Paste Prompts for Your Target Project
+## Step 3: Development Playbook — How to Open Your First Conversation
 
-Open your target project directory and pick the prompt matching your task:
+**1. Opening line (copy it; no file names or commands to remember)**
+> Use make-a-useful-slop to help me build: `<one sentence about what you want>`
+
+The agent first asks you at most two questions, remembers the answers, and does not ask again. By default the first conversation asks at most 3 questions in total (the two setup questions plus one direction check); everything else waits until it is actually needed.
+
+**2. The two setup questions**
+- **How big is this project?** Ultra-light project / everyday tool (recommended) / long-lived product / touches accounts, money, or private data. This sets how heavy the process is.
+- **How should the agent report to you?** Here is the same issue written three ways — pick the one you find easiest to read:
+
+| Style | The same issue, written this way |
+| :--- | :--- |
+| **Plain** (recommended) | Once you delete a record there is no way to get it back, so one slip loses it forever. For example, deleting last month's bill means typing it in again. I suggest an "Undo" button — want it? |
+| **Balanced** | Deleting a record cannot be undone; a mistaken delete is permanent (affects the list page with the delete button). Suggest a 5-second undo prompt — add it? |
+| **Technical** | `DELETE /records/:id` hard-deletes with no soft delete or undo window; repro: delete any record and refresh. Suggest soft delete + toast undo. |
+
+Your reporting style is stored on your own machine (`~/.config/make-a-useful-slop/prefs.json`) and shared by all projects; the project size is stored in the project (`docs/spec/decisions.md`).
+
+**3. What happens next**
+
+| Size | What the agent does | When it asks you |
+| :--- | :--- | :--- |
+| Ultra-light (toy web page, single-file script) | No gate, no reviewer; after coding only zero-token checks with tools already on your machine, then a real run | Once before starting: whether to do a requirements check (with its benefit and extra token cost); and if accounts, money, or private data show up, whether to upgrade |
+| Everyday tool | Checks automatically after each change; small fixes skip re-review | When there is a trade-off for you |
+| Long-lived product | Restates your idea in plain words, cuts fake requirements, writes a short scope, and waits for your OK before coding; reports how the first working version feels | Direction, first version, scope growth, delivery |
+| Accounts / money / privacy | Same, plus security checks and tamper protection | Same, plus security trade-offs |
+
+**4. During the work you only do three things**
+- **Answer decision lists**: at most 3 questions at a time, each with a recommended option; replying "go with the recommendations" is enough.
+- **Say "simpler please" when something is unclear**: the agent drops one level and remembers it; say "more technical" for detail.
+- **Prefer everything clarified before any code? Say "ask me everything first"**: the agent asks all its questions up front (at most 3 per round, several rounds allowed); say "fewer questions, just start" to switch back. Both are remembered.
+- **Leaving? Say "I'm off, go with the recommendations"**: for this conversation the agent continues with the safe recommended options, never removes approved features, and saves every decision for you to review when you return. It only applies to the current conversation.
+
+**5. Where decisions are kept**: `docs/spec/decisions.md`, one line per decision. To overturn one, just say so — the agent appends a new line and never edits old ones.
+
+**6. Checking the delivery**: with a plugin installed, whenever a turn changed code and the agent says it is done, the plugin checks the verification result automatically — no phrase to type. If the check fails, the agent fixes it itself first; you only get a notice if it still fails. The agent tells you three things — what works now, how to try it yourself, and what still needs your decision. Follow the "how to try it" steps and describe anything that looks wrong.
+
+## Step 4 (Optional): Full Prompts per Scenario
+
+For experienced users who want precise control; newcomers only need the opening line above. Open your target project directory and pick the prompt matching your task:
 
 - **New project or major feature (`standard` default — UI, CLI, everyday tools)**:
   > Use skill `make-a-useful-slop`: initialize this repo as **`standard`** (`procedures/bootstrap.md`), then run `procedures/product-critique.md` — run a 10s security screen, send me a 3–5 question intake quiz to clarify intent, study 1–2 reference tools for patterns only (no heavy scaffolding), run the 5-part critique across product/user/engineering lenses, write `docs/spec/01-scope.md` & `02-arch.md` (parking deferred items in `docs/spec/deferred.md`), and STOP at Gate 1 before writing source code. Goal: `<describe what you want to build>`
@@ -55,6 +93,8 @@ Open your target project directory and pick the prompt matching your task:
 
 | Situation | How It Works |
 | :--- | :--- |
+| **Changing how the agent reports to you** | Just say "simpler please", "more technical", or "redo the setup questions". |
+| **Removing MakeAUsefulSlop from a project** | Run `.guardrails/uninstall.sh --dry-run` to see what it would remove, then run it without `--dry-run`; nothing is committed and it prints how to undo. |
 | **Unrequested feature pops up mid-task** | `product-critique.md` triggers the Anti-ADHD brake in <=5 lines and appends parked ideas into cold-storage `docs/spec/deferred.md` (never loaded into coding context by default). |
 | **Reviewing previously deferred ideas** | Explicitly tell the agent: *"Check `docs/spec/deferred.md` and summarize what ideas we deferred earlier."* |
 | **Silent-error lint failure (`nilerr`, `BLE001`, `no-empty`)** | Base lint configs reject swallowing or ignoring errors silently; handle, wrap, or explicitly propagate the error. |
@@ -64,5 +104,6 @@ Open your target project directory and pick the prompt matching your task:
 | **AI repeats the same syntax mistake >= 2x** | Ask for `guardrail-forger` **Mode B** to harden it in priority order: architecture isolation -> strong types -> lint with fix guidance -> regression tests -> docs last. |
 | **Cold-start agents keep guessing how to run/test the app** | Use `procedures/verify-forge.md` to generate & maintain `docs/spec/verify-playbook.md` so reviewers replay normal & edge paths without human relay. |
 | **Local `git commit --no-verify` bypass risk** | Agents with local terminal access share your shell permissions; enforce remote CI (`templates/github/workflows/verify.yml`) + `CODEOWNERS` locking `.guardrails/` on protected branches. |
-| **Upgrading Skill -> Plugin or forging for another client** | Start with the Lightweight Skill, then invoke `procedures/plugin-forge.md` (following [plugin-forging.md](docs/plugin-forging.md)) or use the forging prompt in [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md). |
+| **The gate says the guardrails need re-sealing** | The agent first runs `.guardrails/reseal.sh --dry-run` to show you which guardrail files changed; once you agree it seals and commits normally, and the plugin asks you to confirm once. |
+| **Upgrading Skill -> Plugin or forging for another client** | The agent never asks on its own; just say "upgrade to the plugin". Start with the Lightweight Skill, then invoke `procedures/plugin-forge.md` (following [plugin-forging.md](docs/plugin-forging.md)) or use the forging prompt in [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md). |
 | **Upgrading after `git pull`** | Run `bash tests/guardrail-selftest/run.sh`, then re-run `bash scripts/install-skill.sh --target <client>` (Antigravity preserves existing `handoff_mode` unless `--handoff-mode` is passed; Codex plugins use `--target codex-plugin --dest <marketplace_dir> --upgrade` and re-review Hook trust). |

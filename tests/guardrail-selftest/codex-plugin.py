@@ -202,6 +202,9 @@ def hook(name, turn, **overrides):
                             capture_output=True, text=True, check=True)
     if result.stdout:
         output = json.loads(result.stdout)
+        if set(output) == {'decision', 'reason'}:
+            assert output['decision'] == 'block'
+            return 'BLOCK:' + output['reason']
         assert set(output) == {'systemMessage'}
         return output['systemMessage']
     return ''
@@ -256,6 +259,29 @@ assert '旧提交' in handoff(9)
 document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
 report.write_text(json.dumps(document))
 assert '验证未通过' in handoff(10)
+auto_code = repo / 'tool.py'
+assert not hook('UserPromptSubmit', 20, prompt='修一下导出按钮')
+auto_code.write_text('VALUE = 1\n')
+bounce = hook('Stop', 20, last_assistant_message='已修好，可以试了。')
+assert bounce.startswith('BLOCK:') and '交付核对没通过' in bounce and 'verify.sh' in bounce, bounce
+notice = hook('Stop', 20, stop_hook_active=True, last_assistant_message='好了')
+assert '补救过一次' in notice and 'verify.sh' not in notice, notice
+assert not hook('Stop', 20, stop_hook_active=True)
+assert not hook('UserPromptSubmit', 21, prompt='再改一下')
+auto_code.write_text('VALUE = 2\n')
+assert not hook('Stop', 21, last_assistant_message='想先问你：按钮用哪个颜色？')
+assert not hook('UserPromptSubmit', 22, prompt='one more')
+auto_code.write_text('VALUE = 3\n')
+codex_reply = json.dumps({'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'content': [
+    {'type': 'output_text', 'text': 'Done, ready to try.'}]}}) + '\n'
+assert hook('Stop', 22, transcript_suffix=codex_reply).startswith('BLOCK:')
+assert not hook('UserPromptSubmit', 24)
+assert not hook('Stop', 24, stop_hook_active=True)
+assert not hook('UserPromptSubmit', 23, prompt='just docs')
+(repo / 'notes.md').write_text('docs\n')
+assert not hook('Stop', 23, last_assistant_message='done')
+auto_code.unlink()
+(repo / 'notes.md').unlink()
 assert not hook('UserPromptSubmit', 11)
 (repo / '.guardrails/profile').unlink()
 assert '.guardrails/profile 缺失或无效' in hook('Stop', 11)

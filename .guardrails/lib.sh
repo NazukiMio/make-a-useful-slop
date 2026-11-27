@@ -219,6 +219,66 @@ code_kind() {
   esac
 }
 
+plain_js_only() {
+  local f
+  [ -f tsconfig.json ] && return 1
+  for f in "$@"; do
+    case "$f" in *.ts | *.tsx | *.mts | *.cts) return 1 ;; esac
+  done
+  return 0
+}
+
+check_plain_js() {
+  local f rc=0 has_cfg jsx=0
+  if command -v node >/dev/null 2>&1; then
+    for f in "$@"; do
+      case "$f" in *.jsx) jsx=1; continue ;; esac
+      node --check "$f" || rc=1
+    done
+  else
+    echo "[guardrails] node not found; skipped the JavaScript syntax check." >&2
+  fi
+  has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
+  if [ -n "$has_cfg" ]; then
+    run_js eslint eslint --max-warnings=0 "$@" || rc=1
+  elif [ "$jsx" -eq 1 ]; then
+    echo "[guardrails] Note: .jsx files are not syntax-checked without eslint.config.*; run lang-forge to add one." >&2
+  fi
+  return "$rc"
+}
+
+syntax_only_ok() {
+  [ "$1" = standard ] && [ -z "$2" ]
+}
+
+check_plain_py() {
+  python3 - "$@" <<'PYEOF' || return 1
+import sys
+bad = 0
+for name in sys.argv[1:]:
+    try:
+        with open(name, 'rb') as handle:
+            compile(handle.read(), name, 'exec')
+    except (OSError, SyntaxError, ValueError) as err:
+        print(f'{name}: {err}', file=sys.stderr)
+        bad = 1
+sys.exit(bad)
+PYEOF
+  echo "[guardrails] Note: Python checked for syntax only (no pyproject.toml); run guardrail-forger to add ruff/mypy when the project grows." >&2
+}
+
+sh_unguarded() {
+  ! { [ -f .guardrails/lang-rules.sh ] && bash .guardrails/lang-rules.sh --covers "${1##*.}"; }
+}
+
+check_plain_sh() {
+  local f rc=0
+  for f in "$@"; do bash -n "$f" || rc=1; done
+  if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error "$@" || rc=1; fi
+  echo "[guardrails] Note: shell scripts checked for syntax only (no lang-forge rule for sh)." >&2
+  return "$rc"
+}
+
 is_infra_path() {
   case "$1" in
     .guardrails/*) return 0 ;;

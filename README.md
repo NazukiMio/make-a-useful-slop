@@ -84,7 +84,7 @@ bash tests/guardrail-selftest/run.sh
 TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-Next: **[Quick Start (START.md)](START.md)** · **[Cross-Tool Setup Guide](docs/human/HARNESS-INSTALL-PROMPT.md)** · **[Plugin Charter & Forging](docs/plugin-forging.md)** · **[Self-Hosting Guide](docs/human/SELF-HOSTING.md)**.
+Next: **[Quick Start (START.md)](START.md)** — new here? read its **Step 3: Development Playbook** first · **[Cross-Tool Setup Guide](docs/human/HARNESS-INSTALL-PROMPT.md)** · **[Plugin Charter & Forging](docs/plugin-forging.md)** · **[Self-Hosting Guide](docs/human/SELF-HOSTING.md)**.
 
 ## Repository Structure
 

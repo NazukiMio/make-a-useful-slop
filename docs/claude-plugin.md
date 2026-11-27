@@ -46,7 +46,9 @@ An upgrade keeps your `handoff-mode` unless you pass `--handoff-mode`. It leaves
 
 ## Delivery check
 
-In a Git repository initialized with MakeAUsefulSlop, put one of these on the first line of your prompt and describe the task on the next line:
+**It runs automatically; there is nothing to memorize.** In a repository initialized with MakeAUsefulSlop, whenever a turn changed code files (web files such as HTML/CSS/Vue/Svelte included) and the agent announces it is done ("done", "fixed", "ready"…), the plugin checks `artifacts/verify-report.json` and the Git state. If the check fails, it sends the agent back once to commit and run `.guardrails/verify.sh` itself; you only see a plain-language notice if it still fails after that. Docs-only turns and turns where the agent is still asking you something stay silent.
+
+The first-line phrases below still work, to force a check this turn even without code changes or to switch the mode for one turn:
 
 | First line | Mode |
 | :--- | :--- |

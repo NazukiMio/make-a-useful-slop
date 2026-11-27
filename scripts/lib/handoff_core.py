@@ -1,10 +1,22 @@
+import hashlib
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
 REPORT = 'artifacts/verify-report.json'
 TRIGGER = 'MAUS 交付检查'
 LEGACY_SCHEMA_VERSIONS = {'5.0'}
+REPORT_TIERS = ('plain', 'balanced', 'technical')
+ASK_STYLES = ('brief', 'thorough')
+CODE_EXTS = ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 'go', 'rs', 'swift', 'c', 'cpp',
+             'cc', 'h', 'hpp', 'java', 'kt', 'rb', 'sh', 'bash', 'sql',
+             'html', 'htm', 'css', 'scss', 'sass', 'less', 'vue', 'svelte', 'astro')
+CODE_PATHSPECS = tuple(f':(glob)**/*.{ext}' for ext in CODE_EXTS)
+DELIVERY = re.compile(r'(?<!没)(?<!未)(?<!不)(?<!法)(?<!能)(?:完成|做好|搞定|交付|已修复|已修好|已实现|可以试)|'
+                      r"(?<!not )(?<!n't )\b(?:done|finished|completed|ready|implemented|fixed|shipped)\b",
+                      re.IGNORECASE)
 PROTECTED_DIR = 'docs/human'
 PROTECTED_FILE = 'docs/spec/deferred.md'
 TRIGGER_MODES = {
@@ -27,9 +39,127 @@ def local_file(path):
     return path.is_file() and path.resolve() == path
 
 
+def read_prefs():
+    try:
+        xdg = os.environ.get('XDG_CONFIG_HOME', '')
+        base = Path(xdg) if os.path.isabs(xdg) else Path.home() / '.config'
+        path = base / 'make-a-useful-slop/prefs.json'
+        if not path.is_file() or path.stat().st_size > 4096:
+            return {}
+        prefs = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, RuntimeError, ValueError, KeyError):
+        return {}
+    return prefs if isinstance(prefs, dict) else {}
+
+
+def report_context():
+    prefs = read_prefs()
+    tier, ask = prefs.get('report'), prefs.get('ask')
+    ask = ask if ask in ASK_STYLES else 'brief'
+    if tier in REPORT_TIERS:
+        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。'
+    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。'
+
+
+def bounce_reason(message):
+    return (f'MakeAUsefulSlop：你说本轮已完成，但交付核对没通过：{message} '
+            '请先提交本轮改动并运行 .guardrails/verify.sh，通过后再向用户交付；确实做不到，就按用户的汇报档位说明原因。')
+
+
+def still_failing_notice(message):
+    notice = ('这次改动还没通过交付前的自动核对：AI 已经自己补救过一次，仍未通过，结果可能不可靠。'
+              '可以回一句「再检查一遍」让它继续处理。')
+    return f'{notice}（原因：{message}）' if read_prefs().get('report') in ('balanced', 'technical') else notice
+
+
 def protected_rel(rel):
     folded = rel.casefold()
     return folded in (PROTECTED_DIR, PROTECTED_FILE) or folded.startswith(f'{PROTECTED_DIR}/')
+
+
+def git_bytes(cwd, *args):
+    return subprocess.run(['git', '--no-optional-locks', *args], cwd=cwd, capture_output=True, timeout=4,
+                          check=False)
+
+
+def code_state(repo):
+    head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
+    digest = hashlib.sha256()
+    digest.update(git_bytes(repo, 'diff', 'HEAD' if head else '--cached', '--no-ext-diff', '--',
+                            *CODE_PATHSPECS).stdout)
+    if not head:
+        digest.update(git_bytes(repo, 'diff', '--no-ext-diff', '--', *CODE_PATHSPECS).stdout)
+    untracked = git_bytes(repo, 'ls-files', '-o', '--exclude-standard', '-z', '--', *CODE_PATHSPECS).stdout
+    for name in sorted(filter(None, untracked.split(b'\0'))):
+        path = repo / os.fsdecode(name)
+        digest.update(name)
+        try:
+            info = path.stat()
+            digest.update(path.read_bytes() if info.st_size <= 2_000_000 else f'{info.st_size}:{info.st_mtime_ns}'.encode())
+        except OSError:
+            continue
+    return {'head': head, 'work': digest.hexdigest()}
+
+
+def code_changed(repo, start):
+    if not isinstance(start, dict):
+        return False
+    now = code_state(repo)
+    if now['work'] != start.get('work'):
+        return True
+    if now['head'] == start.get('head'):
+        return False
+    if not start.get('head'):
+        return True
+    return git(repo, 'diff', '--quiet', start['head'], now['head'], '--', *CODE_PATHSPECS).returncode != 0
+
+
+def assistant_text(record):
+    if record.get('type') == 'assistant':
+        content = (record.get('message') or {}).get('content')
+    elif record.get('type') == 'response_item' and (record.get('payload') or {}).get('role') == 'assistant':
+        content = record['payload'].get('content')
+    elif record.get('type') == 'event_msg' and (record.get('payload') or {}).get('type') == 'agent_message':
+        return record['payload'].get('message') if isinstance(record['payload'].get('message'), str) else None
+    else:
+        return None
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return None
+    texts = [part.get('text') for part in content if isinstance(part, dict) and isinstance(part.get('text'), str)]
+    return '\n'.join(texts) or None
+
+
+def last_assistant_text(event):
+    text = event.get('last_assistant_message')
+    if isinstance(text, str):
+        return text
+    path = event.get('transcript_path')
+    if not isinstance(path, str):
+        return None
+    try:
+        with Path(path).open('rb') as transcript:
+            transcript.seek(max(0, transcript.seek(0, os.SEEK_END) - 524_288))
+            lines = transcript.read().splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        found = assistant_text(record) if isinstance(record, dict) else None
+        if found:
+            return found
+    return None
+
+
+def delivery_due(repo, registration, final_text):
+    if registration.get('explicit', True):
+        return True
+    claims = not isinstance(final_text, str) or not final_text.strip() or bool(DELIVERY.search(final_text))
+    return claims and code_changed(repo, registration.get('start'))
 
 
 def git_root(cwd):

@@ -45,7 +45,7 @@ if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MAN
 fi
 
 if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only -- "$MANIFEST_FILE" 2>/dev/null)" ]; then
-  die ".guardrails/manifest.sha256 deletion blocked. Only a human may re-seal."
+  die ".guardrails/manifest.sha256 deletion blocked. To re-seal instead: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
 fi
 
 PROFILE_LEVEL=$(read_profile --staged) || die "Missing or invalid .guardrails/profile (expected level=standard|strict and repo-relative high_risk_paths without ./, .., or trailing /). Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
@@ -55,16 +55,16 @@ if [ -f "$MANIFEST_FILE" ]; then
   check_profile_manifest
   rc=$?
   if [ "$rc" -eq 2 ]; then
-    die ".guardrails/manifest.sha256 exists but does not track .guardrails/profile. Ask a human to re-seal via skill 'make-a-useful-slop' (procedure: guardrail-forger)."
+    die ".guardrails/manifest.sha256 exists but does not track .guardrails/profile. Re-seal: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
   elif [ "$rc" -ne 0 ]; then
-    die ".guardrails/profile checksum mismatch against .guardrails/manifest.sha256 (downgrade/tamper blocked). A human must update both files to re-seal."
+    die ".guardrails/profile checksum mismatch against .guardrails/manifest.sha256 (downgrade/tamper blocked). If the profile change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
   fi
   MISSING_CORE=$(manifest_missing_core)
   if [ -n "$MISSING_CORE" ]; then
-    die ".guardrails/manifest.sha256 is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Ask a human to re-seal via skill 'make-a-useful-slop' (procedure: guardrail-forger)."
+    die ".guardrails/manifest.sha256 is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Re-seal: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
   fi
   shasum -a 256 -c "$MANIFEST_FILE" >/dev/null 2>&1 ||
-    die ".guardrails/manifest.sha256 checksum mismatch (guardrail tamper blocked). Only a human may re-seal."
+    die ".guardrails/manifest.sha256 checksum mismatch (guardrail tamper blocked). If the change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
 fi
 
 # Step 1: secret scan (mandatory in strict/high-risk/sealed; opportunistic in lightweight standard)
@@ -148,7 +148,9 @@ if [ "${#GO_FILES[@]}" -gt 0 ]; then
   go test -short ./... || exit 1
 fi
 
-if [ "${#PY_FILES[@]}" -gt 0 ]; then
+if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATHS"; then
+  check_plain_py "${PY_FILES[@]}" || exit 1
+elif [ "${#PY_FILES[@]}" -gt 0 ]; then
   [ -f pyproject.toml ] || die "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
   run_py ruff check "${PY_FILES[@]}" || exit 1
   run_py mypy --strict "${PY_FILES[@]}" || exit 1
@@ -159,7 +161,9 @@ if [ "${#PY_FILES[@]}" -gt 0 ]; then
   fi
 fi
 
-if [ "${#TS_FILES[@]}" -gt 0 ]; then
+if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
+  check_plain_js "${TS_FILES[@]}" || exit 1
+elif [ "${#TS_FILES[@]}" -gt 0 ]; then
   [ -f tsconfig.json ] || die "TS files staged but no tsconfig.json. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
   has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
   [ -n "$has_cfg" ] || die "No eslint.config.*. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
@@ -170,6 +174,24 @@ if [ "${#TS_FILES[@]}" -gt 0 ]; then
     bun test || exit 1
   fi
 fi
+
+PLAIN_SH=()
+GUARDED=()
+for f in ${OTHER_CODE[@]+"${OTHER_CODE[@]}"}; do
+  case "$f" in
+    *.sh | *.bash)
+      if syntax_only_ok "$PROFILE_LEVEL" "$HR_PATHS" && sh_unguarded "$f"; then
+        PLAIN_SH+=("$f")
+        continue
+      fi
+      ;;
+  esac
+  GUARDED+=("$f")
+done
+if [ "${#PLAIN_SH[@]}" -gt 0 ]; then
+  check_plain_sh "${PLAIN_SH[@]}" || exit 1
+fi
+OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
 
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge) first."

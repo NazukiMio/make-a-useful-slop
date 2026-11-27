@@ -85,7 +85,7 @@ bash tests/guardrail-selftest/run.sh
 TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-下一步：**[中文快速上手（START.zh-CN.md）](START.zh-CN.md)** · **[跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md)** · **[用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md)**。
+下一步：**[中文快速上手（START.zh-CN.md）](START.zh-CN.md)**——第一次用先看其中的 **Step 3：开发 Playbook** · **[跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md)** · **[用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md)**。
 
 ## 仓库结构
 

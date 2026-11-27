@@ -44,6 +44,7 @@ def session_start(event):
         context += f"; high_risk_paths={details['high_risk_paths']}"
     context += (". Load skill 'make-a-useful-slop' for planning, coding, or review; "
                 "use the read-only 'maus-reviewer' agent for independent review.")
+    context += _core.report_context()
     return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': context}}
 
 
@@ -80,14 +81,14 @@ def pre_tool_use(event):
     name = event.get('tool_name')
     if name == 'Bash':
         command = tool_input.get('command')
-        if not isinstance(command, str) or not any(mark in command for mark in ('git', 'uninstall.sh', '"', "'", '\\', '$')):
+        if not isinstance(command, str) or not any(mark in command for mark in ('git', 'uninstall.sh', 'reseal.sh', '"', "'", '\\', '$')):
             return None
         if maus_repo(cwd) is None:
             return None
         reason = _guard.is_blocked_git_commit(command, known_aliases=_guard.configured_aliases(cwd))
         decision = 'deny'
         if reason is None:
-            reason, decision = _guard.uninstall_request(command), 'ask'
+            reason, decision = _guard.confirm_request(command), 'ask'
         if reason is None:
             return None
     else:
@@ -122,13 +123,16 @@ def user_prompt_submit(event):
     marker.unlink(missing_ok=True)
     if event.get('permission_mode') == 'plan':
         return
-    mode = _core.requested_mode(event.get('prompt'), default_mode())
-    repo = maus_repo(event_cwd(event)) if mode else None
+    fallback = default_mode()
+    mode = _core.requested_mode(event.get('prompt'), fallback)
+    repo = maus_repo(event_cwd(event))
     if repo is None:
         return
+    registration = {'repo': str(repo), 'mode': mode or fallback, 'explicit': mode is not None,
+                    'start': _core.code_state(repo)}
     marker.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
-        json.dump({'repo': str(repo), 'mode': mode}, pending)
+        json.dump(registration, pending)
     os.replace(pending.name, marker)
 
 
@@ -141,15 +145,18 @@ def stop(event):
     except (OSError, ValueError):
         return None
     marker.unlink(missing_ok=True)
-    if event.get('stop_hook_active') or event.get('permission_mode') == 'plan':
-        return None
     if not isinstance(registration, dict) or registration.get('mode') not in ('remind', 'enforce'):
+        return None
+    bounced = registration.get('bounced') is True
+    if event.get('permission_mode') == 'plan' or (event.get('stop_hook_active') and not bounced):
         return None
     cwd = event_cwd(event)
     repo = _core.git_root(cwd) if cwd else None
     if repo is None or str(repo) != registration.get('repo'):
         return None
     try:
+        if not bounced and not _core.delivery_due(repo, registration, _core.last_assistant_text(event)):
+            return None
         profile = _core.read_profile(repo, GUARDRAILS)
         message = (_core.check_report(repo, profile, GUARDRAILS) if profile
                    else '当前仓库的 .guardrails/profile 缺失或无效。')
@@ -157,6 +164,11 @@ def stop(event):
         message = '无法读取或检查本轮交付证据。'
     if not message:
         return None
+    if bounced:
+        return {'systemMessage': f'MakeAUsefulSlop：{_core.still_failing_notice(message)}'}
+    if not registration.get('explicit', True):
+        marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
+        return {'decision': 'block', 'reason': _core.bounce_reason(message)}
     if registration['mode'] == 'remind':
         return {'systemMessage': f'MakeAUsefulSlop 交付检查：{message}'}
     return {'decision': 'block', 'reason': (

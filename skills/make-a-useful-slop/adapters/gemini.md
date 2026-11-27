@@ -22,7 +22,7 @@
 
 ## 原生工具与进度拐点推送（以轮次控节奏，不以耗时计时）
 - **阶段可见**：多步任务用 `update_steps` / `update_focus` 同步进度；`standard` 局部小修主会话直出，0 轮额外编排。
-- **拐点主动推 PM 决策单**：在 `product-critique.md` 5 个进度拐点**主动**用 `ask_question` / `Artifact(RequestFeedback=true)` 推 1–3 个带推荐默认项的取舍选择题，**不指望用户记住或手敲斜杠命令**；首版跑通可用 `generative_ui` 预览；UI/Web 拐点 2 与拐点 4 **必调浏览器子代理在真实视口走查首屏与盲用体验**。
+- **拐点主动推 PM 决策单**：在 `product-critique.md` 5 个进度拐点**主动**用 `ask_question` / `Artifact(RequestFeedback=true)` 推 1–3 个带推荐默认项的取舍选择题（定档 `onboarding.md` 同样用 `ask_question`），**不指望用户记住或手敲斜杠命令**；首版跑通可用 `generative_ui` 预览；UI/Web 拐点 2 与拐点 4 **必调浏览器子代理在真实视口走查首屏与盲用体验**。
 - **阶段 4 审稿与并发**：常规改动派内置只读 `maus-reviewer`；多模块/`strict`/高危改动用 `run_workflow`（`parallel` + JSON Schema 强制输出 `verdict`/`reviewed_sha`/`findings`，最多 2 轮，实锤 `BLOCK` 在 Agent 环内修通），并引用原生审稿回复。多作者并行写先给拆分方案并经用户同意再启 `swarm`（有初始提交用 `workspace:"share"`，单作者/0 提交/只读与验证用 `inherit`）。
 - **配额与跨池降级**：遇 `[quota]` 优先用 `swarm{action:"model"}` 切至满足池隔离的同档或更高档。审稿优先跨家族跨池；仅单家族或单池时改用不同能力变体、保持全新只读子代理并显式标记降级，高危与 `strict` 提示人类跨端复审。
 - **交互降门槛**：仅在范围极度发散或用户明确询问工作流时轻提 `/grill-me` / `/goal`，平时 Agent 环内自闭环，不把流程负担转嫁给用户。
