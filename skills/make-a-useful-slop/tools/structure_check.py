@@ -1,0 +1,665 @@
+import argparse
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+MAX_ROWS = 7
+UNMAPPED_LIMIT = 0.3
+NONE_MARKS = {'', '—', '-', '–', '无', 'none'}
+SHARED_NAMES = {'（共用）', '(共用)', '共用', '(shared)', 'shared'}
+SPLIT = re.compile(r'[,，、]')
+PY_EXTS = ('.py',)
+JS_EXTS = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs')
+GO_EXTS = ('.go',)
+CODE_EXTS = PY_EXTS + JS_EXTS + GO_EXTS
+DEFAULT_SKIP = {'node_modules', 'dist', 'build', 'vendor', 'migrations', '.next', 'out', 'coverage', 'generated',
+                '__pycache__', 'tests', 'test', '__tests__', 'spec', '.git', '.venv', 'venv'}
+TEST_FILE = re.compile(r'(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$|\.d\.ts$|^conftest\.py$)')
+JS_IMPORT = re.compile(r'''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])([^'"\n]+)\1''')
+JS_TYPE_IMPORT = re.compile(r'''\b(?:import|export)\s+type\b[^;'"]*?\bfrom\s*(['"])([^'"\n]+)\1''', re.DOTALL)
+GO_IMPORT_BLOCK = re.compile(r'^\s*import\s*\((.*?)\)', re.DOTALL | re.MULTILINE)
+GO_IMPORT_LINE = re.compile(r'^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"', re.MULTILINE)
+GO_SPEC = re.compile(r'(?:[\w.]+\s+)?"([^"]+)"')
+STDLIB = set(getattr(sys, 'stdlib_module_names', ()))
+NOTE = '只看代码里的 import；看不到共用数据库表、全局状态、依赖注入、动态加载与模板字符串 require。'
+
+
+class TableError(Exception):
+    pass
+
+
+def strip_comments(text, quotes):
+    out, index, size = [], 0, len(text)
+    while index < size:
+        char = text[index]
+        if char in quotes:
+            end = index + 1
+            while end < size and text[end] != char and (char == '`' or text[end] != '\n'):
+                end += 2 if text[end] == '\\' else 1
+            out.append(text[index:end + 1])
+            index = end + 1
+        elif text.startswith('//', index):
+            end = text.find('\n', index)
+            index = size if end < 0 else end
+        elif text.startswith('/*', index):
+            end = text.find('*/', index + 2)
+            end = size if end < 0 else end + 2
+            out.append('\n' * text.count('\n', index, end))
+            index = end
+        else:
+            out.append(char)
+            index += 1
+    return ''.join(out)
+
+
+def cells(line):
+    return [cell.strip() for cell in line.strip().strip('|').split('|')]
+
+
+def markdown_tables(text):
+    blocks, current = [], []
+    for line in text.replace('｜', '|').splitlines():
+        stripped = line.strip()
+        if stripped.startswith('|'):
+            current.append(cells(stripped))
+        elif current:
+            blocks.append(current)
+            current = []
+    if current:
+        blocks.append(current)
+    found = []
+    for block in blocks:
+        header = ' '.join(block[0]).lower()
+        body = [row for row in block[1:] if not all(re.fullmatch(r':?-+:?', cell) for cell in row if cell)]
+        if '主模块' in header or 'primary' in header:
+            found.append(('features', body))
+        elif ('模块' in header or 'module' in header) and ('目录' in header or 'dir' in header or 'path' in header):
+            found.append(('dirs', body))
+    return found
+
+
+def names(raw):
+    return [part.strip() for part in SPLIT.split(raw) if part.strip() and part.strip().lower() not in NONE_MARKS]
+
+
+def valid_glob(pattern):
+    return not (pattern.startswith(('/', './', '../')) or pattern in ('.', '..') or '/../' in pattern
+                or pattern.endswith('/..'))
+
+
+def parse_tables(text):
+    found = markdown_tables(text)
+    kinds = [kind for kind, _ in found]
+    errors = []
+    for kind, label in (('features', '功能—模块表'), ('dirs', '模块—目录表')):
+        if kinds.count(kind) == 0:
+            raise TableError([f'02-arch.md 里没有{label}（表头要有「{"主模块" if kind == "features" else "模块 | 目录"}」）。'])
+        if kinds.count(kind) > 1:
+            errors.append(f'02-arch.md 里有 {kinds.count(kind)} 张{label}，只保留一张。')
+    features = next(body for kind, body in found if kind == 'features')
+    dirs = next(body for kind, body in found if kind == 'dirs')
+    if not features:
+        errors.append('功能—模块表是空的。')
+    if len(features) > MAX_ROWS:
+        errors.append(f'功能—模块表有 {len(features)} 行，最多 {MAX_ROWS} 行；请合并相近的功能。')
+    primary, uses = {}, {}
+    for row in features:
+        if len(row) < 2 or not row[0] or not row[1]:
+            errors.append(f'功能—模块表这一行缺功能或主模块：{" | ".join(row)}')
+            continue
+        feature, module = row[0], row[1]
+        if module in primary:
+            errors.append(f'模块「{module}」同时是「{primary[module]}」和「{feature}」的主模块；每个模块只能当一个功能的主模块。')
+            continue
+        primary[module] = feature
+        uses[module] = names(row[2]) if len(row) > 2 else []
+    globs, shared = {}, []
+    for row in dirs:
+        if len(row) < 2 or not row[0]:
+            errors.append(f'模块—目录表这一行缺模块名：{" | ".join(row)}')
+            continue
+        patterns = [p.rstrip('/') for p in names(row[1])]
+        for pattern in patterns:
+            if not valid_glob(pattern):
+                errors.append(f'目录「{pattern}」要写成仓库相对路径（不带 ./、..、开头的 /）。')
+        if row[0] in SHARED_NAMES:
+            shared.extend(patterns)
+        else:
+            globs[row[0]] = patterns
+    for module, used in uses.items():
+        for other in used:
+            if other == module:
+                errors.append(f'模块「{module}」的「也会用到」里写了它自己。')
+            elif other not in primary:
+                errors.append(f'「{primary[module]}」也会用到的「{other}」不是表里任何功能的主模块。')
+    for module in globs:
+        if module not in primary:
+            errors.append(f'模块「{module}」在模块—目录表里，却不是任何功能的主模块；共用目录请写成「（共用）」一行。')
+    for module in primary:
+        if module not in globs:
+            errors.append(f'模块「{module}」没有在模块—目录表里写目录。')
+    if errors:
+        raise TableError(errors)
+    return primary, uses, globs, shared
+
+
+def glob_regex(pattern):
+    if not re.search(r'[*?]', pattern):
+        return re.compile('^' + re.escape(pattern) + '(?:/.*)?$')
+    out, index = ['^'], 0
+    while index < len(pattern):
+        if pattern.startswith('**/', index):
+            out.append('(?:.*/)?')
+            index += 3
+        elif pattern.startswith('**', index):
+            out.append('.*')
+            index += 2
+        elif pattern[index] == '*':
+            out.append('[^/]*')
+            index += 1
+        elif pattern[index] == '?':
+            out.append('[^/]')
+            index += 1
+        else:
+            out.append(re.escape(pattern[index]))
+            index += 1
+    out.append('$')
+    return re.compile(''.join(out))
+
+
+def specificity(pattern):
+    return len(re.split(r'[*?]', pattern, maxsplit=1)[0])
+
+
+def listed_files(repo):
+    try:
+        listed = subprocess.run(['git', '-C', str(repo), 'ls-files', '-co', '--exclude-standard', '-z'],
+                                capture_output=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        listed = None
+    if listed is not None and listed.returncode == 0:
+        return [name for name in listed.stdout.decode('utf-8', 'replace').split('\0') if name]
+    paths = []
+    for folder, subdirs, files in os.walk(repo):
+        subdirs[:] = [d for d in subdirs if d not in ('.git', 'node_modules')]
+        paths += [Path(folder, name).relative_to(repo).as_posix() for name in files]
+    return paths
+
+
+class Ownership:
+    def __init__(self, globs, shared):
+        self.rules = [(specificity(p), glob_regex(p), module) for module, patterns in globs.items() for p in patterns]
+        self.rules += [(specificity(p), glob_regex(p), None) for p in shared]
+
+    def hits(self, rel):
+        return [(score, module) for score, regex, module in self.rules if regex.match(rel)]
+
+
+def select_sources(repo, all_files, ownership):
+    keep, skipped = [], 0
+    for rel in all_files:
+        parts = rel.split('/')
+        if not rel.endswith(CODE_EXTS) or TEST_FILE.search(parts[-1]) or not (repo / rel).is_file():
+            continue
+        if any(part in DEFAULT_SKIP for part in parts[:-1]) and not ownership.hits(rel):
+            skipped += 1
+            continue
+        keep.append(rel)
+    return sorted(keep), skipped
+
+
+def assign(files, ownership, modules):
+    owner, shared_files, ambiguous = {}, set(), []
+    for rel in files:
+        hits = ownership.hits(rel)
+        if not hits:
+            continue
+        best = max(score for score, _ in hits)
+        winners = {module for score, module in hits if score == best}
+        if len(winners) > 1:
+            ambiguous.append({'file': rel, 'modules': sorted(m or '（共用）' for m in winners)})
+        elif None in winners:
+            shared_files.add(rel)
+        else:
+            owner[rel] = winners.pop()
+    empty = sorted(m for m in modules if m not in set(owner.values()))
+    return owner, shared_files, ambiguous, empty
+
+
+def read_text(path):
+    return path.read_text(encoding='utf-8', errors='replace')
+
+
+def load_json(path):
+    text = re.sub(r',(\s*[}\]])', r'\1', strip_comments(read_text(path), '"'))
+    return json.loads(text)
+
+
+def normalize(path):
+    parts = []
+    for part in str(path).replace('\\', '/').split('/'):
+        if part in ('', '.'):
+            continue
+        if part == '..':
+            if not parts:
+                return None
+            parts.pop()
+        else:
+            parts.append(part)
+    return '/'.join(parts)
+
+
+def join(*parts):
+    return normalize('/'.join(p for p in parts if p))
+
+
+class Resolver:
+    def __init__(self, repo, all_files, sources):
+        self.repo = repo
+        self.all_files = set(all_files)
+        self.sources = sources
+        self.dir_index = {}
+        for rel in all_files:
+            if rel.endswith(PY_EXTS):
+                parts = rel.split('/')
+                for depth in range(len(parts)):
+                    name = parts[depth][:-3] if depth == len(parts) - 1 else parts[depth]
+                    self.dir_index.setdefault(name, set()).add('/'.join(parts[:depth]))
+        self.top_dirs = {rel.split('/')[0] for rel in all_files if '/' in rel} - {'node_modules'}
+        self.ts_cache = {}
+        self.workspaces = self.load_workspaces()
+        self.go_modules = self.load_go_modules()
+
+    def exists(self, rel):
+        return rel is not None and (rel in self.all_files or (self.repo / rel).is_file())
+
+    def load_workspaces(self):
+        found = []
+        for rel in self.all_files:
+            if rel.split('/')[-1] != 'package.json' or 'node_modules' in rel.split('/'):
+                continue
+            try:
+                data = load_json(self.repo / rel)
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict) and isinstance(data.get('name'), str):
+                entries = [data.get(k) for k in ('source', 'module', 'main', 'types') if isinstance(data.get(k), str)]
+                found.append((data['name'], normalize(Path(rel).parent.as_posix()) or '', entries))
+        return sorted(found, key=lambda item: -len(item[0]))
+
+    def load_go_modules(self):
+        found = []
+        for rel in self.all_files:
+            if rel.split('/')[-1] != 'go.mod':
+                continue
+            try:
+                match = re.search(r'^\s*module\s+(\S+)', read_text(self.repo / rel), re.MULTILINE)
+            except OSError:
+                continue
+            if match:
+                found.append((match.group(1), normalize(Path(rel).parent.as_posix()) or ''))
+        return sorted(found, key=lambda item: -len(item[0]))
+
+    def ts_config(self, folder):
+        if folder in self.ts_cache:
+            return self.ts_cache[folder]
+        config = None
+        for name in ('tsconfig.json', 'jsconfig.json'):
+            rel = join(folder, name)
+            if self.exists(rel):
+                config = self.read_ts(rel, 0)
+                break
+        if config is None and folder:
+            config = self.ts_config(normalize(Path(folder).parent.as_posix()) or '')
+        self.ts_cache[folder] = config
+        return config
+
+    def read_ts(self, rel, depth):
+        merged = {'paths': None, 'paths_dir': '', 'base_url': None}
+        try:
+            data = load_json(self.repo / rel)
+        except (OSError, ValueError):
+            return merged
+        here = normalize(Path(rel).parent.as_posix()) or ''
+        parents = data.get('extends') if isinstance(data, dict) else None
+        for parent in [parents] if isinstance(parents, str) else parents if isinstance(parents, list) else []:
+            if isinstance(parent, str) and parent.startswith('.') and depth < 5:
+                target = join(here, parent if parent.endswith('.json') else parent + '.json')
+                if self.exists(target):
+                    merged.update({k: v for k, v in self.read_ts(target, depth + 1).items() if v is not None})
+        options = data.get('compilerOptions') if isinstance(data, dict) else None
+        if isinstance(options, dict):
+            if isinstance(options.get('baseUrl'), str):
+                merged['base_url'] = join(here, options['baseUrl']) or ''
+            if isinstance(options.get('paths'), dict):
+                merged['paths'] = options['paths']
+                merged['paths_dir'] = here
+        return merged
+
+    def js_candidates(self, base):
+        name = base.rsplit('/', 1)[-1]
+        out = [base]
+        if '.' in name:
+            stem, suffix = base.rsplit('.', 1)
+            swap = {'js': ('ts', 'tsx'), 'jsx': ('tsx',), 'mjs': ('mts',), 'cjs': ('cts',)}.get(suffix, ())
+            out += [f'{stem}.{ext}' for ext in swap]
+        out += [base + ext for ext in JS_EXTS] + [f'{base}/index{ext}' for ext in JS_EXTS]
+        return out
+
+    def first_js(self, base):
+        if base is None:
+            return None
+        for candidate in self.js_candidates(base):
+            normalized = normalize(candidate)
+            if self.exists(normalized) and normalized.endswith(JS_EXTS):
+                return normalized
+        return None
+
+    def resolve_js(self, rel, spec):
+        spec = spec.split('?', 1)[0]
+        last = spec.rsplit('/', 1)[-1]
+        asset = '.' in last and not last.endswith(JS_EXTS)
+        if spec.startswith('.'):
+            found = self.first_js(join(Path(rel).parent.as_posix(), spec))
+            return found or ('ignore' if asset else 'unresolved')
+        config = self.ts_config(normalize(Path(rel).parent.as_posix()) or '') or {}
+        for key, targets in (config.get('paths') or {}).items():
+            prefix = key.removesuffix('*')
+            if (key.endswith('*') and spec.startswith(prefix)) or spec == key:
+                rest = spec[len(prefix):] if key.endswith('*') else ''
+                root = config['base_url'] if config.get('base_url') is not None else config.get('paths_dir', '')
+                for target in targets if isinstance(targets, list) else []:
+                    found = self.first_js(join(root, str(target).replace('*', rest)))
+                    if found:
+                        return found
+                return 'ignore' if asset else 'unresolved'
+        if config.get('base_url') is not None:
+            found = self.first_js(join(config['base_url'], spec))
+            if found:
+                return found
+        for name, folder, entries in self.workspaces:
+            if spec == name or spec.startswith(name + '/'):
+                rest = spec[len(name):].strip('/')
+                bases = [join(folder, rest), join(folder, 'src', rest)] if rest else [
+                    *(join(folder, e) for e in entries), join(folder, 'index'), join(folder, 'src/index')]
+                for base in bases:
+                    found = self.first_js(base) or self.first_js(base and re.sub(r'\.d\.ts$|\.[cm]?jsx?$', '', base))
+                    if found:
+                        return found
+                return 'ignore' if asset else 'unresolved'
+        if spec.startswith(('@/', '~/', '#')):
+            return 'unresolved'
+        if spec.split('/')[0] in self.top_dirs:
+            return self.first_js(normalize(spec)) or 'unresolved'
+        return 'ignore'
+
+    def py_roots(self, top):
+        return ['', 'src', *sorted(self.dir_index.get(top, ()))]
+
+    def py_module(self, dotted):
+        parts = dotted.split('.')
+        for root in self.py_roots(parts[0]):
+            for cut in range(len(parts), 0, -1):
+                base = join(root, *parts[:cut])
+                for candidate in (f'{base}.py', f'{base}/__init__.py'):
+                    if self.exists(candidate):
+                        return candidate
+        return None
+
+    def py_local(self, top):
+        return top not in STDLIB and top in self.dir_index
+
+    def resolve_py(self, rel, node):
+        found = []
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                target = self.py_module(alias.name)
+                found.append(target or ('unresolved' if self.py_local(alias.name.split('.')[0]) else 'ignore'))
+            return found
+        if node.level == 0:
+            base = node.module or ''
+            local = self.py_local(base.split('.')[0])
+            for alias in node.names:
+                target = self.py_module(f'{base}.{alias.name}') or self.py_module(base)
+                found.append(target or ('unresolved' if local else 'ignore'))
+            return found
+        package = Path(rel).parent
+        for _ in range(node.level - 1):
+            package = package.parent
+        base = join(package.as_posix(), *(node.module or '').split('.'))
+        for alias in node.names:
+            target = None
+            for candidate in (f'{base}/{alias.name}.py', f'{base}/{alias.name}/__init__.py', f'{base}.py',
+                              f'{base}/__init__.py'):
+                normalized = normalize(candidate)
+                if normalized != rel and self.exists(normalized):
+                    target = normalized
+                    break
+            found.append(target or 'unresolved')
+        return found
+
+    def resolve_go(self, spec):
+        for module, root in self.go_modules:
+            if spec == module or spec.startswith(module + '/'):
+                folder = join(root, spec[len(module):].strip('/')) or ''
+                targets = [f for f in self.sources if f.endswith('.go') and (normalize(Path(f).parent.as_posix()) or '') == folder]
+                return sorted(targets) or ['unresolved']
+        return ['ignore']
+
+
+def type_checking(test):
+    return (isinstance(test, ast.Name) and test.id == 'TYPE_CHECKING') or (
+        isinstance(test, ast.Attribute) and test.attr == 'TYPE_CHECKING')
+
+
+def py_imports(node, type_only=False):
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.Import, ast.ImportFrom)):
+            yield child, type_only
+        elif isinstance(child, ast.If) and type_checking(child.test):
+            for inner in child.body:
+                yield from py_imports(ast.Module(body=[inner], type_ignores=[]), True)
+            for inner in child.orelse:
+                yield from py_imports(ast.Module(body=[inner], type_ignores=[]), type_only)
+        else:
+            yield from py_imports(child, type_only)
+
+
+def imports_of(repo, rel, resolver):
+    try:
+        text = read_text(repo / rel)
+    except OSError as error:
+        return [(0, f'(无法读取：{error.strerror})', 'unresolved', False)]
+    found = []
+    if rel.endswith(PY_EXTS):
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError) as error:
+            return [(getattr(error, 'lineno', 0) or 0, '(语法错误，无法解析)', 'unresolved', False)]
+        for node, type_only in py_imports(tree):
+            label = ast.get_source_segment(text, node) or ''
+            found += [(node.lineno, label, target, type_only) for target in resolver.resolve_py(rel, node)]
+    elif rel.endswith(JS_EXTS):
+        clean = strip_comments(text, '\'"`')
+        typed = {match.start(2) for match in JS_TYPE_IMPORT.finditer(clean)}
+        for match in JS_IMPORT.finditer(clean):
+            line = clean.count('\n', 0, match.start()) + 1
+            found.append((line, match.group(2), resolver.resolve_js(rel, match.group(2)), match.start(2) in typed))
+    else:
+        clean = strip_comments(text, '\'"`')
+        specs = []
+        for block in GO_IMPORT_BLOCK.finditer(clean):
+            start = clean.count('\n', 0, block.start(1)) + 1
+            for offset, line in enumerate(block.group(1).splitlines()):
+                spec = GO_SPEC.search(line)
+                if spec:
+                    specs.append((start + offset, spec.group(1)))
+        for match in GO_IMPORT_LINE.finditer(clean):
+            specs.append((clean.count('\n', 0, match.start()) + 1, match.group(1)))
+        for line, spec in specs:
+            found += [(line, spec, target, False) for target in resolver.resolve_go(spec)]
+    return found
+
+
+def tarjan(nodes, edges):
+    index, low, stack, on_stack, result, counter = {}, {}, [], set(), [], [0]
+
+    def visit(node):
+        index[node] = low[node] = counter[0]
+        counter[0] += 1
+        stack.append(node)
+        on_stack.add(node)
+        for nxt in sorted(edges.get(node, ())):
+            if nxt not in index:
+                visit(nxt)
+                low[node] = min(low[node], low[nxt])
+            elif nxt in on_stack:
+                low[node] = min(low[node], index[nxt])
+        if low[node] == index[node]:
+            component = []
+            while True:
+                member = stack.pop()
+                on_stack.discard(member)
+                component.append(member)
+                if member == node:
+                    break
+            if len(component) > 1:
+                result.append(sorted(component))
+
+    for node in sorted(nodes):
+        if node not in index:
+            visit(node)
+    return sorted(result)
+
+
+def build_order(nodes, edges):
+    remaining = {node: set(edges.get(node, ())) for node in nodes}
+    order = []
+    while remaining:
+        ready = sorted(node for node, deps in remaining.items() if not deps)
+        if not ready:
+            return []
+        order += ready
+        for node in ready:
+            remaining.pop(node)
+        for deps in remaining.values():
+            deps.difference_update(ready)
+    return order
+
+
+def code_edges(repo, files, owner, resolver):
+    graph, unresolved = {}, []
+    for rel in files:
+        hops = []
+        for line, label, target, type_only in imports_of(repo, rel, resolver):
+            if target == 'unresolved':
+                unresolved.append({'file': rel, 'line': line, 'import': label})
+            elif target != 'ignore' and target != rel:
+                hops.append((line, target, type_only))
+        graph[rel] = hops
+    runtime, typed, evidence = {}, {}, {}
+    for rel, module in owner.items():
+        for line, first, first_typed in graph.get(rel, []):
+            seen, queue = {rel}, [(first, first_typed)]
+            while queue:
+                current, path_typed = queue.pop()
+                if current in seen:
+                    continue
+                seen.add(current)
+                target = owner.get(current)
+                if target is None:
+                    queue += [(nxt, path_typed or t) for _, nxt, t in graph.get(current, [])]
+                elif target != module:
+                    (typed if path_typed else runtime).setdefault(module, set()).add(target)
+                    via = '' if current == first else f'（经由 {first}）'
+                    key = (module, target, path_typed)
+                    evidence.setdefault(key, f'{rel}:{line} → {current}{via}')
+    for module, targets in runtime.items():
+        if module in typed:
+            typed[module] -= targets
+    return runtime, typed, evidence, unresolved
+
+
+def judge(nodes, edges):
+    cycles = tarjan(nodes, edges)
+    if cycles:
+        return 'tangled', cycles, []
+    if not any(edges.values()):
+        return 'independent', [], build_order(nodes, edges)
+    return 'ordered', [], build_order(nodes, edges)
+
+
+def pairs_of(edges):
+    return {(a, b) for a in edges for b in edges[a]}
+
+
+def check(repo, arch, mode):
+    primary, uses, globs, shared = parse_tables(read_text(arch))
+    nodes = sorted(primary)
+    design = {module: set(used) for module, used in uses.items() if used}
+    ownership = Ownership(globs, shared)
+    all_files = listed_files(repo)
+    files, skipped = select_sources(repo, all_files, ownership)
+    if mode == 'auto':
+        mode = 'code' if files else 'design'
+    result = {'mode': mode, 'features': primary, 'modules': nodes, 'note': NOTE}
+    if mode == 'design':
+        verdict, cycles, order = judge(nodes, design)
+        result.update(verdict=verdict, cycles=cycles, order=order,
+                      edges=[{'from': a, 'to': b} for a, b in sorted(pairs_of(design))])
+        return result
+    owner, shared_files, ambiguous, empty = assign(files, ownership, nodes)
+    resolver = Resolver(repo, all_files, files)
+    runtime, typed, evidence, unresolved = code_edges(repo, files, owner, resolver)
+    unmapped = [f for f in files if f not in owner and f not in shared_files]
+    counted = len(files) - len(shared_files)
+    ratio = round(len(unmapped) / counted, 3) if counted else 0.0
+    verdict, cycles, order = judge(nodes, runtime)
+    if verdict != 'tangled' and (unresolved or ambiguous or empty or ratio > UNMAPPED_LIMIT):
+        verdict, order = 'incomplete', []
+    run_pairs, type_pairs = pairs_of(runtime), pairs_of(typed)
+    code_pairs = run_pairs | type_pairs
+    declared = pairs_of(design)
+
+    def proof(a, b):
+        return evidence.get((a, b, False)) or evidence.get((a, b, True))
+
+    result.update(
+        verdict=verdict, cycles=cycles, order=order,
+        edges=[{'from': a, 'to': b, 'evidence': proof(a, b)} for a, b in sorted(run_pairs)],
+        type_only_edges=[{'from': a, 'to': b, 'evidence': proof(a, b)} for a, b in sorted(type_pairs)],
+        drift={'code_only': [{'from': a, 'to': b, 'evidence': proof(a, b)} for a, b in sorted(code_pairs - declared)],
+               'table_only': [{'from': a, 'to': b} for a, b in sorted(declared - code_pairs)]},
+        unresolved=unresolved[:50], unresolved_count=len(unresolved), ambiguous=ambiguous,
+        empty_modules=empty, unmapped=unmapped[:20],
+        coverage={'source_files': len(files), 'mapped': len(owner), 'shared': len(shared_files),
+                  'unmapped': len(unmapped), 'unmapped_ratio': ratio, 'skipped_by_default_dirs': skipped},
+    )
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description='MakeAUsefulSlop structure check (feature/module matrix).')
+    parser.add_argument('--repo', default='.')
+    parser.add_argument('--arch', default='docs/spec/02-arch.md')
+    parser.add_argument('--mode', choices=('auto', 'design', 'code'), default='auto')
+    args = parser.parse_args()
+    repo = Path(args.repo).resolve()
+    arch = repo / args.arch
+    try:
+        if not arch.is_file():
+            raise TableError([f'找不到 {args.arch}。'])
+        result = check(repo, arch, args.mode)
+    except TableError as error:
+        print(json.dumps({'verdict': 'table_error', 'errors': error.args[0]}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

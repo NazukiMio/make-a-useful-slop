@@ -90,7 +90,7 @@ copy_filtered_skill() {
     cp "$SKILL_SRC/adapters/$adapter.md" "$dest_skill/adapters/$adapter.md"
   fi
   if [ "$md_only" != "true" ]; then
-    (cd "$SKILL_SRC" && tar --exclude='.DS_Store' -cf - resources) | (cd "$dest_skill" && tar -xf -)
+    (cd "$SKILL_SRC" && tar --exclude='.DS_Store' --exclude='__pycache__' -cf - resources tools) | (cd "$dest_skill" && tar -xf -)
   fi
 }
 

@@ -979,10 +979,10 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
 
 if python3 - "$REPO/.guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
@@ -1147,6 +1147,24 @@ else
   fail "installer --markdown-only ($NON_MD)" "$OUT"
 fi
 
+OUT=$(python3 "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$SANDBOX" 2>&1); RC=$?
+expect_ok "structure check: design/code verdicts, Python/JS/Go cycles, aliases, drift, coverage, table errors, 500 files under 2s"
+SC_FIXTURE="$SANDBOX/structure-installed"
+mkdir -p "$SC_FIXTURE/docs/spec" "$SC_FIXTURE/a" "$SC_FIXTURE/b"
+git -C "$SC_FIXTURE" init -q
+printf '## 功能—模块表\n| 功能 | 主模块 | 也会用到 |\n| :- | :- | :- |\n| 甲 | A | — |\n| 乙 | B | — |\n\n## 模块—目录\n| 模块 | 目录 |\n| :- | :- |\n| A | a/** |\n| B | b/** |\n' >"$SC_FIXTURE/docs/spec/02-arch.md"
+printf 'from b import y\n' >"$SC_FIXTURE/a/x.py"
+printf 'from a import x\n' >"$SC_FIXTURE/b/y.py"
+SC_BAD=""
+for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/make-a-useful-slop" \
+  "$CLAUDE_MARKET/make-a-useful-slop/skills/make-a-useful-slop" "$AGY_DIR/skills/make-a-useful-slop"; do
+  v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])' 2>&1)
+  [ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
+done
+if [ -z "$SC_BAD" ] && [ ! -e "$MD_DEST/tools" ]; then
+  pass "structure check runs from every installed location (claude, codex, both plugins, antigravity); markdown-only ships none"
+else fail "structure check from installed locations" "$SC_BAD"; fi
+
 FOREIGN="$SANDBOX/foreign-dir"
 mkdir -p "$FOREIGN" && printf 'keep\n' >"$FOREIGN/thesis.txt"
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$FOREIGN" 2>&1)
@@ -1273,7 +1291,7 @@ PYEOF
 )
 if [ -z "$OUT" ]; then pass "auto delivery check ignores 'not finished yet' replies"; else fail "delivery claim regex misfires" "$OUT"; fi
 
-for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check plugin-forge model-routing; do
+for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check structure-check plugin-forge model-routing; do
   budget "$SKILL_ROOT/procedures/$p.md" 35
 done
 for a in gemini claude codex; do

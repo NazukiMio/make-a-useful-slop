@@ -22,7 +22,7 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 | 交付、收尾 | 构建验证；本轮改过代码且仓里有 `.guardrails/` 时，宣布完成前先提交并跑 `.guardrails/verify.sh`（订了 `delivery` 时插件会自动核对，没过先退回给你补救一次）；再报下方「交付三件事」 |
 
 - 若技能内 `adapters/` 存在文件，直接读取其中唯一文件（勿凭客户端名称猜测路径）。最小改动；优先删减而非包一层；不写解释性废话注释，防止下一位审稿者被注释带偏。
-- 模块 → 文件（未订不加载）：`critique` → `product-critique.md`；`review` → `slop-audit.md`；`security:light` → `security-check.md` 轻度清单，`security:full` → 全文件；`delivery` 由插件执行；`structure` 尚在开发，暂时只在 `02-arch.md` 写清单向依赖。其余按需：`onboarding.md`、`lite.md`、`bootstrap.md`、`guardrail-forger.md`、`lang-forge.md`、`verify-forge.md`；`plugin-forge.md` 与 `model-routing.md` 仅在人类主动提出时加载。
+- 模块 → 文件（未订不加载）：`critique` → `product-critique.md`；`review` → `slop-audit.md`；`security:light` → `security-check.md` 轻度清单，`security:full` → 全文件；`delivery` 由插件执行；`structure` → `structure-check.md`。其余按需：`onboarding.md`、`lite.md`、`bootstrap.md`、`guardrail-forger.md`、`lang-forge.md`、`verify-forge.md`；`plugin-forge.md` 与 `model-routing.md` 仅在人类主动提出时加载。
 
 ## 实现与交付
 - 安全检查按已订档位走（防安全洁癖反噬常规可用性）；未订但项目碰到账号/资金/隐私时按 `onboarding.md` 提醒一次；中度局部小修免重审。
