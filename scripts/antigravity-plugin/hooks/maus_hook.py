@@ -172,7 +172,9 @@ def handle_pre_tool_use(event, cwd):
     elif name in READ_TOOLS or name in WRITE_TOOLS:
         rels = [rel for key in PATH_KEYS if isinstance(args.get(key), str)
                 for rel in (_policy.repo_rel(repo, args[key], cwd) or [])]
-        decision = _policy.file_decision('read' if name in READ_TOOLS else 'write', rels, grants, config_active=active)
+        raws = [args[key] for key in PATH_KEYS if isinstance(args.get(key), str)]
+        decision = _policy.file_decision('read' if name in READ_TOOLS else 'write', rels, grants, config_active=active,
+                                         raws=raws)
     else:
         return {}
     if decision is None:

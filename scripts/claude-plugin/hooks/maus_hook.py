@@ -88,10 +88,13 @@ def pre_tool_use(event):
         else:
             return None
         repo, rels = locate(raw, cwd)
+        if repo is None and kind == 'read' and (_policy.secret_path(raw) or _policy.secret_path(tool_input.get('glob'))):
+            repo = _core.guarded_repo(cwd)
         if repo is None:
             return None
         decision = _policy.file_decision(kind, rels, _policy.load_grants(plugin_data(), session, repo),
-                                         config_active=_core.read_profile(repo, GUARDRAILS) is not None)
+                                         config_active=_core.read_profile(repo, GUARDRAILS) is not None,
+                                         raws=[p for p in (raw, tool_input.get('glob')) if isinstance(p, str)])
     if decision is None:
         return None
     return {'hookSpecificOutput': {

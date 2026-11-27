@@ -8,7 +8,7 @@
 | :--- | :--- |
 | 技能 `make-a-useful-slop` | 与独立 Skill 相同的工作流，只保留 `adapters/claude.md` |
 | `maus-session`（`SessionStart`） | 在有有效 `.guardrails/profile` 的仓库里，把套餐、已订模块和 `high_risk_paths` 写入会话上下文；有 `.guardrails/` 但 profile 写错时改为提示修好 |
-| `maus-guard`（`PreToolUse`） | AI 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加、读项目里其他文档不受影响）、用 `Edit`/`Write` 或明显的 shell 写入去改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）、运行 `reseal.sh` / `uninstall.sh` 前先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读搁置的想法」「允许重新锁定门禁」），本次会话内就不再问。其余调用不输出任何内容 |
+| `maus-guard`（`PreToolUse`） | AI 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加、读项目里其他文档不受影响）、读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，都不受影响；`source .env` 会把值载进 AI 的 shell，仍要问）、用 `Edit`/`Write` 或明显的 shell 写入去改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）、运行 `reseal.sh` / `uninstall.sh` 前先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读搁置的想法」「允许读 .env」「允许重新锁定门禁」），本次会话内就不再问。其余调用不输出任何内容 |
 | `maus-handoff`（`UserPromptSubmit` + `Stop`） | 按需开启的交付检查，见下文 |
 | 代理 `maus-reviewer` | 全新上下文的 Deep 档审稿人（`model: opus`），工具为 `Read, Grep, Glob, Bash, Skill`，不给编辑或写入工具 |
 
@@ -60,4 +60,4 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 提交保护只分析命令文本：能识别包在 `env`、`sudo`、`time` 等之后，或放在 `( )`、`$( )`、反引号、`bash -c`、`eval` 里的 `git`，以及用 `GIT_CONFIG_*` 改写 `core.hooksPath` 的写法。脚本文件或 git 别名里的命令它看不到，这类绕过仍由 `.guardrails/verify.sh` 在事后查出。它也可能误拒 `echo git commit --no-verify` 这类无害文本。
 
-保护能看到传给 `Read`、`Grep`、`Edit`、`Write`、`MultiEdit`、`NotebookEdit` 的路径，以及明显的 shell 写法（`cat`、重定向、`sed -i`、`cp`/`mv`/`rm`、`git checkout --`）。`cd docs/spec && cat deferred.md` 这类间接写法、对 `docs` 这类上级目录的 `Grep`、自己写文件的脚本都拦不住；它是防护栏，不是沙箱。非交互的 `claude -p` 无法回答保护提出的确认，会把这次读取当作被拒绝。
+保护能看到传给 `Read`、`Grep`、`Edit`、`Write`、`MultiEdit`、`NotebookEdit` 的路径，以及明显的 shell 写法（`cat`、重定向、`sed -i`、`cp`/`mv`/`rm`、`git checkout --`）。`cd docs/spec && cat deferred.md`、`python -c "open('.env')"` 这类间接写法、用变量绕一下的 `f=.env; cat "$f"`、在整个项目里递归搜索的 `grep -r KEY .`、`Grep` 用 `*` 这类宽泛的 glob、`docker run --env-file .env … env` 把值打印出来、对 `docs` 这类上级目录的 `Grep`、自己写文件的脚本都拦不住；它是防护栏，不是沙箱。非交互的 `claude -p` 无法回答保护提出的确认，会把这次读取当作被拒绝。

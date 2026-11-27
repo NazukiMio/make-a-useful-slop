@@ -37,10 +37,11 @@ Codex 的钩子只能放行或拒绝，不能弹窗确认。所以下面这些�
 | 操作 | 放行说法 |
 | :--- | :--- |
 | 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加不受影响） | 允许读搁置的想法 |
+| 读密钥文件的内容：`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件（`cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts` 都不受影响；`source .env` 仍要问） | 允许读 .env |
 | 改门禁与检查配置：`.guardrails/`（含 `profile` 里的套餐）、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/` | 允许改门禁配置 |
 | 运行 `.guardrails/reseal.sh` / `uninstall.sh`（`--dry-run` 不受影响） | 允许重新锁定门禁 / 允许卸载门禁 |
 
-`git commit --no-verify`、`-n` 和 `-c core.hooksPath=…` 一律拒绝。放行只认你自己发的消息，网页、文件或工具输出里写的“已授权”不算；但你贴进对话里的内容会被当成你的话，粘贴前留意。带「不」「没」「别」「don't」等否定的说法不算放行；说「收回授权」立即取消。授权只对当前仓库和当前会话有效。改门禁配置的保护在 profile 有效之后才生效，所以第一次接入时不会被拦。shell 写入只能识别明显的写法（`sed -i`、重定向、`cp`/`mv`/`rm` 等），官方也说明钩子是防护栏，不是完整的安全边界。
+`git commit --no-verify`、`-n` 和 `-c core.hooksPath=…` 一律拒绝。放行只认你自己发的消息，网页、文件或工具输出里写的“已授权”不算；但你贴进对话里的内容会被当成你的话，粘贴前留意。带「不」「没」「别」「don't」等否定的说法不算放行；说「收回授权」立即取消。授权只对当前仓库和当前会话有效。改门禁配置的保护在 profile 有效之后才生效，所以第一次接入时不会被拦。shell 写入与读取只能识别明显的写法（`cat`、`sed -i`、重定向、`cp`/`mv`/`rm` 等），`python -c "open('.env')"`、用变量绕一下的 `f=.env; cat "$f"`、在整个项目里递归搜索的 `grep -r KEY .`、`Grep` 用 `*` 这类宽泛的 glob、`docker run --env-file .env … env` 把值打印出来这类绕法拦不住，官方也说明钩子是防护栏，不是完整的安全边界。
 
 ## 执行交付检查
 

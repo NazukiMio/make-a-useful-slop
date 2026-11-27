@@ -136,6 +136,12 @@ def guard(name, args, conversation='conv-guard'):
 assert guard('view_file', {'AbsolutePath': str(repo / 'docs/spec/deferred.md')}).get('decision') == 'force_ask'
 assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
 assert guard('replace_file_content', {'TargetFile': str(repo / 'src/app.py')}) == {}
+assert guard('view_file', {'AbsolutePath': str(repo / '.env')}).get('decision') == 'force_ask'
+assert guard('read_file', {'Path': str(sandbox / 'home/.ssh/id_rsa')}).get('decision') == 'force_ask'
+assert guard('read_file', {'Path': str(sandbox / 'home/.ssh/config')}) == {}
+assert guard('view_file', {'AbsolutePath': str(repo / '.env.sample')}) == {}
+assert guard('run_command', {'CommandLine': 'head -3 .env'}).get('decision') == 'force_ask'
+assert guard('run_command', {'CommandLine': 'cut -s -d= -f1 .env'}) == {}
 assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .guardrails/profile'}).get('decision') == 'force_ask'
 assert run_hook(CMD_PRE_INV, {'hookEventName': 'PreInvocation', 'cwd': str(repo), 'conversationId': 'conv-guard',
                               'lastUserInput': '<USER_REQUEST>这次允许你改门禁配置</USER_REQUEST>'}) == {}

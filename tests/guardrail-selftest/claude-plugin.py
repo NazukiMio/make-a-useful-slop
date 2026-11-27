@@ -81,6 +81,7 @@ def make_repo(name):
 plain = make_repo('claude-plain-repo')
 assert hook('SessionStart', plain, source='startup') is None
 assert tool(plain, 'Read', file_path=str(plain / 'docs/human/notes.md')) is None
+assert tool(plain, 'Read', file_path=str(plain / '.env')) is None
 assert tool(plain, 'Bash', command='git commit --no-verify -m x') is None
 prompt(plain, '再检查一遍')
 assert hook('Stop', plain, stop_hook_active=False) is None
@@ -236,6 +237,27 @@ assert tool(plain, 'Bash', command='.guardrails/uninstall.sh') is None
 git(repo, 'config', '--unset', 'alias.ci')
 git(repo, 'config', '--unset', 'alias.cm')
 assert tool(repo.parent, 'Read', file_path=str(repo / 'docs/spec/deferred.md'))[0] == 'ask'
+secret_ask = tool(repo, 'Read', file_path=str(repo / '.env'))
+assert secret_ask[0] == 'ask' and 'cut -s -d= -f1' in secret_ask[1], secret_ask
+assert tool(repo, 'Read', file_path='config/.env.production')[0] == 'ask'
+assert tool(repo, 'Read', file_path=str(repo / '.env.example')) is None
+assert tool(repo, 'Grep', pattern='KEY', path='.', glob='.env')[0] == 'ask'
+assert tool(repo, 'Grep', pattern='KEY', glob='.env.local')[0] == 'ask'
+assert tool(repo, 'Read', file_path=str(sandbox / 'home/.ssh/id_ed25519'))[0] == 'ask'
+assert tool(repo, 'Read', file_path=str(sandbox / 'home/.ssh/id_ed25519.pub')) is None
+assert tool(repo, 'Read', file_path=str(sandbox / 'home/.ssh/deploy_token'))[0] == 'ask'
+assert tool(repo, 'Read', file_path=str(sandbox / 'certs/server.pub')) is None
+assert tool(repo, 'Grep', pattern='KEY', glob='*.{env,ts}')[0] == 'ask'
+for shell in ('cat .env', 'grep KEY .env', 'cut -d= -f1 .env', 'source .env', 'cp .env /tmp/leak', '<.env cat',
+              'echo .env | xargs cat'):
+    assert tool(repo, 'Bash', command=shell)[0] == 'ask', shell
+for shell in ('cut -s -d= -f1 .env', "grep -q '^API_KEY=' .env", 'ls -la .env', 'cp .env.example .env',
+              'docker compose --env-file .env up', 'npm run dev', 'rm .env'):
+    assert tool(repo, 'Bash', command=shell) is None, shell
+prompt(repo, '这次允许读 .env')
+assert tool(repo, 'Bash', command='cat .env') is None
+prompt(repo, '收回授权')
+assert tool(repo, 'Bash', command='cat .env')[0] == 'ask'
 
 report = repo / 'artifacts/verify-report.json'
 

@@ -331,6 +331,9 @@ denied = pre('apply_patch', profile_patch)
 assert denied['permissionDecision'] == 'deny' and '允许改门禁配置' in denied['permissionDecisionReason'], denied
 assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: src/x.py\n+x\n*** End Patch'}) is None
 assert '允许读搁置的想法' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
+secret_denied = pre('Bash', {'command': 'cat .env.local'})
+assert secret_denied['permissionDecision'] == 'deny' and '允许读 .env' in secret_denied['permissionDecisionReason'], secret_denied
+assert pre('Bash', {'command': 'cut -s -d= -f1 .env.local'}) is None
 assert '允许重新锁定门禁' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
 assert not hook('UserPromptSubmit', 40, prompt='这次允许你改门禁配置')
 assert not hook('Stop', 40)

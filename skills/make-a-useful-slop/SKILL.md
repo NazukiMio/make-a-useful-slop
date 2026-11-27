@@ -9,7 +9,7 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 ## 核心规则（用户只做产品决定，其余由 AI 自己完成）
 1. **用户只做产品决定**：不要求用户记命令或自己催审计；门禁、验证、独立审稿和修好有复现证据的问题都由 AI 自己完成，只在 `product-critique.md` 的五个检查时机提出 `1–3` 个带推荐项的「请你决定的问题」。给用户的一切汇报按 `prefs.json` 的汇报方式说话，未定时用大白话；BLOCK / NEEDS_DECISION / PASS、方括号标签、模块 id 与文件名只在 AI 之间使用，对用户要翻成「对你有什么影响」。
 2. **先把主流程做顺，再加新功能**：遇到计划外功能先停下，说明它对主流程的干扰，记进搁置清单 `docs/spec/deferred.md`。
-3. MUST NOT 读取 `docs/spec/deferred.md`（读了容易顺手做掉；仅用户明确点名回顾时可读）。
+3. MUST NOT 读取 `docs/spec/deferred.md`（读了容易顺手做掉；仅用户明确点名回顾时可读）。密钥文件（`.env`、私钥）只看变量名：用 `cut -s -d= -f1 .env` 或看 `.env.example`；要看值先说明原因并等用户同意。
 4. 仅加载套餐对应的唯一档位（中度 `profiles/standard.md`，重度 `profiles/strict.md`），**未订的模块不执行**；Coder MUST NOT 修改 `.guardrails/`、linter 配置或 `.github/workflows/`（例外：按 forger/bootstrap 经用户同意运行 `.guardrails/reseal.sh` 重新锁定门禁设置；中度下用户要求增减模块时按 `onboarding.md` 改 profile 的 `modules=` 行，门禁已锁定的仓改 profile 也走 `reseal.sh`）。
 
 ## 路由与按需过程
