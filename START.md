@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# Quick Start (v5.0)
+# Quick Start (v0.5.1)
 
 [README](README.md) · **English** | [中文快速上手](docs/human/START.zh-CN.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
@@ -9,7 +9,7 @@ Install MakeAUsefulSlop globally **for the client you use**, then turn it on per
 
 ## Step 0: Check Everything Works Locally (60s)
 
-This script touches **zero** real repositories or global plugins: it spins up temporary git repos in `/tmp`, runs 150+ checks (commit gate, comment filter, silent error swallowing, bypass regressions, Schema 5.0 report validation, per-client isolation, line budgets), and deletes `/tmp` automatically.
+This script touches **zero** real repositories or global plugins: it spins up temporary git repos in `/tmp`, runs 150+ checks (commit gate, comment filter, silent error swallowing, bypass regressions, schema 0.5 report validation, per-client isolation, line budgets), and deletes `/tmp` automatically.
 
 ```bash
 bash tests/guardrail-selftest/run.sh

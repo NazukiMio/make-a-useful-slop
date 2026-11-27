@@ -1,5 +1,6 @@
 import re
 import shlex
+import subprocess
 from pathlib import Path
 
 GIT_GLOBAL_VALUE_FLAGS = {
@@ -20,6 +21,82 @@ CONFIG_ENV = re.compile(r'GIT_CONFIG_(?:KEY_\d+|PARAMETERS)=', re.IGNORECASE)
 NO_VERIFY = 'MakeAUsefulSlop 禁止使用 git commit --no-verify 绕过提交门禁。'
 SHORT_NO_VERIFY = 'MakeAUsefulSlop 禁止使用 git commit -n/--no-verify 绕过提交门禁。'
 HOOKS_OVERRIDE = 'MakeAUsefulSlop 禁止在提交时通过 core.hooksPath 绕过提交门禁。'
+HOOKS_CONFIG = ('MakeAUsefulSlop 禁止改写或取消 core.hooksPath，否则之后的提交会静默跳过门禁。'
+                '如需撤销接入，请人类按 bootstrap.md 的「撤销接入」执行。')
+UNINSTALL = 'MakeAUsefulSlop：这条命令会撤销本仓门禁接入（删除 .guardrails/ 并取消 core.hooksPath），需要人类确认。'
+GATE_HOOKS = {'.guardrails', './.guardrails'}
+CONFIG_VALUE_FLAGS = {'-f', '--file', '--blob', '--type', '--default', '--comment', '--value'}
+CONFIG_READ_FLAGS = {'--get', '--get-all', '--get-regexp', '--get-urlmatch', '-l', '--list'}
+CONFIG_SUBCOMMANDS = {'get', 'set', 'unset', 'list', 'edit', 'rename-section', 'remove-section'}
+
+
+def uninstall_request(command):
+    if not isinstance(command, str) or 'uninstall.sh' not in command:
+        return None
+    tokens = tokenize(command)
+    for idx, tok in enumerate(tokens):
+        if Path(tok).name != 'uninstall.sh':
+            continue
+        words = command_words(tokens, idx + 1)
+        comment = next((pos for pos, word in enumerate(words) if word.startswith('#')), len(words))
+        if '--dry-run' not in words[:comment]:
+            return UNINSTALL
+    return None
+
+
+def configured_aliases(cwd):
+    try:
+        found = subprocess.run(['git', 'config', '-z', '--get-regexp', r'^alias\.'], cwd=cwd, capture_output=True,
+                               text=True, timeout=4, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    aliases = {}
+    for entry in found.stdout.split('\0'):
+        name, _, body = entry.partition('\n')
+        if name:
+            aliases[name[len('alias.'):].lower()] = body
+    return aliases
+
+
+def gate_hooks_value(value):
+    trimmed = value.rstrip('/')
+    return trimmed in GATE_HOOKS or trimmed.endswith('/.guardrails')
+
+
+def config_reason(words, known):
+    positional = []
+    flags = set()
+    idx = 0
+    while idx < len(words):
+        tok = words[idx]
+        if tok in CONFIG_VALUE_FLAGS:
+            idx += 2
+            continue
+        if tok.startswith('-'):
+            flags.add(tok.partition('=')[0])
+        else:
+            positional.append(tok)
+        idx += 1
+    sub = positional.pop(0) if positional and positional[0] in CONFIG_SUBCOMMANDS else None
+    if flags & {'-e', '--edit'} or sub == 'edit':
+        return HOOKS_CONFIG
+    if not positional or flags & CONFIG_READ_FLAGS or sub in ('get', 'list'):
+        return None
+    key = positional[0].lower()
+    if flags & {'--remove-section', '--rename-section'} or sub in ('remove-section', 'rename-section'):
+        return HOOKS_CONFIG if key == 'core' else None
+    if key.startswith('alias.') and len(positional) > 1:
+        known[key[len('alias.'):]] = positional[1]
+        return alias_reason(positional[1], [], 0, {})
+    if key.startswith(('include.', 'includeif.')) and key.endswith('.path'):
+        return HOOKS_CONFIG
+    if key != HOOKS_PATH:
+        return None
+    if flags & {'--unset', '--unset-all'} or sub == 'unset':
+        return HOOKS_CONFIG
+    if len(positional) < 2 or gate_hooks_value(positional[1]):
+        return None
+    return HOOKS_CONFIG
 
 
 def decode_ansi_c(match):
@@ -48,7 +125,7 @@ def command_words(tokens, start):
     words = []
     idx = start
     while idx < len(tokens) and not is_control(tokens[idx]):
-        if set(tokens[idx]) <= REDIRECT:
+        if tokens[idx] and set(tokens[idx]) <= REDIRECT:
             idx += 2
             continue
         words.append(tokens[idx])
@@ -56,16 +133,17 @@ def command_words(tokens, start):
     return words
 
 
-def alias_reason(body, args, depth):
+def alias_reason(body, args, depth, known):
     rest = ' '.join(shlex.quote(arg) for arg in args)
-    return is_blocked_git_commit(f'{body[1:]} {rest}' if body.startswith('!') else f'git {body} {rest}', depth + 1)
+    command = f'{body[1:]} {rest}' if body.startswith('!') else f'git {body} {rest}'
+    return is_blocked_git_commit(command, depth + 1, known)
 
 
-def commit_reason(words, depth):
+def commit_reason(words, depth, known):
     idx = 0
     hooks_override = False
     subcommand = None
-    aliases = {}
+    aliases = dict(known)
     while idx < len(words):
         tok = words[idx]
         if tok == '--':
@@ -90,8 +168,10 @@ def commit_reason(words, depth):
         subcommand = tok
         idx += 1
         break
-    if subcommand in aliases:
-        return alias_reason(aliases[subcommand], words[idx:], depth)
+    if subcommand == 'config':
+        return config_reason(words[idx:], known)
+    if subcommand and subcommand.lower() in aliases:
+        return alias_reason(aliases[subcommand.lower()], words[idx:], depth, known)
     if subcommand != 'commit':
         return None
     if hooks_override:
@@ -115,20 +195,21 @@ def commit_reason(words, depth):
     return None
 
 
-def is_blocked_git_commit(command, depth=0):
+def is_blocked_git_commit(command, depth=0, known_aliases=None):
     if not isinstance(command, str) or depth > 3:
         return None
+    known = known_aliases if depth else dict(known_aliases or {})
     tokens = tokenize(command)
     git_seen = False
     for idx, tok in enumerate(tokens):
         name = Path(tok).name
         if name == 'git':
             git_seen = True
-            reason = commit_reason(command_words(tokens, idx + 1), depth)
+            reason = commit_reason(command_words(tokens, idx + 1), depth, known)
             if reason:
                 return reason
         elif name == 'eval':
-            reason = is_blocked_git_commit(' '.join(command_words(tokens, idx + 1)), depth + 1)
+            reason = is_blocked_git_commit(' '.join(command_words(tokens, idx + 1)), depth + 1, known)
             if reason:
                 return reason
         elif name in SHELLS:
@@ -136,7 +217,7 @@ def is_blocked_git_commit(command, depth=0):
             for pos, word in enumerate(words):
                 if re.fullmatch(r'-[a-z]*c[a-z]*', word):
                     script = next((arg for arg in words[pos + 1:] if arg != '--'), '')
-                    reason = is_blocked_git_commit(script, depth + 1)
+                    reason = is_blocked_git_commit(script, depth + 1, known)
                     if reason:
                         return reason
                     break

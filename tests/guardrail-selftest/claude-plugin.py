@@ -14,7 +14,7 @@ assert catalog['name'] == 'make-a-useful-slop-local'
 assert catalog['plugins'] == [{'name': 'make-a-useful-slop', 'source': './make-a-useful-slop',
                                'description': catalog['plugins'][0]['description']}]
 manifest = json.loads((plugin / '.claude-plugin/plugin.json').read_text(encoding='utf-8'))
-assert manifest['name'] == 'make-a-useful-slop' and manifest['version'] == '5.0.0'
+assert manifest['name'] == 'make-a-useful-slop' and manifest['version'] == (repo_root / '.guardrails/VERSION').read_text().strip()
 hooks = json.loads((plugin / 'hooks/hooks.json').read_text(encoding='utf-8'))['hooks']
 assert set(hooks) == {'SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop'}
 assert hooks['PreToolUse'][0]['matcher'] == 'Read|Grep|Bash'
@@ -148,6 +148,37 @@ for blocked in BLOCKED:
     assert decision == 'deny' and 'MakeAUsefulSlop' in reason, blocked
 for allowed in ALLOWED:
     assert tool(repo, 'Bash', command=allowed) is None, allowed
+
+CONFIG_BLOCKED = [
+    'git config core.hooksPath /dev/null && git commit -m x', 'git config --unset core.hooksPath',
+    'git config --local core.hooksPath .git/hooks', 'git config set core.hooksPath x', 'git config unset core.hooksPath',
+    'git config --replace-all core.hooksPath x', 'git config alias.ci "commit --no-verify"',
+    "git config --global alias.ci '!git commit -n'", 'git ci -m x', 'git CI -m x', 'git cm -n -m x',
+    '"g""it" commit -n -m x', 'g\\it commit -n -m x', "$'\\x67it' commit --no-verify -m x",
+    "git config core.hooksPath ''", "git commit -m x -m '' -n", 'git config --remove-section core',
+    'git config remove-section core', 'git config --rename-section core zz', 'git config include.path /tmp/x',
+    'git config includeIf.gitdir:/x.path y', 'git config -e', 'git config alias.zz commit && git zz -n',
+]
+CONFIG_ALLOWED = [
+    'git config core.hooksPath .guardrails', 'git config --local core.hooksPath ./.guardrails/',
+    'git config --get core.hooksPath', 'git config get core.hooksPath', 'git config user.name x',
+    'git config alias.st status', 'git cm -m x', 'git st', 'git config core.hooksPath "$PWD/.guardrails"',
+    'git config --remove-section alias.old',
+]
+git(repo, 'config', 'alias.ci', 'commit --no-verify')
+git(repo, 'config', 'alias.cm', 'commit')
+for blocked in CONFIG_BLOCKED:
+    decision, reason = tool(repo, 'Bash', command=blocked)
+    assert decision == 'deny' and 'MakeAUsefulSlop' in reason, blocked
+for allowed in CONFIG_ALLOWED:
+    assert tool(repo, 'Bash', command=allowed) is None, allowed
+assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh')[0] == 'ask'
+assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run') is None
+assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh # --dry-run')[0] == 'ask'
+assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run && .guardrails/uninstall.sh')[0] == 'ask'
+assert tool(plain, 'Bash', command='.guardrails/uninstall.sh') is None
+git(repo, 'config', '--unset', 'alias.ci')
+git(repo, 'config', '--unset', 'alias.cm')
 assert tool(repo.parent, 'Read', file_path=str(repo / 'docs/human/notes.md'))[0] == 'ask'
 
 report = repo / 'artifacts/verify-report.json'
@@ -190,9 +221,9 @@ assert 'systemMessage' in handoff()
 
 report.parent.mkdir()
 report.write_text('{invalid')
-assert '不符合 v5.0' in handoff()['systemMessage']
+assert '不符合 schema 0.5' in handoff()['systemMessage']
 document = {
-    'schema_version': '5.0', 'profile_level': 'strict', 'head_sha': git(repo, 'rev-parse', 'HEAD'),
+    'schema_version': '0.5', 'profile_level': 'strict', 'head_sha': git(repo, 'rev-parse', 'HEAD'),
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
     'manifest_ok': True, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
@@ -201,6 +232,11 @@ document = {
 report.write_text(json.dumps(document))
 assert handoff() is None
 assert handoff('MAUS 交付检查 拦回') is None
+report.write_text(json.dumps({**document, 'schema_version': '5.0'}))
+assert handoff() is None
+report.write_text(json.dumps({**document, 'schema_version': '4.1'}))
+assert '不符合 schema 0.5' in handoff()['systemMessage']
+report.write_text(json.dumps(document))
 (repo / 'untracked.txt').touch()
 assert '未提交变更' in handoff()['systemMessage']
 git(repo, 'add', 'untracked.txt')

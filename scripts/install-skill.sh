@@ -4,6 +4,7 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SKILL_SRC="$REPO/skills/make-a-useful-slop"
 RES_DIR="$SKILL_SRC/resources"
+MAUS_VERSION=$(tr -d '[:space:]' <"$REPO/.guardrails/VERSION")
 
 die() {
   printf '[install-skill] %s\n' "$*" >&2
@@ -22,6 +23,7 @@ Options:
   --adapter <name>        Adapter to bundle: gemini|claude|codex|none (default per target)
   --handoff-mode <mode>   Delivery check default for antigravity and claude-plugin: remind|enforce (default: remind)
   --upgrade               Update a managed local marketplace (claude-plugin and codex-plugin only)
+  --uninstall             Remove what --target installed (refuses folders that are not MAUS installs)
   --markdown-only         Omit resources/ scripts and configs (for no-script harnesses)
   --link                  Symlink skill instead of copying snapshot (disables frozen v(N) judge)
   --dry-run               Print planned operations without writing files
@@ -49,12 +51,23 @@ sync_resources() {
   printf '[install-skill] Synced .guardrails/ and templates/ -> %s (0 diff)\n' "$RES_DIR"
 }
 
+stamp_version() {
+  python3 - "$1" "$MAUS_VERSION" <<'PY'
+import json, sys
+path, version = sys.argv[1:]
+with open(path, encoding='utf-8') as handle:
+    data = json.load(handle)
+data = {'name': data.pop('name'), 'version': version, **data}
+with open(path, 'w', encoding='utf-8') as handle:
+    handle.write(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+PY
+}
+
 write_plugin_json() {
   cat >"$1/plugin.json" <<'EOF'
 {
   "name": "make-a-useful-slop",
   "displayName": "MakeAUsefulSlop",
-  "version": "5.0.0",
   "description": "Product critique, anti-ADHD scope control, evidence-first slop & taste review, and on-demand security gates for AI coding agents.",
   "repository": "https://github.com/NazukiMio/make-a-useful-slop",
   "suggestedPrompts": [
@@ -64,6 +77,7 @@ write_plugin_json() {
   ]
 }
 EOF
+  stamp_version "$1/plugin.json"
 }
 
 copy_filtered_skill() {
@@ -109,6 +123,7 @@ package_codex_plugin() (
   mkdir -p "$stage/.agents/plugins" "$plugin_dir/.codex-plugin"
   cp "$source_dir/marketplace.json" "$stage/.agents/plugins/marketplace.json"
   cp "$source_dir/plugin.json" "$plugin_dir/.codex-plugin/plugin.json"
+  stamp_version "$plugin_dir/.codex-plugin/plugin.json"
   cp -R "$source_dir/hooks" "$plugin_dir/hooks"
   cp "$REPO/scripts/lib/handoff_core.py" "$plugin_dir/hooks/handoff_core.py"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
@@ -148,6 +163,7 @@ package_claude_plugin() (
   mkdir -p "$stage/.claude-plugin" "$plugin_dir/.claude-plugin" "$plugin_dir/hooks" "$plugin_dir/agents"
   cp "$source_dir/marketplace.json" "$stage/.claude-plugin/marketplace.json"
   cp "$source_dir/plugin.json" "$plugin_dir/.claude-plugin/plugin.json"
+  stamp_version "$plugin_dir/.claude-plugin/plugin.json"
   cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$REPO/scripts/lib/handoff_core.py" \
     "$REPO/scripts/lib/commit_guard.py" "$plugin_dir/hooks/"
   printf '%s\n' "$mode" >"$plugin_dir/hooks/handoff-mode.txt"
@@ -162,6 +178,22 @@ package_claude_plugin() (
     printf '[install-skill] Install it with: claude plugin marketplace add "%s" && claude plugin install make-a-useful-slop@make-a-useful-slop-local\n' "$dest"
   fi
 )
+
+replaceable_dest() {
+  local dest=$1 target=$2 real repo listing
+  [ -L "$dest" ] || [ ! -e "$dest" ] && return 0
+  [ -d "$dest" ] && [ ! -e "$dest/.git" ] || return 1
+  real=$(cd "$dest" && pwd -P) && repo=$(cd "$REPO" && pwd -P) || return 1
+  case "$real/" in "$repo/"*) return 1 ;; esac
+  case "$repo/" in "$real/"*) return 1 ;; esac
+  listing=$(ls -A "$dest") || return 1
+  [ -z "$listing" ] && return 0
+  if [ "$target" = "antigravity" ]; then
+    grep -qs '"name": "make-a-useful-slop"' "$dest/plugin.json"
+  else
+    grep -qs '^name: make-a-useful-slop$' "$dest/SKILL.md"
+  fi
+}
 
 atomic_swap() {
   local stage=$1 dest=$2 backup=""
@@ -180,34 +212,79 @@ atomic_swap() {
   fi
 }
 
+target_dest() {
+  local dest
+  case "$1" in
+    antigravity) dest="${2:-${HOME}/.gemini/config/plugins/make-a-useful-slop}" ;;
+    antigravity-skill) dest="${2:-${HOME}/.gemini/config/skills/make-a-useful-slop}" ;;
+    claude) dest="${2:-${HOME}/.claude/skills/make-a-useful-slop}" ;;
+    codex) dest="${2:-${HOME}/.codex/skills/make-a-useful-slop}" ;;
+    custom)
+      [ -n "$2" ] || die "--dest is required when --target custom"
+      dest=$2
+      ;;
+    *) die "Unknown target '$1' (expected antigravity|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom)" ;;
+  esac
+  while [ "${#dest}" -gt 1 ] && [ "${dest%/}" != "$dest" ]; do dest=${dest%/}; done
+  printf '%s' "$dest"
+}
+
+uninstall_one() {
+  local target=$1 dest
+  dest=$(target_dest "$target" "$2")
+  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    printf '[install-skill] Nothing installed at %s (%s).\n' "$dest" "$target"
+    return 0
+  fi
+  replaceable_dest "$dest" "$target" ||
+    die "$dest is not a MakeAUsefulSlop install (or is a git checkout / the source repo); refusing to remove it."
+  if [ "$DRY_RUN" = true ]; then
+    printf '[dry-run] would remove %s (%s)\n' "$dest" "$target"
+    return 0
+  fi
+  rm -rf "$dest"
+  printf '[install-skill] Removed (%s) %s\n' "$target" "$dest"
+}
+
+uninstall_claude_plugin() {
+  local dest=$1
+  [ -n "$dest" ] || die "--dest is required when --target claude-plugin"
+  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    printf '[install-skill] Nothing installed at %s (claude-plugin).\n' "$dest"
+    return 0
+  fi
+  dest=$(python3 "$REPO/scripts/claude-plugin/package.py" check "$dest" true)
+  dest=${dest#*$'\n'}
+  if [ "$DRY_RUN" = true ]; then
+    printf '[dry-run] would remove Claude marketplace %s\n' "$dest"
+    return 0
+  fi
+  rm -rf "$dest"
+  printf '[install-skill] Removed Claude marketplace %s\n' "$dest"
+  printf '[install-skill] Also unregister it in Claude Code: claude plugin uninstall make-a-useful-slop@make-a-useful-slop-local && claude plugin marketplace remove make-a-useful-slop-local\n'
+}
+
+uninstall_codex_plugin() {
+  local dest=$1
+  [ -n "$dest" ] || die "--dest is required when --target codex-plugin"
+  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    printf '[install-skill] Nothing installed at %s (codex-plugin).\n' "$dest"
+    return 0
+  fi
+  python3 "$REPO/scripts/codex-plugin/package_marketplace.py" remove "$dest" "$DRY_RUN"
+  [ "$DRY_RUN" = true ] ||
+    printf '[install-skill] Also turn off or remove make-a-useful-slop and the make-a-useful-slop-local marketplace in Codex (its plugin settings or config.toml).\n'
+}
+
 install_one() {
   local target=$1 dest_override=$2 adapter_override=$3 md_only=$4 link_mode=$5 dry_run=$6
   local dest adapter
+  dest=$(target_dest "$target" "$dest_override")
   case "$target" in
-    antigravity)
-      dest="${dest_override:-${HOME}/.gemini/config/plugins/make-a-useful-slop}"
-      adapter="${adapter_override:-gemini}"
-      ;;
-    antigravity-skill)
-      dest="${dest_override:-${HOME}/.gemini/config/skills/make-a-useful-slop}"
-      adapter="${adapter_override:-gemini}"
-      ;;
-    claude)
-      dest="${dest_override:-${HOME}/.claude/skills/make-a-useful-slop}"
-      adapter="${adapter_override:-claude}"
-      ;;
-    codex)
-      dest="${dest_override:-${HOME}/.codex/skills/make-a-useful-slop}"
-      adapter="${adapter_override:-codex}"
-      ;;
-    custom)
-      [ -n "$dest_override" ] || die "--dest is required when --target custom"
-      dest="$dest_override"
-      adapter="${adapter_override:-none}"
-      ;;
-    *)
-      die "Unknown target '$target' (expected antigravity|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom)"
-      ;;
+    antigravity | antigravity-skill) adapter="${adapter_override:-gemini}" ;;
+    claude) adapter="${adapter_override:-claude}" ;;
+    codex) adapter="${adapter_override:-codex}" ;;
+    *) adapter="${adapter_override:-none}" ;;
   esac
 
   case "$adapter" in
@@ -218,6 +295,9 @@ install_one() {
   if [ "$md_only" != "true" ]; then
     check_sync
   fi
+
+  replaceable_dest "$dest" "$target" ||
+    die "$dest exists and is not a MakeAUsefulSlop install (or is a git checkout / the source repo); refusing to replace it. Pick an empty or new destination, or move that folder away first."
 
   if [ "$target" = "antigravity" ] && [ -e "${HOME}/.gemini/config/skills/make-a-useful-slop" ]; then
     printf '[install-skill] WARNING: loose skill exists at %s/.gemini/config/skills/make-a-useful-slop and may shadow UI plugin toggle.\n' "$HOME" >&2
@@ -303,6 +383,7 @@ MD_ONLY="false"
 LINK_MODE="false"
 DRY_RUN="false"
 UPGRADE="false"
+UNINSTALL="false"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -358,6 +439,10 @@ while [ "$#" -gt 0 ]; do
       UPGRADE="true"
       shift
       ;;
+    --uninstall)
+      UNINSTALL="true"
+      shift
+      ;;
     -h | --help)
       usage
       exit 0
@@ -381,6 +466,20 @@ case "$MODE" in
     printf '[install-skill] resources/ is in sync (0 diff).\n'
     ;;
   install)
+    if [ "$UNINSTALL" = "true" ]; then
+      [ "$UPGRADE$MD_ONLY$LINK_MODE$HANDOFF_MODE_SET" = falsefalsefalsefalse ] && [ -z "$ADAPTER" ] ||
+        die "--uninstall only combines with --target, --dest and --dry-run"
+      case "$TARGET" in
+        claude-plugin) uninstall_claude_plugin "$DEST" ;;
+        codex-plugin) uninstall_codex_plugin "$DEST" ;;
+        all)
+          [ -z "$DEST" ] || die "--dest cannot be combined with --target all"
+          for t in antigravity claude codex; do uninstall_one "$t" ""; done
+          ;;
+        *) uninstall_one "$TARGET" "$DEST" ;;
+      esac
+      exit 0
+    fi
     if [ "$MD_ONLY" = "true" ] && [ "$LINK_MODE" = "true" ]; then
       die "--markdown-only cannot be combined with --link"
     fi

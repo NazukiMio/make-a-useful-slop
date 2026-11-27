@@ -39,7 +39,7 @@
 - **(c) 本仓实战练习（20 分钟）**
   打开本仓的 [`templates/py-ruff-base.toml`](../templates/py-ruff-base.toml) 与 [`templates/ts-eslint-base.mjs`](../templates/ts-eslint-base.mjs)：
   1. 用 Python 标准库跑一条单行命令观察真实 Token 流：`python3 -m tokenize templates/commit-gate.sh`（或任意 `.py` 文件），亲眼看 `COMMENT` 与 `STRING` 的物理区别。
-  2. 检查 [`v2-reality-audit.md`](./audit/v2-reality-audit.md) 中的 `P1-6`、`P2-1`、`P2-2`：看懂为什么 v2.0 宣称的“AST 级对话式注释封杀”在 Go/TS 上有漏网与误杀，而在 Python 上完全是空壳。
+  2. 检查 [`v2-reality-audit.md`](./audit/v2-reality-audit.md) 中的 `P1-6`、`P2-1`、`P2-2`：看懂为什么 v0.2.0 宣称的“AST 级对话式注释封杀”在 Go/TS 上有漏网与误杀，而在 Python 上完全是空壳。
 - **(d) 精选免费一手资源**
   - [AST Explorer (astexplorer.net)](https://astexplorer.net/) — 在左边贴 5 行 TS/Python/Go 代码，右边实时点看语法树节点名称，玩 15 分钟彻底祛魅。
   - [Python `tokenize` 标准库文档](https://docs.python.org/3/library/tokenize.html) — 50 行以内写出零误杀注释检查器的核心武器。

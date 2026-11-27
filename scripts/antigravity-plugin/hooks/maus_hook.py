@@ -21,7 +21,7 @@ check_report = _core.check_report
 git_root = _core.git_root
 read_profile = _core.read_profile
 read_profile_details = _core.read_profile_details
-is_blocked_git_commit = importlib.import_module('commit_guard').is_blocked_git_commit
+_guard = importlib.import_module('commit_guard')
 
 GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/.guardrails'
 DEFAULT_MODE_FILE = Path(__file__).resolve().parent / 'handoff-mode.txt'
@@ -170,16 +170,20 @@ def handle_pre_tool_use(event, cwd):
             rel = target.resolve().relative_to(repo).as_posix()
         except (OSError, ValueError):
             return {}
-        if rel == 'docs/human' or rel.startswith('docs/human/') or rel == 'docs/spec/deferred.md':
+        if _core.protected_rel(rel):
             return {
                 'decision': 'force_ask',
                 'reason': f'MakeAUsefulSlop 规则限制读取 {rel}，请人类明确确认后再放行。',
             }
         return {}
     if name == 'run_command':
-        reason = is_blocked_git_commit(args.get('CommandLine'))
+        command = args.get('CommandLine')
+        reason = _guard.is_blocked_git_commit(command, known_aliases=_guard.configured_aliases(cwd))
         if reason:
             return {'decision': 'deny', 'reason': reason}
+        reason = _guard.uninstall_request(command)
+        if reason:
+            return {'decision': 'force_ask', 'reason': reason}
     return {}
 
 

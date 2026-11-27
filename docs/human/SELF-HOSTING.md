@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# Iterating on MakeAUsefulSlop with an Installed Snapshot (v5.0)
+# Iterating on MakeAUsefulSlop with an Installed Snapshot (v0.5.1)
 
 [README](../../README.md) · [Quick Start](../../START.md) · **Self-Hosting (EN)** | [中文维护指南](SELF-HOSTING.zh-CN.md) · [Prior Test Report](test-report.md)
 
@@ -37,7 +37,7 @@ Open a new session in the main MakeAUsefulSlop directory (`iter/<topic>`), invok
 4. **Respect human-protected docs & cross-client checks**: never modify human-protected docs containing an explicit edit-lock notice (such as `docs/human/README.zh-CN.md`; stage proposed changes in a draft copy for human review), and have another client or model family run a quick review or real task check before replacing global `v(N)`.
 5. **Release gate**: promote `v(N+1)` to global `v(N)` only when:
    - `bash scripts/install-skill.sh --check-sync` exits `0` (0 diff);
-   - `bash tests/guardrail-selftest/run.sh` passes all 130+ Schema 5.0 checks (`0 skip` in CI with `TS_DEPS_DIR`);
+   - `bash tests/guardrail-selftest/run.sh` passes all 130+ schema 0.5 checks (`0 skip` in CI with `TS_DEPS_DIR`);
    - line budgets still hold (`SKILL.md <=25L`; `profiles/`, `procedures/`, `adapters/ <=35L`);
    - you merge `iter/<topic>` and re-run `bash scripts/install-skill.sh --target <client>`.
 

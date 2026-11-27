@@ -131,7 +131,7 @@ fi
 
 # Step 4: comment guard
 command -v python3 >/dev/null 2>&1 || die "Missing python3."
-python3 .guardrails/comment-guard.py "${ALL_CODE[@]}" || exit 1
+python3 .guardrails/comment-guard.py --staged "${ALL_CODE[@]}" || exit 1
 
 # Step 5: per-language gates
 if [ "${#GO_FILES[@]}" -gt 0 ]; then

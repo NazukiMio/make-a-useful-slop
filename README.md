@@ -1,6 +1,6 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 
-# MakeAUsefulSlop v5.0
+# MakeAUsefulSlop v0.5.1
 
 English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Plugin Charter & Forging](docs/plugin-forging.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
@@ -52,12 +52,12 @@ MakeAUsefulSlop is a skill for AI coding combining **anti-fake-requirement filte
 3. **Far fewer fake requirements**: Vibe coding loves stacking unused features, overbuilt security theater, and vanity "user journeys" that get clicked once on install day and never again over the next 365 days. We make the agent cut them ruthlessly.
 4. **Catch what you missed**: While fake needs explode, real user gaps get overlooked. Most people using coding agents are just cloning themselves and getting an echo chamber instead of real team pushback. Making the agent less obedient surfaces those blind spots.
 
-## How v5.0 Works Under the Hood (Technical Details)
+## How v0.5.1 Works Under the Hood (Technical Details)
 
 1. **`procedures/product-critique.md` (10s Screen, Short Quiz & Cold Storage)**: Before writing source code, run a 10-second security boundary screen, proactively send a 3–5 question intake quiz to sharpen fuzzy ideas, and examine 1–2 real reference tools for patterns and pitfalls (strictly without copying enterprise scaffolding into small projects). Critique across Product / User / Engineering lenses into `docs/spec/01-scope.md` and `docs/spec/02-arch.md`, and stop at **Gate 1** for human approval. Mid-task feature creep triggers the Anti-ADHD brake and appends parked ideas into `docs/spec/deferred.md` (`<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`, excluded from coding context unless the human explicitly asks to review it).
 2. **`.guardrails/` & `templates/` (Code Hygiene & Commit Gates)**: On every `git commit`, `commit-gate.sh` and `comment-guard.py` mechanically block conversational/escape-hatch comments (cutting off AI comment collusion), inline suppressions (`//nolint`, `@ts-ignore`, `# noqa`, `pylint: disable`, `#![allow(`, etc.), silent error swallowing (Go `nilerr`/`errorlint`, Python `BLE001`/`S110`, TS `no-empty`/`no-floating-promises`), partial-staging mismatches, `--assume-unchanged` or external symlinks hiding code, and module import violations.
 3. **`procedures/slop-audit.md` (Runtime Proof + Cross-Model Review)**: When the host supports browser/CDP or CLI execution, the builder launches the app like a human tester to gather real interaction outputs, errors/screenshots, and boundary tests first. A fresh read-only reviewer (ideally from a different model family) reads **runtime artifacts + `01-scope.md` BEFORE touching `git diff <diff_base>..HEAD`**. Every finding requires runtime proof or `file:line` grounding, fake in-memory mocks cannot pass for real integration/E2E coverage (missing real dependencies must be explicitly flagged), verdicts use `BLOCK / NEEDS_DECISION / PASS`, and reviews cap at 2 rounds to stop over-polishing.
-4. **`procedures/security-check.md` & `.guardrails/verify.sh` (On-Demand Security Escalation)**: Lightweight `standard` skips SHA sealing rituals and treats `gitleaks` as run-if-installed / warn-if-missing. As soon as changes touch auth, billing/money, PII, public write endpoints, `high_risk_paths`, or `strict`, full `gitleaks`, rule-hash locking, `verify.sh --since <base>` (Schema 5.0 self-validated), and zero-waiver security checks (IDOR, integer overflow, secret masking/error echoes, exposed test hooks) turn on automatically.
+4. **`procedures/security-check.md` & `.guardrails/verify.sh` (On-Demand Security Escalation)**: Lightweight `standard` skips SHA sealing rituals and treats `gitleaks` as run-if-installed / warn-if-missing. As soon as changes touch auth, billing/money, PII, public write endpoints, `high_risk_paths`, or `strict`, full `gitleaks`, rule-hash locking, `verify.sh --since <base>` (schema 0.5 self-validated), and zero-waiver security checks (IDOR, integer overflow, secret masking/error echoes, exposed test hooks) turn on automatically.
 5. **`procedures/guardrail-forger.md` & `lang-forge.md` (Linter Setup & Promotion)**: Configures stack lints and boundary rules verified with `/tmp` probes; promotes recurring syntax or boundary mistakes into lint rules via Mode B only after **>= 2** occurrences (no bloating linters over one-off taste tweaks). Languages beyond Go / Python / TS wire 4-layer checks via `lang-forge.md`.
 
 ## Honest Talk: Token Cost & Over-Refinement
@@ -76,7 +76,7 @@ So MakeAUsefulSlop matches effort to task size:
 
 ## Run a 60-Second Self-Test First
 
-This script **does not modify your global plugins or any real repository**: it spins up disposable Git repos inside `/tmp`, runs 150+ end-to-end checks (commit gate, comment blocking, silent error swallowing, anti-bypass regressions, Schema 5.0 validation, per-client install isolation, plugin hook & upgrade verification, and file line budgets), and cleans up `/tmp` automatically so you can verify your local setup in 60 seconds before installing.
+This script **does not modify your global plugins or any real repository**: it spins up disposable Git repos inside `/tmp`, runs 150+ end-to-end checks (commit gate, comment blocking, silent error swallowing, anti-bypass regressions, schema 0.5 validation, per-client install isolation, plugin hook & upgrade verification, and file line budgets), and cleans up `/tmp` automatically so you can verify your local setup in 60 seconds before installing.
 
 ```bash
 bash tests/guardrail-selftest/run.sh
@@ -92,9 +92,9 @@ Next: **[Quick Start (START.md)](START.md)** · **[Cross-Tool Setup Guide](docs/
 MakeAUsefulSlop/
 ├── README.md                          # [HUMAN-ONLY] English overview
 ├── START.md                           # [HUMAN-ONLY] English quick start
-├── .guardrails/                       # Git commit gate, verify.sh, comment-guard.py & Schema 5.0
+├── .guardrails/                       # Git commit gate, verify.sh, comment-guard.py & schema 0.5
 ├── templates/                         # Go / Python / TS base lint configs + downstream CI workflow
-├── skills/make-a-useful-slop/         # Cross-client skill package (v5.0)
+├── skills/make-a-useful-slop/         # Cross-client skill package (v0.5.1)
 │   ├── SKILL.md                       # Entry router (<=30 lines)
 │   ├── profiles/{standard,strict}.md  # Two-level workflow rules
 │   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / verify-forge / slop-audit / security-check / plugin-forge / model-routing

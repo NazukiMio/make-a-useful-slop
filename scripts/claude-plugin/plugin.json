@@ -1,6 +1,5 @@
 {
   "name": "make-a-useful-slop",
-  "version": "5.0.0",
   "description": "Product critique, anti-ADHD scope control, evidence-first slop review, and an opt-in delivery check for Claude Code.",
   "author": { "name": "NazukiMio" },
   "repository": "https://github.com/NazukiMio/make-a-useful-slop",

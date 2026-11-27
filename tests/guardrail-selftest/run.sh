@@ -41,7 +41,6 @@ new_repo() {
   git -C "$R" config commit.gpgsign false
   git -C "$R" config core.hooksPath .guardrails
   cp -R "$REPO/.guardrails" "$R/.guardrails"
-  cp -R "$REPO/templates" "$R/templates"
   cp "$REPO/templates/.gitleaks.toml" "$R/.gitleaks.toml"
   {
     printf 'level=%s\n' "$level"
@@ -211,6 +210,16 @@ EOF
   printf '#!/usr/bin/env bash\n# shellcheck dis''able=SC2086\necho hi\n' >"$R/a.sh"
   gate
   expect_block "shellcheck disable blocked at commit" "Inline suppression"
+  new_repo supp-tpl
+  mkdir -p "$R/templates"
+  printf 'x = 1  # no''qa\n' >"$R/templates/render.py"
+  gate
+  expect_block "user templates/ code gets no source-repo exemption" "Inline suppression"
+  new_repo supp-tpl2
+  mkdir -p "$R/tests/guardrail-selftest"
+  printf 'x = 1  # no''qa\n' >"$R/tests/guardrail-selftest/t.py"
+  gate
+  expect_block "user tests/guardrail-selftest/ code gets no source-repo exemption" "Inline suppression"
   new_repo heredoc-sh
   cat >"$R/h.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -247,9 +256,9 @@ EOF
     OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
     RC=$?
     JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .profile_level "$JSON")" = standard ] && [ "$(jq -r .schema_version "$JSON")" = "5.0" ]; then
+    if [ "$RC" -eq 0 ] && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .profile_level "$JSON")" = standard ] && [ "$(jq -r .schema_version "$JSON")" = "0.5" ]; then
       cp "$JSON" "$SANDBOX/report-standard-clean.json"
-      pass "verify.sh passes and binds head_sha, schema 5.0, and profile_level"
+      pass "verify.sh passes and binds head_sha, schema 0.5, and profile_level"
     else fail "verify.sh clean run" "$OUT"; fi
     sed -i.bak 's/, "ERA001"//' "$R/pyproject.toml" && rm -f "$R/pyproject.toml.bak"
     printf 'import os  # no''qa: F401\n' >>"$R/app/b.py"
@@ -455,6 +464,33 @@ EOF
   new_repo redteam-comments2
   printf 'package p\n\n// temporary fix\nconst X = 1\n' >"$R/a.go"
   gate; expect_block "EN temporary fix blocked" "COMMENT-SLOP"
+  new_repo comment-legacy
+  cat >"$R/.guardrails/lang-rules.sh" <<'RULES'
+#!/usr/bin/env bash
+[ "$1" = "--covers" ] && [ "$2" = sh ] && exit 0
+[ "$1" = "--covers" ] && exit 1
+exit 0
+RULES
+  chmod +x "$R/.guardrails/lang-rules.sh"
+  printf '#!/usr/bin/env bash\n# TO''DO: legacy note from 2019\necho a\n' >"$R/legacy.sh"
+  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+  printf 'echo b\n' >>"$R/legacy.sh"
+  gate; expect_ok "pre-existing TODO does not block an unrelated edit"
+  gcommit "unrelated edit"
+  (cd "$R" && .guardrails/verify.sh --since HEAD~1 >/dev/null 2>&1)
+  if [ "$(jq -r .comment_exit "$R/artifacts/verify-report.json" 2>/dev/null)" = 0 ]; then
+    pass "verify.sh --since ignores comments that predate the range"
+  else fail "verify.sh --since flagged a pre-existing TODO" "$(cat "$R/artifacts/verify-report.json" 2>&1)"; fi
+  git -C "$R" mv legacy.sh moved.sh
+  gate; expect_ok "renaming a file with an old TODO passes"
+  reset_tree
+  printf '# FIX''ME: new debt\n' >>"$R/legacy.sh"
+  gate; expect_block "TODO added to an existing file is blocked" "COMMENT-SLOP"
+  reset_tree
+  printf '#!/usr/bin/env bash\n# Phone mask: xxx-xxx-xxxx\n# Cache timestamp is updated to UTC\n# Format: XXX-XXX-XXXX\necho ok\n' >"$R/mask.sh"
+  gate; expect_ok "phone mask placeholders and plain technical wording pass"
+  printf '# XX''X revisit\n' >>"$R/mask.sh"
+  gate; expect_block "uppercase XXX marker still blocked" "COMMENT-SLOP"
   new_repo redteam-comments3
   printf 'package p\n\n// 暂时先这样\nconst X = 1\n' >"$R/a.go"
   gate; expect_block "CJK 暂时先这样 blocked" "COMMENT-SLOP"
@@ -539,7 +575,7 @@ EOF
     else fail "git mv rename bypass check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
   else skip "high_risk_paths test" "golangci-lint/go missing"; fi
 
-  echo "== 7g v4.1.1 hardening regressions"
+  echo "== 7g v0.4.1 hardening regressions"
   if $HAVE_PY; then
     setup_py assume-unchanged
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
@@ -631,7 +667,7 @@ EOF
   OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 0 ] && [ "$(jq -r .gate2_sha "$JSON")" = "$FULL_SHA" ] && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
-    pass "verify.sh normalizes 7-char short gate2.sha and passes Schema 5.0"
+    pass "verify.sh normalizes 7-char short gate2.sha and passes schema 0.5"
   else fail "short gate2.sha normalize (rc=$RC)" "$OUT"; fi
 
   printf 'not-a-hex-sha\n' >"$R/.guardrails/gate2.sha"
@@ -639,10 +675,10 @@ EOF
   OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
   if [ "$RC" -eq 2 ] && [ -f "$JSON" ] && [ "$(jq -r .gate2_sha "$JSON")" = "" ] && [ "$(jq -r '.tamper_files | length > 0' "$JSON")" = true ]; then
     cp "$JSON" "$SANDBOX/report-corrupt-gate2.json"
-    pass "corrupted non-hex gate2.sha emits valid Schema 5.0 JSON and exits 2"
+    pass "corrupted non-hex gate2.sha emits valid schema 0.5 JSON and exits 2"
   else fail "corrupted gate2.sha (rc=$RC)" "$OUT"; fi
 
-  echo "== 7h v5.0 lightweight standard vs on-demand security sealing"
+  echo "== 7h lightweight standard vs on-demand security sealing"
   if $HAVE_PY; then
     setup_py unsealed-std standard
   else
@@ -656,13 +692,13 @@ EOF
     fail "verify.sh explains when pytest was never started" "$OUT"
   fi
   if [ "$RC" -eq 0 ] \
-    && [ "$(jq -r .schema_version "$JSON")" = "5.0" ] \
+    && [ "$(jq -r .schema_version "$JSON")" = "0.5" ] \
     && [ "$(jq -r .overall_pass "$JSON")" = true ] \
     && [ "$(jq -r .manifest_ok "$JSON")" = false ] \
     && [ "$(jq -r .audit_required "$JSON")" = false ] \
     && [ "$(jq -r '.tamper_files | length' "$JSON")" -eq 0 ]; then
     cp "$JSON" "$SANDBOX/report-unsealed-std.json"
-    pass "lightweight unsealed standard passes verify.sh (Schema 5.0, RC=0)"
+    pass "lightweight unsealed standard passes verify.sh (schema 0.5, RC=0)"
   else fail "lightweight unsealed standard (rc=$RC)" "$OUT"; fi
 
   if $HAVE_GO; then
@@ -740,11 +776,11 @@ import json, sys
 s = json.load(open(sys.argv[1], encoding="utf-8"))
 assert s["additionalProperties"] is False
 assert set(s["required"]) == set(s["properties"].keys())
-assert s["properties"]["schema_version"]["const"] == "5.0"
+assert s["properties"]["schema_version"]["const"] == "0.5"
 assert s["properties"]["profile_level"]["enum"] == ["standard", "strict", "invalid"]
 PYEOF
 then
-  pass ".guardrails/verify-report.schema.json valid v5.0 schema"
+  pass ".guardrails/verify-report.schema.json valid schema 0.5"
 else
   fail ".guardrails/verify-report.schema.json"
 fi
@@ -766,19 +802,19 @@ fi
 
 SHA256_HEX="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 cat >"$SANDBOX/good-sha256.json" <<EOF
-{"schema_version":"5.0","profile_level":"strict","head_sha":"$SHA256_HEX","gate2_sha":"$SHA256_HEX","init_sha":"$SHA256_HEX","diff_base":"$SHA256_HEX","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":true,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.5","profile_level":"strict","head_sha":"$SHA256_HEX","gate2_sha":"$SHA256_HEX","init_sha":"$SHA256_HEX","diff_base":"$SHA256_HEX","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":true,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
 EOF
 cat >"$SANDBOX/bad-extra.json" <<'EOF'
-{"schema_version":"5.0","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true,"extra":1}
+{"schema_version":"0.5","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true,"extra":1}
 EOF
 cat >"$SANDBOX/bad-level.json" <<'EOF'
-{"schema_version":"5.0","profile_level":"L2","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.5","profile_level":"L2","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
 EOF
 cat >"$SANDBOX/bad-bool-int.json" <<'EOF'
-{"schema_version":"5.0","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":true,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.5","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":true,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
 EOF
 cat >"$SANDBOX/bad-missing-audit.json" <<'EOF'
-{"schema_version":"5.0","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.5","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
 EOF
 if schema_check "$SANDBOX/good-sha256.json" \
   && ! schema_check "$SANDBOX/bad-extra.json" \
@@ -804,14 +840,14 @@ OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigr
 RC=$?
 AGY_DIR="$SANDBOX_HOME/.gemini/config/plugins/make-a-useful-slop"
 if [ "$RC" -eq 0 ] \
-  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop" and d["version"] == "5.0.0" and len(d["suggestedPrompts"]) == 3' "$AGY_DIR/plugin.json" \
+  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop" and d["version"] == open(sys.argv[2]).read().strip() and len(d["suggestedPrompts"]) == 3' "$AGY_DIR/plugin.json" "$REPO/.guardrails/VERSION" \
   && [ -f "$AGY_DIR/hooks.json" ] \
   && [ -f "$AGY_DIR/agents/maus-reviewer.md" ] \
   && [ -f "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/claude.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/codex.md" ] \
   && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/.guardrails" >/dev/null; then
-  pass "installer --target antigravity isolates gemini adapter + valid v5.0 plugin.json + root hooks + reviewer agent"
+  pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" 2>&1); RC=$?
   expect_ok "Antigravity hooks enforce guardrails and user-selectable remind/enforce delivery checks"
 else
@@ -897,6 +933,71 @@ if [ "$RC" -eq 0 ] && [ -f "$MD_DEST/SKILL.md" ] && [ ! -e "$MD_DEST/resources" 
 else
   fail "installer --markdown-only ($NON_MD)" "$OUT"
 fi
+
+FOREIGN="$SANDBOX/foreign-dir"
+mkdir -p "$FOREIGN" && printf 'keep\n' >"$FOREIGN/thesis.txt"
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$FOREIGN" 2>&1)
+RC=$?
+if [ "$RC" -ne 0 ] && [ -f "$FOREIGN/thesis.txt" ] && printf '%s' "$OUT" | grep -q 'not a MakeAUsefulSlop install'; then
+  pass "installer refuses to replace a non-MAUS directory"
+else
+  fail "installer replaced a non-MAUS directory (rc=$RC)" "$OUT"
+fi
+CHECKOUT="$SANDBOX/maus-checkout"
+mkdir -p "$CHECKOUT/.git" "$CHECKOUT/skills/make-a-useful-slop"
+printf -- '---\nname: make-a-useful-slop\n---\n' | tee "$CHECKOUT/SKILL.md" >"$CHECKOUT/skills/make-a-useful-slop/SKILL.md"
+for t in custom antigravity; do
+  OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target "$t" --dest "$CHECKOUT/" 2>&1)
+  RC=$?
+  if [ "$RC" -ne 0 ] && [ -d "$CHECKOUT/.git" ]; then pass "installer ($t) refuses to replace a git checkout"; else fail "installer ($t) replaced a git checkout (rc=$RC)" "$OUT"; fi
+done
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$MD_DEST" 2>&1)
+RC=$?
+if [ "$RC" -eq 0 ] && [ -d "$MD_DEST/resources" ]; then pass "installer re-installs over its own previous install"; else fail "installer reinstall over MAUS dir" "$OUT"; fi
+
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$FOREIGN" --uninstall 2>&1); RC=$?
+if [ "$RC" -ne 0 ] && [ -f "$FOREIGN/thesis.txt" ]; then pass "uninstall refuses a non-MAUS folder"; else fail "uninstall removed a non-MAUS folder (rc=$RC)" "$OUT"; fi
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$MD_DEST" --uninstall --dry-run 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ -d "$MD_DEST" ]; then pass "uninstall --dry-run keeps the install"; else fail "uninstall --dry-run" "$OUT"; fi
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$MD_DEST" --uninstall 2>&1); RC=$?
+OUT2=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$MD_DEST" --uninstall 2>&1); RC2=$?
+if [ "$RC" -eq 0 ] && [ ! -e "$MD_DEST" ] && [ "$RC2" -eq 0 ] && printf '%s' "$OUT2" | grep -q 'Nothing installed'; then
+  pass "uninstall removes a MAUS install and is idempotent"
+else fail "uninstall custom (rc=$RC/$RC2)" "$OUT $OUT2"; fi
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude --uninstall 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ ! -e "$SANDBOX_HOME/.claude/skills/make-a-useful-slop" ]; then pass "uninstall --target claude removes the default skill folder"; else fail "uninstall --target claude" "$OUT"; fi
+
+CLAUDE_GONE="$SANDBOX/claude-market-uninstall"
+HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude-plugin --dest "$CLAUDE_GONE" >/dev/null 2>&1
+printf 'mine\n' >"$CLAUDE_GONE/make-a-useful-slop/notes.txt"
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude-plugin --dest "$CLAUDE_GONE" --uninstall 2>&1); RC=$?
+if [ "$RC" -ne 0 ] && [ -f "$CLAUDE_GONE/make-a-useful-slop/notes.txt" ]; then pass "claude-plugin uninstall refuses a marketplace with user files"; else fail "claude-plugin uninstall with user files (rc=$RC)" "$OUT"; fi
+rm "$CLAUDE_GONE/make-a-useful-slop/notes.txt"
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude-plugin --dest "$CLAUDE_GONE" --uninstall 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ ! -e "$CLAUDE_GONE" ] && printf '%s' "$OUT" | grep -q 'claude plugin uninstall'; then pass "claude-plugin uninstall removes the marketplace and names the client step"; else fail "claude-plugin uninstall (rc=$RC)" "$OUT"; fi
+
+new_repo repo-uninstall
+git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+printf 'a.py:x\n' >"$R/.guardrails/approved-suppressions.txt"
+OUT=$(cd "$R" && .guardrails/uninstall.sh 2>&1); RC=$?
+if [ "$RC" -ne 0 ] && [ -f "$R/.guardrails/approved-suppressions.txt" ] && printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then
+  pass "repo uninstall refuses to delete untracked gate files without --force"
+else fail "repo uninstall deleted untracked gate files (rc=$RC)" "$OUT"; fi
+rm "$R/.guardrails/approved-suppressions.txt"
+(cd "$R" && .guardrails/uninstall.sh --dry-run >/dev/null 2>&1)
+DRY_OK=$([ -d "$R/.guardrails" ] && [ "$(git -C "$R" config --get core.hooksPath)" = .guardrails ] && echo yes)
+OUT=$(cd "$R" && .guardrails/uninstall.sh 2>&1); RC=$?
+if [ "$DRY_OK" = yes ] && [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails" ] && ! git -C "$R" config --get core.hooksPath >/dev/null && printf '%s' "$OUT" | grep -q 'git restore .guardrails'; then
+  pass "repo uninstall deletes .guardrails/ and unsets hooksPath; --dry-run changes nothing"
+else fail "repo uninstall (rc=$RC dry=$DRY_OK)" "$OUT"; fi
+new_repo repo-uninstall-husky
+git -C "$R" config core.hooksPath .husky
+mkdir -p "$R/.husky" && printf '.guardrails/commit-gate.sh\n' >"$R/.husky/pre-commit"
+git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+OUT=$(cd "$R" && .guardrails/uninstall.sh 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ "$(git -C "$R" config --get core.hooksPath)" = .husky ] && printf '%s' "$OUT" | grep -q '.husky/pre-commit' && ! printf '%s' "$OUT" | grep -q '  \.guardrails/'; then
+  pass "repo uninstall leaves a foreign hooksPath alone and points at the remaining caller"
+else fail "repo uninstall with husky (rc=$RC)" "$OUT"; fi
 
 budget() {
   local n

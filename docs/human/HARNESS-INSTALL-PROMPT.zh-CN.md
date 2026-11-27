@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# 跨工具安装与接入指南（v5.0）
+# 跨工具安装与接入指南（v0.5.1）
 
 [中文安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [English](HARNESS-INSTALL-PROMPT.md) · [中文快速上手](START.zh-CN.md) · [中文 README](README.zh-CN.md) · [插件规章与通用锻造指南](../plugin-forging.md)
 

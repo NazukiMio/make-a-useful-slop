@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import py_compile
@@ -8,6 +9,8 @@ from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
 installer = Path(__file__).resolve().parents[2] / 'scripts/install-skill.sh'
+version = (installer.parents[1] / '.guardrails/VERSION').read_text().strip()
+assert json.loads((marketplace / 'make-a-useful-slop/.codex-plugin/plugin.json').read_text())['version'] == version
 home = sandbox / 'codex-upgrade-home'
 codex_home = home / 'custom-codex'
 codex_home.mkdir(parents=True)
@@ -42,15 +45,22 @@ def package(dest, *flags, expected=None):
     return output
 
 
-legacy = sandbox / 'legacy marketplace'
+sys.path.insert(0, str(installer.parent / 'codex-plugin'))
+packager = importlib.import_module('package_marketplace')
+
+
+def reseal(plugin):
+    names, _ = packager.package_inventory(plugin)
+    (plugin / '.maus-package.json').write_text(json.dumps(packager.checksums(plugin, names)))
+
+
+legacy = sandbox / 'older marketplace'
 shutil.copytree(marketplace, legacy)
 legacy_plugin = legacy / 'make-a-useful-slop'
 legacy_marker = legacy_plugin / '.maus-package.json'
-legacy_marker.unlink()
 core = legacy_plugin / 'hooks/handoff_core.py'
 py_compile.compile(str(core), doraise=True)
 bytecode_dir = core.parent / '__pycache__'
-core.unlink()
 legacy_hook = legacy_plugin / 'hooks/handoff.py'
 legacy_hook.write_text('# Hook implementation from an older checkout\n')
 hook_config = legacy_plugin / 'hooks/hooks.json'
@@ -58,6 +68,8 @@ new_hook_config = hook_config.read_bytes()
 hook_config.write_bytes(new_hook_config.replace(b'python3 -B ', b'python3 '))
 legacy_skill = legacy_plugin / 'skills/make-a-useful-slop/SKILL.md'
 legacy_skill.write_text('Skill snapshot from an older checkout\n')
+reseal(legacy_plugin)
+older_marker = legacy_marker.read_bytes()
 legacy_index = legacy / '.agents/plugins/marketplace.json'
 catalog = json.loads(legacy_index.read_text())
 catalog['plugins'][0]['source'] = './make-a-useful-slop'
@@ -76,7 +88,7 @@ loose.parent.mkdir()
 loose.symlink_to(home / 'old-skill')
 preview = package(legacy.name, '--upgrade', '--dry-run')
 assert 'operation=upgrade' in preview and 'may shadow' in preview and str(loose) in preview, preview
-assert not legacy_marker.exists() and not (legacy_plugin / 'hooks/handoff_core.py').exists()
+assert legacy_marker.read_bytes() == older_marker
 assert not (sandbox / 'missing-parent').exists()
 package('missing-parent/fresh', '--dry-run')
 assert not (sandbox / 'missing-parent').exists()
@@ -125,17 +137,22 @@ failed = subprocess.run(install_args(legacy, '--upgrade'), check=False, cwd=sand
                         capture_output=True, text=True)
 assert failed.returncode == 77, failed.stdout + failed.stderr
 assert legacy_hook.read_text() == '# Hook implementation from an older checkout\n'
-assert not legacy_marker.exists()
+assert legacy_marker.read_bytes() == older_marker
 
 (legacy_plugin / '.DS_Store').write_bytes(b'finder')
 updated = package(legacy, '--upgrade')
 assert 'review Hook trust again' in updated, updated
 assert not (legacy_plugin / '.DS_Store').exists()
-assert legacy_marker.is_file() and (legacy_plugin / 'hooks/handoff_core.py').is_file()
+assert legacy_marker.read_bytes() != older_marker and (legacy_plugin / 'hooks/handoff_core.py').is_file()
 assert not bytecode_dir.exists()
 assert legacy_hook.read_bytes() == (marketplace / 'make-a-useful-slop/hooks/handoff.py').read_bytes()
 assert legacy_index.read_bytes() == index_bytes and legacy_index.stat().st_ino == index_inode
 assert (custom / 'sentinel').read_text() == 'Other plugin data'
+
+unmanaged = sandbox / 'unmanaged marketplace'
+shutil.copytree(marketplace, unmanaged)
+(unmanaged / 'make-a-useful-slop/.maus-package.json').unlink()
+package(unmanaged, '--upgrade', expected='predates managed upgrades')
 assert all(path.read_bytes() == content for path, content in sentinels.items())
 
 hook_config.write_text(json.dumps(custom_hooks))
@@ -217,10 +234,10 @@ assert '缺少 artifacts/verify-report.json' in handoff(4)
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
 report.write_text('{invalid')
-assert '不符合 v5.0' in handoff(5)
+assert '不符合 schema 0.5' in handoff(5)
 
 document = {
-    'schema_version': '5.0', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
+    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
     'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
@@ -258,3 +275,13 @@ assert '验证未通过' in hook('Stop', 15, transcript_suffix=long_turn)
 assert not hook('UserPromptSubmit', 16)
 assert not hook('Stop', 16, mode='plan', transcript_suffix=long_turn)
 assert not (plugin / 'hooks/__pycache__').exists()
+
+package(legacy, '--uninstall')
+assert not legacy_plugin.exists() and (custom / 'sentinel').read_text() == 'Other plugin data'
+assert [entry['name'] for entry in json.loads(legacy_index.read_text())['plugins']] == ['custom']
+solo = sandbox / 'solo marketplace'
+shutil.copytree(marketplace, solo)
+package(solo, '--uninstall', '--dry-run')
+assert solo.is_dir()
+package(solo, '--uninstall')
+assert not solo.exists()

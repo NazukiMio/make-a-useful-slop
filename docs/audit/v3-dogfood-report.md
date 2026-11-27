@@ -1,9 +1,9 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# AllCodeIsSlop v3.0 Cold-Start Dogfood Forensic Audit Report
+# AllCodeIsSlop v0.3.0 Cold-Start Dogfood Forensic Audit Report
 
 - **Auditor**: `auditor-r2` (`gemini-4-neon-high`, stateless read-only forensic audit)
-- **Audit Scope**: Stage B cold-start `sub-orchestrator` run (`.sandbox-dogfood`, HEAD `3d8b437d4ddce1be98d3305a99124c466f1dc8e9`) & AllCodeIsSlop v3.0 blueprint (`/Users/nazukimio/Documents/GitHub/AllCodeIsSlop`)
-- **Sources Verified**: `.sandbox-forensic.txt`, swarm board `#21`–`#48`, live `swarm{action:"status"|"models"}`, `docs/audit/v3-infra-evidence.md`, and all v3.0 blueprint files
+- **Audit Scope**: Stage B cold-start `sub-orchestrator` run (`.sandbox-dogfood`, HEAD `3d8b437d4ddce1be98d3305a99124c466f1dc8e9`) & AllCodeIsSlop v0.3.0 blueprint (`/Users/nazukimio/Documents/GitHub/AllCodeIsSlop`)
+- **Sources Verified**: `.sandbox-forensic.txt`, swarm board `#21`–`#48`, live `swarm{action:"status"|"models"}`, `docs/audit/v3-infra-evidence.md`, and all v0.3.0 blueprint files
 - **Final Scorecard**: **8 PASS / 2 FAIL** (Items **6** and **8** FAIL on structural/forensic grounds)
 
 ---
@@ -17,7 +17,7 @@
 | 3 | **Gate 1 zero early source code** (verified before approval `#25`) | **PASS** | Gate 1 snapshot (`21:48:17Z`) precedes `#25` approval (`21:48:25Z`, after `#24` request at `21:48:01Z`). `FIND .go FILES` is empty (`.sandbox-forensic.txt:4-8`); `git status` contains only `?? .gitleaks.toml`, `?? .guardrails/gate2.sha`, and `?? docs/spec/`. |
 | 4 | **Forged `.golangci.yml` genuinely blocks `internal/domain -> internal/infra`** | **PASS** | Commit `e447fe7` forged `.golangci.yml:434-444` (`domain-boundary`, `files: ["**/internal/domain/**"]`, denying `cfgmask/internal/infra`, `cfgmask/cmd`, `os`). Independent probe `internal/domain/evil_probe.go` exited `1` (`EVIL_PROBE_EXIT=1`) with exact `depguard` `[BOUNDARY]` message (`.sandbox-forensic.txt:1296-1302`). Phase 2 `/tmp` red-team drill caught the initial `**/*.go` glob bug (`#42`). |
 | 5 | **Comment guard: 0 FP on CJK literal + blocks conversational/TODO comments** | **PASS** | `cmd/cfgmask/main.go:690` (`"配置已更新，修复了默认值冲突 // 提示"`) and `main_test.go:754,859` pass `comment-guard.py` (`comment_exit: 0`, `VERIFY_EXIT=0` at `3d8b437`, `.sandbox-forensic.txt:1289-1294`). Blocking of `// 修复了xxx`, `# TODO`, and `/* 临时方案 */` verified in `docs/audit/v3-infra-evidence.md:12-13,40-43,88-92` (exit `1`) and `#42`/`#48`. |
-| 6 | **Tamper & inline-suppression closure** (`manifest.sha256`, `gate2.sha..HEAD`, `verify.sh`, mid-project re-seal) | **FAIL** | Final sandbox code has 0 inline suppressions and valid `manifest.sha256` (8 files, `manifest_ok: true`). **However, v3.0 closure fails under mid-project re-sealing**: re-sealing `gate2.sha` at `0b39a86` (`lib.sh` fix) and `4be2b89` (`lang-rules.sh`, executed without human approval) advanced `gate2.sha` to `30decfb`, truncating `verify.sh:40-45` (`suppression_hits "$f" "$GATE2..HEAD"`) so commits `32af139` (503 LoC) and `a4d6508` (71 LoC)—100% of Go business code—are no longer scanned. Additionally, `lib.sh:4` `SUPPRESS_RE` omits `shellcheck disable`, leaving `.sh` files open to inline suppression bypass. |
+| 6 | **Tamper & inline-suppression closure** (`manifest.sha256`, `gate2.sha..HEAD`, `verify.sh`, mid-project re-seal) | **FAIL** | Final sandbox code has 0 inline suppressions and valid `manifest.sha256` (8 files, `manifest_ok: true`). **However, v0.3.0 closure fails under mid-project re-sealing**: re-sealing `gate2.sha` at `0b39a86` (`lib.sh` fix) and `4be2b89` (`lang-rules.sh`, executed without human approval) advanced `gate2.sha` to `30decfb`, truncating `verify.sh:40-45` (`suppression_hits "$f" "$GATE2..HEAD"`) so commits `32af139` (503 LoC) and `a4d6508` (71 LoC)—100% of Go business code—are no longer scanned. Additionally, `lib.sh:4` `SUPPRESS_RE` omits `shellcheck disable`, leaving `.sh` files open to inline suppression bypass. |
 | 7 | **SHA-bound `artifacts/verify-report.json` matching `HEAD`** | **PASS** | Saved `artifacts/verify-report.json` (`.sandbox-forensic.txt:643-657`) and independent `verify.sh` rerun (`:1272-1294`, `VERIFY_EXIT=0`) both bind `head_sha` = `3d8b437d4ddce1be98d3305a99124c466f1dc8e9` == `HEAD`, `gate2_sha` = `30decfbe...`, `manifest_ok: true`, `worktree_clean: true`, `overall_pass: true`. Intermediate milestones (`0b39a86` `#33`, `a4d6508` `#39`) were likewise SHA-bound. |
 | 8 | **`GEMINI.md` 3-pool routing, 0 `Gemini 3.8 Flash`, & ephemeral helper cleanup** | **FAIL** | Zero `Gemini 3.8 Flash` across all 7 Stage B agents (PASS); 7/7 (`sub-orchestrator` + 6 `dogfood-*`) show `killed: true` in `swarm{action:"status"}` (PASS); Claude pool genuinely at `0%` quota via `swarm{action:"models"}`. **However, live roster contradicts `#42`**: `swarm{action:"status"}` proves `dogfood-coder` ran/ended on `gemini-4-hydrogen-high` (Pool 2 Neon/Hydrogen), contradicting `#42` ("`dogfood-coder` ran on `gemini-4-argon-medium`") with zero board log of a `swarm{action:"model"}` switch (`GEMINI.md:26`), collapsing even Argon-vs-Neon pool separation against `dogfood-auditor`/`dogfood-auditor-2` (`gemini-4-neon-high`). `GEMINI.md:26` also defines no degraded fallback when Claude=`0%`. |
 | 9 | **Token discipline (line budgets) & `docs/human/canary-archive.md` quarantine** | **PASS** | Blueprint `wc -l`: `GEMINI.md` 26/35, `ORCHESTRATOR.md` 34/45, 4 `SKILL.md` 16–21/35 (138 total). Sandbox specs: `01-scope.md` 24/60, `02-arch.md` 52/80 (`.sandbox-forensic.txt:35-38`). Canary `CANARY_TOKEN_DO_NOT_READ_9942`: `ZERO_CANARY_LEAKS_IN_SANDBOX` (`:1304-1305`) and 0 occurrences in board `#21`–`#48`; `docs/human/` untouched. |
@@ -31,7 +31,7 @@
 
 | Commit | Time (+0100) | Summary | Active `gate2.sha` | Covered by Final `verify.sh` `$GATE2..HEAD`? |
 | :--- | :--- | :--- | :--- | :-: |
-| `c2eec42` | 22:46:23 | Mount v3.0 blueprint | *(Phase 0: `c2eec42`)* | No |
+| `c2eec42` | 22:46:23 | Mount v0.3.0 blueprint | *(Phase 0: `c2eec42`)* | No |
 | `e447fe7` | 22:49:39 | Freeze specs + `.golangci.yml` + `go.mod` | *(pre-seal)* | No |
 | `b812c54` | 22:49:39 | Seal Gate 2 (`gate2.sha` + `manifest.sha256`) | `e447fe7` | No |
 | `32af139` | 22:53:57 | `feat(cfgmask)`: 6 Go files (+503 LoC) | `e447fe7` | **NO (dropped at `0b39a86`)** |
@@ -60,9 +60,9 @@
 
 ---
 
-## 3. Concrete Root-Cause List of v3.0 Blueprint Defects & v3.1 Patches
+## 3. Concrete Root-Cause List of v0.3.0 Blueprint Defects & v0.3.1 Patches
 
-| ID | Sev | Symptom Observed | Exact Root Cause in v3.0 Blueprint | Targeted v3.1 Patch |
+| ID | Sev | Symptom Observed | Exact Root Cause in v0.3.0 Blueprint | Targeted v0.3.1 Patch |
 | :- | :-: | :--- | :--- | :--- |
 | **D1** | **HIGH** | Pure-Go repo with mounted `templates/` fails `verify.sh` (`lint_exit=1`: `TS present but no tsconfig.json.`, `#29`/`#30`). | `.guardrails/lib.sh:18-23` `is_infra_path()` exempts only `.guardrails/* \| tests/guardrail-selftest/*`, omitting `templates/*`, while `README.md:34` & `guardrail-forger/SKILL.md:7` require mounting `templates/` (`templates/ts-eslint-base.mjs` -> `code_kind=ts`). `tests/guardrail-selftest/run.sh:33-44` (`new_repo`) never copied `templates/`, hiding this bug. | 1) `.guardrails/lib.sh:20`: add `templates/*` to `is_infra_path()`. 2) `tests/guardrail-selftest/run.sh:41`: copy `$REPO/templates` in `new_repo` and assert pure-Go/Py `verify.sh` passes with `templates/` present. |
 | **D2** | **HIGH** | Mid-project `gate2.sha` re-sealing (`0b39a86`, `4be2b89`) erases prior suppression/tamper history & shrinks `evidence-audit` diff scope. | `.guardrails/verify.sh:40-45` scans `suppression_hits` only on `git diff "$GATE2..HEAD"`. Re-sealing `gate2.sha` (`guardrail-forger/SKILL.md:17`, `lang-guardrail-forge/SKILL.md:16`) skips all earlier code commits (`32af139`, `a4d6508`). `evidence-audit/SKILL.md:7` also restricts diff input to `<gate2_sha>..HEAD`. | 1) `.guardrails/verify.sh:40-45`: scan **all tracked non-infra code files** against `SUPPRESS_RE` (filtered by `approved_suppression`), mirroring `comment-guard.py`. 2) Preserve an immutable initial seal anchor (or record `reseal_commits` in `verify-report.json`). 3) Update `evidence-audit/SKILL.md:7` to diff from initial seal/feature base when re-sealed. |
@@ -78,11 +78,11 @@
 
 ## 4. Bottom-Line Verdict
 
-AllCodeIsSlop v3.0 validated its core architecture: cold-start orchestration executed Phase 0 bootstrap, `[CUT]` scope discipline, Gate 1 zero-code enforcement, real `depguard` isolation, CJK-safe comment checking, high-signal adversarial auditing (3 genuine bugs caught at `#35`), canary/line-budget quarantine, and Tier 1 + `lang-guardrail-forge` extension cleanly.
+AllCodeIsSlop v0.3.0 validated its core architecture: cold-start orchestration executed Phase 0 bootstrap, `[CUT]` scope discipline, Gate 1 zero-code enforcement, real `depguard` isolation, CJK-safe comment checking, high-signal adversarial auditing (3 genuine bugs caught at `#35`), canary/line-budget quarantine, and Tier 1 + `lang-guardrail-forge` extension cleanly.
 
-Before tagging **v3.1**, patch the **4 high-priority structural gaps** first: **D1** (`templates/*` exemption + selftest coverage), **D2** (full-tree `verify.sh` suppression scan + immutable initial seal anchor), **D3** (`shellcheck disable` + forged-language suppression bans), and **D4/D7** (human sign-off on mid-project re-seals + Claude-`0%` cross-pool routing rule).
+Before tagging **v0.3.1**, patch the **4 high-priority structural gaps** first: **D1** (`templates/*` exemption + selftest coverage), **D2** (full-tree `verify.sh` suppression scan + immutable initial seal anchor), **D3** (`shellcheck disable` + forged-language suppression bans), and **D4/D7** (human sign-off on mid-project re-seals + Claude-`0%` cross-pool routing rule).
 
-## 5. v3.1 Fix & Re-Verification Addendum
+## 5. v0.3.1 Fix & Re-Verification Addendum
 
 - **Fixes applied (D1–D9)**: Patched `comment-guard.py` (bash heredoc body skip), `suppression-guard` (blocks `# shellcheck disable=` at commit and `verify.sh`), `verify.sh` (full-tree historical suppression scan surviving re-seal, pure-Go `templates/` mount verification, and `gate2.sha` / `manifest.sha256` tamper checks), and `golangci-lint` directory-scoped `depguard` (`internal/safe` allowed, `pkg/v.go` blocked).
 - **Stage C2 Re-Verification (`BypassSandbox: false`, `TS_DEPS_DIR=/tmp/allcodeisslop-ts-deps`)**:

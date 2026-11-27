@@ -1,8 +1,8 @@
 ---
 name: make-a-useful-slop
-description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v5.0 (product critique, anti-ADHD scope control, evidence-first slop review, and on-demand security).
+description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.5.1 (product critique, anti-ADHD scope control, evidence-first slop review, and on-demand security).
 ---
-# MakeAUsefulSlop v5.0
+# MakeAUsefulSlop v0.5.1
 
 先读 `.guardrails/profile`（`level=standard|strict`，可选 `high_risk_paths=...`）；若缺失或无效，请人类选 `standard`（日常工具/UI/后端）或 `strict`（鉴权/资金/隐私/核心库）并运行 `procedures/bootstrap.md`（一次性小脚本可跳过本技能）。
 

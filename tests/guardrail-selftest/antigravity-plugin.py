@@ -111,7 +111,7 @@ session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
 assert 'level=standard' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
 
-for protected in ('docs/human/README.zh-CN.md', 'docs/spec/deferred.md'):
+for protected in ('docs/human/README.zh-CN.md', 'docs/Human/README.zh-CN.md', 'docs/spec/Deferred.md', 'docs/spec/deferred.md'):
     res = run_hook(CMD_PRE_TOOL, {
         'hookEventName': 'PreToolUse',
         'cwd': str(repo),
@@ -212,10 +212,10 @@ def run_remind_turn(step_idx, prompt='MAUS 交付检查\n核验'):
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
 report.write_text('{invalid', encoding='utf-8')
-assert '不符合 v5.0' in run_remind_turn(20)
+assert '不符合 schema 0.5' in run_remind_turn(20)
 
 document = {
-    'schema_version': '5.0', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
+    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
     'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,

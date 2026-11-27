@@ -221,7 +221,10 @@ code_kind() {
 
 is_infra_path() {
   case "$1" in
-    .guardrails/* | tests/guardrail-selftest/* | templates/* | skills/make-a-useful-slop/resources/*) return 0 ;;
+    .guardrails/*) return 0 ;;
+    tests/guardrail-selftest/* | templates/* | skills/make-a-useful-slop/resources/*)
+      [ -f skills/make-a-useful-slop/SKILL.md ] && [ -f scripts/install-skill.sh ]
+      return ;;
   esac
   return 1
 }

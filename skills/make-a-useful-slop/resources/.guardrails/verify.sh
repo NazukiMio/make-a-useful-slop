@@ -161,11 +161,6 @@ for f in "${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}"; 
   [ -z "$out" ] || SUPPRESS="$SUPPRESS$out"$'\n'
 done
 
-COMMENT_EXIT=0
-if [ "${#ALL_CODE[@]}" -gt 0 ]; then
-  python3 .guardrails/comment-guard.py "${ALL_CODE[@]}" || COMMENT_EXIT=$?
-fi
-
 LINT_EXIT=0
 TEST_EXIT=0
 lint() { "$@" || LINT_EXIT=1; }
@@ -293,6 +288,15 @@ elif [ -n "$INIT_NORM" ] && [ "$(git cat-file -t "$INIT_NORM" 2>/dev/null)" = co
 else
   CHANGED_FILES=$(git -c core.quotePath=false diff-tree --root --no-commit-id --name-only -r HEAD)
 fi
+
+COMMENT_EXIT=0
+if [ "${#ALL_CODE[@]}" -gt 0 ]; then
+  if [ -n "$DIFF_BASE" ]; then
+    python3 .guardrails/comment-guard.py --since "$DIFF_BASE" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+  else
+    python3 .guardrails/comment-guard.py "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+  fi
+fi
 HR_MATCHES=""
 if [ -n "$HR_PATTERNS" ] && [ -n "$CHANGED_FILES" ]; then
   HR_MATCHES=$(printf '%s\n' "$CHANGED_FILES" | match_high_risk_files "$HR_PATTERNS") || {
@@ -319,7 +323,7 @@ if [ "$PROFILE_LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MA
 fi
 
 jq -n \
-  --arg schema_version "5.0" --arg profile_level "$PROFILE_LEVEL" \
+  --arg schema_version "$(jq -r .properties.schema_version.const .guardrails/verify-report.schema.json)" --arg profile_level "$PROFILE_LEVEL" \
   --arg head_sha "$HEAD_SHA" --arg gate2_sha "$GATE2_NORM" --arg init_sha "$INIT_NORM" \
   --arg diff_base "$DIFF_BASE" --arg timestamp_utc "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson manifest_ok "$MANIFEST_OK" --argjson worktree_clean "$CLEAN" \

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "MakeAUsefulSlop Verify Report v5.0",
+  "title": "MakeAUsefulSlop Verify Report",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,7 +26,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "5.0"
+      "const": "0.5"
     },
     "profile_level": {
       "type": "string",

@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# 中文快速上手（v5.0）
+# 中文快速上手（v0.5.1）
 
 [中文版 README](README.zh-CN.md) · [English Quick Start](../../START.md) · [费用/质量/时间总览](COST-QUALITY-TIME.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
 
@@ -9,7 +9,7 @@
 
 ## Step 0：花 60 秒确认本机环境正常
 
-该脚本**不会修改你本机全局插件或任何真实工程**：它只在 `/tmp` 内创建用完即删的临时 Git 仓库，跑完 150+ 项端到端验证（提交门禁、废话注释拦截、静默吞错检查、防绕过回归、Schema 5.0 自检、各端安装隔离与行数预算），方便安装前先确认本地工具链正常。
+该脚本**不会修改你本机全局插件或任何真实工程**：它只在 `/tmp` 内创建用完即删的临时 Git 仓库，跑完 150+ 项端到端验证（提交门禁、废话注释拦截、静默吞错检查、防绕过回归、schema 0.5 自检、各端安装隔离与行数预算），方便安装前先确认本地工具链正常。
 
 ```bash
 bash tests/guardrail-selftest/run.sh

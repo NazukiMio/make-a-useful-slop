@@ -11,12 +11,10 @@ HOOKS_DIR = Path(__file__).resolve().parent
 if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 _core = importlib.import_module('handoff_core')
-is_blocked_git_commit = importlib.import_module('commit_guard').is_blocked_git_commit
+_guard = importlib.import_module('commit_guard')
 
 GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/.guardrails'
 DEFAULT_MODE_FILE = HOOKS_DIR / 'handoff-mode.txt'
-PROTECTED_DIR = 'docs/human'
-PROTECTED_FILE = 'docs/spec/deferred.md'
 
 
 def event_cwd(event):
@@ -57,7 +55,7 @@ def protected_path(raw, cwd):
         candidates = {typed, typed.resolve()}
     except (OSError, RuntimeError):
         return None
-    if not any(PROTECTED_DIR in path.as_posix().casefold() or PROTECTED_FILE in path.as_posix().casefold()
+    if not any(_core.PROTECTED_DIR in path.as_posix().casefold() or _core.PROTECTED_FILE in path.as_posix().casefold()
                for path in candidates):
         return None
     for path in candidates:
@@ -69,8 +67,7 @@ def protected_path(raw, cwd):
             continue
         if rel is None:
             continue
-        folded = rel.casefold()
-        if folded in (PROTECTED_DIR, PROTECTED_FILE) or folded.startswith(f'{PROTECTED_DIR}/'):
+        if _core.protected_rel(rel):
             return rel
     return None
 
@@ -82,10 +79,17 @@ def pre_tool_use(event):
     cwd = event_cwd(event)
     name = event.get('tool_name')
     if name == 'Bash':
-        reason = is_blocked_git_commit(tool_input.get('command'))
-        if reason is None or maus_repo(cwd) is None:
+        command = tool_input.get('command')
+        if not isinstance(command, str) or not any(mark in command for mark in ('git', 'uninstall.sh', '"', "'", '\\', '$')):
             return None
+        if maus_repo(cwd) is None:
+            return None
+        reason = _guard.is_blocked_git_commit(command, known_aliases=_guard.configured_aliases(cwd))
         decision = 'deny'
+        if reason is None:
+            reason, decision = _guard.uninstall_request(command), 'ask'
+        if reason is None:
+            return None
     else:
         raw = tool_input.get('file_path') if name == 'Read' else tool_input.get('path') if name == 'Grep' else None
         rel = protected_path(raw, cwd)

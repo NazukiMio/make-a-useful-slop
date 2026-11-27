@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# 用已安装版本迭代主仓指南（v5.0）
+# 用已安装版本迭代主仓指南（v0.5.1）
 
 [中文 README](README.zh-CN.md) · [中文快速上手](START.zh-CN.md) · **中文迭代指南** | [English Guide](SELF-HOSTING.md) · [历史实证报告](test-report.zh-CN.md)
 
@@ -37,7 +37,7 @@ git checkout -b iter/<topic>
 4. **尊重人类锁定文档并做跨端抽查**：带明确禁止擅改声明的人类文档（如 `docs/human/README.zh-CN.md`）未经人类明确批准不得改动（建议变更可先放对照草稿供人类审阅）；刷新全局 `v(N)` 前用另一家客户端/模型 family 跑一次轻量化实战抽检。
 5. **刷新全局版前必须过这 4 关**：
    - `bash scripts/install-skill.sh --check-sync` 为 `0 diff`；
-   - `bash tests/guardrail-selftest/run.sh` 跑通全部 130+ 项 Schema 5.0 用例（CI 下开启 `TS_DEPS_DIR` 要求 `0 skip`）；
+   - `bash tests/guardrail-selftest/run.sh` 跑通全部 130+ 项 schema 0.5 用例（CI 下开启 `TS_DEPS_DIR` 要求 `0 skip`）；
    - AI 文档行数不超预算（`SKILL.md <=25 行`，`profiles/`、`procedures/`、`adapters/ <=35 行`）；
    - 合入分支后手动重跑一次 `bash scripts/install-skill.sh --target <客户端>` 刷新全局副本。
 

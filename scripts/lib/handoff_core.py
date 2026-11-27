@@ -4,6 +4,9 @@ from pathlib import Path
 
 REPORT = 'artifacts/verify-report.json'
 TRIGGER = 'MAUS 交付检查'
+LEGACY_SCHEMA_VERSIONS = {'5.0'}
+PROTECTED_DIR = 'docs/human'
+PROTECTED_FILE = 'docs/spec/deferred.md'
 TRIGGER_MODES = {
     f'{TRIGGER} 提醒': 'remind', f'{TRIGGER} --remind': 'remind',
     f'{TRIGGER} 拦回': 'enforce', f'{TRIGGER} --enforce': 'enforce',
@@ -22,6 +25,11 @@ def git(cwd, *args):
 
 def local_file(path):
     return path.is_file() and path.resolve() == path
+
+
+def protected_rel(rel):
+    folded = rel.casefold()
+    return folded in (PROTECTED_DIR, PROTECTED_FILE) or folded.startswith(f'{PROTECTED_DIR}/')
 
 
 def git_root(cwd):
@@ -52,6 +60,34 @@ def read_profile_details(repo, guardrails_dir):
     return {'level': level, 'high_risk_paths': high_risk}
 
 
+def schema_version(schema):
+    return json.loads(schema.read_text(encoding='utf-8'))['properties']['schema_version']['const']
+
+
+def gate_version(guardrails):
+    try:
+        return (guardrails / 'VERSION').read_text(encoding='utf-8').strip() or 'unknown'
+    except OSError:
+        return 'unknown'
+
+
+def version_drift(repo, guardrails_dir):
+    ours, theirs = gate_version(guardrails_dir), gate_version(repo / '.guardrails')
+    if ours == theirs:
+        return ''
+    return f'仓库门禁版本 {theirs} 与插件版本 {ours} 不一致，请先按 bootstrap.md 更新 .guardrails/ 再重跑 verify.sh。'
+
+
+def accept_legacy_schema(contents, current):
+    try:
+        document = json.loads(contents)
+    except ValueError:
+        return contents
+    if isinstance(document, dict) and document.get('schema_version') in LEGACY_SCHEMA_VERSIONS:
+        return json.dumps({**document, 'schema_version': current})
+    return contents
+
+
 def check_report(repo, profile, guardrails_dir):
     status = git(repo, 'status', '--porcelain', '--untracked-files=normal', '--', '.', ':(exclude)artifacts')
     if status.returncode != 0:
@@ -71,6 +107,7 @@ def check_report(repo, profile, guardrails_dir):
     if len(contents) > 1_048_576:
         return f'{REPORT} 超出了检查大小。'
     schema = guardrails_dir / 'verify-report.schema.json'
+    contents = accept_legacy_schema(contents, schema_version(schema))
     validation = run(
         repo,
         ['bash', '-c', 'source "$1" && validate_report_schema "$2" /dev/fd/3 3<&0', '_',
@@ -78,7 +115,7 @@ def check_report(repo, profile, guardrails_dir):
         input_text=contents,
     )
     if validation.returncode != 0:
-        return f'{REPORT} 不符合 v5.0 报告格式。'
+        return f'{REPORT} 不符合 schema {schema_version(schema)} 报告格式。{version_drift(repo, guardrails_dir)}'
     report = json.loads(contents)
     if report['head_sha'] != head.stdout.strip():
         return '验证报告对应旧提交。'

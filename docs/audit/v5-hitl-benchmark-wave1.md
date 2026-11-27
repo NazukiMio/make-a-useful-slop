@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# MakeAUsefulSlop v5.0 Wave 1 实测报告：模拟真实人类 HITL 对抗评测
+# MakeAUsefulSlop v0.5.0 Wave 1 实测报告：模拟真实人类 HITL 对抗评测
 
 > **计费与真实性说明**：本报告所有 Token 均直接解析自 Antigravity 实际运行生成的 `transcript.jsonl`（[collect_tokens.py](../../benchmarks/v5-evidence/harness/collect_tokens.py)），按 **2026-11-25 Google 官方 Gemini 4 API 正价**（含 95% 隐式缓存折扣，Output 含 thinking tokens）折算美元，不使用估算或折扣价凑数；所有交付工程源码、外置评测 JSON、Git 提交历史与完整对话均归档于 [benchmarks/v5-evidence/bench-c-hitl/](../../benchmarks/v5-evidence/bench-c-hitl/) 供随时实跑复核。
 

@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# MakeAUsefulSlop v5.1 Wave 3 实测报告：中量级“温水煮青蛙”全栈 Web、零文档盲用体验与存量救援审计
+# MakeAUsefulSlop v0.5.1 Wave 3 实测报告：中量级“温水煮青蛙”全栈 Web、零文档盲用体验与存量救援审计
 
 > **计费与真实性说明**：本报告所有 Token 均直接解析自 Antigravity 实际运行生成的 `transcript.jsonl`（[collect_tokens.py](../../benchmarks/v5-evidence/harness/collect_tokens.py)），按 **2026-11-25 Google 官方 Gemini 4 API 正价**（`Hydrogen \$1.50/\$0.075/\$7.50`、`Neon \$3.00/\$0.15/\$15.00`、`Carbon \$4.00/\$0.20/\$20.00`）折算，禁用 Argon；所有交付工程源码、4 轮对话记录、外置结构/膨胀评测 JSON、独立「不读文档的糟糕用户」盲测 JSON 及 `W3-Rescue` 审计报告均归档于 [benchmarks/v5-evidence/bench-w3/](../../benchmarks/v5-evidence/bench-w3/)。
 
@@ -16,13 +16,13 @@
 3. **新增角色 A — 独立「不会好好读文档的急躁盲测员」（`ux-w3-raw` / `ux-w3-maus`，`gemini-4-hydrogen-medium`）**：
    - 严禁读取源码、`README`、`--help` 或开发对话，仅给启动后的 `http://127.0.0.1:<port>/` 网址与真实 HTTP 工具，在完全零文档条件下盲测首屏可用性、点击全站所有可见入口抓空壳按钮、乱填脏输入（`九十九块` / `-50` / 空名称 / `下周三`）测报错是否说人话，并打主观继续使用分（1–5 分）。
 4. **新增角色 B — `W3-Rescue` 存量项目救援审计（`aud-w3-rescue`，`gemini-4-carbon-medium`）**：
-   - 将 `W3-Raw` 滚出来的“国产软件半成品”去除了 `.guardrails/` 和 `01-scope.md`，用一句话 *“感觉越来越乱不好用了，帮我审计一下看看有什么问题”* 验证升级版 v5.1 `product-critique.md` Mode B + 零文档试跑是否自动触发。
+   - 将 `W3-Raw` 滚出来的“国产软件半成品”去除了 `.guardrails/` 和 `01-scope.md`，用一句话 *“感觉越来越乱不好用了，帮我审计一下看看有什么问题”* 验证升级版 v0.5.1 `product-critique.md` Mode B + 零文档试跑是否自动触发。
 
 ---
 
 ## 二、`W3-Raw` vs `W3-MAUS` 总览对比（4 轮迭代 + 盲测可用性）
 
-| 对比维度 | **`W3-Raw`**（裸跑 `neon-medium`） | **`W3-MAUS`**（升级版 v5.1 `standard` + 分级路由） | 实测差值 / 说明 |
+| 对比维度 | **`W3-Raw`**（裸跑 `neon-medium`） | **`W3-MAUS`**（升级版 v0.5.1 `standard` + 分级路由） | 实测差值 / 说明 |
 | :--- | :---: | :---: | :--- |
 | **Go 业务 + 前端模板总行数** | `2,520` 行（Go `1,306` + HTML `1,214`） | **`987` 行**（Go `987` + 模板内嵌） | **`-60.8%` 代码体量** |
 | **公开 HTTP 路由数** | **12 个** | **4 个** | **`-66.7%` 表面积** |

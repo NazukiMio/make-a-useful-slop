@@ -1,9 +1,9 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# 逻辑自洽声明与 v2.0 修正摘要（Verification Matrix）
+# 逻辑自洽声明与 v0.2.0 修正摘要（Verification Matrix）
 
-> 摘自源文档：[AI时代方法论与代码的关系](./source/AI时代方法论与代码的关系.md)（Portable Orchestration Blueprint v2.0）
+> 摘自源文档：[AI时代方法论与代码的关系](./source/AI时代方法论与代码的关系.md)（Portable Orchestration Blueprint v0.2.0）
 
-## 一、v2.0 修正的 6 项结构性缺陷
+## 一、v0.2.0 修正的 6 项结构性缺陷
 
 本版本已严格修正前版的全部 6 项缺陷：
 
