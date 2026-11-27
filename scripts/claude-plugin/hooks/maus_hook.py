@@ -35,16 +35,17 @@ def maus_repo(cwd):
 
 def session_start(event):
     cwd = event_cwd(event)
-    repo = _core.git_root(cwd) if cwd else None
-    details = _core.read_profile_details(repo, GUARDRAILS) if repo else None
-    if details is None:
+    repo = _core.guarded_repo(cwd)
+    if repo is None:
         return None
-    context = f"MakeAUsefulSlop plugin active: level={details['level']}"
-    if details['high_risk_paths']:
-        context += f"; high_risk_paths={details['high_risk_paths']}"
-    context += (". Load skill 'make-a-useful-slop' for planning, coding, or review; "
-                "use the read-only 'maus-reviewer' agent for independent review.")
-    context += _core.report_context()
+    details = _core.read_profile_details(repo, GUARDRAILS)
+    if details is None:
+        context = _core.PROFILE_BROKEN
+    else:
+        context = (f"MakeAUsefulSlop plugin active: {_core.profile_summary(details)} "
+                   "Load skill 'make-a-useful-slop' for planning, coding, or review; "
+                   "use the read-only 'maus-reviewer' agent for independent review.")
+        context += _core.report_context()
     return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': context}}
 
 
@@ -61,7 +62,7 @@ def protected_path(raw, cwd):
         return None
     for path in candidates:
         anchor = next((parent for parent in path.parents if parent.is_dir() and not parent.is_symlink()), None)
-        repo = maus_repo(anchor)
+        repo = _core.guarded_repo(anchor)
         try:
             rel = path.relative_to(repo).as_posix() if repo else None
         except ValueError:
@@ -83,7 +84,7 @@ def pre_tool_use(event):
         command = tool_input.get('command')
         if not isinstance(command, str) or not any(mark in command for mark in ('git', 'uninstall.sh', 'reseal.sh', '"', "'", '\\', '$')):
             return None
-        if maus_repo(cwd) is None:
+        if _core.guarded_repo(cwd) is None:
             return None
         reason = _guard.is_blocked_git_commit(command, known_aliases=_guard.configured_aliases(cwd))
         decision = 'deny'
@@ -126,7 +127,7 @@ def user_prompt_submit(event):
     fallback = default_mode()
     mode = _core.requested_mode(event.get('prompt'), fallback)
     repo = maus_repo(event_cwd(event))
-    if repo is None:
+    if repo is None or (mode is None and not _core.delivery_enabled(repo, GUARDRAILS)):
         return
     registration = {'repo': str(repo), 'mode': mode or fallback, 'explicit': mode is not None,
                     'start': _core.code_state(repo)}

@@ -9,7 +9,7 @@
 | 组件 | 作用 |
 | :--- | :--- |
 | 技能 `make-a-useful-slop` | 与独立 Skill 相同的工作流，只保留 `adapters/claude.md` |
-| `maus-session`（`SessionStart`） | 在有有效 `.guardrails/profile` 的仓库里，把档位和 `high_risk_paths` 写入会话上下文 |
+| `maus-session`（`SessionStart`） | 在有有效 `.guardrails/profile` 的仓库里，把套餐、已订模块和 `high_risk_paths` 写入会话上下文；有 `.guardrails/` 但 profile 写错时改为提示修好 |
 | `maus-guard`（`PreToolUse`） | `Read` / `Grep` 碰到 `docs/human/` 或 `docs/spec/deferred.md` 时先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。其余调用不输出任何内容，照常交给你的权限模式和其他插件决定 |
 | `maus-handoff`（`UserPromptSubmit` + `Stop`） | 按需开启的交付检查，见下文 |
 | 代理 `maus-reviewer` | 全新上下文的 Deep 档审稿人（`model: opus`），工具为 `Read, Grep, Glob, Bash, Skill`，不给编辑或写入工具 |
@@ -46,7 +46,7 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 ## 交付检查
 
-**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop 的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（中度、重度默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。
 
 下面这些首行指令仍然可用，作用是“不管有没有改代码，这一轮都检查”，或临时切换模式：
 

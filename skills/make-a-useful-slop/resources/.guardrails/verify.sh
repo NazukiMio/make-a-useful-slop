@@ -58,7 +58,11 @@ HEAD_SHA=$(git rev-parse --verify -q HEAD) || {
 
 PROFILE_LEVEL=$(read_profile) || PROFILE_LEVEL="invalid"
 HR_PATTERNS=""
-[ "$PROFILE_LEVEL" != "invalid" ] && HR_PATTERNS=$(read_high_risk_paths)
+PROFILE_MODULES=""
+if [ "$PROFILE_LEVEL" != "invalid" ]; then
+  HR_PATTERNS=$(read_high_risk_paths)
+  PROFILE_MODULES=$(read_modules)
+fi
 
 SEAL_REQUIRED=false
 if [ "$PROFILE_LEVEL" = "strict" ] \
@@ -86,7 +90,7 @@ fi
 
 TAMPER=""
 if [ "$PROFILE_LEVEL" = "invalid" ]; then
-  append_tamper ".guardrails/profile (missing or invalid)"
+  append_tamper ".guardrails/profile (invalid: $(profile_problem))"
 fi
 if [ "$SEAL_REQUIRED" = true ]; then
   if [ -z "$GATE2_RAW" ] || ! GATE2_NORM=$(normalize_sha "$GATE2_RAW"); then
@@ -328,7 +332,7 @@ if [ -n "$HR_PATTERNS" ] && [ -n "$CHANGED_FILES" ]; then
 fi
 HR_JSON=$(to_array "$HR_MATCHES")
 AUDIT_REQUIRED=false
-if [ "$PROFILE_LEVEL" = "strict" ] || [ "$HR_JSON" != "[]" ]; then
+if has_module security:full "$PROFILE_MODULES" || [ "$HR_JSON" != "[]" ]; then
   AUDIT_REQUIRED=true
 fi
 

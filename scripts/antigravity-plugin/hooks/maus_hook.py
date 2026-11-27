@@ -151,23 +151,22 @@ def marker_path(event, turn_key):
 
 
 def handle_session_start(cwd):
-    repo = git_root(cwd) if cwd else None
+    repo = _core.guarded_repo(cwd)
     if repo is None:
         return {}
     details = read_profile_details(repo, GUARDRAILS)
     if details is None:
-        return {}
-    msg = f"MakeAUsefulSlop active: level={details['level']}"
-    if details['high_risk_paths']:
-        msg += f"; high_risk_paths={details['high_risk_paths']}"
-    msg += ". Load skill 'make-a-useful-slop' for planning, coding, or review."
-    msg += _core.report_context()
+        msg = _core.PROFILE_BROKEN
+    else:
+        msg = f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
+        msg += " Load skill 'make-a-useful-slop' for planning, coding, or review."
+        msg += _core.report_context()
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}
 
 
 def handle_pre_tool_use(event, cwd):
-    repo = git_root(cwd) if cwd else None
-    if repo is None or read_profile(repo, GUARDRAILS) is None:
+    repo = _core.guarded_repo(cwd)
+    if repo is None:
         return {}
     tool_call = event.get('toolCall')
     if not isinstance(tool_call, dict):
@@ -211,6 +210,8 @@ def handle_pre_invocation(event, cwd):
         return {}
     repo = git_root(cwd)
     if repo is None or read_profile(repo, GUARDRAILS) is None:
+        return {}
+    if mode is None and not _core.delivery_enabled(repo, GUARDRAILS):
         return {}
     turn_info = inspect_transcript(event)
     marker = marker_path(event, turn_info['turn_key'])

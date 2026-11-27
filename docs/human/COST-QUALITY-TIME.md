@@ -1,17 +1,17 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# MakeAUsefulSlop Cost, Quality & Time Overview (v0.5.1)
+# MakeAUsefulSlop Cost, Quality & Time Overview (v0.6.0)
 
 [中文汇总](COST-QUALITY-TIME.zh-CN.md) · **English Summary** | [README](../../README.md) · [Quick Start](../../START.md) · [Cross-Tool Setup](HARNESS-INSTALL-PROMPT.md) · [Benchmarks](test-report.md)
 
 When evaluating MakeAUsefulSlop, the three practical questions are: **what each tier actually checks, how much extra time/tokens/money it costs, and how much routing + rework prevention save in return.** Below, **measured repository data** and **engineering estimates** are explicitly separated.
 
-> Note: v0.4.1 removed the bypass-prone legacy `L1` tier; v0.5.1 keeps only `standard` and `strict` in `.guardrails/profile`, while execution scales across **Light / Medium / Heavy** intensity. **Throwaway scripts of a few hundred lines belong in ordinary web chat—do not wrap them in a coding harness; MakeAUsefulSlop targets iteratively growing mid/large projects, bloat/drift audits on existing repos, and high-risk modules** (the "Light" row below applies only to small bugfixes inside an existing repo).
+> Note: v0.4.1 removed the bypass-prone legacy `L1` tier; v0.6.0 replaces `standard` / `strict` with packages — `.guardrails/profile` holds `preset=medium|heavy` plus optional `modules=`, and the **Light** package installs no gate (see START, "Packages"). **Throwaway scripts of a few hundred lines belong in ordinary web chat—do not wrap them in a coding harness; MakeAUsefulSlop targets iteratively growing mid/large projects, bloat/drift audits on existing repos, and high-risk modules** (the "Light" row below applies only to small bugfixes inside an existing repo).
 
 ---
 
 ## 1. What Each Tier Actually Checks and Audits
 
-| Practical Tier | v0.5.1 Path | Best For | Mechanical Gates (0 Tokens, Local Scripts) | Process & AI Review | Delivery & Security Closure |
+| Practical Tier | v0.6.0 Path | Best For | Mechanical Gates (0 Tokens, Local Scripts) | Process & AI Review | Delivery & Security Closure |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Light** | `standard` small-fix fast path (1–3 files, no new scope/arch) | Bugfixes, copy tweaks, small UI fixes | On commit, `.guardrails/commit-gate.sh` blocks narration/TODO comments, inline suppressions (`noqa`/`nolint`/`@ts-ignore`), silent error swallowing, boundary violations, partial staging, hidden symlinks; `gitleaks` runs if installed | **Skips Gate 1 and multi-round heavy review** (0 extra orchestration rounds); requires a failing reproduction test + minimal fix | No SHA sealing or independent review by default; **only** escalates to `verify.sh --since` + `security-check` if touching auth/money/data or `high_risk_paths` |
 | **Medium** | `standard` new project / iterative work / rescue audit | Everyday UI, CLI, full-stack tools, bloat cleanups | Same commit gates; Stage 2 writes baseline lint config only (**drops Stage 2 `/tmp` probes and SHA-sealing ceremonies** to cut overhead) | **Human acts as PM via 5 progress-inflection decision briefs**: scope sign-off, automatic post-MVP first-run UX brief, anti-ADHD bloat brake, existing-repo check, and deduplicated review—verifier runs happy-paths while reviewer **skips green repeats** and runs **5 hard usability checks** (edit/undo/delete, Day-2, above-the-fold viewport, actionable errors, anti-rigid cuts), fixing `BLOCK`s inside the agent loop | No SHA sealing by default; adds `security-check.md` on demand only for real auth/money/privacy/public writes (keeping credential redaction from hurting normal error messages); optional `MAUS 交付检查` hook |

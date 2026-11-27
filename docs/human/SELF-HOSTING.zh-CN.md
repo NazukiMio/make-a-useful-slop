@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# 用已安装版本迭代主仓指南（v0.5.1）
+# 用已安装版本迭代主仓指南（v0.6.0）
 
 [中文 README](README.zh-CN.md) · [中文快速上手](START.zh-CN.md) · **中文迭代指南** | [English Guide](SELF-HOSTING.md) · [历史实证报告](test-report.zh-CN.md)
 

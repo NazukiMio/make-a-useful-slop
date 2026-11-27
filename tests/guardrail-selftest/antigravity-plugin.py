@@ -104,14 +104,14 @@ git('config', 'user.name', 'Selftest')
 git('config', 'user.email', 'selftest@example.com')
 git('config', 'commit.gpgsign', 'false')
 (repo / '.guardrails').mkdir()
-(repo / '.guardrails/profile').write_text('level=standard\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
+(repo / '.guardrails/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
 (repo / 'README.md').write_text('# app\n', encoding='utf-8')
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
-assert 'level=standard' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+assert '套餐=medium' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
 assert '未定汇报档位' in session_msg
 agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
 agy_prefs.parent.mkdir(parents=True)
@@ -135,6 +135,11 @@ assert run_hook_raw(CMD_PRE_TOOL, {
     'cwd': str(repo),
     'toolCall': {'name': 'read_file', 'args': {'Path': 'README.md'}},
 }).stdout == ''
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n', encoding='utf-8')
+assert run_hook(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
+                               'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/human/x.md'}}}).get('decision') == 'force_ask'
+assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+(repo / '.guardrails/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
 
 for bad_cmd in (
     'git commit --no-verify -m x',
@@ -268,6 +273,10 @@ assert '补救过一次' in notice and 'verify.sh' not in notice, notice
 assert run_auto_turn(210, '再改一下', lambda: auto_code.write_text('V = 2\n'), '想先问你：按钮用哪个颜色？') == ('', '')
 assert run_auto_turn(220, '只改文档', lambda: (repo / 'notes.md').write_text('docs\n'), 'done') == ('', '')
 assert run_auto_turn(230, '改样式', lambda: (repo / 'style.css').write_text('a{}\n'), '已完成')[0]
+profile_text = (repo / '.guardrails/profile').read_text(encoding='utf-8')
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief,review\n', encoding='utf-8')
+assert run_auto_turn(240, '再修一次', lambda: auto_code.write_text('V = 3\n'), '已修好') == ('', '')
+(repo / '.guardrails/profile').write_text(profile_text, encoding='utf-8')
 auto_code.unlink()
 (repo / 'notes.md').unlink()
 (repo / 'style.css').unlink()

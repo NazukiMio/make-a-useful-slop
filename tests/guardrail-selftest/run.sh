@@ -43,7 +43,7 @@ new_repo() {
   cp -R "$REPO/.guardrails" "$R/.guardrails"
   cp "$REPO/templates/.gitleaks.toml" "$R/.gitleaks.toml"
   {
-    printf 'level=%s\n' "$level"
+    printf 'preset=%s\n' "$( [ "$level" = strict ] && echo heavy || echo medium )"
     [ -n "$hr" ] && printf 'high_risk_paths=%s\n' "$hr"
   } >"$R/.guardrails/profile"
   printf 'artifacts/\nnode_modules\n.mypy_cache/\n.ruff_cache/\n__pycache__/\n.pytest_cache/\n' >"$R/.gitignore"
@@ -397,7 +397,7 @@ EOF
     gcommit "sneak gate edit"
     expect_block "sealed repo: plain commit of a changed gate file is blocked" "reseal.sh"
     git -C "$R" reset -q
-    printf 'level=standard\n' >"$R/.guardrails/profile"
+    printf 'preset=medium\n' >"$R/.guardrails/profile"
     OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'verify.sh' && printf '%s' "$OUT" | grep -q 'profile' \
       && git -C "$R" diff --quiet -- .guardrails/manifest.sha256 .guardrails/gate2.sha; then
@@ -506,20 +506,20 @@ EOF
   gcommit "seal-strict"
   expect_ok "strict minimal seal commit passes"
 
-  printf 'level=standard\n' >"$R/.guardrails/profile"
+  printf 'preset=medium\n' >"$R/.guardrails/profile"
   gate
   expect_block "downgrade strict->standard blocked at commit-gate" "downgrade/tamper blocked"
 
   git -C "$R" checkout -- .guardrails/profile
-  printf 'level=standard\n' >"$R/.guardrails/profile"
+  printf 'preset=medium\n' >"$R/.guardrails/profile"
   git -C "$R" add .guardrails/profile
-  printf 'level=strict\n' >"$R/.guardrails/profile"
+  printf 'preset=heavy\n' >"$R/.guardrails/profile"
   OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
   expect_block "index/worktree desync on .guardrails/profile blocked at commit-gate" "Partially staged"
   git -C "$R" reset -q HEAD .guardrails/profile && git -C "$R" checkout -- .guardrails/profile
 
   (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
-  printf 'level=standard\n' >"$R/.guardrails/profile"
+  printf 'preset=medium\n' >"$R/.guardrails/profile"
   (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "downgrade-with-manifest-rewrite"
   OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
@@ -782,7 +782,7 @@ RULES
   else fail "trimmed manifest verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
   for bad_hr in "./internal/auth/**" "internal/auth/" "a/../b/**"; do
-    printf 'level=standard\nhigh_risk_paths=%s\n' "$bad_hr" >"$R/.guardrails/profile"
+    printf 'preset=medium\nhigh_risk_paths=%s\n' "$bad_hr" >"$R/.guardrails/profile"
     git -C "$R" add .guardrails/profile
     OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
     expect_block "malformed high_risk_paths '$bad_hr' rejected" "procedure: bootstrap"
@@ -891,6 +891,85 @@ RULES
     expect_block "Go nilerr silent-error return blocked" "nilerr"
   else skip "Go silent-error nilerr test" "golangci-lint/go missing"; fi
 fi
+
+echo "== 7i presets and modules"
+PARSE_SH=bash
+[ -x /bin/bash ] && PARSE_SH=/bin/bash
+new_repo pkg-parse standard
+BAD_COMBOS=""
+for preset in medium heavy; do
+  for d in "" delivery; do for rv in "" review; do for st in "" structure; do
+    for cq in "" critique:brief critique:full; do for sc in "" security:light security:full; do
+      mods=$(printf '%s,' $d $rv $st $cq $sc); mods=${mods%,}
+      printf 'preset=%s\nmodules=%s\n' "$preset" "$mods" >"$R/.guardrails/profile"
+      want=ok
+      { [ -n "$st" ] && [ -z "$cq" ]; } && want=bad
+      { [ "$sc" = security:full ] && [ -z "$rv" ]; } && want=bad
+      # shellcheck disable=SC2016
+      got=$(cd "$R" && "$PARSE_SH" -c 'source .guardrails/lib.sh; if l=$(read_profile); then echo "ok $l $(read_modules | tr " " ,)"; else echo "bad $(profile_problem)"; fi')
+      lvl=standard; [ "$preset" = heavy ] && lvl=strict
+      case "$want:$got" in
+        "ok:ok $lvl $mods" | bad:bad\ *needs*) ;;
+        *) BAD_COMBOS="$BAD_COMBOS
+$preset [$mods] want=$want got=$got" ;;
+      esac
+    done; done
+  done; done; done
+done
+if [ -z "$BAD_COMBOS" ]; then pass "all 144 preset x module combinations parse or name the missing dependency (run by $PARSE_SH)"
+else fail "preset x module combinations" "$BAD_COMBOS"; fi
+printf 'preset=medium\n' >"$R/.guardrails/profile"
+D=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
+printf 'preset=heavy\n' >"$R/.guardrails/profile"
+H=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
+if [ "$D" = "delivery critique:brief review security:light" ] && [ "$H" = "delivery critique:full review structure security:full" ]; then
+  pass "presets default to their modules when modules= is absent"
+else fail "preset defaults" "$D / $H"; fi
+for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium\nmodules=structure|needs 'critique'" \
+  "preset=medium\nmodules=review,review|listed twice" "preset=light|light preset installs no gate" \
+  "level=standard|replaced by preset" "preset=medium\nmodules=\nmodules=|modules= is set twice" \
+  "preset=medium\nmodules=delivery review|separated by commas" "preset=medium\nmodules=critique:brief critique:full|separated by commas"; do
+  printf '%b\n' "${spec%%|*}" >"$R/.guardrails/profile"
+  gate
+  expect_block "bad profile names the problem: ${spec##*|}" "${spec##*|}"
+done
+
+printf 'preset=medium\r\nmodules= delivery ,\treview\r\n' >"$R/.guardrails/profile"
+got=$(cd "$R" && "$PARSE_SH" -c 'source .guardrails/lib.sh; read_profile && read_modules')
+if [ "$got" = "standard
+delivery review" ]; then pass "CRLF and spaces around commas still parse"; else fail "CRLF/whitespace profile" "$got"; fi
+
+if have gitleaks && have jq; then
+  pkg_verify() {
+    local name=$1 preset=$2 mods=$3 hr=$4 want_audit=$5 lvl=standard
+    [ "$preset" = heavy ] && lvl=strict
+    new_repo "pkg-$name" "$lvl" "$hr"
+    [ "$mods" = - ] || printf 'modules=%s\n' "$mods" >>"$R/.guardrails/profile"
+    printf '# app\n' >"$R/README.md"
+    gcommit base
+    if [ "$RC" -eq 0 ] && { [ "$preset" = heavy ] || [ -n "$hr" ]; }; then
+      OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    fi
+    local vout
+    vout=$(cd "$R" && .guardrails/verify.sh 2>&1)
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .audit_required "$JSON")" = "$want_audit" ] \
+      && [ "$(jq -r .profile_level "$JSON")" = "$lvl" ]; then
+      pass "$name: clean commit passes verify, audit_required=$want_audit"
+    else fail "$name (rc=$RC)" "$OUT $vout $(cat "$JSON" 2>/dev/null)"; fi
+  }
+  pkg_verify medium-default medium - "" false
+  pkg_verify medium-none medium "" "" false
+  pkg_verify medium-security-full medium "delivery,review,security:full" "" true
+  pkg_verify medium-high-risk medium - "src/pay/**" false
+  pkg_verify heavy-default heavy - "" true
+  pkg_verify heavy-no-security heavy "delivery,critique:full,review,structure" "" false
+  R="$SANDBOX/pkg-heavy-default"
+  printf 'preset=heavy\nmodules=delivery,critique:full,review,structure\n' >"$R/.guardrails/profile"
+  gcommit "drop security"
+  expect_block "heavy: dropping a module without a human-approved reseal is blocked" "reseal.sh"
+  git -C "$R" checkout -q -- .guardrails/profile
+else skip "preset verify combinations" "gitleaks/jq missing"; fi
 
 echo "== 8 static checks, schema self-validation, resources sync, installer & isolation"
 if have shellcheck; then

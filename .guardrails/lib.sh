@@ -24,57 +24,120 @@ validate_high_risk_paths() {
   return 0
 }
 
-read_profile() {
+MODULES_KNOWN="delivery review structure critique:brief critique:full security:light security:full"
+
+preset_modules() {
+  case "$1" in
+    medium) echo "delivery critique:brief review security:light" ;;
+    heavy) echo "delivery critique:full review structure security:full" ;;
+  esac
+}
+
+trim() {
+  local s=$1 ws
+  ws="${s%%[![:space:]]*}"
+  s="${s#"$ws"}"
+  ws="${s##*[![:space:]]}"
+  printf '%s' "${s%"$ws"}"
+}
+
+normalize_modules() {
+  local raw=$1 item id ids=" " out=""
+  local -a items=()
+  IFS=',' read -r -a items <<<"$raw" || true
+  for item in ${items[@]+"${items[@]}"}; do
+    item=$(trim "$item")
+    [ -n "$item" ] || continue
+    case "$item" in *[[:space:]]*) PROFILE_ERROR="modules must be separated by commas, not spaces ('$item')"; return 1 ;; esac
+    case " $MODULES_KNOWN " in
+      *" $item "*) ;;
+      *) PROFILE_ERROR="unknown module '$item' (known: ${MODULES_KNOWN// /, })"; return 1 ;;
+    esac
+    id=${item%%:*}
+    case "$ids" in *" $id "*) PROFILE_ERROR="module '$id' is listed twice"; return 1 ;; esac
+    ids="$ids$id "
+    out="$out $item"
+  done
+  case "$ids" in *" structure "*)
+    case "$ids" in *" critique "*) ;; *) PROFILE_ERROR="module 'structure' needs 'critique' (it reads docs/spec/02-arch.md)"; return 1 ;; esac ;;
+  esac
+  case "$out " in *" security:full "*)
+    case "$ids" in *" review "*) ;; *) PROFILE_ERROR="module 'security:full' needs 'review' (the reviewer runs it)"; return 1 ;; esac ;;
+  esac
+  NORMALIZED_MODULES="${out# }"
+}
+
+parse_profile() {
   local src
+  PROFILE_ERROR="" PROFILE_PRESET="" PROFILE_MODULES="" PROFILE_HR=""
   if [ "${1:-}" = "--staged" ]; then
-    git cat-file -e ":$PROFILE_FILE" 2>/dev/null || return 1
-    src=$(git show ":$PROFILE_FILE") || return 1
+    if ! git cat-file -e ":$PROFILE_FILE" 2>/dev/null; then PROFILE_ERROR="no staged .guardrails/profile"; return 1; fi
+    src=$(git show ":$PROFILE_FILE") || { PROFILE_ERROR="cannot read the staged profile"; return 1; }
   elif [ -f "$PROFILE_FILE" ]; then
-    src=$(cat "$PROFILE_FILE") || return 1
+    src=$(cat "$PROFILE_FILE") || { PROFILE_ERROR="cannot read .guardrails/profile"; return 1; }
   else
+    PROFILE_ERROR=".guardrails/profile is missing"
     return 1
   fi
-  local line found="" seen_hr=0
+  local line seen_hr=0 seen_mod=0 mods=""
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
     if [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]]; then
       continue
-    elif [[ "$line" =~ ^[[:space:]]*level=(standard|strict)[[:space:]]*$ ]]; then
-      [ -z "$found" ] || return 1
-      found="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^[[:space:]]*preset=(medium|heavy)[[:space:]]*$ ]]; then
+      [ -z "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset= is set twice"; return 1; }
+      PROFILE_PRESET="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^[[:space:]]*modules=(.*)$ ]]; then
+      [ "$seen_mod" -eq 0 ] || { PROFILE_ERROR="modules= is set twice"; return 1; }
+      normalize_modules "${BASH_REMATCH[1]}" || return 1
+      mods=$NORMALIZED_MODULES
+      seen_mod=1
     elif [[ "$line" =~ ^[[:space:]]*high_risk_paths=(.*)$ ]]; then
-      [ "$seen_hr" -eq 0 ] || return 1
-      validate_high_risk_paths "${BASH_REMATCH[1]}" || return 1
+      [ "$seen_hr" -eq 0 ] || { PROFILE_ERROR="high_risk_paths= is set twice"; return 1; }
+      validate_high_risk_paths "${BASH_REMATCH[1]}" ||
+        { PROFILE_ERROR="high_risk_paths must be repo-relative globs without ./, .., or a trailing /"; return 1; }
+      PROFILE_HR=$(trim "${BASH_REMATCH[1]}")
       seen_hr=1
+    elif [[ "$line" =~ ^[[:space:]]*preset= ]]; then
+      PROFILE_ERROR="preset must be medium or heavy (the light preset installs no gate)"
+      return 1
+    elif [[ "$line" =~ ^[[:space:]]*level= ]]; then
+      PROFILE_ERROR="level= was replaced by preset=medium|heavy"
+      return 1
     else
+      PROFILE_ERROR="unrecognized line '$(trim "$line")'"
       return 1
     fi
   done <<EOF
 $src
 EOF
-  [ -n "$found" ] || return 1
-  printf '%s\n' "$found"
+  [ -n "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset=medium|heavy is missing"; return 1; }
+  if [ "$seen_mod" -eq 1 ]; then PROFILE_MODULES=$mods; else PROFILE_MODULES=$(preset_modules "$PROFILE_PRESET"); fi
+}
+
+read_profile() {
+  parse_profile "$@" || return 1
+  if [ "$PROFILE_PRESET" = heavy ]; then echo strict; else echo standard; fi
+}
+
+read_modules() {
+  parse_profile "$@" || return 1
+  printf '%s\n' "$PROFILE_MODULES"
+}
+
+has_module() {
+  case " $2 " in *" $1 "* | *" $1:"*) return 0 ;; esac
+  return 1
+}
+
+profile_problem() {
+  parse_profile "$@" && return 1
+  printf '%s\n' "$PROFILE_ERROR"
 }
 
 read_high_risk_paths() {
-  local src
-  if [ "${1:-}" = "--staged" ] && git cat-file -e ":$PROFILE_FILE" 2>/dev/null; then
-    src=$(git show ":$PROFILE_FILE") || return 0
-  elif [ -f "$PROFILE_FILE" ]; then
-    src=$(cat "$PROFILE_FILE") || return 0
-  else
-    return 0
-  fi
-  local line val=""
-  while IFS= read -r line || [ -n "$line" ]; do
-    line="${line%$'\r'}"
-    if [[ "$line" =~ ^[[:space:]]*high_risk_paths=(.*)$ ]]; then
-      val=$(printf '%s' "${BASH_REMATCH[1]}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-    fi
-  done <<EOF
-$src
-EOF
-  printf '%s\n' "$val"
+  parse_profile "$@" || { echo; return 0; }
+  printf '%s\n' "$PROFILE_HR"
 }
 
 match_high_risk_files() {

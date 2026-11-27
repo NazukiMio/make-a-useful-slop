@@ -1,9 +1,9 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# Quick Start (v0.5.1)
+# Quick Start (v0.6.0)
 
 [README](README.md) · **English** | [中文快速上手](docs/human/START.zh-CN.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
-Install MakeAUsefulSlop globally **for the client you use**, then turn it on per project (`standard` by default; `strict` only when auth/money/data boundaries require it). Users always keep full control to step between `standard` and `strict` at any stage. *(Skip this framework for tiny throwaway scripts.)*
+Install MakeAUsefulSlop globally **for the client you use**, then turn it on per project. The agent recommends a package — light, medium, or heavy — and you can add or drop parts of it at any stage. *(Skip this framework for tiny throwaway scripts.)*
 
 ---
 
@@ -32,7 +32,7 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ## Step 2: Check Host Tools
 
 Run `.guardrails/commit-gate.sh --doctor` inside MakeAUsefulSlop:
-- **Core**: `git`, `python3`, `jq`. (`gitleaks` is **optional** in lightweight `standard` — run if installed, skipped with a note if absent — and **required** in `strict` or when `high_risk_paths` is set.)
+- **Core**: `git`, `python3`, `jq`. (`gitleaks` is **optional** in the medium package — run if installed, skipped with a note if absent — and **required** in the heavy package or when `high_risk_paths` is set.)
 - **By stack**: Go (`go`, `golangci-lint` v2) · Python (`ruff`, `mypy`) · TypeScript (`bun` or `npx`).
 
 ## Step 3: Development Playbook — How to Open Your First Conversation
@@ -43,7 +43,7 @@ Run `.guardrails/commit-gate.sh --doctor` inside MakeAUsefulSlop:
 The agent first asks you at most two questions, remembers the answers, and does not ask again. By default the first conversation asks at most 3 questions in total (the two setup questions plus one direction check); everything else waits until it is actually needed.
 
 **2. The two setup questions**
-- **How big is this project?** Ultra-light project / everyday tool (recommended) / long-lived product / touches accounts, money, or private data. This sets how heavy the process is.
+- **Which package?** The agent first checks in 10 seconds whether the project touches accounts, money, private data, or public writes, then recommends a package with a one-line reason. Reply "OK" and it starts; or adjust it, e.g. "no independent review" or "just a light security check".
 - **How should the agent report to you?** Here is the same issue written three ways — pick the one you find easiest to read:
 
 | Style | The same issue, written this way |
@@ -52,16 +52,27 @@ The agent first asks you at most two questions, remembers the answers, and does 
 | **Balanced** | Deleting a record cannot be undone; a mistaken delete is permanent (affects the list page with the delete button). Suggest a 5-second undo prompt — add it? |
 | **Technical** | `DELETE /records/:id` hard-deletes with no soft delete or undo window; repro: delete any record and refresh. Suggest soft delete + toast undo. |
 
-Your reporting style is stored on your own machine (`~/.config/make-a-useful-slop/prefs.json`) and shared by all projects; the project size is stored in the project (`docs/spec/decisions.md`).
+Your reporting style is stored on your own machine (`~/.config/make-a-useful-slop/prefs.json`) and shared by all projects; the package is stored in the project (`.guardrails/profile`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages.
 
-**3. What happens next**
+**3. Packages**
 
-| Size | What the agent does | When it asks you |
-| :--- | :--- | :--- |
-| Ultra-light (toy web page, single-file script) | No gate, no reviewer; after coding only zero-token checks with tools already on your machine, then a real run | Once before starting: whether to do a requirements check (with its benefit and extra token cost); and if accounts, money, or private data show up, whether to upgrade |
-| Everyday tool | Checks automatically after each change; small fixes skip re-review | When there is a trade-off for you |
-| Long-lived product | Restates your idea in plain words, cuts fake requirements, writes a short scope, and waits for your OK before coding; reports how the first working version feels | Direction, first version, scope growth, delivery |
-| Accounts / money / privacy | Same, plus security checks and tamper protection | Same, plus security trade-offs |
+| Part | What it does | Light | Medium | Heavy |
+| :--- | :--- | :---: | :---: | :---: |
+| Commit gate | Checks formatting and leaked keys before each commit | — | ✓ | ✓ |
+| Delivery check | When the agent says it is done, checks the result automatically; on failure it goes back to the agent once | — | ✓ | ✓ |
+| Requirements check | Restates your idea, cuts features you do not need, stops scope creep | asked once | short | full |
+| Independent review | A second agent with no shared context checks usability and code problems | — | ✓ | ✓ |
+| Structure check | Shows which features get tangled with each other (a hint, never forced) | — | can add | ✓ |
+| Security check | Light: a 5-point self-check when login, permissions, money, or personal data is touched. Full: a separate security review | — | light | full |
+| Tamper protection | Locks the gate settings; changing them needs your OK | — | — | ✓ |
+
+- **Light** fits toy web pages and single-file scripts: no gate; it can only add the requirements check and the light security list — anything else means moving to Medium.
+- **Medium** (recommended) fits everyday tools and long-lived products; for a long-lived product, ask for the full requirements check.
+- **Heavy** fits accounts, money, privacy, and core libraries. Starting it takes 1–2 extra approvals (sealing the gate, installing gitleaks).
+- **Adding or dropping parts**: just say so. Some parts need others — the structure check needs the requirements check, and the full security check needs the independent review — so the agent adds or drops those together and tells you. In Heavy, any change needs your OK once.
+- **Sensitive project without the full security check**: the agent reminds you once and records your answer; it does not ask again.
+- **Known gap**: the requirements check and the independent review are followed as instructions; if the agent skips one, no code catches it.
+- **Cost**: each part adds some tokens — the independent review and the full security check add the most; the exact amount depends on the project.
 
 **4. During the work you only do three things**
 - **Answer decision lists**: at most 3 questions at a time, each with a recommended option; replying "go with the recommendations" is enough.
@@ -77,17 +88,17 @@ Your reporting style is stored on your own machine (`~/.config/make-a-useful-slo
 
 For experienced users who want precise control; newcomers only need the opening line above. Open your target project directory and pick the prompt matching your task:
 
-- **New project or major feature (`standard` default — UI, CLI, everyday tools)**:
-  > Use skill `make-a-useful-slop`: initialize this repo as **`standard`** (`procedures/bootstrap.md`), then run `procedures/product-critique.md` — run a 10s security screen, send me a 3–5 question intake quiz to clarify intent, study 1–2 reference tools for patterns only (no heavy scaffolding), run the 5-part critique across product/user/engineering lenses, write `docs/spec/01-scope.md` & `02-arch.md` (parking deferred items in `docs/spec/deferred.md`), and STOP at Gate 1 before writing source code. Goal: `<describe what you want to build>`
+- **New project or major feature (Medium package — UI, CLI, everyday tools)**:
+  > Use skill `make-a-useful-slop`: initialize this repo with the **Medium** package (`procedures/onboarding.md`, then `procedures/bootstrap.md`), then run `procedures/product-critique.md` — run a 10s security screen, send me a 3–5 question intake quiz to clarify intent, study 1–2 reference tools for patterns only (no heavy scaffolding), run the 5-part critique across product/user/engineering lenses, write `docs/spec/01-scope.md` & `02-arch.md` (parking deferred items in `docs/spec/deferred.md`), and STOP at Gate 1 before writing source code. Goal: `<describe what you want to build>`
 
-- **Small bugfix on an existing `standard` repo (Fast Path, 1–3 files)**:
-  > Use skill `make-a-useful-slop`: follow the `standard` small-fix path (reproduce or write a failing test -> minimal fix -> `.guardrails/commit-gate.sh`; only add `.guardrails/verify.sh --since <base-sha>` + `security-check.md` if touching auth/money/data). Fix: `<describe the bug>`
+- **Small bugfix on an existing Medium repo (Fast Path, 1–3 files)**:
+  > Use skill `make-a-useful-slop`: follow the Medium small-fix path (reproduce or write a failing test -> minimal fix -> `.guardrails/commit-gate.sh`; only add `.guardrails/verify.sh --since <base-sha>` + `security-check.md` if touching auth/money/data). Fix: `<describe the bug>`
 
 - **Milestone verification & review (`slop-audit`)**:
   > Use skill `make-a-useful-slop`: drive the real CLI/UI and run all tests first (no fake in-memory mocks passing for E2E; disclose any missing real environment), then launch a fresh read-only `procedures/slop-audit.md` review (reading runtime evidence + `docs/spec/01-scope.md` before `git diff`), adding `procedures/security-check.md` if security boundaries apply.
 
-- **Security-critical / payment / multi-tenant backend (`strict`)**:
-  > Use skill `make-a-useful-slop`: initialize as **`strict`** (optional `high_risk_paths=internal/auth/**,internal/billing/**`), complete `product-critique.md` and stop at Gate 1, seal `.guardrails/`, and before delivery run `.guardrails/verify.sh` + fresh read-only `slop-audit.md` + `security-check.md`. Goal: `<describe your system>`
+- **Security-critical / payment / multi-tenant backend (Heavy package)**:
+  > Use skill `make-a-useful-slop`: initialize with the **Heavy** package (optional `high_risk_paths=internal/auth/**,internal/billing/**`), complete `product-critique.md` and stop at Gate 1, seal `.guardrails/`, and before delivery run `.guardrails/verify.sh` + fresh read-only `slop-audit.md` + `security-check.md`. Goal: `<describe your system>`
 
 ## Day-2 Operational Reference
 

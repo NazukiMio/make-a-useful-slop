@@ -1,9 +1,9 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# 中文快速上手（v0.5.1）
+# 中文快速上手（v0.6.0）
 
 [中文版 README](README.zh-CN.md) · [English Quick Start](../../START.md) · [费用/质量/时间总览](COST-QUALITY-TIME.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
 
-按你实际使用的 AI 客户端安装一次全局技能包，然后在目标项目按需开启（日常默认 `standard`，只有涉及账号/资金/敏感数据时才切 `strict`）。无论在哪个阶段，你都可以随时调整检查档位。*（几十行的一次性草稿脚本可跳过本框架。）*
+按你实际使用的 AI 客户端安装一次全局技能包，然后在目标项目按需开启。AI 会推荐一个套餐（轻度 / 中度 / 重度），你在任何阶段都可以增减里面的内容。*（几十行的一次性草稿脚本可跳过本框架。）*
 
 ---
 
@@ -32,7 +32,7 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ## Step 2：检查宿主机工具
 
 在 MakeAUsefulSlop 目录运行 `.guardrails/commit-gate.sh --doctor`：
-- **基础工具**：`git`、`python3`、`jq`。（`gitleaks` 在轻量 `standard` 下为可选项——本机有则执行、缺失仅提示；切到 `strict` 或配置了 `high_risk_paths` 时为必填项。）
+- **基础工具**：`git`、`python3`、`jq`。（`gitleaks` 在中度套餐下为可选项——本机有则执行、缺失仅提示；重度套餐或配置了 `high_risk_paths` 时为必填项。）
 - **按语言栈**：Go（`go`、`golangci-lint` v2）· Python（`ruff`、`mypy`）· TypeScript（`bun` 或 `npx`）。
 
 ## Step 3：开发 Playbook——第一个对话怎么开
@@ -43,7 +43,7 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 AI 会先问你最多两个问题，问过一次就记住，以后不再重复问。第一次对话默认总共最多问 3 题（定档两题 + 一次方向确认），其余问题推到用得着的时候再问。
 
 **2. 定档两问**
-- **这个项目多大？** 超轻量小项目 / 日常小工具（推荐）/ 长期迭代的产品 / 涉及账号、钱或隐私。它决定 AI 走多重的流程。
+- **用哪个套餐？** AI 先花 10 秒看项目碰不碰账号、钱、隐私或公网写入，再直接推荐一个套餐并用一句话说明理由。回一句"好"就开工；想调整就直接说，比如"不要独立审稿""安全给我轻度的就好"。
 - **AI 用什么方式跟你汇报？** 下面是同一个问题的三种说法，挑一个你读着最舒服的：
 
 | 档位 | 同一个问题的写法 |
@@ -52,16 +52,27 @@ AI 会先问你最多两个问题，问过一次就记住，以后不再重复�
 | **平衡** | 删除记录无法撤销，误删即永久丢失（影响：删除按钮所在的列表页）。建议加 5 秒撤销提示，要加吗？ |
 | **技术** | `DELETE /records/:id` 直接硬删，无软删除或 undo 窗口；复现：删除任一记录后刷新。建议改软删除 + toast undo。 |
 
-汇报方式存在你自己电脑上（`~/.config/make-a-useful-slop/prefs.json`），所有项目通用；项目多大记在项目里（`docs/spec/decisions.md`）。
+汇报方式存在你自己电脑上（`~/.config/make-a-useful-slop/prefs.json`），所有项目通用；套餐记在项目里（`.guardrails/profile`，并在 `docs/spec/decisions.md` 记一行），所以不同项目可以用不同套餐。
 
-**3. 选完之后会发生什么**
+**3. 套餐**
 
-| 量级 | 接下来 | 什么时候来问你 |
-| :--- | :--- | :--- |
-| 超轻量小项目（网页小玩具、单文件脚本） | 不装门禁、不请审稿人；写完只用你电脑上现成的工具做零 token 检查，再实际跑一遍 | 开工前问一次要不要先做需求体检（会说明好处和多花的 token）；碰到账号、钱或隐私时问要不要升级 |
-| 日常小工具 | 改完自动检查，小修不重审 | 有取舍要你定时 |
-| 长期迭代的产品 | 先用大白话复述需求、砍掉伪需求、写简短范围说明，等你点头才写代码；第一版能跑通时主动给你体验简报 | 定方向、首版体验、范围变大、交付 |
-| 账号/钱/隐私 | 同上，另加安全检查和防篡改 | 同上，另加安全相关取舍 |
+| 内容 | 做什么 | 轻度 | 中度 | 重度 |
+| :--- | :--- | :---: | :---: | :---: |
+| 提交门禁 | 每次提交前查格式和泄露的密钥 | — | ✓ | ✓ |
+| 交付核对 | AI 说做好了就自动核对，没过先退回给 AI 一次 | — | ✓ | ✓ |
+| 需求体检 | 复述需求、砍掉用不上的功能、防止越做越多 | 问一次 | 简版 | 完整 |
+| 独立审稿 | 另一个不带上下文的 AI 查好不好用、查代码问题 | — | ✓ | ✓ |
+| 结构检查 | 指出哪些功能互相牵扯（只提示，不强制） | — | 可加 | ✓ |
+| 安全检查 | 轻度：碰到登录、权限、金额、个人信息时按 5 条清单自查；完整：单独做一次安全审查 | — | 轻度 | 完整 |
+| 防篡改 | 锁住门禁设置，改动要你同意 | — | — | ✓ |
+
+- **轻度**适合网页小玩具、单文件脚本：不装门禁，只能加需求体检和轻度安全清单，要别的就升到中度。
+- **中度**（推荐）适合日常工具和长期迭代的产品；长期产品可以说一声"需求体检做完整的"。
+- **重度**适合账号、资金、隐私、核心库。开工时要多点 1–2 次同意（封存门禁、安装 gitleaks）。
+- **增减内容**：直接说就行。有些内容互相依赖——结构检查要靠需求体检，完整安全检查要靠独立审稿——AI 会一起加上或一起退掉，并告诉你。重度下每次改动都要你点一次同意。
+- **敏感项目没订完整安全检查**：AI 会提醒一次并记下你的决定，之后不再问。
+- **已知盲区**：需求体检和独立审稿是写在说明里让 AI 照做的，AI 跳过了，代码查不出来。
+- **花费**：每项都会多花一些 token，独立审稿和完整安全检查花得最多；具体多少因项目而异。
 
 **4. 过程中你只需要做三件事**
 - **回答决策单**：每次最多 3 题，都标了推荐项，回"按推荐走"即可。
@@ -77,17 +88,17 @@ AI 会先问你最多两个问题，问过一次就记住，以后不再重复�
 
 想精确控制流程的老手用这些；新手用上面的开场白就够了。打开目标项目目录，按场景选择对应指令发给 AI：
 
-- **新项目或重要新功能（默认 `standard`：前端 / UI / CLI / 通用工具）**：
-  > 请用 `make-a-useful-slop` 技能：按 **`standard`** 初始化本项目（`procedures/bootstrap.md`），先走 `procedures/product-critique.md`——做 10 秒安全初筛，先发我 3–5 题短问卷理清想法，参考 1–2 个同类产品提炼范式与避坑点（不照搬重型脚手架），再按产品/用户/工程三视角五维批判砍掉伪需求，写出 `docs/spec/01-scope.md` 与 `02-arch.md`（推后想法进 `docs/spec/deferred.md` 冷存）并在 Gate 1 停下来等我批准后再写源码。需求：`<描述你的目标>`
+- **新项目或重要新功能（中度套餐：前端 / UI / CLI / 通用工具）**：
+  > 请用 `make-a-useful-slop` 技能：按**中度套餐**初始化本项目（先 `procedures/onboarding.md`，再 `procedures/bootstrap.md`），先走 `procedures/product-critique.md`——做 10 秒安全初筛，先发我 3–5 题短问卷理清想法，参考 1–2 个同类产品提炼范式与避坑点（不照搬重型脚手架），再按产品/用户/工程三视角五维批判砍掉伪需求，写出 `docs/spec/01-scope.md` 与 `02-arch.md`（推后想法进 `docs/spec/deferred.md` 冷存）并在 Gate 1 停下来等我批准后再写源码。需求：`<描述你的目标>`
 
-- **已接入 `standard` 的局部修 Bug（1–3 个文件快通道）**：
-  > 请用 `make-a-useful-slop` 技能：走 `standard` 局部小修通道（确认复现或先写失败测试 -> 最小改动 -> 跑 `.guardrails/commit-gate.sh`；仅当改动涉及鉴权/资金/隐私数据时再补跑 `.guardrails/verify.sh --since <基线SHA>` 与 `security-check.md`）。我要修的问题：`<描述问题>`
+- **已接入中度套餐的局部修 Bug（1–3 个文件快通道）**：
+  > 请用 `make-a-useful-slop` 技能：走中度套餐的局部小修通道（确认复现或先写失败测试 -> 最小改动 -> 跑 `.guardrails/commit-gate.sh`；仅当改动涉及鉴权/资金/隐私数据时再补跑 `.guardrails/verify.sh --since <基线SHA>` 与 `security-check.md`）。我要修的问题：`<描述问题>`
 
 - **阶段里程碑自测与独立审稿（`slop-audit`）**：
   > 请用 `make-a-useful-slop` 技能：先按人类测试员方式真跑一遍应用/CLI 与全部边界测试（禁止用内存 Mock 冒充真实端到端通过，缺真环境须明确说明），再调用全新只读审稿人执行 `procedures/slop-audit.md`（先看运行证据与 `docs/spec/01-scope.md`，再看 `git diff`），若涉及安全边界叠加 `procedures/security-check.md`。
 
-- **涉鉴权、支付账本、多租户后端或核心库（`strict` 高安全档）**：
-  > 请用 `make-a-useful-slop` 技能：按 **`strict`** 初始化（按需设 `high_risk_paths=internal/auth/**,internal/billing/**`），完成 `product-critique.md` 停等批准，锁定 `.guardrails/` 后编码，交付前运行 `.guardrails/verify.sh` 并由独立只读审稿人执行 `slop-audit.md` + `security-check.md`。需求：`<描述系统>`
+- **涉鉴权、支付账本、多租户后端或核心库（重度套餐）**：
+  > 请用 `make-a-useful-slop` 技能：按**重度套餐**初始化（按需设 `high_risk_paths=internal/auth/**,internal/billing/**`），完成 `product-critique.md` 停等批准，锁定 `.guardrails/` 后编码，交付前运行 `.guardrails/verify.sh` 并由独立只读审稿人执行 `slop-audit.md` + `security-check.md`。需求：`<描述系统>`
 
 ## 日常使用速查
 

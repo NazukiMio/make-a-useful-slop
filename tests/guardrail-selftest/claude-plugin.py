@@ -88,7 +88,7 @@ assert not data.exists()
 
 repo = make_repo('claude-maus-repo')
 (repo / '.guardrails').mkdir()
-(repo / '.guardrails/profile').write_text('level=strict\nhigh_risk_paths=src/auth/**\n')
+(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 (repo / 'docs/spec/outside').mkdir(parents=True)
 (repo / 'docs/spec/deferred.md').write_text('later\n')
 (repo / 'link-to-human').symlink_to(repo / 'docs/human', target_is_directory=True)
@@ -102,7 +102,7 @@ git(repo, 'commit', '-qm', 'Initialize fixture')
 
 context = hook('SessionStart', repo, source='startup')['hookSpecificOutput']
 assert context['hookEventName'] == 'SessionStart'
-assert 'level=strict' in context['additionalContext'] and 'high_risk_paths=src/auth/**' in context['additionalContext']
+assert '套餐=heavy' in context['additionalContext'] and 'high_risk_paths=src/auth/**' in context['additionalContext']
 assert 'maus-reviewer' in context['additionalContext']
 assert '未定汇报档位' in context['additionalContext'] and '大白话优先' in context['additionalContext']
 prefs_file = xdg / 'make-a-useful-slop/prefs.json'
@@ -304,7 +304,18 @@ auto_code.unlink()
 prompt(repo, 'MAUS 交付检查')
 (repo / '.guardrails/profile').write_text('level=bogus\n')
 assert '.guardrails/profile 缺失或无效' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
-(repo / '.guardrails/profile').write_text('level=strict\nhigh_risk_paths=src/auth/**\n')
+(repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
+assert '已订模块=critique:full,review' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
+prompt(repo, '再修一次')
+auto_code.write_text('VALUE = 9\n')
+assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修好') is None
+prompt(repo, 'MAUS 交付检查')
+assert '未提交变更' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
+auto_code.unlink()
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n')
+assert tool(repo, 'Read', file_path='docs/human/notes.md')[0] == 'ask'
+assert '缺失或无效' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
+(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 assert hook('Stop', repo, data_dir=None, stop_hook_active=False) is None
 assert hook('UserPromptSubmit', repo, data_dir=None, prompt='MAUS 交付检查') is None
 assert hook('Stop', repo, prompt='x', hook_event_name='Unknown') is None

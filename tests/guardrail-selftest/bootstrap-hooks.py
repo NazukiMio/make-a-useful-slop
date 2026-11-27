@@ -25,7 +25,7 @@ def bootstrap(repo, expected):
     assert mode == expected, (repo, mode)
     if not (repo / '.guardrails').exists():
         shutil.copytree(assets / '.guardrails', repo / '.guardrails')
-        (repo / '.guardrails/profile').write_text('level=standard\n')
+        (repo / '.guardrails/profile').write_text('preset=medium\n')
     run(repo, 'sh', '-c', activate, hook_mode=mode)
 
 
@@ -71,7 +71,7 @@ for case in ('fresh', 'custom', 'default-active', 'connected'):
         hold.unlink()
     commit(repo)
     (repo / '.guardrails/profile').write_text('level=invalid\n')
-    commit(repo, error='Missing or invalid .guardrails/profile')
+    commit(repo, error='Invalid .guardrails/profile')
     if team_hook:
         assert (repo / '.git/team-runs').read_text().splitlines() == ['run'] * 4
     print(f'PASS {case}')

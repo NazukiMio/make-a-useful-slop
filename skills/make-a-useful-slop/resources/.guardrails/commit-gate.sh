@@ -48,7 +48,7 @@ if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only
   die ".guardrails/manifest.sha256 deletion blocked. To re-seal instead: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
 fi
 
-PROFILE_LEVEL=$(read_profile --staged) || die "Missing or invalid .guardrails/profile (expected level=standard|strict and repo-relative high_risk_paths without ./, .., or trailing /). Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
+PROFILE_LEVEL=$(read_profile --staged) || die "Invalid .guardrails/profile: $(profile_problem --staged). Expected preset=medium|heavy, optional modules=..., optional high_risk_paths=... Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
 HR_PATHS=$(read_high_risk_paths --staged)
 if [ -f "$MANIFEST_FILE" ]; then
   need shasum "install shasum"

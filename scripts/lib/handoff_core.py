@@ -179,15 +179,40 @@ def read_profile(repo, guardrails_dir):
 
 
 def read_profile_details(repo, guardrails_dir):
-    level = read_profile(repo, guardrails_dir)
-    if level is None:
+    if not local_file(repo / '.guardrails/profile'):
         return None
-    high_risk = ''
-    for raw in (repo / '.guardrails/profile').read_text(encoding='utf-8').splitlines():
-        line = raw.strip()
-        if line.startswith('high_risk_paths='):
-            high_risk = line.partition('=')[2].strip()
-    return {'level': level, 'high_risk_paths': high_risk}
+    script = ('source "$1" && parse_profile || exit 1; '
+              'printf "%s\\n%s\\n%s\\n" "$PROFILE_PRESET" "$PROFILE_MODULES" "$PROFILE_HR"')
+    result = run(repo, ['bash', '-c', script, '_', guardrails_dir / 'lib.sh'])
+    if result.returncode != 0:
+        return None
+    preset, modules, high_risk = (result.stdout.split('\n') + ['', '', ''])[:3]
+    return {'level': 'strict' if preset == 'heavy' else 'standard', 'preset': preset,
+            'modules': modules.split(), 'high_risk_paths': high_risk}
+
+
+def guarded_repo(cwd):
+    if cwd is None:
+        return None
+    repo = git_root(cwd)
+    guard = repo / '.guardrails' if repo else None
+    return repo if guard is not None and guard.is_dir() and not guard.is_symlink() else None
+
+
+def delivery_enabled(repo, guardrails_dir):
+    details = read_profile_details(repo, guardrails_dir)
+    return details is not None and 'delivery' in details['modules']
+
+
+def profile_summary(details):
+    text = f"套餐={details['preset']}（门禁 {details['level']}）；已订模块={','.join(details['modules']) or '无'}"
+    if details['high_risk_paths']:
+        text += f"；high_risk_paths={details['high_risk_paths']}"
+    return text + '。未订的模块不要执行；用户要增减模块时按 onboarding.md 改 profile 并记进 decisions.md。'
+
+
+PROFILE_BROKEN = ('MakeAUsefulSlop：本仓库有 .guardrails/ 但 profile 缺失或无效，提交会被门禁拦下；'
+                  '先按技能 make-a-useful-slop 的 onboarding.md 修好 profile。')
 
 
 def schema_version(schema):

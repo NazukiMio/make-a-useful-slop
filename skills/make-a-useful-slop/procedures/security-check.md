@@ -1,6 +1,9 @@
 # security-check
 
-按需安全核查清单：**仅当**项目或改动明确涉及认证鉴权、权限边界、多租户隔离、资金账本、密钥凭据、显式隐私数据或公网写接口，或 `profile_level=strict` / `audit_required=true` 时由只读审稿人叠加执行；普通单机 UI 或无敏感日常工具直接跳过本文件（禁止仅因普通表单有备注框就强行拉起全套封存或隐藏常规报错）。
+按需安全核查清单：已订 `security:full` 且项目或改动明确涉及认证鉴权、权限边界、多租户隔离、资金账本、密钥凭据、显式隐私数据或公网写接口，或 `audit_required=true` 时，由只读审稿人叠加执行全文件；普通单机 UI 或无敏感日常工具直接跳过本文件（禁止仅因普通表单有备注框就强行拉起全套封存或隐藏常规报错）。
+
+## 轻度清单（订 `security:light` 时：改动碰到登录/权限/金额/个人信息才查，由主会话自查，不另请审稿人）
+1. 不存明文密码与密钥；2. 新接口有权限检查；3. 金额/数量有边界校验；4. 日志不出现密钥与个人信息；5. 删除和改动可追溯。任一不满足就先修再交付。
 
 ## 核查项（严禁将实锤安全缺陷降级为 Low/Info 放行）
 1. **证据与锁定校验**：仅在 `strict` 或已封存仓核验 `head_sha == git rev-parse HEAD`、`diff_base`、`profile_level`、`manifest_ok`/`worktree_clean`/`overall_pass` 为 `true`、`tamper_files`/`suppression_hits` 为空、`gitleaks_exit == 0`；不符直接 `BLOCK`。

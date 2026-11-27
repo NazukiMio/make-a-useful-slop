@@ -1,6 +1,6 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 
-# MakeAUsefulSlop v0.5.1
+# MakeAUsefulSlop v0.6.0
 
 English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Plugin Charter & Forging](docs/plugin-forging.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
@@ -52,7 +52,7 @@ MakeAUsefulSlop is a skill for AI coding combining **anti-fake-requirement filte
 3. **Far fewer fake requirements**: Vibe coding loves stacking unused features, overbuilt security theater, and vanity "user journeys" that get clicked once on install day and never again over the next 365 days. We make the agent cut them ruthlessly.
 4. **Catch what you missed**: While fake needs explode, real user gaps get overlooked. Most people using coding agents are just cloning themselves and getting an echo chamber instead of real team pushback. Making the agent less obedient surfaces those blind spots.
 
-## How v0.5.1 Works Under the Hood (Technical Details)
+## How v0.6.0 Works Under the Hood (Technical Details)
 
 1. **`procedures/product-critique.md` (10s Screen, Short Quiz & Cold Storage)**: Before writing source code, run a 10-second security boundary screen, proactively send a 3–5 question intake quiz to sharpen fuzzy ideas, and examine 1–2 real reference tools for patterns and pitfalls (strictly without copying enterprise scaffolding into small projects). Critique across Product / User / Engineering lenses into `docs/spec/01-scope.md` and `docs/spec/02-arch.md`, and stop at **Gate 1** for human approval. Mid-task feature creep triggers the Anti-ADHD brake and appends parked ideas into `docs/spec/deferred.md` (`<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`, excluded from coding context unless the human explicitly asks to review it).
 2. **`.guardrails/` & `templates/` (Code Hygiene & Commit Gates)**: On every `git commit`, `commit-gate.sh` and `comment-guard.py` mechanically block conversational/escape-hatch comments (cutting off AI comment collusion), inline suppressions (`//nolint`, `@ts-ignore`, `# noqa`, `pylint: disable`, `#![allow(`, etc.), silent error swallowing (Go `nilerr`/`errorlint`, Python `BLE001`/`S110`, TS `no-empty`/`no-floating-promises`), partial-staging mismatches, `--assume-unchanged` or external symlinks hiding code, and module import violations.
@@ -70,9 +70,10 @@ For small fixes and small tools, though, cranking up multi-round review backfire
 
 So MakeAUsefulSlop matches effort to task size:
 
-- **`standard` (Default for UI, CLI, and everyday tools)**: Small edits take the fast track (write failing test -> minimal fix -> commit gate, no heavy review rounds). At milestones, evaluate past design choices and deferred ideas across multiple lenses plus real runtime results; security rigor scales with what the code touches.
-- **`strict` (Auth, billing ledgers, multi-tenant backends, core libraries)**: Mandatory `gitleaks`, tamper-checked `.guardrails/` SHA seals + `verify.sh` report verification, and unconditional cross-model `slop-audit` + `security-check` on every code change.
-- **You keep the steering wheel**: Whether it is a major app or a small script, the workflow suggests an initial level, and you can step rigor up or down at any time.
+- **Light package (toy pages, single-file scripts)**: no gate; zero-token local checks and one optional requirements check.
+- **Medium package (default for UI, CLI, and everyday tools)**: Small edits take the fast track (write failing test -> minimal fix -> commit gate, no heavy review rounds). At milestones, evaluate past design choices and deferred ideas across multiple lenses plus real runtime results; security rigor scales with what the code touches.
+- **Heavy package (Auth, billing ledgers, multi-tenant backends, core libraries)**: Mandatory `gitleaks`, tamper-checked `.guardrails/` SHA seals + `verify.sh` report verification, and cross-model `slop-audit` + `security-check` on every code change.
+- **You keep the steering wheel**: Whether it is a major app or a small script, the workflow recommends a package, and you can add or drop its parts (independent review, security check, structure check, …) at any time; see [START](START.md#step-3-development-playbook--how-to-open-your-first-conversation).
 
 ## Run a 60-Second Self-Test First
 
@@ -94,7 +95,7 @@ MakeAUsefulSlop/
 ├── START.md                           # [HUMAN-ONLY] English quick start
 ├── .guardrails/                       # Git commit gate, verify.sh, comment-guard.py & schema 0.5
 ├── templates/                         # Go / Python / TS base lint configs + downstream CI workflow
-├── skills/make-a-useful-slop/         # Cross-client skill package (v0.5.1)
+├── skills/make-a-useful-slop/         # Cross-client skill package (v0.6.0)
 │   ├── SKILL.md                       # Entry router (<=30 lines)
 │   ├── profiles/{standard,strict}.md  # Two-level workflow rules
 │   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / verify-forge / slop-audit / security-check / plugin-forge / model-routing

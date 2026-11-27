@@ -16,8 +16,8 @@
 | :--- | :--- |
 | 编排者 | Standard，复杂架构用 Deep。主会话持有契约、决策和证据，贯穿任务全程 |
 | 领域开发 | Standard，核心改动用 Deep。按特性委派，限于业务与测试代码 |
-| 构建验证 | Light。运行单测、linter 与剧本 happy-path 并回传真实输出（`strict` 或已封存时跑 `.guardrails/verify.sh`） |
-| 独立审稿 | Deep。每次启动全新只读子代理（插件模式优先 `maus-reviewer`）；**不重跑验证方已绿项**，专攻 5 项产品可用性硬检 + Day-2 + 坏味道（涉安全加 `security-check.md`） |
+| 构建验证 | Light。运行单测、linter 与剧本 happy-path 并回传真实输出（重度套餐或已封存时跑 `.guardrails/verify.sh`） |
+| 独立审稿 | Deep。每次启动全新只读子代理（插件模式优先 `maus-reviewer`）；**不重跑验证方已绿项**，专攻 5 项产品可用性硬检 + Day-2 + 坏味道（已订 `security:full` 且涉安全时加 `security-check.md`） |
 | 专项调研 | Light，复杂问题用 Deep。只读，按题结束 |
 
 - 使用 Claude Code 原生子代理并在进度拐点主动推带推荐项的 PM 决策单，不指望人类记命令；定档（`onboarding.md`）与决策单一律用 `AskUserQuestion` 选择题，推荐项放第一个并标「（推荐）」（该工具不可用时退回编号选项）；并行写入先划分互斥范围，重叠时串行或用隔离 worktree，取回结果后不续用临时子代理。

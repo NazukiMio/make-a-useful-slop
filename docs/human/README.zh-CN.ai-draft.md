@@ -2,7 +2,7 @@
 
 <!-- 此文档用于 AI 交付 README 中文版的改动，禁止直接编辑 README.zh-CN.md 请交付到当前文档供用户参考 -->
 
-# MakeAUsefulSlop v0.5.1
+# MakeAUsefulSlop v0.6.0
 
 [English](../../README.md) · **中文版 README** · [中文快速上手](START.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
 
@@ -54,7 +54,7 @@ MakeAUsefulSlop 是一套在AI编程中使用的**反垃圾需求 + 设计审计
 3. **更少的伪需求**：Vibe Coding 有个很大的问题就是堆砌需求，堆砌安全设计，自我感动式的「用户视角」，然后做出来没人用，或者只有一两个核心功能起作用了，剩下的功能 365 天就安装那天看了一眼；我们让 Agent 狠狠地砍
 4. **查漏补缺**：在伪需求暴涨的同时，真需求也逐渐被忽视；很多用户使用 Agent，不过是在复刻无数个自己，得不到真实团队的辩论和建议；让 Agent 不要那么听话，它能帮你找出来不足的地方
 
-## v0.5.1 实际怎么落地的（技术细节）
+## v0.6.0 实际怎么落地的（技术细节）
 
 1. **`procedures/product-critique.md`（规划、短问卷与冷存储）**：开工前先做 10 秒安全边界初筛，主动向人类发 3–5 题短问卷收敛模糊想法，并参考 1–2 个同类产品提炼范式与避坑点（严禁把大公司重型脚手架搬进小项目）；从产品 / 用户 / 工程三视角做五维批判后产出 `docs/spec/01-scope.md` 与 `docs/spec/02-arch.md`，停在 **Gate 1** 等你拍板再写源码。开发中遇插入式需求触发「反 ADHD 刹车」，暂缓想法统一追加进 `docs/spec/deferred.md`（首行标 `<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`，平时禁止读入开发上下文，只有你明确说回顾推后想法时才打开）。
 2. **`.guardrails/` 与 `templates/`（代码卫生与提交门禁）**：每次 `git commit` 通过 `commit-gate.sh` 与 `comment-guard.py` 机械拦截对话式/逃生舱注释（切断 AI 注释共谋）、行内禁警标记（`//nolint`、`@ts-ignore`、`# noqa`、`pylint: disable`、`#![allow(` 等）、静默吞错（Go `nilerr`/`errorlint`、Python `BLE001`/`S110`、TS `no-empty`/`no-floating-promises`）、工作区半暂存错位、`--assume-unchanged` 或仓外软链藏代码绕过，以及模块越界导入。
@@ -96,7 +96,7 @@ MakeAUsefulSlop/
 ├── START.md                           # [HUMAN-ONLY] 英文快速上手
 ├── .guardrails/                       # Git 提交门禁、verify.sh、comment-guard.py 与 schema 0.5
 ├── templates/                         # Go / Python / TS 基础 lint 模板与下游 CI 工作流
-├── skills/make-a-useful-slop/         # 跨客户端通用技能包（v0.5.1）
+├── skills/make-a-useful-slop/         # 跨客户端通用技能包（v0.6.0）
 │   ├── SKILL.md                       # 总入口（<=25 行）
 │   ├── profiles/{standard,strict}.md  # 两档工作流规则
 │   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / slop-audit / security-check

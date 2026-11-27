@@ -63,7 +63,8 @@ def handle(event):
             return None
         explicit = event.get('prompt', '').partition('\n')[0].strip() == TRIGGER
         repo = git_root(event['cwd'])
-        if repo is not None and read_profile(repo, GUARDRAILS) is not None:
+        if (repo is not None and read_profile(repo, GUARDRAILS) is not None
+                and (explicit or _core.delivery_enabled(repo, GUARDRAILS))):
             path = event.get('transcript_path')
             try:
                 submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0

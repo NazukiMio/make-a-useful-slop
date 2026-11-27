@@ -11,9 +11,9 @@
 ## 新项目 / 新特性 / 存量项目接入（人类当 PM，Agent 环内自闭环）
 | 阶段 / 拐点 | 输入 | Agent 环内动作 | 推给 PM / 出口 |
 | :--- | :--- | :--- | :--- |
-| 0 初始化 | 人类选 standard | `procedures/bootstrap.md` | `.guardrails/profile` + 已验证的提交门禁 |
-| 1 意图成形 | 人类想法或存量仓 | `procedures/product-critique.md` 拐点 1（大白话复述 + 10 秒初筛 + 五维批判） | **方向拍板单**（`01-scope.md` / `02-arch.md` / `deferred.md`），确认前禁写码 |
+| 0 初始化 | 中度套餐（`preset=medium`） | `procedures/bootstrap.md` | `.guardrails/profile` + 已验证的提交门禁 |
+| 1 意图成形 | 人类想法或存量仓 | `procedures/product-critique.md` 拐点 1（按已订 `critique` 档位：`brief` 简版，`full` 加五维批判） | **方向拍板单**（`01-scope.md` / `02-arch.md` / `deferred.md`），确认前禁写码 |
 | 2 护栏减负 | `02-arch.md` | `procedures/guardrail-forger.md` Mode A（只写基线 linter 配置，免 `/tmp` 探针与封存） | 已提交 lint 配置，立即开干 |
 | 3 体验迭代 | 首版主流程跑通 | **拐点 2** 自跑零文档盲用 + **拐点 3** 反 ADHD 刹车（膨胀项仅进 `deferred.md`） | **首版体验简报 + 补强选择题**；先打磨顺手再扩功能 |
-| 4 去重审稿 | 可运行代码 | 验证方跑单测/lint/剧本 happy-path；全新只读审稿人**不重跑已绿项**，专攻 5 项产品可用性硬检 + Day-2 + 坏味道（涉高危再加 `security-check.md`） | 实锤 `BLOCK` 环内修通复审（<=2 轮），仅交 `NEEDS_DECISION` 与 `PASS` |
+| 4 去重审稿 | 可运行代码 | 验证方跑单测/lint/剧本 happy-path；全新只读审稿人**不重跑已绿项**，专攻 5 项产品可用性硬检 + Day-2 + 坏味道（安全按已订档位：`security:light` 由主会话按清单自查，`security:full` 且涉高危时审稿人叠加 `security-check.md`） | 实锤 `BLOCK` 环内修通复审（<=2 轮），仅交 `NEEDS_DECISION` 与 `PASS` |
 | 5 交付 PM | 审稿 `PASS` | 汇报现在能做什么、怎么试与待拍板建议（**禁糊原始 lint/SHA 日志**） | PM 验收；同类问题 >=2 次按拐点 5 固化 |

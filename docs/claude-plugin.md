@@ -9,7 +9,7 @@ The plugin bundles the same MakeAUsefulSlop skill and Claude adapter as `--targe
 | Component | What it does |
 | :--- | :--- |
 | Skill `make-a-useful-slop` | The same workflow as the standalone skill, with only `adapters/claude.md` |
-| `maus-session` (`SessionStart`) | In a repo with a valid `.guardrails/profile`, adds the level and `high_risk_paths` to session context |
+| `maus-session` (`SessionStart`) | In a repo with a valid `.guardrails/profile`, adds the package, its subscribed modules, and `high_risk_paths` to session context; if `.guardrails/` exists but the profile is broken, says so instead |
 | `maus-guard` (`PreToolUse`) | Asks you before `Read` / `Grep` touches `docs/human/` or `docs/spec/deferred.md`; denies `git commit --no-verify`, `-n` and `-c core.hooksPath=…`. Every other call gets no output, so your permission mode and other plugins decide as usual |
 | `maus-handoff` (`UserPromptSubmit` + `Stop`) | Opt-in delivery check, described below |
 | Agent `maus-reviewer` | Fresh-context reviewer on the Deep tier (`model: opus`) with `Read, Grep, Glob, Bash, Skill` and no edit or write tools |
@@ -46,7 +46,7 @@ An upgrade keeps your `handoff-mode` unless you pass `--handoff-mode`. It leaves
 
 ## Delivery check
 
-**It runs automatically; there is nothing to memorize.** In a repository initialized with MakeAUsefulSlop, whenever a turn changed code files (web files such as HTML/CSS/Vue/Svelte included) and the agent announces it is done ("done", "fixed", "ready"…), the plugin checks `artifacts/verify-report.json` and the Git state. If the check fails, it sends the agent back once to commit and run `.guardrails/verify.sh` itself; you only see a plain-language notice if it still fails after that. Docs-only turns and turns where the agent is still asking you something stay silent.
+**It runs automatically; there is nothing to memorize.** In a repository initialized with MakeAUsefulSlop whose package includes the delivery check (Medium and Heavy do by default), whenever a turn changed code files (web files such as HTML/CSS/Vue/Svelte included) and the agent announces it is done ("done", "fixed", "ready"…), the plugin checks `artifacts/verify-report.json` and the Git state. If the check fails, it sends the agent back once to commit and run `.guardrails/verify.sh` itself; you only see a plain-language notice if it still fails after that. Docs-only turns and turns where the agent is still asking you something stay silent.
 
 The first-line phrases below still work, to force a check this turn even without code changes or to switch the mode for one turn:
 
