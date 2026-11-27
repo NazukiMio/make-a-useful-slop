@@ -1063,10 +1063,10 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
 
 if python3 - "$REPO/.guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
@@ -1224,6 +1224,13 @@ fi
 
 OUT=$(python3 "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$SANDBOX" 2>&1); RC=$?
 expect_ok "structure check: design/code verdicts, Python/JS/Go cycles, aliases, drift, coverage, table errors, 500 files under 2s"
+OUT=$(python3 "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$SANDBOX" 2>&1); RC=$?
+expect_ok "review pack: deterministic, functions and untested code listed, base from report, stale evidence flagged, clear errors"
+RP_FIXTURE="$SANDBOX/review-pack-installed"
+mkdir -p "$RP_FIXTURE"
+git -C "$RP_FIXTURE" init -q
+printf 'a\n' >"$RP_FIXTURE/a.py" && git -C "$RP_FIXTURE" add -A && git -C "$RP_FIXTURE" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm one
+printf 'def b():\n    return 1\n' >"$RP_FIXTURE/a.py" && git -C "$RP_FIXTURE" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qam two
 SC_FIXTURE="$SANDBOX/structure-installed"
 mkdir -p "$SC_FIXTURE/docs/spec" "$SC_FIXTURE/a" "$SC_FIXTURE/b"
 git -C "$SC_FIXTURE" init -q
@@ -1235,6 +1242,9 @@ for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/mak
   "$CLAUDE_MARKET/make-a-useful-slop/skills/make-a-useful-slop" "$AGY_DIR/skills/make-a-useful-slop"; do
   v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])' 2>&1)
   [ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
+  python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`：b' "$RP_FIXTURE/artifacts/review-pack.md" \
+    || SC_BAD="$SC_BAD $d=review_pack"
+  rm -rf "$RP_FIXTURE/artifacts"
 done
 LEAK=$(for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET" "$CLAUDE_MARKET" "$AGY_DIR" "$MD_DEST"; do
   [ -d "$d" ] || echo "missing install dir: $d"
@@ -1244,7 +1254,7 @@ done)
 if [ -z "$LEAK" ]; then pass "installed packages carry no repo docs, research or audit references"
 else fail "repo docs leaked into installed packages" "$LEAK"; fi
 if [ -z "$SC_BAD" ] && [ ! -e "$MD_DEST/tools" ]; then
-  pass "structure check runs from every installed location (claude, codex, both plugins, antigravity); markdown-only ships none"
+  pass "structure check and review pack run from every installed location (claude, codex, both plugins, antigravity); markdown-only ships none"
 else fail "structure check from installed locations" "$SC_BAD"; fi
 
 FOREIGN="$SANDBOX/foreign-dir"

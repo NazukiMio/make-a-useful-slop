@@ -5,8 +5,9 @@
 ## 一、开审分流与分工（不重复劳动）
 1. **已有项目与扩展分流**：接到已有项目审计且缺 `01-scope.md`，或功能明显越加越多时，先过 `procedures/product-critique.md`「接手已有项目时」查方向与臃肿，再看代码。
 2. **验证方与审稿人分工不重叠**：
-   - **构建验证方**按 `docs/spec/verify-playbook.md`（缺则用 `verify-forge.md` 生成）跑全量单测、linter、`verify.sh`（若需）与剧本里的正常流程，用 `命令 2>&1 | tee -a artifacts/verify-output.log` 把原始输出原样落盘（第一行先写 `git rev-parse HEAD` 与工作区是否干净，不手写摘要冒充日志），只回传结论与文件路径；主会话派审稿时把路径交给审稿人（不许用自编的内存 Mock 冒充真端到端，缺真实环境须写明受限）。
-   - **独立只读审稿人**按路径读日志、确认验证方输出覆盖当前 `HEAD` 后（不只看结论），**不重跑已通过的正常流程**，把全部精力放在下方「5 项产品可用性检查 + 破坏性边界 + 代码隐患」。
+   - **构建验证方**按 `docs/spec/verify-playbook.md`（缺则用 `verify-forge.md` 生成）跑全量单测、linter、`verify.sh`（若需）与剧本里的正常流程，用 `命令 2>&1 | tee -a artifacts/verify-output.log` 把原始输出原样落盘（每轮先追加一行表头 `HEAD <git rev-parse HEAD> clean|dirty`，不手写摘要冒充日志），只回传结论与文件路径；主会话派审稿时把路径交给审稿人（不许用自编的内存 Mock 冒充真端到端，缺真实环境须写明受限）。
+   - **审稿清单**：验证方跑完、派审稿前，主会话跑 `python3 <本技能目录>/tools/review_pack.py --repo . --base <本任务开始前的提交>`（找不到时用 `$MAKEAUSEFULSLOP_HOME/skills/make-a-useful-slop/tools/`；零 token，生成 `artifacts/review-pack.md`：版本、改动统计、改了哪些函数、测试、怎么跑、证据路径），把路径一并交给审稿人；纯 Markdown 安装没有脚本时跳过并告诉审稿人自己用 `git diff --stat` 定位。清单只用来定位，不放写代码者的看法。
+   - **独立只读审稿人**先读审稿清单定位，再按路径读日志、确认验证方输出覆盖当前 `HEAD` 后（不只看结论），**不重跑已通过的正常流程**，把全部精力放在下方「5 项产品可用性检查 + 破坏性边界 + 代码隐患」。
 
 ## 二、五项产品可用性检查 + 代码查错（顺序：先体验后 diff）
 1. **先做「5 项产品可用性检查」（与安全缺陷同等硬度，实际跑不通即可判 `BLOCK`）**：
