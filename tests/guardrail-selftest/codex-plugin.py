@@ -174,7 +174,8 @@ plugin = marketplace / index['plugins'][0]['source']['path']
 manifest = json.loads((plugin / '.codex-plugin/plugin.json').read_text())
 assert manifest['name'] == 'make-a-useful-slop'
 hooks = json.loads((plugin / manifest['hooks']).read_text())['hooks']
-assert set(hooks) == {'UserPromptSubmit', 'Stop'}
+assert set(hooks) == {'PreToolUse', 'UserPromptSubmit', 'Stop'}
+assert hooks['PreToolUse'][0]['matcher'] == 'Bash|apply_patch|Edit|Write'
 
 repo = sandbox / 'handoff-repo'
 repo.mkdir()
@@ -280,7 +281,7 @@ assert not hook('Stop', 24, stop_hook_active=True)
 assert not hook('UserPromptSubmit', 23, prompt='just docs')
 (repo / 'notes.md').write_text('docs\n')
 assert not hook('Stop', 23, last_assistant_message='done')
-(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief,review\n')
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief\n')
 assert not hook('UserPromptSubmit', 25, prompt='再修一次')
 auto_code.write_text('VALUE = 4\n')
 assert not hook('Stop', 25, last_assistant_message='已修好')
@@ -306,6 +307,58 @@ assert not hook('UserPromptSubmit', 15)
 assert '验证未通过' in hook('Stop', 15, transcript_suffix=long_turn)
 assert not hook('UserPromptSubmit', 16)
 assert not hook('Stop', 16, mode='plan', transcript_suffix=long_turn)
+
+
+def pre(name, tool_input, session='session'):
+    event = {'hook_event_name': 'PreToolUse', 'cwd': str(repo), 'session_id': session, 'turn_id': 'pre',
+             'tool_name': name, 'tool_input': tool_input}
+    command = hooks['PreToolUse'][0]['hooks'][0]['command']
+    result = subprocess.run(['bash', '-c', command], env=env, input=json.dumps(event), capture_output=True, text=True,
+                            check=True)
+    return json.loads(result.stdout)['hookSpecificOutput'] if result.stdout else None
+
+
+profile_patch = {'command': '*** Begin Patch\n*** Update File: .guardrails/profile\n@@\n-a\n+b\n*** End Patch'}
+assert pre('Bash', {'command': 'git commit --no-verify -m x'})['permissionDecision'] == 'deny'
+denied = pre('apply_patch', profile_patch)
+assert denied['permissionDecision'] == 'deny' and '允许改门禁配置' in denied['permissionDecisionReason'], denied
+assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: src/x.py\n+x\n*** End Patch'}) is None
+assert '允许读冷存想法' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
+assert '允许重新封存' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
+assert not hook('UserPromptSubmit', 40, prompt='这次允许你改门禁配置')
+assert not hook('Stop', 40)
+assert pre('apply_patch', profile_patch) is None
+assert not hook('UserPromptSubmit', 41, prompt='收回授权')
+assert not hook('Stop', 41)
+heredoc = {'command': "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .guardrails/profile\n@@\n-a\n+b\n*** End Patch\nEOF"}
+assert pre('Bash', heredoc)['permissionDecision'] == 'deny'
+assert pre('Bash', {'command': f"sed -i '' s/a/b/ {repo}/.guardrails/profile"})['permissionDecision'] == 'deny'
+assert pre('Bash', {'command': 'npm install && .guardrails/verify.sh'}) is None
+for loose in ('go ahead and update the package.json deps', 'ok to modify the payment modules',
+              'allow you to update the package version'):
+    assert not hook('UserPromptSubmit', 42, prompt=loose)
+    assert not hook('Stop', 42)
+    assert pre('apply_patch', profile_patch)['permissionDecision'] == 'deny', loose
+for sneaky in ('printf x >| .guardrails/profile', 'echo x 2> .guardrails/profile'):
+    assert pre('Bash', {'command': sneaky})['permissionDecision'] == 'deny', sneaky
+assert pre('apply_patch', profile_patch, session='other')['permissionDecision'] == 'deny'
+
+document.update(overall_pass=True, test_exit=0)
+for turn, name, reviewed in ((30, 'export_feature', False), (31, 'import_feature', True)):
+    assert not hook('UserPromptSubmit', turn, prompt=f'加一个{name}')
+    (repo / f'{name}.py').write_text('X = 1\n')
+    git('add', '.')
+    git('commit', '-qm', name)
+    document.update(head_sha=git('rev-parse', 'HEAD'))
+    report.write_text(json.dumps(document))
+    reviewer_call = json.dumps({'type': 'response_item', 'payload': {
+        'type': 'function_call', 'name': 'spawn_agent', 'arguments': json.dumps({'agent': 'maus-reviewer'})}}) + '\n'
+    result = hook('Stop', turn, last_assistant_message='做好了', transcript_suffix=reviewer_call if reviewed else '')
+    if reviewed:
+        assert not result, result
+    else:
+        assert result.startswith('BLOCK:') and '没看到独立审稿' in result, result
+        assert not hook('Stop', turn, stop_hook_active=True)
 assert not (plugin / 'hooks/__pycache__').exists()
 
 package(legacy, '--uninstall')

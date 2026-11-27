@@ -1,5 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-
 <!-- 此文档用于 AI 交付 README 中文版的改动，禁止直接编辑 README.zh-CN.md 请交付到当前文档供用户参考 -->
 
 # MakeAUsefulSlop v0.6.0
@@ -92,8 +90,8 @@ TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 
 ```text
 MakeAUsefulSlop/
-├── README.md                          # [HUMAN-ONLY] 英文总览
-├── START.md                           # [HUMAN-ONLY] 英文快速上手
+├── README.md                          # 英文总览
+├── START.md                           # 英文快速上手
 ├── .guardrails/                       # Git 提交门禁、verify.sh、comment-guard.py 与 schema 0.5
 ├── templates/                         # Go / Python / TS 基础 lint 模板与下游 CI 工作流
 ├── skills/make-a-useful-slop/         # 跨客户端通用技能包（v0.6.0）
@@ -104,7 +102,7 @@ MakeAUsefulSlop/
 │   └── resources/                     # 与根目录 .guardrails/、templates/ 保持 0-diff 同步的副本
 ├── scripts/install-skill.sh           # 按端安装全局快照与 --sync 脚本
 ├── tests/guardrail-selftest/run.sh    # 端到端沙盒回归与红队用例集
-└── docs/                              # [HUMAN-ONLY] 中英双语文档、历史实测报告与审计档案
+└── docs/                              # 中英双语文档、历史实测报告与审计档案（调研与审计档案仅本仓自用）
 ```
 
 ## 坦诚的边界

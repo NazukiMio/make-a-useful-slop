@@ -1,5 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-
 # MakeAUsefulSlop 插件规章与通用锻造指南
 
 本文档是 MakeAUsefulSlop 对**所有客户端插件**（官方插件与任意 Harness 自建插件）的统一规章制度与锻造教程。

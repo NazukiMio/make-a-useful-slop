@@ -1161,6 +1161,13 @@ for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/mak
   v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])' 2>&1)
   [ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
 done
+LEAK=$(for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET" "$CLAUDE_MARKET" "$AGY_DIR" "$MD_DEST"; do
+  [ -d "$d" ] || echo "missing install dir: $d"
+  find "$d" \( -path '*/docs/*' -o -name AGENTS.md -o -name CLAUDE.md \) -print
+  grep -rl -e 'HUMAN-ONLY' -e 'docs/research' -e 'docs/audit' "$d"
+done)
+if [ -z "$LEAK" ]; then pass "installed packages carry no repo docs, research or audit references"
+else fail "repo docs leaked into installed packages" "$LEAK"; fi
 if [ -z "$SC_BAD" ] && [ ! -e "$MD_DEST/tools" ]; then
   pass "structure check runs from every installed location (claude, codex, both plugins, antigravity); markdown-only ships none"
 else fail "structure check from installed locations" "$SC_BAD"; fi
@@ -1285,7 +1292,8 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import handoff_core as c
 cases = {'已完成，可以试试': True, 'All done.': True, '还没完成': False, '无法完成：缺少 key': False,
-         '尚未交付': False, 'Not done yet': False, "isn't finished": False}
+         '尚未交付': False, 'Not done yet': False, "isn't finished": False, '报表功能做好了': True,
+         '导出功能已完成': True, '没能完成': False, '不能完成': False, '未能做好': False}
 print(' '.join(t for t, want in cases.items() if bool(c.DELIVERY.search(t)) != want))
 PYEOF
 )
@@ -1342,7 +1350,7 @@ AI_FILES=("$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures"
 if grep -rEq 'docs/audit|docs/research|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
 if grep -rEq 'porter|mygo|GOTOOLCHAIN|ldflags|askpass|backend-dev|gui-dev' "${AI_FILES[@]}"; then fail "foreign-repo terms remain"; else pass "foreign-repo terms purged"; fi
 shopt -s nullglob
-for h in "$REPO/README.md" "$REPO/START.md" "$REPO"/docs/human/*.md "$REPO"/docs/human/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md "$REPO/docs/learning-roadmap.md"; do
+for h in "$REPO"/docs/human/test-report*.md "$REPO/docs/human/verification-matrix-v2-archive.md" "$REPO"/docs/human/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md "$REPO/docs/learning-roadmap.md"; do
   first_line=$(head -n 1 "$h")
   if [ "$first_line" = "<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->" ]; then
     pass "HUMAN-ONLY header present: $h"

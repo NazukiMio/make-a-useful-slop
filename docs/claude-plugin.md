@@ -1,5 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-
 # Claude Code Native Plugin
 
 [English](claude-plugin.md) · [中文](claude-plugin.zh-CN.md) · [Plugin Charter & Forging](plugin-forging.md)
@@ -10,7 +8,7 @@ The plugin bundles the same MakeAUsefulSlop skill and Claude adapter as `--targe
 | :--- | :--- |
 | Skill `make-a-useful-slop` | The same workflow as the standalone skill, with only `adapters/claude.md` |
 | `maus-session` (`SessionStart`) | In a repo with a valid `.guardrails/profile`, adds the package, its subscribed modules, and `high_risk_paths` to session context; if `.guardrails/` exists but the profile is broken, says so instead |
-| `maus-guard` (`PreToolUse`) | Asks you before `Read` / `Grep` touches `docs/human/` or `docs/spec/deferred.md`; denies `git commit --no-verify`, `-n` and `-c core.hooksPath=…`. Every other call gets no output, so your permission mode and other plugins decide as usual |
+| `maus-guard` (`PreToolUse`) | Asks you before the agent reads `docs/spec/deferred.md` (parked ideas; appending to it and reading your other docs is fine), edits gate or linter config (`.guardrails/` including the package in `profile`, `.gitleaks.toml`, `.golangci.*`, `eslint.config.*`, `ruff.toml`, `mypy.ini`, `.github/workflows/`) with `Edit`/`Write` or an obvious shell write, or runs `reseal.sh` / `uninstall.sh`; denies `git commit --no-verify`, `-n` and `-c core.hooksPath=…`. Saying "this time you may edit the gate config" (or "read the parked ideas", "reseal") in your own message lifts that ask for the rest of the session. Every other call gets no output |
 | `maus-handoff` (`UserPromptSubmit` + `Stop`) | Opt-in delivery check, described below |
 | Agent `maus-reviewer` | Fresh-context reviewer on the Deep tier (`model: opus`) with `Read, Grep, Glob, Bash, Skill` and no edit or write tools |
 
@@ -46,7 +44,7 @@ An upgrade keeps your `handoff-mode` unless you pass `--handoff-mode`. It leaves
 
 ## Delivery check
 
-**It runs automatically; there is nothing to memorize.** In a repository initialized with MakeAUsefulSlop whose package includes the delivery check (Medium and Heavy do by default), whenever a turn changed code files (web files such as HTML/CSS/Vue/Svelte included) and the agent announces it is done ("done", "fixed", "ready"…), the plugin checks `artifacts/verify-report.json` and the Git state. If the check fails, it sends the agent back once to commit and run `.guardrails/verify.sh` itself; you only see a plain-language notice if it still fails after that. Docs-only turns and turns where the agent is still asking you something stay silent.
+**It runs automatically; there is nothing to memorize.** In a repository initialized with MakeAUsefulSlop whose package includes the delivery check (Medium and Heavy do by default), whenever a turn changed code files (web files such as HTML/CSS/Vue/Svelte included) and the agent announces it is done ("done", "fixed", "ready"…), the plugin checks `artifacts/verify-report.json` and the Git state; if the package includes independent review and the turn delivered a new feature (new code files or a large change), it also checks that a reviewer subagent was dispatched this turn. If the check fails, it sends the agent back once to commit and run `.guardrails/verify.sh` itself; you only see a plain-language notice if it still fails after that. Docs-only turns and turns where the agent is still asking you something stay silent.
 
 The first-line phrases below still work, to force a check this turn even without code changes or to switch the mode for one turn:
 
@@ -68,4 +66,4 @@ The check reuses `scripts/lib/handoff_core.py`, so it applies the same Git and `
 
 The commit guard reads the command text: it catches `git` behind wrappers (`env`, `sudo`, `time`…), inside `( )`, `$( )`, backticks, `bash -c` and `eval`, and `GIT_CONFIG_*` overrides of `core.hooksPath`. Commands it cannot see, such as a script file or a git alias, still get through, and `.guardrails/verify.sh` remains the check that catches commits made without the gate. It may also deny harmless text like `echo git commit --no-verify`.
 
-The read guard sees only paths given to `Read` and `Grep`. A shell command such as `cat docs/human/x`, or a `Grep` over a parent folder such as `docs`, is not intercepted. Non-interactive `claude -p` cannot answer the guard's question, so it treats the read as refused.
+The guard reads the paths given to `Read`, `Grep`, `Edit`, `Write`, `MultiEdit` and `NotebookEdit`, plus obvious shell forms (`cat`, redirects, `sed -i`, `cp`/`mv`/`rm`, `git checkout --`). Indirect forms such as `cd docs/spec && cat deferred.md`, a `Grep` over a parent folder, or a script that writes files itself are not intercepted; it is a guardrail, not a sandbox. Non-interactive `claude -p` cannot answer the guard's question, so it treats the read as refused.

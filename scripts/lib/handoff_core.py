@@ -14,10 +14,9 @@ CODE_EXTS = ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 
              'cc', 'h', 'hpp', 'java', 'kt', 'rb', 'sh', 'bash', 'sql',
              'html', 'htm', 'css', 'scss', 'sass', 'less', 'vue', 'svelte', 'astro')
 CODE_PATHSPECS = tuple(f':(glob)**/*.{ext}' for ext in CODE_EXTS)
-DELIVERY = re.compile(r'(?<!没)(?<!未)(?<!不)(?<!法)(?<!能)(?:完成|做好|搞定|交付|已修复|已修好|已实现|可以试)|'
+DELIVERY = re.compile(r'(?<!没)(?<!未)(?<!不)(?<!法)(?<!没能)(?<!不能)(?<!未能)(?:完成|做好|搞定|交付|已修复|已修好|已实现|可以试)|'
                       r"(?<!not )(?<!n't )\b(?:done|finished|completed|ready|implemented|fixed|shipped)\b",
                       re.IGNORECASE)
-PROTECTED_DIR = 'docs/human'
 PROTECTED_FILE = 'docs/spec/deferred.md'
 TRIGGER_MODES = {
     f'{TRIGGER} 提醒': 'remind', f'{TRIGGER} --remind': 'remind',
@@ -73,8 +72,7 @@ def still_failing_notice(message):
 
 
 def protected_rel(rel):
-    folded = rel.casefold()
-    return folded in (PROTECTED_DIR, PROTECTED_FILE) or folded.startswith(f'{PROTECTED_DIR}/')
+    return rel.casefold() == PROTECTED_FILE
 
 
 def git_bytes(cwd, *args):
@@ -98,7 +96,16 @@ def code_state(repo):
             digest.update(path.read_bytes() if info.st_size <= 2_000_000 else f'{info.st_size}:{info.st_mtime_ns}'.encode())
         except OSError:
             continue
-    return {'head': head, 'work': digest.hexdigest()}
+    return {'head': head, 'work': digest.hexdigest(), 'untracked': sorted(zero_split(untracked)), 'lines': changed_lines(repo, head)}
+
+
+def changed_lines(repo, head):
+    if not head:
+        return 0
+    total = 0
+    for line in git(repo, 'diff', '--numstat', head, '--', *CODE_PATHSPECS).stdout.splitlines():
+        total += sum(int(x) for x in line.split('\t')[:2] if x.isdigit())
+    return total
 
 
 def code_changed(repo, start):
@@ -160,6 +167,99 @@ def delivery_due(repo, registration, final_text):
         return True
     claims = not isinstance(final_text, str) or not final_text.strip() or bool(DELIVERY.search(final_text))
     return claims and code_changed(repo, registration.get('start'))
+
+
+FEATURE_LINES = 80
+REVIEW_MARKERS = ('maus-reviewer', 'slop-audit')
+REVIEW_BOUNCE = ('MakeAUsefulSlop：本轮交付了新功能（新增了代码文件或改动较大），但没看到独立审稿。项目订了独立审稿：'
+                 '请先按 slop-audit.md 派只读审稿子代理审完再交付；如果这个功能之前已经审过，说明审稿依据后结束即可。')
+
+
+def zero_split(raw):
+    return {os.fsdecode(name) for name in raw.split(b'\0') if name}
+
+
+def feature_sized(repo, start):
+    if not isinstance(start, dict):
+        return False
+    head, before = start.get('head'), set(start.get('untracked') or [])
+    now = zero_split(git_bytes(repo, 'ls-files', '-o', '--exclude-standard', '-z', '--', *CODE_PATHSPECS).stdout)
+    if now - before:
+        return True
+    if not head:
+        return False
+    added = zero_split(git_bytes(repo, 'diff', '--name-only', '-z', '--diff-filter=A', head, '--', *CODE_PATHSPECS).stdout)
+    if added - before:
+        return True
+    return changed_lines(repo, head) - int(start.get('lines') or 0) >= FEATURE_LINES
+
+
+def subagent_calls(record):
+    calls = []
+    if record.get('type') == 'assistant':
+        content = (record.get('message') or {}).get('content')
+        calls += [c.get('input') for c in content or []
+                  if isinstance(c, dict) and c.get('type') == 'tool_use' and c.get('name') in ('Agent', 'Task')]
+    payload = record.get('payload') if record.get('type') == 'response_item' else None
+    if isinstance(payload, dict) and payload.get('type') in ('function_call', 'custom_tool_call') and \
+            'agent' in str(payload.get('name', '')).casefold():
+        calls.append(payload.get('arguments') or payload.get('input'))
+    for call in record.get('tool_calls') or []:
+        if isinstance(call, dict) and re.search(r'agent|workflow', str(call.get('name', '')), re.IGNORECASE):
+            calls.append(call.get('args') or call.get('arguments'))
+    return calls
+
+
+def reviewer_seen(records):
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        for call in subagent_calls(record):
+            text = (call if isinstance(call, str) else json.dumps(call, ensure_ascii=False)).casefold()
+            if any(marker in text for marker in REVIEW_MARKERS):
+                return True
+    return False
+
+
+def transcript_records(path, offset=0):
+    if not isinstance(path, str):
+        return []
+    try:
+        with Path(path).open('rb') as transcript:
+            size = transcript.seek(0, os.SEEK_END)
+            transcript.seek(max(offset if isinstance(offset, int) else 0, size - 2_097_152, 0))
+            lines = transcript.read().splitlines()
+    except OSError:
+        return []
+    records = []
+    for line in lines:
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    return records
+
+
+def turn_problem(repo, guardrails_dir, registration, final_text, records, *, bounced=False):
+    explicit = registration.get('explicit', True)
+    if not bounced and not delivery_due(repo, registration, final_text):
+        return None
+    details = read_profile_details(repo, guardrails_dir)
+    if details is None:
+        return 'delivery', '当前仓库的 .guardrails/profile 缺失或无效。'
+    if explicit or 'delivery' in details['modules']:
+        message = check_report(repo, details['level'], guardrails_dir)
+        if message:
+            return 'delivery', message
+    if (not bounced and not explicit and 'review' in details['modules']
+            and feature_sized(repo, registration.get('start')) and not reviewer_seen(records)):
+        return 'review', REVIEW_BOUNCE
+    return None
+
+
+def checks_enabled(repo, guardrails_dir):
+    details = read_profile_details(repo, guardrails_dir)
+    return details is not None and bool({'delivery', 'review'} & set(details['modules']))
 
 
 def git_root(cwd):

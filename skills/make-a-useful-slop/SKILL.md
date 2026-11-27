@@ -9,7 +9,7 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 ## 核心铁律（人类当 PM，Agent 环内自闭环）
 1. **人类只当产品经理拍板**：不要求用户记命令或自己催审计；机械门禁、验证、独立审稿与实锤修 Bug 全留在 Agent 环内，仅在**开发进度拐点**推送 `1–3` 项带推荐默认项的「PM 决策单」；一切面向人类的汇报按 `prefs.json` 档位说话，未定档时大白话优先。
 2. **代码后行，体验先走**：遇到计划外功能先踩刹车，说明对主流程干扰后冷存 `docs/spec/deferred.md`。
-3. MUST NOT 读取 `docs/human/`、首行含 `<!-- HUMAN-ONLY` 的文件，或 `docs/spec/deferred.md`（仅人类明确点名回顾时可读）。
+3. MUST NOT 读取 `docs/spec/deferred.md`（冷存的计划外想法，读了容易顺手做掉；仅人类明确点名回顾时可读）。
 4. 仅加载套餐对应的唯一档位（中度 `profiles/standard.md`，重度 `profiles/strict.md`），**未订的模块不执行**；Coder MUST NOT 修改 `.guardrails/`、linter 配置或 `.github/workflows/`（例外：按 forger/bootstrap 经人类同意运行 `.guardrails/reseal.sh`；中度下用户要求增减模块时按 `onboarding.md` 改 profile 的 `modules=` 行，已封存的仓改 profile 也走 `reseal.sh`）。
 
 ## 路由与按需过程
@@ -19,7 +19,7 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 | 新项目、新特性 | 订了 `critique` 走 `product-critique.md` 拐点 1（`brief` 走简版；轻度套餐按 `lite.md` 只问一次体检邀请） |
 | 审计 / 体检 / review 已有项目 | 拐点 4 Mode B（用户已明说即视为同意，不再追问，也不受套餐限制），再 `slop-audit.md` |
 | 修 bug、小改 | 档位快通道（见 profile） |
-| 交付、收尾 | 构建验证；本轮改过代码且仓里有 `.guardrails/` 时，宣布完成前先提交并跑 `.guardrails/verify.sh`（订了 `delivery` 时插件会自动核对，没过先退回给你补救一次）；再报下方「交付三件事」 |
+| 交付、收尾 | 构建验证；本轮改过代码且仓里有 `.guardrails/` 时，宣布完成前先提交并跑 `.guardrails/verify.sh`（订了 `delivery` 时插件会自动核对，没过先退回给你补救一次；订了 `review` 的新功能还会核对有没有派审稿）；再报下方「交付三件事」 |
 
 - 若技能内 `adapters/` 存在文件，直接读取其中唯一文件（勿凭客户端名称猜测路径）。最小改动；优先删减而非包一层；不写解释性废话注释，防止下一位审稿者被注释带偏。
 - 模块 → 文件（未订不加载）：`critique` → `product-critique.md`；`review` → `slop-audit.md`；`security:light` → `security-check.md` 轻度清单，`security:full` → 全文件；`delivery` 由插件执行；`structure` → `structure-check.md`。其余按需：`onboarding.md`、`lite.md`、`bootstrap.md`、`guardrail-forger.md`、`lang-forge.md`、`verify-forge.md`；`plugin-forge.md` 与 `model-routing.md` 仅在人类主动提出时加载。

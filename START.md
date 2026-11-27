@@ -1,4 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # Quick Start (v0.6.0)
 
 [README](README.md) · **English** | [中文快速上手](docs/human/START.zh-CN.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
@@ -69,7 +68,7 @@ Your reporting style is stored on your own machine (`~/.config/make-a-useful-slo
 - **Light** fits toy web pages and single-file scripts: no gate; it can only add the requirements check and the light security list — anything else means moving to Medium.
 - **Medium** (recommended) fits everyday tools and long-lived products; for a long-lived product, ask for the full requirements check.
 - **Heavy** fits accounts, money, privacy, and core libraries. Starting it takes 1–2 extra approvals (sealing the gate, installing gitleaks).
-- **Adding or dropping parts**: just say so. Some parts need others — the structure check needs the requirements check, and the full security check needs the independent review — so the agent adds or drops those together and tells you. In Heavy, any change needs your OK once.
+- **Adding or dropping parts**: just say so. Some parts need others — the structure check needs the requirements check, and the full security check needs the independent review — so the agent adds or drops those together and tells you. The plugin asks before any change to the package or gate config (in Codex, which cannot show a prompt, say "this time you may edit the gate config"); in Heavy the change also needs a reseal.
 - **Sensitive project without the full security check**: the agent reminds you once and records your answer; it does not ask again.
 - **Known gap**: the requirements check and the independent review are followed as instructions; if the agent skips one, no code catches it.
 - **Cost**: each part adds some tokens — the independent review and the full security check add the most; the exact amount depends on the project.

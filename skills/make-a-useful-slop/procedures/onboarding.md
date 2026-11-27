@@ -19,7 +19,7 @@
    - `technical` 技术：「`DELETE /records/:id` 直接硬删，无软删除或 undo 窗口；复现：删除任一记录后刷新。建议改软删除 + toast undo。」
 
 ## 三、落盘
-- 套餐与每次增减写入 `docs/spec/decisions.md`（格式见 `product-critique.md`），中度/重度按套餐继续 `bootstrap.md`；重度或设了 `high_risk_paths` 的仓已封存，改模块要走 `reseal.sh` 经人类同意。
+- 套餐与每次增减写入 `docs/spec/decisions.md`（格式见 `product-critique.md`），中度/重度按套餐继续 `bootstrap.md`；改 profile 前插件会请用户确认（只能拒绝不能弹窗的客户端，请用户说一句「允许改门禁配置」），重度或设了 `high_risk_paths` 的仓已封存，改完还要走 `reseal.sh`。
 - 汇报档位写入用户级 `prefs.json`：`{"report": "plain|balanced|technical", "ask": "brief|thorough", "updated_at": "YYYY-MM-DD"}`；用户跳过不选即记为 `plain`；只读沙盒写不进时仅在本会话生效，不报错。严禁写入任何凭据或项目隐私。
 - 打扰频率不存长期偏好：只认本会话内的临时说法（如「我去睡了，按推荐走」），按 `product-critique.md` 无人值守规则推进，会话结束即失效。
 

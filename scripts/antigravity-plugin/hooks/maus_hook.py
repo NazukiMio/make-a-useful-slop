@@ -23,6 +23,7 @@ git_root = _core.git_root
 read_profile = _core.read_profile
 read_profile_details = _core.read_profile_details
 _guard = importlib.import_module('commit_guard')
+_policy = importlib.import_module('policy')
 
 GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/.guardrails'
 DEFAULT_MODE_FILE = Path(__file__).resolve().parent / 'handoff-mode.txt'
@@ -58,7 +59,7 @@ def parse_trigger(raw_input, default_mode):
 
 
 def inspect_transcript(event):
-    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False, 'final_text': None}
+    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False, 'final_text': None, 'records': []}
     path = event.get('transcriptPath')
     if isinstance(path, str) and path:
         try:
@@ -85,6 +86,7 @@ def inspect_transcript(event):
                 break
         if last_user_idx is not None:
             after = records[last_user_idx + 1:]
+            result['records'] = after
             if after:
                 tail = after[-1]
                 content = tail.get('content')
@@ -164,43 +166,34 @@ def handle_session_start(cwd):
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}
 
 
+READ_TOOLS = {'read_file', 'view_file'}
+WRITE_TOOLS = {'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'edit_file', 'create_file',
+               'delete_file'}
+PATH_KEYS = ('TargetFile', 'AbsolutePath', 'Path', 'FilePath', 'file_path', 'path')
+
+
 def handle_pre_tool_use(event, cwd):
     repo = _core.guarded_repo(cwd)
     if repo is None:
         return {}
     tool_call = event.get('toolCall')
-    if not isinstance(tool_call, dict):
+    if not isinstance(tool_call, dict) or not isinstance(tool_call.get('args'), dict):
         return {}
-    name = tool_call.get('name')
-    args = tool_call.get('args')
-    if not isinstance(args, dict):
-        return {}
-    if name == 'read_file':
-        raw_path = args.get('Path')
-        if not isinstance(raw_path, str) or not raw_path:
-            return {}
-        target = Path(raw_path)
-        if not target.is_absolute():
-            target = cwd / target
-        try:
-            rel = target.resolve().relative_to(repo).as_posix()
-        except (OSError, ValueError):
-            return {}
-        if _core.protected_rel(rel):
-            return {
-                'decision': 'force_ask',
-                'reason': f'MakeAUsefulSlop 规则限制读取 {rel}，请人类明确确认后再放行。',
-            }
-        return {}
+    name, args = tool_call.get('name'), tool_call['args']
+    grants = _policy.load_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo)
+    active = read_profile(repo, GUARDRAILS) is not None
     if name == 'run_command':
-        command = args.get('CommandLine')
-        reason = _guard.is_blocked_git_commit(command, known_aliases=_guard.configured_aliases(cwd))
-        if reason:
-            return {'decision': 'deny', 'reason': reason}
-        reason = _guard.confirm_request(command)
-        if reason:
-            return {'decision': 'force_ask', 'reason': reason}
-    return {}
+        decision = _policy.shell_decision(args.get('CommandLine'), grants, _guard.configured_aliases(cwd), repo=repo,
+                                          cwd=cwd, config_active=active)
+    elif name in READ_TOOLS or name in WRITE_TOOLS:
+        rels = [rel for key in PATH_KEYS if isinstance(args.get(key), str)
+                for rel in (_policy.repo_rel(repo, args[key], cwd) or [])]
+        decision = _policy.file_decision('read' if name in READ_TOOLS else 'write', rels, grants, config_active=active)
+    else:
+        return {}
+    if decision is None:
+        return {}
+    return {'decision': 'force_ask' if decision[0] == 'ask' else decision[0], 'reason': decision[1]}
 
 
 def handle_pre_invocation(event, cwd):
@@ -208,10 +201,15 @@ def handle_pre_invocation(event, cwd):
     mode = parse_trigger(event.get('lastUserInput'), fallback)
     if cwd is None:
         return {}
+    guarded = _core.guarded_repo(cwd)
+    raw = event.get('lastUserInput')
+    match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL) if isinstance(raw, str) else None
+    if guarded is not None and match:
+        _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, match.group(1))
     repo = git_root(cwd)
     if repo is None or read_profile(repo, GUARDRAILS) is None:
         return {}
-    if mode is None and not _core.delivery_enabled(repo, GUARDRAILS):
+    if mode is None and not _core.checks_enabled(repo, GUARDRAILS):
         return {}
     turn_info = inspect_transcript(event)
     marker = marker_path(event, turn_info['turn_key'])
@@ -223,25 +221,15 @@ def handle_pre_invocation(event, cwd):
     return {}
 
 
-def verify_repo_state(cwd, registration, final_text, *, due_checked=False):
-    if cwd is None:
-        return None
-    repo = git_root(cwd)
+def checked(cwd, registration, turn_info, *, bounced=False):
+    repo = git_root(cwd) if cwd is not None else None
     if repo is None or str(repo) != registration.get('repo'):
         return None
-    if not due_checked and not _core.delivery_due(repo, registration, final_text):
-        return None
-    profile = read_profile(repo, GUARDRAILS)
-    if profile is None:
-        return '当前仓库的 .guardrails/profile 缺失或无效。'
-    return check_report(repo, profile, GUARDRAILS)
-
-
-def checked(cwd, registration, final_text, **kwargs):
     try:
-        return verify_repo_state(cwd, registration, final_text, **kwargs)
+        return _core.turn_problem(repo, GUARDRAILS, registration, turn_info['final_text'], turn_info['records'],
+                                  bounced=bounced)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return '无法读取或检查本轮交付证据。'
+        return 'delivery', '无法读取或检查本轮交付证据。'
 
 
 def user_note(text):
@@ -264,10 +252,10 @@ def handle_post_invocation(event, cwd):
     if not turn_info['is_ending'] or turn_info['exited_plan']:
         return {}
     write_json_atomic(marker, {**registration, 'consumed': True})
-    message = checked(cwd, registration, turn_info['final_text'], due_checked=auto)
-    if not message:
+    problem = checked(cwd, registration, turn_info, bounced=auto)
+    if not problem:
         return {}
-    return user_note(_core.still_failing_notice(message) if auto else message)
+    return user_note(_core.still_failing_notice(problem[1]) if auto else problem[1])
 
 
 def handle_stop(event, cwd):
@@ -285,20 +273,21 @@ def handle_stop(event, cwd):
         return {}
     write_json_atomic(marker, {**registration, 'consumed': True})
     if not registration.get('explicit', True):
-        message = checked(cwd, registration, turn_info['final_text'])
-        if not message:
+        problem = checked(cwd, registration, turn_info)
+        if not problem:
             return {}
         write_json_atomic(marker, {**registration, 'bounced': True})
-        return {'decision': 'continue', 'reason': _core.bounce_reason(message)}
+        kind, message = problem
+        return {'decision': 'continue', 'reason': _core.bounce_reason(message) if kind == 'delivery' else message}
     if registration.get('mode') != 'enforce':
         return {}
-    message = checked(cwd, registration, turn_info['final_text'])
-    if not message:
+    problem = checked(cwd, registration, turn_info)
+    if not problem:
         return {}
     return {
         'decision': 'continue',
         'reason': (
-            f'MakeAUsefulSlop · {message} '
+            f'MakeAUsefulSlop · {problem[1]} '
             '请先补齐提交并运行 .guardrails/verify.sh，或在回复中明确说明原因后结束。'
         ),
     }

@@ -1,5 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-
 # Claude Code 原生插件
 
 [English](claude-plugin.md) · [中文](claude-plugin.zh-CN.md) · [插件规章与通用锻造指南](plugin-forging.md)
@@ -10,7 +8,7 @@
 | :--- | :--- |
 | 技能 `make-a-useful-slop` | 与独立 Skill 相同的工作流，只保留 `adapters/claude.md` |
 | `maus-session`（`SessionStart`） | 在有有效 `.guardrails/profile` 的仓库里，把套餐、已订模块和 `high_risk_paths` 写入会话上下文；有 `.guardrails/` 但 profile 写错时改为提示修好 |
-| `maus-guard`（`PreToolUse`） | `Read` / `Grep` 碰到 `docs/human/` 或 `docs/spec/deferred.md` 时先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。其余调用不输出任何内容，照常交给你的权限模式和其他插件决定 |
+| `maus-guard`（`PreToolUse`） | AI 读 `docs/spec/deferred.md`（冷存的计划外想法；往里追加、读项目里其他文档不受影响）、用 `Edit`/`Write` 或明显的 shell 写入去改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）、运行 `reseal.sh` / `uninstall.sh` 前先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读冷存想法」「允许重新封存」），本次会话内就不再问。其余调用不输出任何内容 |
 | `maus-handoff`（`UserPromptSubmit` + `Stop`） | 按需开启的交付检查，见下文 |
 | 代理 `maus-reviewer` | 全新上下文的 Deep 档审稿人（`model: opus`），工具为 `Read, Grep, Glob, Bash, Skill`，不给编辑或写入工具 |
 
@@ -46,7 +44,7 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 ## 交付检查
 
-**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（中度、重度默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（中度、重度默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。订了独立审稿的项目，交付新功能（新增代码文件或改动较大）时还会核对这一轮有没有派审稿子代理，没有就同样退回给 AI 一次。
 
 下面这些首行指令仍然可用，作用是“不管有没有改代码，这一轮都检查”，或临时切换模式：
 
@@ -68,4 +66,4 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 提交保护只分析命令文本：能识别包在 `env`、`sudo`、`time` 等之后，或放在 `( )`、`$( )`、反引号、`bash -c`、`eval` 里的 `git`，以及用 `GIT_CONFIG_*` 改写 `core.hooksPath` 的写法。脚本文件或 git 别名里的命令它看不到，这类绕过仍由 `.guardrails/verify.sh` 在事后查出。它也可能误拒 `echo git commit --no-verify` 这类无害文本。
 
-读取保护只能看到传给 `Read` 和 `Grep` 的路径，拦不住 `cat docs/human/x` 这类 shell 命令，也拦不住对 `docs` 这类上级目录的 `Grep`。非交互的 `claude -p` 无法回答保护提出的确认，会把这次读取当作被拒绝。
+保护能看到传给 `Read`、`Grep`、`Edit`、`Write`、`MultiEdit`、`NotebookEdit` 的路径，以及明显的 shell 写法（`cat`、重定向、`sed -i`、`cp`/`mv`/`rm`、`git checkout --`）。`cd docs/spec && cat deferred.md` 这类间接写法、对 `docs` 这类上级目录的 `Grep`、自己写文件的脚本都拦不住；它是防护栏，不是沙箱。非交互的 `claude -p` 无法回答保护提出的确认，会把这次读取当作被拒绝。

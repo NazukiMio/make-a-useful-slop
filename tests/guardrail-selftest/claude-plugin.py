@@ -18,7 +18,7 @@ manifest = json.loads((plugin / '.claude-plugin/plugin.json').read_text(encoding
 assert manifest['name'] == 'make-a-useful-slop' and manifest['version'] == (repo_root / '.guardrails/VERSION').read_text().strip()
 hooks = json.loads((plugin / 'hooks/hooks.json').read_text(encoding='utf-8'))['hooks']
 assert set(hooks) == {'SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop'}
-assert hooks['PreToolUse'][0]['matcher'] == 'Read|Grep|Bash'
+assert hooks['PreToolUse'][0]['matcher'] == 'Read|Grep|Bash|Edit|Write|MultiEdit|NotebookEdit'
 commands = {group['hooks'][0]['command'] for groups in hooks.values() for group in groups}
 assert commands == {'python3 -B "${CLAUDE_PLUGIN_ROOT}/hooks/maus_hook.py"'}
 assert (plugin / 'hooks/handoff-mode.txt').read_text(encoding='utf-8') == 'remind\n'
@@ -92,6 +92,7 @@ repo = make_repo('claude-maus-repo')
 (repo / 'docs/spec/outside').mkdir(parents=True)
 (repo / 'docs/spec/deferred.md').write_text('later\n')
 (repo / 'link-to-human').symlink_to(repo / 'docs/human', target_is_directory=True)
+(repo / 'link-to-spec').symlink_to(repo / 'docs/spec', target_is_directory=True)
 outside = sandbox / 'claude-outside-notes'
 outside.mkdir()
 (outside / 'n.md').write_text('outside\n')
@@ -129,20 +130,47 @@ assert '汇报档位=technical' not in hook('SessionStart', repo, source='startu
 env['XDG_CONFIG_HOME'] = str(xdg)
 shutil.rmtree(repo / 'rel-xdg')
 
-for raw in (str(repo / 'docs/human/notes.md'), 'docs/human/notes.md', 'link-to-human/notes.md',
-            'Docs/Human/notes.md', 'docs/human'):
+for raw in (str(repo / 'docs/spec/deferred.md'), 'docs/spec/deferred.md', 'link-to-spec/deferred.md',
+            'Docs/Spec/Deferred.md', 'docs/spec/outside/../deferred.md', 'docs/human/../spec/deferred.md'):
     decision, reason = tool(repo, 'Read', file_path=raw)
-    assert decision == 'ask' and 'docs/human' in reason.casefold(), (raw, decision, reason)
-assert tool(repo / 'docs', 'Read', file_path='human/notes.md')[0] == 'ask'
-assert tool(repo, 'Read', file_path='docs/human/external/n.md')[0] == 'ask'
-assert tool(repo, 'Read', file_path='docs/spec/outside/../../human/notes.md')[0] == 'ask'
+    assert decision == 'ask' and 'deferred.md' in reason.casefold(), (raw, decision, reason)
+assert tool(repo / 'docs', 'Read', file_path='spec/deferred.md')[0] == 'ask'
 assert tool(repo, 'Grep', pattern='x', path='docs/spec/deferred.md')[0] == 'ask'
-assert tool(repo, 'Grep', pattern='x', path='docs/human')[0] == 'ask'
+for raw in ('docs/human/notes.md', 'docs/human/external/n.md', 'link-to-human/notes.md'):
+    assert tool(repo, 'Read', file_path=raw) is None, raw
+assert tool(repo, 'Grep', pattern='x', path='docs/human') is None
 assert tool(repo, 'Read', file_path='README.md') is None
 assert tool(repo, 'Read', file_path='docs/humanities.md') is None
 assert tool(repo, 'Read', file_path=str(plain / 'docs/human/notes.md')) is None
 assert tool(repo, 'Glob', pattern='docs/human/*') is None
 assert tool(repo, 'Grep', pattern='x') is None
+assert tool(repo, 'Edit', file_path='.guardrails/profile', old_string='a', new_string='b')[0] == 'ask'
+assert tool(repo, 'Write', file_path=str(repo / 'eslint.config.js'), content='x')[0] == 'ask'
+assert tool(repo, 'Write', file_path='src/app.py', content='x') is None
+assert tool(repo, 'Bash', command='sed -i "" s/a/b/ .guardrails/profile')[0] == 'ask'
+assert tool(repo, 'Bash', command='cat docs/spec/deferred.md')[0] == 'ask'
+assert tool(repo, 'Bash', command="echo '- idea' >> docs/spec/deferred.md") is None
+assert tool(repo, 'Bash', command='.guardrails/verify.sh > out.txt') is None
+for harmless in ('npm install && .guardrails/verify.sh', '.guardrails/verify.sh 2>&1 | tee /tmp/v.log',
+                 'chmod +x .guardrails/*.sh', 'cp .guardrails/profile /tmp/bak', 'ls .guardrails && git checkout -b feat'):
+    assert tool(repo, 'Bash', command=harmless) is None, harmless
+assert tool(repo, 'Bash', command=f"sed -i '' s/a/b/ {repo}/.guardrails/profile")[0] == 'ask'
+assert tool(repo, 'Bash', command=f'cat {repo}/docs/spec/deferred.md')[0] == 'ask'
+for refused in ("don't allow you to edit the lint config", '我没说过允许你改门禁配置', '你可以改一下 webpack 配置',
+                "you can't edit the gate config", 'you can change the payment modules'):
+    prompt(repo, refused)
+    assert tool(repo, 'Edit', file_path='.guardrails/profile')[0] == 'ask', refused
+prompt(repo, '不允许改门禁配置')
+assert tool(repo, 'Edit', file_path='.guardrails/profile')[0] == 'ask'
+prompt(repo, 'this time you may edit the gate config，也允许读冷存的想法')
+assert tool(repo, 'Edit', file_path='.guardrails/profile') is None
+assert tool(repo, 'Read', file_path='docs/spec/deferred.md') is None
+other = hook('PreToolUse', repo, session_id='other', tool_name='Edit', tool_input={'file_path': '.guardrails/profile'})
+assert other['hookSpecificOutput']['permissionDecision'] == 'ask'
+prompt(repo, '收回授权')
+assert tool(repo, 'Edit', file_path='.guardrails/profile')[0] == 'ask'
+shutil.rmtree(data / 'grants')
+shutil.rmtree(data / 'handoff', ignore_errors=True)
 
 BLOCKED = [
     'git commit --no-verify -m x', 'git commit -nm x', 'git commit -an -m x', 'git -c core.hooksPath=/dev/null commit -m x',
@@ -207,7 +235,7 @@ assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run && .guardr
 assert tool(plain, 'Bash', command='.guardrails/uninstall.sh') is None
 git(repo, 'config', '--unset', 'alias.ci')
 git(repo, 'config', '--unset', 'alias.cm')
-assert tool(repo.parent, 'Read', file_path=str(repo / 'docs/human/notes.md'))[0] == 'ask'
+assert tool(repo.parent, 'Read', file_path=str(repo / 'docs/spec/deferred.md'))[0] == 'ask'
 
 report = repo / 'artifacts/verify-report.json'
 
@@ -299,6 +327,40 @@ git(repo, 'add', 'src/auto_fix.py')
 git(repo, 'commit', '-qm', 'Auto fix')
 report.write_text(json.dumps({**document, 'head_sha': git(repo, 'rev-parse', 'HEAD'), 'profile_level': 'strict'}))
 assert hook('Stop', repo, stop_hook_active=True) is None
+for name, words, reviewed in (('export_feature', '导出功能做好了，可以试了。', False), ('import_feature', '导入功能做好了。', True)):
+    prompt(repo, f'加一个{name}')
+    (repo / f'src/{name}.py').write_text('def run():\n    return 1\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-qm', name)
+    report.write_text(json.dumps({**document, 'head_sha': git(repo, 'rev-parse', 'HEAD'), 'profile_level': 'strict'}))
+    if reviewed:
+        with transcript_file.open('a') as handle:
+            handle.write(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Agent', 'input': {
+                'subagent_type': 'make-a-useful-slop:maus-reviewer', 'prompt': 'review'}}]}}) + '\n')
+    result = hook('Stop', repo, stop_hook_active=False, last_assistant_message=words)
+    if reviewed:
+        assert result is None, result
+    else:
+        assert result['decision'] == 'block' and '没看到独立审稿' in result['reason'], result
+        assert hook('Stop', repo, stop_hook_active=True) is None
+(repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
+scratch = repo / 'src/scratch.py'
+scratch.write_text('S = 1\n')
+prompt(repo, '修一下导出的小问题')
+(repo / 'src/export_feature.py').write_text('def run():\n    return 2\n')
+assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修复') is None
+scratch.unlink()
+prompt(repo, '再加一个报表功能')
+(repo / 'src/report_feature.py').write_text('R = 1\n')
+with transcript_file.open('a') as handle:
+    handle.write(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Read', 'input': {
+        'file_path': 'skills/make-a-useful-slop/procedures/slop-audit.md'}}]}}) + '\n')
+reading_only = hook('Stop', repo, stop_hook_active=False, last_assistant_message='报表功能做好了')
+assert reading_only['decision'] == 'block' and '没看到独立审稿' in reading_only['reason'], reading_only
+assert hook('Stop', repo, stop_hook_active=True) is None
+(repo / 'src/report_feature.py').unlink()
+git(repo, 'checkout', '--', 'src/export_feature.py')
+(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 transcript_file.unlink()
 auto_code.unlink()
 prompt(repo, 'MAUS 交付检查')
@@ -313,7 +375,7 @@ prompt(repo, 'MAUS 交付检查')
 assert '未提交变更' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
 auto_code.unlink()
 (repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n')
-assert tool(repo, 'Read', file_path='docs/human/notes.md')[0] == 'ask'
+assert tool(repo, 'Read', file_path='docs/spec/deferred.md')[0] == 'ask'
 assert '缺失或无效' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
 (repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 assert hook('Stop', repo, data_dir=None, stop_hook_active=False) is None

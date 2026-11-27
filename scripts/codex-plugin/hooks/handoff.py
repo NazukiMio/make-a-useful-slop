@@ -16,8 +16,9 @@ def _load_core():
 
 
 _core = _load_core()
+_guard = importlib.import_module('commit_guard')
+_policy = importlib.import_module('policy')
 TRIGGER = _core.TRIGGER
-check_report = _core.check_report
 git_root = _core.git_root
 read_profile = _core.read_profile
 
@@ -49,9 +50,40 @@ def is_default_turn(event, submitted_at):
     return False
 
 
+def pre_tool_use(event, data):
+    tool_input = event.get('tool_input')
+    cwd = event.get('cwd')
+    repo = _core.guarded_repo(Path(cwd)) if isinstance(cwd, str) and Path(cwd).is_dir() else None
+    if repo is None or not isinstance(tool_input, dict):
+        return None
+    grants = _policy.load_grants(data, event.get('session_id'), repo)
+    active = read_profile(repo, GUARDRAILS) is not None
+    name = event.get('tool_name')
+    command = tool_input.get('command')
+    if name == 'Bash':
+        decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
+                                          config_active=active)
+    else:
+        raws = _policy.patch_paths(command) if name == 'apply_patch' else [
+            tool_input.get(key) for key in ('file_path', 'path', 'notebook_path') if tool_input.get(key)]
+        rels = [rel for raw in raws for rel in (_policy.repo_rel(repo, raw, cwd) or [])]
+        decision = _policy.file_decision('write', rels, grants, config_active=active)
+    decision = _policy.without_dialog(decision)
+    if decision is None:
+        return None
+    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': decision[0],
+                                   'permissionDecisionReason': decision[1]}}
+
+
 def handle(event):
     name = event.get('hook_event_name')
     data = os.environ.get('PLUGIN_DATA')
+    if name == 'PreToolUse':
+        return pre_tool_use(event, data)
+    if name == 'UserPromptSubmit' and isinstance(event.get('cwd'), str) and Path(event['cwd']).is_dir():
+        guarded = _core.guarded_repo(Path(event['cwd']))
+        if guarded is not None:
+            _policy.record_grants(data, event.get('session_id'), guarded, event.get('prompt'))
     session, turn = event.get('session_id'), event.get('turn_id')
     if not all(isinstance(value, str) and value for value in (data, session, turn)):
         return None
@@ -64,7 +96,7 @@ def handle(event):
         explicit = event.get('prompt', '').partition('\n')[0].strip() == TRIGGER
         repo = git_root(event['cwd'])
         if (repo is not None and read_profile(repo, GUARDRAILS) is not None
-                and (explicit or _core.delivery_enabled(repo, GUARDRAILS))):
+                and (explicit or _core.checks_enabled(repo, GUARDRAILS))):
             path = event.get('transcript_path')
             try:
                 submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
@@ -101,19 +133,19 @@ def handle(event):
         repo = git_root(event['cwd'])
         if repo is None or str(repo) != registration['repo']:
             return None
-        if not bounced and not _core.delivery_due(repo, registration, _core.last_assistant_text(event)):
-            return None
-        profile = read_profile(repo, GUARDRAILS)
-        message = check_report(repo, profile, GUARDRAILS) if profile else '当前仓库的 .guardrails/profile 缺失或无效。'
+        records = _core.transcript_records(event.get('transcript_path'), registration['submitted_at'])
+        problem = _core.turn_problem(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
+                                     bounced=bounced)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        message = '无法读取或检查本轮交付证据。'
-    if not message:
+        problem = 'delivery', '无法读取或检查本轮交付证据。'
+    if not problem:
         return None
+    kind, message = problem
     if bounced:
         return {'systemMessage': f'MakeAUsefulSlop · {_core.still_failing_notice(message)}'}
     if not registration.get('explicit', True):
         marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
-        return {'decision': 'block', 'reason': _core.bounce_reason(message)}
+        return {'decision': 'block', 'reason': _core.bounce_reason(message) if kind == 'delivery' else message}
     return {'systemMessage': f'MakeAUsefulSlop · {message}'}
 
 

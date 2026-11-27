@@ -125,7 +125,7 @@ package_codex_plugin() (
   cp "$source_dir/plugin.json" "$plugin_dir/.codex-plugin/plugin.json"
   stamp_version "$plugin_dir/.codex-plugin/plugin.json"
   cp -R "$source_dir/hooks" "$plugin_dir/hooks"
-  cp "$REPO/scripts/lib/handoff_core.py" "$plugin_dir/hooks/handoff_core.py"
+  cp "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
   python3 "$source_dir/package_marketplace.py" publish "$dest" "$UPGRADE" "$stage"
   if [ "$UPGRADE" = true ]; then
@@ -165,7 +165,7 @@ package_claude_plugin() (
   cp "$source_dir/plugin.json" "$plugin_dir/.claude-plugin/plugin.json"
   stamp_version "$plugin_dir/.claude-plugin/plugin.json"
   cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$REPO/scripts/lib/handoff_core.py" \
-    "$REPO/scripts/lib/commit_guard.py" "$plugin_dir/hooks/"
+    "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   printf '%s\n' "$mode" >"$plugin_dir/hooks/handoff-mode.txt"
   cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
@@ -340,7 +340,7 @@ install_one() {
       mkdir -p "$stage/hooks" "$stage/agents"
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
       cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
-      cp "$REPO/scripts/lib/commit_guard.py" "$stage/hooks/commit_guard.py"
+      cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
       printf '%s\n' "$effective_handoff_mode" >"$stage/hooks/handoff-mode.txt"
       cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
     fi

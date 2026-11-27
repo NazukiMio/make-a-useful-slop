@@ -14,7 +14,8 @@ assert manifest['name'] == 'make-a-useful-slop'
 hooks_cfg = json.loads((plugin / 'hooks.json').read_text(encoding='utf-8'))
 assert set(hooks_cfg.keys()) == {'maus-session', 'maus-guard', 'maus-handoff'}
 assert 'SessionStart' in hooks_cfg['maus-session']
-assert hooks_cfg['maus-guard']['PreToolUse'][0]['matcher'] == 'read_file|run_command'
+assert hooks_cfg['maus-guard']['PreToolUse'][0]['matcher'] == ('read_file|view_file|run_command|write_to_file|replace_file_content|'
+                                                                'multi_replace_file_content|edit_file|create_file|delete_file')
 assert set(hooks_cfg['maus-handoff'].keys()) == {'PreInvocation', 'PostInvocation', 'Stop'}
 assert (plugin / 'hooks/maus_hook.py').is_file()
 assert (plugin / 'hooks/handoff_core.py').is_file()
@@ -122,7 +123,25 @@ agy_prefs.write_text('{"report": 1}')
 assert '未定汇报档位' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 agy_prefs.unlink()
 
-for protected in ('docs/human/README.zh-CN.md', 'docs/Human/README.zh-CN.md', 'docs/spec/Deferred.md', 'docs/spec/deferred.md'):
+assert run_hook_raw(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
+                             'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/human/README.zh-CN.md'}}}).stdout == ''
+
+
+def guard(name, args, conversation='conv-guard'):
+    out = run_hook_raw(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo), 'conversationId': conversation,
+                                      'toolCall': {'name': name, 'args': args}}).stdout
+    return json.loads(out) if out else {}
+
+
+assert guard('view_file', {'AbsolutePath': str(repo / 'docs/spec/deferred.md')}).get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
+assert guard('replace_file_content', {'TargetFile': str(repo / 'src/app.py')}) == {}
+assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .guardrails/profile'}).get('decision') == 'force_ask'
+assert run_hook(CMD_PRE_INV, {'hookEventName': 'PreInvocation', 'cwd': str(repo), 'conversationId': 'conv-guard',
+                              'lastUserInput': '<USER_REQUEST>这次允许你改门禁配置</USER_REQUEST>'}) == {}
+assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}) == {}
+assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile')}, 'conv-other').get('decision') == 'force_ask'
+for protected in ('docs/spec/Deferred.md', 'docs/spec/deferred.md', 'docs/human/../spec/deferred.md'):
     res = run_hook(CMD_PRE_TOOL, {
         'hookEventName': 'PreToolUse',
         'cwd': str(repo),
@@ -137,7 +156,7 @@ assert run_hook_raw(CMD_PRE_TOOL, {
 }).stdout == ''
 (repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n', encoding='utf-8')
 assert run_hook(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
-                               'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/human/x.md'}}}).get('decision') == 'force_ask'
+                               'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/spec/deferred.md'}}}).get('decision') == 'force_ask'
 assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 (repo / '.guardrails/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
 
@@ -274,7 +293,7 @@ assert run_auto_turn(210, '再改一下', lambda: auto_code.write_text('V = 2\n'
 assert run_auto_turn(220, '只改文档', lambda: (repo / 'notes.md').write_text('docs\n'), 'done') == ('', '')
 assert run_auto_turn(230, '改样式', lambda: (repo / 'style.css').write_text('a{}\n'), '已完成')[0]
 profile_text = (repo / '.guardrails/profile').read_text(encoding='utf-8')
-(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief,review\n', encoding='utf-8')
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief\n', encoding='utf-8')
 assert run_auto_turn(240, '再修一次', lambda: auto_code.write_text('V = 3\n'), '已修好') == ('', '')
 (repo / '.guardrails/profile').write_text(profile_text, encoding='utf-8')
 auto_code.unlink()

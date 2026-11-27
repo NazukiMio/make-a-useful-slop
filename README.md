@@ -1,5 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-
 # MakeAUsefulSlop v0.6.0
 
 English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Plugin Charter & Forging](docs/plugin-forging.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
@@ -91,8 +89,8 @@ Next: **[Quick Start (START.md)](START.md)** — new here? read its **Step 3: De
 
 ```text
 MakeAUsefulSlop/
-├── README.md                          # [HUMAN-ONLY] English overview
-├── START.md                           # [HUMAN-ONLY] English quick start
+├── README.md                          # English overview
+├── START.md                           # English quick start
 ├── .guardrails/                       # Git commit gate, verify.sh, comment-guard.py & schema 0.5
 ├── templates/                         # Go / Python / TS base lint configs + downstream CI workflow
 ├── skills/make-a-useful-slop/         # Cross-client skill package (v0.6.0)

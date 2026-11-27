@@ -1,5 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-
 # Antigravity 原生插件
 
 插件打包同一份 MakeAUsefulSlop 技能、`gemini` 适配器、共享护栏资源、插件内置只读审稿代理（`agents/maus-reviewer.md`）以及根目录生命周期钩子（`hooks.json`）。需要 Antigravity 执行环境、Git、Bash 和 Python 3。
@@ -26,12 +24,14 @@ bash scripts/install-skill.sh --target antigravity --handoff-mode enforce
 
 - **`SessionStart`**：探测 `.guardrails/profile`，向会话注入一行当前套餐、已订模块与 `high_risk_paths` 摘要；有 `.guardrails/` 但 profile 写错时改为提示修好。
 - **`PreToolUse`**：
-  - `read_file` 读取 `docs/human/` 或 `docs/spec/deferred.md` 时触发 `force_ask`（由人类每次显式确认；写入或追加 `docs/spec/deferred.md` 不受限制）。
+  - `read_file` / `view_file` 读取 `docs/spec/deferred.md`（冷存的计划外想法）时触发 `force_ask`；项目里的其他文档照常可读，往 `deferred.md` 追加不受限制。
+  - `write_to_file`、`replace_file_content`、`multi_replace_file_content` 等改文件工具，或 `run_command` 里明显的写入（`sed -i`、重定向、`cp`/`mv`/`rm`），改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）时触发 `force_ask`；`reseal.sh` / `uninstall.sh` 同样先问。
+  - 你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读冷存想法」「允许重新封存」），本次对话内就不再问。
   - `run_command` 调用 `git commit --no-verify`、`git commit -n` 或 `git -c core.hooksPath=... commit` 时直接 `deny`。
 
 ## 用户可选交付检查（`remind` / `enforce`）
 
-**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（中度、重度默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（中度、重度默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。订了独立审稿的项目，交付新功能（新增代码文件或改动较大）时还会核对这一轮有没有派审稿子代理，没有就同样退回给 AI 一次。
 
 下面这些首行指令仍然可用，作用是“不管有没有改代码，这一轮都检查”，或临时切换模式：
 

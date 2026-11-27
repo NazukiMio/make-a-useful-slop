@@ -1,4 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # MakeAUsefulSlop 费用、质量与时间总览（v0.6.0）
 
 **中文汇总** | [English Summary](COST-QUALITY-TIME.md) · [中文 README](README.zh-CN.md) · [中文快速上手](START.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [实证测试报告](test-report.zh-CN.md)

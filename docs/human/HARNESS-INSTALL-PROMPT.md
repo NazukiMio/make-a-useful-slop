@@ -1,4 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # Cross-Tool Setup Guide (v0.6.0)
 
 [English](HARNESS-INSTALL-PROMPT.md) · [中文安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [Quick Start](../../START.md) · [README](../../README.md) · [Plugin Charter & Forging Guide](../plugin-forging.md)

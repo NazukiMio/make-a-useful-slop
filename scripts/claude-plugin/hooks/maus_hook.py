@@ -12,6 +12,7 @@ if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 _core = importlib.import_module('handoff_core')
 _guard = importlib.import_module('commit_guard')
+_policy = importlib.import_module('policy')
 
 GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/.guardrails'
 DEFAULT_MODE_FILE = HOOKS_DIR / 'handoff-mode.txt'
@@ -49,29 +50,20 @@ def session_start(event):
     return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': context}}
 
 
-def protected_path(raw, cwd):
+def locate(raw, cwd):
     if not isinstance(raw, str) or not raw or cwd is None:
-        return None
+        return None, []
     try:
         typed = Path(os.path.normpath(Path(raw) if Path(raw).is_absolute() else cwd.resolve() / raw))
-        candidates = {typed, typed.resolve()}
+        anchor = next((p for p in [typed, *typed.parents] if p.is_dir() and not p.is_symlink()), None)
     except (OSError, RuntimeError):
-        return None
-    if not any(_core.PROTECTED_DIR in path.as_posix().casefold() or _core.PROTECTED_FILE in path.as_posix().casefold()
-               for path in candidates):
-        return None
-    for path in candidates:
-        anchor = next((parent for parent in path.parents if parent.is_dir() and not parent.is_symlink()), None)
-        repo = _core.guarded_repo(anchor)
-        try:
-            rel = path.relative_to(repo).as_posix() if repo else None
-        except ValueError:
-            continue
-        if rel is None:
-            continue
-        if _core.protected_rel(rel):
-            return rel
-    return None
+        return None, []
+    repo = _core.guarded_repo(anchor)
+    return repo, _policy.repo_rel(repo, str(typed), cwd) or []
+
+
+def plugin_data():
+    return os.environ.get('CLAUDE_PLUGIN_DATA')
 
 
 def pre_tool_use(event):
@@ -80,27 +72,31 @@ def pre_tool_use(event):
         return None
     cwd = event_cwd(event)
     name = event.get('tool_name')
+    session = event.get('session_id')
     if name == 'Bash':
         command = tool_input.get('command')
-        if not isinstance(command, str) or not any(mark in command for mark in ('git', 'uninstall.sh', 'reseal.sh', '"', "'", '\\', '$')):
+        repo = _core.guarded_repo(cwd)
+        if not isinstance(command, str) or repo is None:
             return None
-        if _core.guarded_repo(cwd) is None:
-            return None
-        reason = _guard.is_blocked_git_commit(command, known_aliases=_guard.configured_aliases(cwd))
-        decision = 'deny'
-        if reason is None:
-            reason, decision = _guard.confirm_request(command), 'ask'
-        if reason is None:
-            return None
+        grants = _policy.load_grants(plugin_data(), session, repo)
+        decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
+                                          config_active=_core.read_profile(repo, GUARDRAILS) is not None)
     else:
-        raw = tool_input.get('file_path') if name == 'Read' else tool_input.get('path') if name == 'Grep' else None
-        rel = protected_path(raw, cwd)
-        if rel is None:
+        if name in ('Read', 'Grep'):
+            kind, raw = 'read', tool_input.get('file_path') if name == 'Read' else tool_input.get('path')
+        elif name in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
+            kind, raw = 'write', tool_input.get('file_path') or tool_input.get('notebook_path')
+        else:
             return None
-        decision = 'ask'
-        reason = f'MakeAUsefulSlop 规则限制读取 {rel}，请人类明确确认后再放行。'
+        repo, rels = locate(raw, cwd)
+        if repo is None:
+            return None
+        decision = _policy.file_decision(kind, rels, _policy.load_grants(plugin_data(), session, repo),
+                                         config_active=_core.read_profile(repo, GUARDRAILS) is not None)
+    if decision is None:
+        return None
     return {'hookSpecificOutput': {
-        'hookEventName': 'PreToolUse', 'permissionDecision': decision, 'permissionDecisionReason': reason,
+        'hookEventName': 'PreToolUse', 'permissionDecision': decision[0], 'permissionDecisionReason': decision[1],
     }}
 
 
@@ -118,6 +114,9 @@ def default_mode():
 
 
 def user_prompt_submit(event):
+    guarded = _core.guarded_repo(event_cwd(event))
+    if guarded is not None:
+        _policy.record_grants(plugin_data(), event.get('session_id'), guarded, event.get('prompt'))
     marker = marker_path(event)
     if marker is None:
         return
@@ -127,10 +126,15 @@ def user_prompt_submit(event):
     fallback = default_mode()
     mode = _core.requested_mode(event.get('prompt'), fallback)
     repo = maus_repo(event_cwd(event))
-    if repo is None or (mode is None and not _core.delivery_enabled(repo, GUARDRAILS)):
+    if repo is None or (mode is None and not _core.checks_enabled(repo, GUARDRAILS)):
         return
+    path = event.get('transcript_path')
+    try:
+        submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
+    except OSError:
+        submitted_at = 0
     registration = {'repo': str(repo), 'mode': mode or fallback, 'explicit': mode is not None,
-                    'start': _core.code_state(repo)}
+                    'start': _core.code_state(repo), 'submitted_at': submitted_at}
     marker.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
         json.dump(registration, pending)
@@ -156,20 +160,19 @@ def stop(event):
     if repo is None or str(repo) != registration.get('repo'):
         return None
     try:
-        if not bounced and not _core.delivery_due(repo, registration, _core.last_assistant_text(event)):
-            return None
-        profile = _core.read_profile(repo, GUARDRAILS)
-        message = (_core.check_report(repo, profile, GUARDRAILS) if profile
-                   else '当前仓库的 .guardrails/profile 缺失或无效。')
+        records = _core.transcript_records(event.get('transcript_path'), registration.get('submitted_at', 0))
+        problem = _core.turn_problem(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
+                                     bounced=bounced)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        message = '无法读取或检查本轮交付证据。'
-    if not message:
+        problem = 'delivery', '无法读取或检查本轮交付证据。'
+    if not problem:
         return None
+    kind, message = problem
     if bounced:
         return {'systemMessage': f'MakeAUsefulSlop：{_core.still_failing_notice(message)}'}
     if not registration.get('explicit', True):
         marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
-        return {'decision': 'block', 'reason': _core.bounce_reason(message)}
+        return {'decision': 'block', 'reason': _core.bounce_reason(message) if kind == 'delivery' else message}
     if registration['mode'] == 'remind':
         return {'systemMessage': f'MakeAUsefulSlop 交付检查：{message}'}
     return {'decision': 'block', 'reason': (

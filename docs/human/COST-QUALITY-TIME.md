@@ -1,4 +1,3 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # MakeAUsefulSlop Cost, Quality & Time Overview (v0.6.0)
 
 [中文汇总](COST-QUALITY-TIME.zh-CN.md) · **English Summary** | [README](../../README.md) · [Quick Start](../../START.md) · [Cross-Tool Setup](HARNESS-INSTALL-PROMPT.md) · [Benchmarks](test-report.md)

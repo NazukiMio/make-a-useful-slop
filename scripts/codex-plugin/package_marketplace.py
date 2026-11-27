@@ -19,7 +19,7 @@ INDEX = Path('.agents/plugins/marketplace.json')
 MANIFEST = Path('.codex-plugin/plugin.json')
 MARKER = Path('.maus-package.json')
 BYTECODE_DIR = Path('hooks/__pycache__')
-HANDOFF_BYTECODE = re.compile(r'handoff_core\.(?:cpython-\d+|pypy\d+)(?:\.opt-[12])?\.pyc')
+HANDOFF_BYTECODE = re.compile(r'(?:handoff_core|commit_guard|policy)\.(?:cpython-\d+|pypy\d+)(?:\.opt-[12])?\.pyc')
 
 
 def overlaps(left, right):
