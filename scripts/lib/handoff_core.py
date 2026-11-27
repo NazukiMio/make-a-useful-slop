@@ -6,7 +6,6 @@ import subprocess
 from pathlib import Path
 
 REPORT = 'artifacts/verify-report.json'
-TRIGGER = 'MAUS 交付检查'
 LEGACY_SCHEMA_VERSIONS = {'5.0'}
 REPORT_TIERS = ('plain', 'balanced', 'technical')
 ASK_STYLES = ('brief', 'thorough')
@@ -18,10 +17,18 @@ DELIVERY = re.compile(r'(?<!没)(?<!未)(?<!不)(?<!法)(?<!没能)(?<!不能)(?
                       r"(?<!not )(?<!n't )\b(?:done|finished|completed|ready|implemented|fixed|shipped)\b",
                       re.IGNORECASE)
 PROTECTED_FILE = 'docs/spec/deferred.md'
-TRIGGER_MODES = {
-    f'{TRIGGER} 提醒': 'remind', f'{TRIGGER} --remind': 'remind',
-    f'{TRIGGER} 拦回': 'enforce', f'{TRIGGER} --enforce': 'enforce',
-}
+CHECK_CORE = (r'(?:(?:再|重新)(?:检查|核对|验证|查)(?:一?[遍下次])?|复查|复核)(?:一下)?(?:交付|证据)?'
+              r'|(?:检查|核对|验证)(?:一下)?(?:交付|证据)|(?:交付|验收)(?:检查|核对)'
+              r"|\b(?:re-?check(?: the delivery)?|(?:check|verify) (?:the )?delivery|run the delivery check"
+              r"|check (?:it )?again)\b")
+CHECK_TAIL = r'(?:\s*(?:一下|一遍|吧|了|呢|吗|啊|哈|please|again|now))*\s*(?=$|[，,。.;；！!？?\n])'
+CHECK_REQUEST = re.compile(f'(?:{CHECK_CORE}){CHECK_TAIL}', re.IGNORECASE)
+CHECK_NEGATION = re.compile(r"(?:不用|不必|不要|不需要|无需|没必要|别|甭|勿|\bno need to|\bdon[\'’]?t|\bdo not|\bnever"
+                            r"|\bnot)\s*(?:再|to)?\s*$", re.IGNORECASE)
+CLAUSE_END = re.compile(r'[，,。.;；！!？?\n]')
+INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTALL)
+PASS_NOTE = '交付核对通过：这一版已通过自动验证，改动也都已提交。'
+CHECK_FAILED = '交付核对没通过：验证结果缺失、过期或没通过，或者还有改动没提交。可以让 AI 先提交改动、重新跑验证后再交付。'
 
 
 def run(cwd, args, *, input_text=None):
@@ -162,9 +169,7 @@ def last_assistant_text(event):
     return None
 
 
-def delivery_due(repo, registration, final_text):
-    if registration.get('explicit', True):
-        return True
+def auto_due(repo, registration, final_text):
     claims = not isinstance(final_text, str) or not final_text.strip() or bool(DELIVERY.search(final_text))
     return claims and code_changed(repo, registration.get('start'))
 
@@ -242,19 +247,50 @@ def transcript_records(path, offset=0):
 
 def turn_problem(repo, guardrails_dir, registration, final_text, records, *, bounced=False):
     explicit = registration.get('explicit', True)
-    if not bounced and not delivery_due(repo, registration, final_text):
+    due = bounced or auto_due(repo, registration, final_text)
+    if not (due or explicit):
         return None
     details = read_profile_details(repo, guardrails_dir)
     if details is None:
         return 'delivery', '当前仓库的 .guardrails/profile 缺失或无效。'
-    if explicit or 'delivery' in details['modules']:
+    if 'delivery' in details['modules']:
         message = check_report(repo, details['level'], guardrails_dir)
         if message:
             return 'delivery', message
-    if (not bounced and not explicit and 'review' in details['modules']
+    if (not bounced and due and 'review' in details['modules']
             and feature_sized(repo, registration.get('start')) and not reviewer_seen(records)):
         return 'review', REVIEW_BOUNCE
+    if explicit and 'delivery' not in details['modules']:
+        message = check_report(repo, details['level'], guardrails_dir)
+        if message:
+            return 'delivery', message
     return None
+
+
+def manual_notice(message):
+    return f'{CHECK_FAILED}（原因：{message}）' if read_prefs().get('report') in ('balanced', 'technical') else CHECK_FAILED
+
+
+def turn_verdict(repo, guardrails_dir, registration, final_text, records, *, bounced=False):
+    explicit = registration.get('explicit', True)
+    try:
+        problem = turn_problem(repo, guardrails_dir, registration, final_text, records, bounced=bounced)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        problem = 'delivery', '无法读取或检查本轮交付证据。'
+    if problem is None:
+        return ('notify', PASS_NOTE) if explicit else None
+    kind, message = problem
+    if bounced:
+        return 'notify', still_failing_notice(message)
+    try:
+        details = read_profile_details(repo, guardrails_dir)
+        auto = (details is not None and (kind == 'review' or 'delivery' in details['modules'])
+                and auto_due(repo, registration, final_text))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        auto = False
+    if auto:
+        return 'bounce', bounce_reason(message) if kind == 'delivery' else message
+    return 'notify', manual_notice(message)
 
 
 def checks_enabled(repo, guardrails_dir):
@@ -381,21 +417,12 @@ def check_report(repo, profile, guardrails_dir):
     return None
 
 
-def default_handoff_mode(candidates):
-    for path in candidates:
-        try:
-            mode = path.read_text(encoding='utf-8').strip()
-        except OSError:
-            continue
-        if mode in ('remind', 'enforce'):
-            return mode
-    return 'remind'
-
-
-def requested_mode(text, default_mode):
+def wants_check(text):
     if not isinstance(text, str):
-        return None
-    first = next((line.strip() for line in text.splitlines() if line.strip()), '')
-    if first == TRIGGER:
-        return default_mode
-    return TRIGGER_MODES.get(first)
+        return False
+    text = INJECTED.sub(' ', text)
+    for match in CHECK_REQUEST.finditer(text):
+        start = max((m.end() for m in CLAUSE_END.finditer(text, 0, match.start())), default=0)
+        if not CHECK_NEGATION.search(text[start:match.start()]):
+            return True
+    return False

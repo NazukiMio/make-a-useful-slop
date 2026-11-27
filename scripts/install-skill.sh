@@ -21,7 +21,6 @@ Usage:
 Options:
   --dest <path>           Install path (required for custom, claude-plugin and codex-plugin)
   --adapter <name>        Adapter to bundle: gemini|claude|codex|none (default per target)
-  --handoff-mode <mode>   Delivery check default for antigravity and claude-plugin: remind|enforce (default: remind)
   --upgrade               Update a managed local marketplace (claude-plugin and codex-plugin only)
   --uninstall             Remove what --target installed (refuses folders that are not MAUS installs)
   --markdown-only         Omit resources/ scripts and configs (for no-script harnesses)
@@ -68,7 +67,7 @@ write_plugin_json() {
 {
   "name": "make-a-useful-slop",
   "displayName": "MakeAUsefulSlop",
-  "description": "Product critique, anti-ADHD scope control, evidence-first slop & taste review, and on-demand security gates for AI coding agents.",
+  "description": "Product critique, scope control, evidence-first review, and on-demand security gates for AI coding agents.",
   "repository": "https://github.com/NazukiMio/make-a-useful-slop",
   "suggestedPrompts": [
     "Plan and cut fake requirements with 5-part product critique before writing code.",
@@ -137,22 +136,20 @@ package_codex_plugin() (
 )
 
 package_claude_plugin() (
-  local dest=$1 source_dir="$REPO/scripts/claude-plugin" checked previous mode="$HANDOFF_MODE" operation=install stage plugin_dir
+  local dest=$1 source_dir="$REPO/scripts/claude-plugin" checked operation=install stage plugin_dir
   [ -n "$dest" ] || die "--dest is required when --target claude-plugin"
   [ -z "$ADAPTER" ] && [ "$MD_ONLY" = false ] && [ "$LINK_MODE" = false ] ||
-    die "claude-plugin packages a complete Claude Code snapshot. Use --dest with optional --upgrade, --handoff-mode and --dry-run."
+    die "claude-plugin packages a complete Claude Code snapshot. Use --dest with optional --upgrade and --dry-run."
   if [ "$UPGRADE" = true ]; then operation=upgrade; fi
   checked=$(python3 "$source_dir/package.py" check "$dest" "$UPGRADE")
-  previous=${checked%%$'\n'*}
   dest=${checked#*$'\n'}
-  if [ "$HANDOFF_MODE_SET" != true ] && [ -n "$previous" ]; then mode=$previous; fi
   check_sync
   local loose_skill="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/make-a-useful-slop"
   if [ -e "$loose_skill" ] || [ -L "$loose_skill" ]; then
     printf '[install-skill] WARNING: standalone Skill at %s also loads in Claude Code; remove it to use only the plugin copy.\n' "$loose_skill" >&2
   fi
   if [ "$DRY_RUN" = true ]; then
-    printf '[dry-run] target=claude-plugin operation=%s dest=%s handoff_mode=%s\n' "$operation" "$dest" "$mode"
+    printf '[dry-run] target=claude-plugin operation=%s dest=%s\n' "$operation" "$dest"
     return
   fi
 
@@ -166,15 +163,14 @@ package_claude_plugin() (
   stamp_version "$plugin_dir/.claude-plugin/plugin.json"
   cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$REPO/scripts/lib/handoff_core.py" \
     "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
-  printf '%s\n' "$mode" >"$plugin_dir/hooks/handoff-mode.txt"
   cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
   python3 "$source_dir/package.py" publish "$dest" "$UPGRADE" "$stage"
   if [ "$UPGRADE" = true ]; then
-    printf '[install-skill] Upgraded Claude marketplace source -> %s [handoff_mode=%s]\n' "$dest" "$mode"
+    printf '[install-skill] Upgraded Claude marketplace source -> %s\n' "$dest"
     printf '[install-skill] Claude Code reads this folder directly. Start a new session or run /reload-plugins to load it.\n'
   else
-    printf '[install-skill] Packaged Claude marketplace -> %s [handoff_mode=%s]\n' "$dest" "$mode"
+    printf '[install-skill] Packaged Claude marketplace -> %s\n' "$dest"
     printf '[install-skill] Install it with: claude plugin marketplace add "%s" && claude plugin install make-a-useful-slop@make-a-useful-slop-local\n' "$dest"
   fi
 )
@@ -307,23 +303,9 @@ install_one() {
     printf '[install-skill] WARNING: --link disables frozen v(N) judge isolation during self-hosting.\n' >&2
   fi
 
-  local effective_handoff_mode="$HANDOFF_MODE"
-  if [ "$target" = "antigravity" ] && [ "$HANDOFF_MODE_SET" != "true" ] && [ -f "$dest/hooks/handoff-mode.txt" ]; then
-    local prev_mode
-    prev_mode=$(tr -d '[:space:]' <"$dest/hooks/handoff-mode.txt" 2>/dev/null || true)
-    case "$prev_mode" in
-      remind | enforce) effective_handoff_mode="$prev_mode" ;;
-    esac
-  fi
-
   if [ "$dry_run" = "true" ]; then
-    if [ "$target" = "antigravity" ]; then
-      printf '[dry-run] target=%s dest=%s adapter=%s handoff_mode=%s markdown_only=%s link=%s\n' \
-        "$target" "$dest" "$adapter" "$effective_handoff_mode" "$md_only" "$link_mode"
-    else
-      printf '[dry-run] target=%s dest=%s adapter=%s markdown_only=%s link=%s\n' \
-        "$target" "$dest" "$adapter" "$md_only" "$link_mode"
-    fi
+    printf '[dry-run] target=%s dest=%s adapter=%s markdown_only=%s link=%s\n' \
+      "$target" "$dest" "$adapter" "$md_only" "$link_mode"
     return 0
   fi
 
@@ -341,7 +323,6 @@ install_one() {
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
       cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
       cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
-      printf '%s\n' "$effective_handoff_mode" >"$stage/hooks/handoff-mode.txt"
       cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
     fi
     if [ "$link_mode" = "true" ]; then
@@ -361,13 +342,8 @@ install_one() {
 
   atomic_swap "$stage" "$dest"
   trap - RETURN
-  if [ "$target" = "antigravity" ]; then
-    printf '[install-skill] Installed (%s) -> %s [adapter=%s, handoff_mode=%s, markdown_only=%s, link=%s]\n' \
-      "$target" "$dest" "$adapter" "$effective_handoff_mode" "$md_only" "$link_mode"
-  else
-    printf '[install-skill] Installed (%s) -> %s [adapter=%s, markdown_only=%s, link=%s]\n' \
-      "$target" "$dest" "$adapter" "$md_only" "$link_mode"
-  fi
+  printf '[install-skill] Installed (%s) -> %s [adapter=%s, markdown_only=%s, link=%s]\n' \
+    "$target" "$dest" "$adapter" "$md_only" "$link_mode"
   if [ "$md_only" = "true" ]; then
     printf '[install-skill] Set MAKEAUSEFULSLOP_HOME=%s in your environment for bootstrap/forger fallback.\n' "$REPO"
   fi
@@ -377,8 +353,6 @@ MODE=""
 TARGET=""
 DEST=""
 ADAPTER=""
-HANDOFF_MODE="remind"
-HANDOFF_MODE_SET="false"
 MD_ONLY="false"
 LINK_MODE="false"
 DRY_RUN="false"
@@ -412,15 +386,6 @@ while [ "$#" -gt 0 ]; do
     --adapter)
       [ "$#" -ge 2 ] || die "--adapter requires a value"
       ADAPTER="$2"
-      shift 2
-      ;;
-    --handoff-mode)
-      [ "$#" -ge 2 ] || die "--handoff-mode requires a value"
-      case "$2" in
-        remind | enforce) HANDOFF_MODE="$2" ;;
-        *) die "Unknown handoff mode '$2' (expected remind|enforce)" ;;
-      esac
-      HANDOFF_MODE_SET="true"
       shift 2
       ;;
     --markdown-only)
@@ -467,7 +432,7 @@ case "$MODE" in
     ;;
   install)
     if [ "$UNINSTALL" = "true" ]; then
-      [ "$UPGRADE$MD_ONLY$LINK_MODE$HANDOFF_MODE_SET" = falsefalsefalsefalse ] && [ -z "$ADAPTER" ] ||
+      [ "$UPGRADE$MD_ONLY$LINK_MODE" = falsefalsefalse ] && [ -z "$ADAPTER" ] ||
         die "--uninstall only combines with --target, --dest and --dry-run"
       case "$TARGET" in
         claude-plugin) uninstall_claude_plugin "$DEST" ;;
@@ -482,9 +447,6 @@ case "$MODE" in
     fi
     if [ "$MD_ONLY" = "true" ] && [ "$LINK_MODE" = "true" ]; then
       die "--markdown-only cannot be combined with --link"
-    fi
-    if [ "$HANDOFF_MODE_SET" = "true" ] && [ "$TARGET" != "antigravity" ] && [ "$TARGET" != "claude-plugin" ] && [ "$TARGET" != "all" ]; then
-      die "--handoff-mode is only supported with --target antigravity, claude-plugin (or --target all)"
     fi
     if [ "$TARGET" = "claude-plugin" ]; then
       package_claude_plugin "$DEST"

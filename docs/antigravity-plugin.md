@@ -10,13 +10,7 @@
 bash scripts/install-skill.sh --target antigravity
 ```
 
-如需将默认交付检查模式设为“一次性拦回补跑”，安装时追加参数：
-
-```sh
-bash scripts/install-skill.sh --target antigravity --handoff-mode enforce
-```
-
-安装或更新后可在 Antigravity 的 Customizations 页面一键启用或停用插件；若存在旧的独立技能目录 `~/.gemini/config/skills/make-a-useful-slop`，建议移除以免覆盖插件开关。重新运行 `--target antigravity` 原地升级时若省略 `--handoff-mode`，会自动保留旧插件已有的 `hooks/handoff-mode.txt`。更多跨端规范见 [插件规章与通用锻造指南](plugin-forging.md)。
+安装或更新后可在 Antigravity 的 Customizations 页面一键启用或停用插件；若存在旧的独立技能目录 `~/.gemini/config/skills/make-a-useful-slop`，建议移除以免覆盖插件开关。重新运行 `--target antigravity` 即原地升级；旧版留下的 `hooks/handoff-mode.txt` 会随升级删除。更多跨端规范见 [插件规章与通用锻造指南](plugin-forging.md)。
 
 ## 自动护栏与 Hook 行为
 
@@ -24,25 +18,18 @@ bash scripts/install-skill.sh --target antigravity --handoff-mode enforce
 
 - **`SessionStart`**：探测 `.guardrails/profile`，向会话注入一行当前套餐、已订模块与 `high_risk_paths` 摘要；有 `.guardrails/` 但 profile 写错时改为提示修好。
 - **`PreToolUse`**：
-  - `read_file` / `view_file` 读取 `docs/spec/deferred.md`（冷存的计划外想法）时触发 `force_ask`；项目里的其他文档照常可读，往 `deferred.md` 追加不受限制。
+  - `read_file` / `view_file` 读取 `docs/spec/deferred.md`（搁置的计划外想法）时触发 `force_ask`；项目里的其他文档照常可读，往 `deferred.md` 追加不受限制。
   - `write_to_file`、`replace_file_content`、`multi_replace_file_content` 等改文件工具，或 `run_command` 里明显的写入（`sed -i`、重定向、`cp`/`mv`/`rm`），改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）时触发 `force_ask`；`reseal.sh` / `uninstall.sh` 同样先问。
-  - 你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读冷存想法」「允许重新封存」），本次对话内就不再问。
+  - 你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读搁置的想法」「允许重新锁定门禁」），本次对话内就不再问。
   - `run_command` 调用 `git commit --no-verify`、`git commit -n` 或 `git -c core.hooksPath=... commit` 时直接 `deny`。
 
-## 用户可选交付检查（`remind` / `enforce`）
+## 交付检查
 
 **默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（中度、重度默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。订了独立审稿的项目，交付新功能（新增代码文件或改动较大）时还会核对这一轮有没有派审稿子代理，没有就同样退回给 AI 一次。
 
-下面这些首行指令仍然可用，作用是“不管有没有改代码，这一轮都检查”，或临时切换模式：
+想让它不管有没有改代码都核对一次，直接在对话里说「再检查一遍」「帮我检查一下交付」或「check delivery」。插件在回合正常收尾的 `PostInvocation` 检查 Git 工作区状态及 `artifacts/verify-report.json`，通过 `user_markdown` 把结果（通过，或缺什么）内联告诉你，不增加模型轮次；说「不用再检查了」这类否定句不会触发；这句话要单独说（「你再查一下文档」这种在说别的事的话不算），也不会关掉这一轮的自动核对。
 
-| 首行指令 | 行为 |
-| :--- | :--- |
-| `MAUS 交付检查` | 使用默认模式（安装时通过 `--handoff-mode` 指定，或写入 `$PLUGIN_DATA/handoff-mode`：`remind` / `enforce`，缺省为 `remind`） |
-| `MAUS 交付检查 提醒`（或 `--remind`） | 本轮强制使用 **纯提醒** 模式 |
-| `MAUS 交付检查 拦回`（或 `--enforce`） | 本轮强制使用 **一次性拦回** 模式 |
-
-- **`remind`（纯提醒）**：在回合正常收尾的 `PostInvocation` 检查 Git 工作区状态及 `artifacts/verify-report.json`，有问题时通过 `user_markdown` 内联提醒用户，不增加模型轮次。
-- **`enforce`（一次性拦回）**：在正常结束的 `Stop`（`terminationReason == "NO_TOOL_CALL"`）消费一次性标记，若报告缺失、过期、未通过或工作区未提交，返回 `decision: "continue"` 把 Agent 拉回补跑一次；同一回合最多拦回 1 轮，用户取消或异常退出均放行。
+- 自动核对的退回发生在正常结束的 `Stop`（`terminationReason == "NO_TOOL_CALL"`）：返回 `decision: "continue"` 把 Agent 拉回补救一次；同一回合最多退回 1 轮，用户取消或异常退出均放行。
 - 有效报告与普通对话保持静默；机器报告与 Hook 静默均不替代独立审稿人回复与真实运行/交互验收。
 
 ## Antigravity 原生工具与轮次路由

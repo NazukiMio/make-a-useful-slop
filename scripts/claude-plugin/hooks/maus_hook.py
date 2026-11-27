@@ -15,7 +15,6 @@ _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 
 GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/.guardrails'
-DEFAULT_MODE_FILE = HOOKS_DIR / 'handoff-mode.txt'
 
 
 def event_cwd(event):
@@ -108,11 +107,6 @@ def marker_path(event):
     return Path(data) / 'handoff' / hashlib.sha256(session.encode('utf-8')).hexdigest()
 
 
-def default_mode():
-    data = os.environ.get('CLAUDE_PLUGIN_DATA')
-    return _core.default_handoff_mode([*([Path(data) / 'handoff-mode'] if data else []), DEFAULT_MODE_FILE])
-
-
 def user_prompt_submit(event):
     guarded = _core.guarded_repo(event_cwd(event))
     if guarded is not None:
@@ -123,17 +117,16 @@ def user_prompt_submit(event):
     marker.unlink(missing_ok=True)
     if event.get('permission_mode') == 'plan':
         return
-    fallback = default_mode()
-    mode = _core.requested_mode(event.get('prompt'), fallback)
+    explicit = _core.wants_check(event.get('prompt'))
     repo = maus_repo(event_cwd(event))
-    if repo is None or (mode is None and not _core.checks_enabled(repo, GUARDRAILS)):
+    if repo is None or not (explicit or _core.checks_enabled(repo, GUARDRAILS)):
         return
     path = event.get('transcript_path')
     try:
         submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
     except OSError:
         submitted_at = 0
-    registration = {'repo': str(repo), 'mode': mode or fallback, 'explicit': mode is not None,
+    registration = {'repo': str(repo), 'explicit': explicit,
                     'start': _core.code_state(repo), 'submitted_at': submitted_at}
     marker.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
@@ -150,7 +143,7 @@ def stop(event):
     except (OSError, ValueError):
         return None
     marker.unlink(missing_ok=True)
-    if not isinstance(registration, dict) or registration.get('mode') not in ('remind', 'enforce'):
+    if not isinstance(registration, dict):
         return None
     bounced = registration.get('bounced') is True
     if event.get('permission_mode') == 'plan' or (event.get('stop_hook_active') and not bounced):
@@ -161,23 +154,17 @@ def stop(event):
         return None
     try:
         records = _core.transcript_records(event.get('transcript_path'), registration.get('submitted_at', 0))
-        problem = _core.turn_problem(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
-                                     bounced=bounced)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        problem = 'delivery', '无法读取或检查本轮交付证据。'
-    if not problem:
+    except (OSError, ValueError):
+        records = []
+    verdict = _core.turn_verdict(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
+                                 bounced=bounced)
+    if verdict is None:
         return None
-    kind, message = problem
-    if bounced:
-        return {'systemMessage': f'MakeAUsefulSlop：{_core.still_failing_notice(message)}'}
-    if not registration.get('explicit', True):
+    action, text = verdict
+    if action == 'bounce':
         marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
-        return {'decision': 'block', 'reason': _core.bounce_reason(message) if kind == 'delivery' else message}
-    if registration['mode'] == 'remind':
-        return {'systemMessage': f'MakeAUsefulSlop 交付检查：{message}'}
-    return {'decision': 'block', 'reason': (
-        f'MakeAUsefulSlop · {message} 请先补齐提交并运行 .guardrails/verify.sh，或在回复中明确说明原因后结束。'
-    )}
+        return {'decision': 'block', 'reason': text}
+    return {'systemMessage': f'MakeAUsefulSlop：{text}'}
 
 
 HANDLERS = {

@@ -16,14 +16,14 @@
 | :--- | :--- |
 | 编排者 | Standard，复杂架构用 Deep。主会话持有契约、决策与证据，贯穿任务全程 |
 | 领域开发 | Standard，核心改动用 Deep。按特性委派，限于业务与测试代码 |
-| 构建验证 | Light。运行单测、linter、剧本 happy-path 并发真实输出证据（重度套餐或已封存时跑 `.guardrails/verify.sh`），禁止内存假 Mock |
-| 独立审稿 | Deep。每次启动全新只读子代理（优先内置 `maus-reviewer`）；**不重跑验证方已绿 happy-path**，专攻 5 项可用性硬检 + Day-2 + 坏味道（已订 `security:full` 且涉安全时加 `security-check.md`） |
+| 构建验证 | Light。运行单测、linter、剧本里的正常流程 并发真实输出证据（重度套餐或门禁已锁定时跑 `.guardrails/verify.sh`），禁止内存假 Mock |
+| 独立审稿 | Deep。每次启动全新只读子代理（优先内置 `maus-reviewer`）；**不重跑验证方已通过的正常流程**，专攻 5 项产品可用性检查 + 用了一段时间之后的缺口 + 代码隐患（已订 `security:full` 且涉安全时加 `security-check.md`） |
 | 专项调研 | Light，复杂问题用 Deep。只读，按题结束 |
 
-## 原生工具与进度拐点推送（以轮次控节奏，不以耗时计时）
+## 原生工具与五个检查时机（以轮次控节奏，不以耗时计时）
 - **阶段可见**：多步任务用 `update_steps` / `update_focus` 同步进度；`standard` 局部小修主会话直出，0 轮额外编排。
-- **拐点主动推 PM 决策单**：在 `product-critique.md` 5 个进度拐点**主动**用 `ask_question` / `Artifact(RequestFeedback=true)` 推 1–3 个带推荐默认项的取舍选择题（定档 `onboarding.md` 同样用 `ask_question`），**不指望用户记住或手敲斜杠命令**；首版跑通可用 `generative_ui` 预览；UI/Web 拐点 2 与拐点 4 **必调浏览器子代理在真实视口走查首屏与盲用体验**。
-- **阶段 4 审稿与并发**：常规改动派内置只读 `maus-reviewer`；多模块/`strict`/高危改动用 `run_workflow`（`parallel` + JSON Schema 强制输出 `verdict`/`reviewed_sha`/`findings`，最多 2 轮，实锤 `BLOCK` 在 Agent 环内修通），并引用原生审稿回复。多作者并行写先给拆分方案并经用户同意再启 `swarm`（有初始提交用 `workspace:"share"`，单作者/0 提交/只读与验证用 `inherit`）。
-- **配额与跨池降级**：遇 `[quota]` 优先用 `swarm{action:"model"}` 切至满足池隔离的同档或更高档。审稿优先跨家族跨池；仅单家族或单池时改用不同能力变体、保持全新只读子代理并显式标记降级，高危与 `strict` 提示人类跨端复审。
-- **交互降门槛**：仅在范围极度发散或用户明确询问工作流时轻提 `/grill-me` / `/goal`，平时 Agent 环内自闭环，不把流程负担转嫁给用户。
-- **交付披露**：只报能做什么/怎么试、`NEEDS_DECISION` 决策单与真实审稿/模型披露（未公开字段记未知），禁止把原始 lint/SHA 日志堆给人类，不造无 Schema 自证文件。
+- **主动提出请你决定的问题**：在 `product-critique.md` 五个检查时机**主动**用 `ask_question` / `Artifact(RequestFeedback=true)` 提 1–3 个带推荐项的取舍选择题（定档 `onboarding.md` 同样用 `ask_question`），**不指望用户记住或手敲斜杠命令**；首版跑通可用 `generative_ui` 预览；UI/Web 项目在「首版跑通后」与「接手已有项目时」**必调浏览器子代理在真实视口检查第一屏和不看说明直接用的体验**。
+- **阶段 4 审稿与并发**：常规改动派内置只读 `maus-reviewer`；多模块/`strict`/高危改动用 `run_workflow`（`parallel` + JSON Schema 强制输出 `verdict`/`reviewed_sha`/`findings`，最多 2 轮，有复现证据的 `BLOCK` 由 AI 修好），并引用原生审稿回复。多作者并行写先给拆分方案并经用户同意再启 `swarm`（有初始提交用 `workspace:"share"`，单作者/0 提交/只读与验证用 `inherit`）。
+- **配额与跨池降级**：遇 `[quota]` 优先用 `swarm{action:"model"}` 切至满足池隔离的同档或更高档。审稿优先跨家族跨池；仅单家族或单池时改用不同能力变体、保持全新只读子代理并显式标记降级，高危与 `strict` 提示用户跨端复审。
+- **交互降门槛**：仅在范围极度发散或用户明确询问工作流时轻提 `/grill-me` / `/goal`，平时由 AI 自己推进，不把流程负担转嫁给用户。
+- **交付披露**：只报能做什么/怎么试、请你决定的问题（`NEEDS_DECISION`）与真实审稿/模型披露（未公开字段记未知），禁止把原始 lint/SHA 日志堆给用户，不造无 Schema 自证文件。

@@ -24,8 +24,8 @@
 1. **原子替换**：使用临时暂存目录完成组装后再 `atomic_swap` 替换受管插件目录，避免升级中途失败损坏插件。
 2. **升级保留用户选择**：
    - 未显式指定覆盖参数时，原地升级必须保留用户既有偏好。
-   - **Antigravity**：`install-skill.sh --target antigravity` 若未显式传 `--handoff-mode`，自动继承旧插件已有的 `hooks/handoff-mode.txt`，并保留 `$PLUGIN_DATA/handoff-mode` 与 `config.json` 开关状态。见 [Antigravity 原生插件](antigravity-plugin.md)。
-   - **Claude Code**：`install-skill.sh --target claude-plugin --upgrade` 原子替换受管 marketplace 目录；未传 `--handoff-mode` 时沿用旧包的 `hooks/handoff-mode.txt`，不触碰 `${CLAUDE_PLUGIN_DATA}`，包内文件被改动或多出文件时拒绝升级。Claude Code 直接读取该目录，新会话或 `/reload-plugins` 即生效。见 [Claude Code 原生插件](claude-plugin.zh-CN.md)。
+   - **Antigravity**：`install-skill.sh --target antigravity` 原地升级，保留 `$PLUGIN_DATA` 与 `config.json` 开关状态。见 [Antigravity 原生插件](antigravity-plugin.md)。
+   - **Claude Code**：`install-skill.sh --target claude-plugin --upgrade` 原子替换受管 marketplace 目录；不触碰 `${CLAUDE_PLUGIN_DATA}`，包内文件被改动或多出文件时拒绝升级。Claude Code 直接读取该目录，新会话或 `/reload-plugins` 即生效。见 [Claude Code 原生插件](claude-plugin.zh-CN.md)。
    - **Codex**：`install-skill.sh --target codex-plugin --upgrade` 原地替换受管插件包，保留 marketplace 清单、安装策略和其他插件。用户在 Codex 刷新安装缓存后须重新审阅 Hook 信任。见 [Codex 本地插件试点](codex-plugin.md)。
 3. **预览与冲突提示**：支持 `--dry-run` 预演；若检测到同宿主存在旧版独立 Skill 可能遮蔽插件开关，必须打印清晰告警。
 

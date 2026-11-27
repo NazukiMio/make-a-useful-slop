@@ -18,13 +18,13 @@ STOP = r'[^，,。.;；！!？?\n]'
 OK = r'(?:允许|可以|同意|授权|批准)'
 EN_OK = r'\b(?:allow|approve|ok to|go ahead and|you may|you can)\b'
 GRANT_PATTERNS = {
-    'deferred': [rf'{OK}{STOP}{{0,12}}?(?:读|看|打开|回顾|翻){STOP}{{0,12}}?(?:deferred|冷存|搁置的想法)',
+    'deferred': [rf'{OK}{STOP}{{0,12}}?(?:读|看|打开|回顾|翻){STOP}{{0,12}}?(?:deferred|冷存|搁置)',
                  rf'{EN_OK}{STOP}{{0,30}}?\b(?:read|open|review)\b{STOP}{{0,30}}?deferred'],
     'config': [(rf'{OK}{STOP}{{0,12}}?(?:改|修改|调整|动|编辑|增减|退订|加订){STOP}{{0,12}}?'
                r'(?:门禁|护栏|guardrail|套餐|检查配置|lint\s*配置)'),
                (rf'{EN_OK}{STOP}{{0,30}}?\b(?:edit|change|modify|update)\b{STOP}{{0,30}}?'
                r'(?:guardrail|gate config|lint config|maus (?:package|modules|profile)|gate modules)')],
-    'reseal': [rf'{OK}{STOP}{{0,12}}?(?:重新封存|reseal)', rf'{EN_OK}{STOP}{{0,30}}?\b(?:reseal|re-seal)'],
+    'reseal': [rf'{OK}{STOP}{{0,12}}?(?:重新封存|重新锁定|reseal)', rf'{EN_OK}{STOP}{{0,30}}?\b(?:reseal|re-seal)'],
     'uninstall': [rf'{OK}{STOP}{{0,12}}?(?:(?:卸载|移除){STOP}{{0,6}}?(?:门禁|护栏|guardrail|MAUS)|撤销接入)',
                   rf'{EN_OK}{STOP}{{0,30}}?\buninstall\b{STOP}{{0,12}}?(?:gate|guardrail|MAUS)'],
 }
@@ -32,8 +32,8 @@ NEGATION = re.compile(r"不|别|没|勿|禁止|n[\'’]t\b|\bnot\b|\bnever\b|\bc
 REVOKE = re.compile(rf'(?:收回|撤销|取消|撤回){STOP}{{0,6}}?(?:授权|放行)|\brevoke\b', re.IGNORECASE)
 INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTALL)
 CLAUSE_END = re.compile(r'[，,。.;；！!？?\n]')
-GRANT_HINT = {'deferred': '允许读冷存想法', 'config': '允许改门禁配置', 'reseal': '允许重新封存', 'uninstall': '允许卸载门禁'}
-READ_DEFERRED = 'MakeAUsefulSlop：{rel} 是冷存的计划外想法，人类确认后再读。'
+GRANT_HINT = {'deferred': '允许读搁置的想法', 'config': '允许改门禁配置', 'reseal': '允许重新锁定门禁', 'uninstall': '允许卸载门禁'}
+READ_DEFERRED = 'MakeAUsefulSlop：{rel} 是搁置的计划外想法，用户确认后再读。'
 EDIT_CONFIG = 'MakeAUsefulSlop：{rel} 属于门禁或检查配置（含套餐模块），改动要人类确认。'
 NO_DIALOG = '当前客户端无法弹窗确认：把原因告诉用户，等用户在对话里明确说「{hint}」后再试（只在本次会话有效）。'
 SEGMENT = re.compile(r'\|\||&&|(?<!>)\||[;\n]')

@@ -67,8 +67,8 @@ Your reporting style is stored on your own machine (`~/.config/make-a-useful-slo
 
 - **Light** fits toy web pages and single-file scripts: no gate; it can only add the requirements check and the light security list — anything else means moving to Medium.
 - **Medium** (recommended) fits everyday tools and long-lived products; for a long-lived product, ask for the full requirements check.
-- **Heavy** fits accounts, money, privacy, and core libraries. Starting it takes 1–2 extra approvals (sealing the gate, installing gitleaks).
-- **Adding or dropping parts**: just say so. Some parts need others — the structure check needs the requirements check, and the full security check needs the independent review — so the agent adds or drops those together and tells you. The plugin asks before any change to the package or gate config (in Codex, which cannot show a prompt, say "this time you may edit the gate config"); in Heavy the change also needs a reseal.
+- **Heavy** fits accounts, money, privacy, and core libraries. Starting it takes 1–2 extra approvals (locking the gate config, installing gitleaks).
+- **Adding or dropping parts**: just say so. Some parts need others — the structure check needs the requirements check, and the full security check needs the independent review — so the agent adds or drops those together and tells you. The plugin asks before any change to the package or gate config (in Codex, which cannot show a prompt, say "this time you may edit the gate config"); in Heavy the gate config is locked, so the change also needs re-locking (`reseal.sh`).
 - **Sensitive project without the full security check**: the agent reminds you once and records your answer; it does not ask again.
 - **Known gap**: the requirements check and the independent review are followed as instructions; if the agent skips one, no code catches it.
 - **Cost**: each part adds some tokens — the independent review and the full security check add the most; the exact amount depends on the project.
@@ -81,7 +81,7 @@ Your reporting style is stored on your own machine (`~/.config/make-a-useful-slo
 
 **5. Where decisions are kept**: `docs/spec/decisions.md`, one line per decision. To overturn one, just say so — the agent appends a new line and never edits old ones.
 
-**6. Checking the delivery**: with a plugin installed, whenever a turn changed code and the agent says it is done, the plugin checks the verification result automatically — no phrase to type. If the check fails, the agent fixes it itself first; you only get a notice if it still fails. The agent tells you three things — what works now, how to try it yourself, and what still needs your decision. Follow the "how to try it" steps and describe anything that looks wrong.
+**6. Checking the delivery**: with a plugin installed, whenever a turn changed code and the agent says it is done, the plugin checks the verification result automatically — no phrase to type. If the check fails, the agent fixes it itself first; you only get a notice if it still fails. To run the check yourself at any time, say "check delivery" (or 「再检查一遍」) and the plugin tells you the result, pass or fail. The agent tells you three things — what works now, how to try it yourself, and what still needs your decision. Follow the "how to try it" steps and describe anything that looks wrong.
 
 ## Step 4 (Optional): Full Prompts per Scenario
 
@@ -97,23 +97,23 @@ For experienced users who want precise control; newcomers only need the opening 
   > Use skill `make-a-useful-slop`: drive the real CLI/UI and run all tests first (no fake in-memory mocks passing for E2E; disclose any missing real environment), then launch a fresh read-only `procedures/slop-audit.md` review (reading runtime evidence + `docs/spec/01-scope.md` before `git diff`), adding `procedures/security-check.md` if security boundaries apply.
 
 - **Security-critical / payment / multi-tenant backend (Heavy package)**:
-  > Use skill `make-a-useful-slop`: initialize with the **Heavy** package (optional `high_risk_paths=internal/auth/**,internal/billing/**`), complete `product-critique.md` and stop at Gate 1, seal `.guardrails/`, and before delivery run `.guardrails/verify.sh` + fresh read-only `slop-audit.md` + `security-check.md`. Goal: `<describe your system>`
+  > Use skill `make-a-useful-slop`: initialize with the **Heavy** package (optional `high_risk_paths=internal/auth/**,internal/billing/**`), complete `product-critique.md` and stop at Gate 1, lock the gate config (`.guardrails/`), and before delivery run `.guardrails/verify.sh` + fresh read-only `slop-audit.md` + `security-check.md`. Goal: `<describe your system>`
 
-## Day-2 Operational Reference
+## Everyday Reference (after you have used it for a while)
 
 | Situation | How It Works |
 | :--- | :--- |
 | **Changing how the agent reports to you** | Just say "simpler please", "more technical", or "redo the setup questions". |
 | **Removing MakeAUsefulSlop from a project** | Run `.guardrails/uninstall.sh --dry-run` to see what it would remove, then run it without `--dry-run`; nothing is committed and it prints how to undo. |
-| **Unrequested feature pops up mid-task** | `product-critique.md` triggers the Anti-ADHD brake in <=5 lines and appends parked ideas into cold-storage `docs/spec/deferred.md` (never loaded into coding context by default). |
+| **Unrequested feature pops up mid-task** | `product-critique.md` stops and asks you in <=5 lines, and by default parks the idea in `docs/spec/deferred.md` (never loaded into coding context by default). |
 | **Reviewing previously deferred ideas** | Explicitly tell the agent: *"Check `docs/spec/deferred.md` and summarize what ideas we deferred earlier."* |
 | **Silent-error lint failure (`nilerr`, `BLE001`, `no-empty`)** | Base lint configs reject swallowing or ignoring errors silently; handle, wrap, or explicitly propagate the error. |
 | **Adding Rust, Shell, SQL, Ruby, C++** | Staging a new extension prompts `Invoke skill 'make-a-useful-slop' (procedure: lang-forge)` to wire stack checks. |
 | **Small UI tweak on a repo that also has `internal/auth/`** | Run `.guardrails/verify.sh --since <pre-task-sha>` so only files changed in this task trigger `security-check`. |
 | **Legitimate one-line linter exception** | Human adds one `relative/path:exact-substring` line in `.guardrails/approved-suppressions.txt`. |
-| **AI repeats the same syntax mistake >= 2x** | Ask for `guardrail-forger` **Mode B** to harden it in priority order: architecture isolation -> strong types -> lint with fix guidance -> regression tests -> docs last. |
+| **AI repeats the same syntax mistake >= 2x** | Ask the agent to turn it into a rule (`guardrail-forger.md` section 2), in in priority order: architecture isolation -> strong types -> lint with fix guidance -> regression tests -> docs last. |
 | **Cold-start agents keep guessing how to run/test the app** | Use `procedures/verify-forge.md` to generate & maintain `docs/spec/verify-playbook.md` so reviewers replay normal & edge paths without human relay. |
 | **Local `git commit --no-verify` bypass risk** | Agents with local terminal access share your shell permissions; enforce remote CI (`templates/github/workflows/verify.yml`) + `CODEOWNERS` locking `.guardrails/` on protected branches. |
-| **The gate says the guardrails need re-sealing** | The agent first runs `.guardrails/reseal.sh --dry-run` to show you which guardrail files changed; once you agree it seals and commits normally, and the plugin asks you to confirm once. |
+| **The gate says the gate config needs re-locking** | The agent first runs `.guardrails/reseal.sh --dry-run` to show you which guardrail files changed; once you agree it re-locks and commits normally, and the plugin asks you to confirm once. |
 | **Upgrading Skill -> Plugin or forging for another client** | The agent never asks on its own; just say "upgrade to the plugin". Start with the Lightweight Skill, then invoke `procedures/plugin-forge.md` (following [plugin-forging.md](docs/plugin-forging.md)) or use the forging prompt in [HARNESS-INSTALL-PROMPT.md](docs/human/HARNESS-INSTALL-PROMPT.md). |
-| **Upgrading after `git pull`** | Run `bash tests/guardrail-selftest/run.sh`, then re-run `bash scripts/install-skill.sh --target <client>` (Antigravity preserves existing `handoff_mode` unless `--handoff-mode` is passed; Codex plugins use `--target codex-plugin --dest <marketplace_dir> --upgrade` and re-review Hook trust). |
+| **Upgrading after `git pull`** | Run `bash tests/guardrail-selftest/run.sh`, then re-run `bash scripts/install-skill.sh --target <client>` (Codex plugins use `--target codex-plugin --dest <marketplace_dir> --upgrade` and re-review Hook trust). |

@@ -19,7 +19,7 @@ assert hooks_cfg['maus-guard']['PreToolUse'][0]['matcher'] == ('read_file|view_f
 assert set(hooks_cfg['maus-handoff'].keys()) == {'PreInvocation', 'PostInvocation', 'Stop'}
 assert (plugin / 'hooks/maus_hook.py').is_file()
 assert (plugin / 'hooks/handoff_core.py').is_file()
-assert (plugin / 'hooks/handoff-mode.txt').read_text(encoding='utf-8').strip() == 'remind'
+assert not (plugin / 'hooks/handoff-mode.txt').exists()
 
 reviewer = (plugin / 'agents/maus-reviewer.md').read_text(encoding='utf-8')
 assert 'name: maus-reviewer' in reviewer
@@ -77,7 +77,7 @@ assert run_hook(CMD_PRE_INV, {
     'hookEventName': 'PreInvocation',
     'cwd': str(plain_repo),
     'conversationId': 'conv-plain',
-    'lastUserInput': 'MAUS 交付检查',
+    'lastUserInput': '再检查一遍',
 }) == {}
 assert run_hook(CMD_POST_INV, {
     'hookEventName': 'PostInvocation',
@@ -214,25 +214,28 @@ def base_event(name, prompt):
     }
 
 
-write_transcript(0, '普通对话\nMAUS 交付检查', [{'content': '完成。'}])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '普通对话\nMAUS 交付检查')) == {}
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', '普通对话\nMAUS 交付检查')) == {}
-assert run_hook(CMD_STOP, {**base_event('Stop', '普通对话\nMAUS 交付检查'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+write_transcript(0, '不用再检查一遍了', [{'content': '完成。'}])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '不用再检查一遍了')) == {}
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', '不用再检查一遍了')) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', '不用再检查一遍了'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
 
-wrapped_prompt = '<USER_REQUEST>\nMAUS 交付检查\n检查证据\n</USER_REQUEST>'
+wrapped_prompt = '<USER_REQUEST>\n帮我检查一下交付\n</USER_REQUEST>'
 write_transcript(10, wrapped_prompt, [])
 assert run_hook(CMD_PRE_INV, base_event('PreInvocation', wrapped_prompt)) == {}
 write_transcript(10, wrapped_prompt, [{'content': '', 'tool_calls': [{'name': 'run_command'}]}])
 assert run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt)) == {}
 write_transcript(10, wrapped_prompt, [{'content': '已完成。'}])
 post_out = run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt))
-assert '缺少 artifacts/verify-report.json' in post_out['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+plain_note = post_out['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+assert '交付核对没通过' in plain_note and 'artifacts' not in plain_note, plain_note
 assert post_out['injectSteps'][0]['systemMessage']['systemMessage'] == ''
 assert run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt)) == {}
 assert run_hook(CMD_STOP, {**base_event('Stop', wrapped_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
 
+agy_prefs.write_text('{"report": "technical"}')
 
-def run_remind_turn(step_idx, prompt='MAUS 交付检查\n核验'):
+
+def run_check_turn(step_idx, prompt='再检查一遍'):
     write_transcript(step_idx, prompt, [])
     assert run_hook(CMD_PRE_INV, base_event('PreInvocation', prompt)) == {}
     write_transcript(step_idx, prompt, [{'content': '已核验。'}])
@@ -247,7 +250,7 @@ def run_remind_turn(step_idx, prompt='MAUS 交付检查\n核验'):
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
 report.write_text('{invalid', encoding='utf-8')
-assert '不符合 schema 0.5' in run_remind_turn(20)
+assert '不符合 schema 0.5' in run_check_turn(20)
 
 document = {
     'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
@@ -257,16 +260,16 @@ document = {
     'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
 }
 report.write_text(json.dumps(document), encoding='utf-8')
-assert run_remind_turn(30) == ''
+assert '交付核对通过' in run_check_turn(30)
 
 (repo / 'untracked.txt').touch()
-assert '未提交变更' in run_remind_turn(40)
+assert '未提交变更' in run_check_turn(40)
 git('add', 'untracked.txt')
 git('commit', '-qm', 'Advance fixture')
-assert '旧提交' in run_remind_turn(50)
+assert '旧提交' in run_check_turn(50)
 document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
 report.write_text(json.dumps(document), encoding='utf-8')
-assert '验证未通过' in run_remind_turn(60)
+assert '验证未通过' in run_check_turn(60)
 
 
 def run_auto_turn(step_idx, prompt, change, reply, followup=None):
@@ -285,6 +288,7 @@ def run_auto_turn(step_idx, prompt, change, reply, followup=None):
     return stop['reason'], out['injectSteps'][0]['systemMessage']['metadata']['user_markdown'] if out else ''
 
 
+agy_prefs.unlink()
 auto_code = repo / 'tool.py'
 bounce, notice = run_auto_turn(200, '修一下导出按钮', lambda: auto_code.write_text('V = 1\n'), '已修好，可以试了。')
 assert '交付核对没通过' in bounce and 'verify.sh' in bounce, bounce
@@ -300,30 +304,20 @@ auto_code.unlink()
 (repo / 'notes.md').unlink()
 (repo / 'style.css').unlink()
 
-enforce_prompt = 'MAUS 交付检查 拦回\n检查'
-write_transcript(70, enforce_prompt, [])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', enforce_prompt)) == {}
-write_transcript(70, enforce_prompt, [{'content': '计划完成', 'tool_calls': [{'name': 'exit_plan_mode'}]}])
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', enforce_prompt)) == {}
-assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
-write_transcript(70, enforce_prompt, [{'content': '执行完成。'}])
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', enforce_prompt)) == {}
-stop_out = run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'})
-assert stop_out.get('decision') == 'continue'
-assert '验证未通过' in stop_out.get('reason', '')
-assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+agy_prefs.write_text('{"report": "technical"}')
+check_prompt = 'check delivery'
+write_transcript(70, check_prompt, [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', check_prompt)) == {}
+write_transcript(70, check_prompt, [{'content': '计划完成', 'tool_calls': [{'name': 'exit_plan_mode'}]}])
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', check_prompt)) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', check_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+write_transcript(70, check_prompt, [{'content': '执行完成。'}])
+note = run_hook(CMD_POST_INV, base_event('PostInvocation', check_prompt))
+assert '验证未通过' in note['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+assert run_hook(CMD_STOP, {**base_event('Stop', check_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
 
-write_transcript(80, enforce_prompt, [])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', enforce_prompt)) == {}
-write_transcript(80, enforce_prompt, [{'content': '取消。'}])
-assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'USER_CANCELED'}) == {}
-
-plugin_data.mkdir(parents=True, exist_ok=True)
-(plugin_data / 'handoff-mode').write_text('enforce\n', encoding='utf-8')
-write_transcript(90, 'MAUS 交付检查\n默认变拦回', [])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', 'MAUS 交付检查\n默认变拦回')) == {}
-write_transcript(90, 'MAUS 交付检查\n默认变拦回', [{'content': '完成。'}])
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', 'MAUS 交付检查\n默认变拦回')) == {}
-assert run_hook(CMD_STOP, {**base_event('Stop', 'MAUS 交付检查\n默认变拦回'), 'terminationReason': 'NO_TOOL_CALL'}).get('decision') == 'continue'
-assert '验证未通过' in run_remind_turn(100, 'MAUS 交付检查 提醒\n本轮改回提醒')
+write_transcript(80, check_prompt, [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', check_prompt)) == {}
+write_transcript(80, check_prompt, [{'content': '取消。'}])
+assert run_hook(CMD_STOP, {**base_event('Stop', check_prompt), 'terminationReason': 'USER_CANCELED'}) == {}
 assert not (plugin / 'hooks/__pycache__').exists()

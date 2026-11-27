@@ -11,7 +11,7 @@ MakeAUsefulSlop supports **two installation tiers** (non-conflicting — keep Li
 
 | Client | Lightweight Skill (Tier 1) | Native Plugin (Tier 2) | Allows Scripts? | Adapter Kept |
 | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`<br>(`~/.gemini/config/skills/make-a-useful-slop/`) | `bash scripts/install-skill.sh --target antigravity`<br>(`~/.gemini/config/plugins/make-a-useful-slop/`, optional `--handoff-mode remind\|enforce`; see [Antigravity Plugin](../antigravity-plugin.md)) | Yes | `gemini.md` |
+| **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`<br>(`~/.gemini/config/skills/make-a-useful-slop/`) | `bash scripts/install-skill.sh --target antigravity`<br>(`~/.gemini/config/plugins/make-a-useful-slop/`; see [Antigravity Plugin](../antigravity-plugin.md)) | Yes | `gemini.md` |
 | **Codex** | `bash scripts/install-skill.sh --target codex`<br>(`~/.codex/skills/make-a-useful-slop/`) | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>`<br>(pass `--upgrade` for in-place updates; see [Codex Plugin](../codex-plugin.md)) | Yes | `codex.md` |
 | **Claude Code** | `bash scripts/install-skill.sh --target claude`<br>(`~/.claude/skills/make-a-useful-slop/`) | `bash scripts/install-skill.sh --target claude-plugin --dest <marketplace_dir>`<br>(then `claude plugin marketplace add` + `claude plugin install`; pass `--upgrade` for in-place updates; see [Claude Code Plugin](../claude-plugin.md)) | Yes | `claude.md` |
 | **Gemini CLI / Extensions** | `--markdown-only` or prompt below | Only if host extension hooks/manifest are supported (without weakening host permission gates) | Yes (extension) / No (`GEMINI.md`) | `gemini.md` |

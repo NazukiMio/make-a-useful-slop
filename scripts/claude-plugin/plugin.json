@@ -1,6 +1,6 @@
 {
   "name": "make-a-useful-slop",
-  "description": "Product critique, anti-ADHD scope control, evidence-first slop review, and an opt-in delivery check for Claude Code.",
+  "description": "Product critique, scope control, evidence-first review, and an automatic delivery check for Claude Code.",
   "author": { "name": "NazukiMio" },
   "repository": "https://github.com/NazukiMio/make-a-useful-slop",
   "keywords": ["code-review", "guardrails", "product-critique", "security"]

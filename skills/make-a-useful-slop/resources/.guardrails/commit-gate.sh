@@ -135,9 +135,9 @@ python3 .guardrails/comment-guard.py --staged "${ALL_CODE[@]}" || exit 1
 
 # Step 5: per-language gates
 if [ "${#GO_FILES[@]}" -gt 0 ]; then
-  [ -f go.mod ] || die "Go files staged but no go.mod. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A) first."
+  [ -f go.mod ] || die "Go files staged but no go.mod. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1) first."
   has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
-  [ -n "$has_cfg" ] || die "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
+  [ -n "$has_cfg" ] || die "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
   need golangci-lint "brew install golangci-lint"
   need go "brew install go"
   if git rev-parse --verify -q HEAD >/dev/null; then
@@ -151,7 +151,7 @@ fi
 if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATHS"; then
   check_plain_py "${PY_FILES[@]}" || exit 1
 elif [ "${#PY_FILES[@]}" -gt 0 ]; then
-  [ -f pyproject.toml ] || die "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
+  [ -f pyproject.toml ] || die "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
   run_py ruff check "${PY_FILES[@]}" || exit 1
   run_py mypy --strict "${PY_FILES[@]}" || exit 1
   if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
@@ -164,9 +164,9 @@ fi
 if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
   check_plain_js "${TS_FILES[@]}" || exit 1
 elif [ "${#TS_FILES[@]}" -gt 0 ]; then
-  [ -f tsconfig.json ] || die "TS files staged but no tsconfig.json. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
+  [ -f tsconfig.json ] || die "TS files staged but no tsconfig.json. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
   has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-  [ -n "$has_cfg" ] || die "No eslint.config.*. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, Mode A)."
+  [ -n "$has_cfg" ] || die "No eslint.config.*. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
   run_js tsc typescript --noEmit || exit 1
   run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}" || exit 1
   if has_files '*.test.*' '*.spec.*'; then

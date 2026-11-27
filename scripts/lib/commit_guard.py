@@ -22,9 +22,9 @@ NO_VERIFY = 'MakeAUsefulSlop 禁止使用 git commit --no-verify 绕过提交门
 SHORT_NO_VERIFY = 'MakeAUsefulSlop 禁止使用 git commit -n/--no-verify 绕过提交门禁。'
 HOOKS_OVERRIDE = 'MakeAUsefulSlop 禁止在提交时通过 core.hooksPath 绕过提交门禁。'
 HOOKS_CONFIG = ('MakeAUsefulSlop 禁止改写或取消 core.hooksPath，否则之后的提交会静默跳过门禁。'
-                '如需撤销接入，请人类按 bootstrap.md 的「撤销接入」执行。')
-UNINSTALL = 'MakeAUsefulSlop：这条命令会撤销本仓门禁接入（删除 .guardrails/ 并取消 core.hooksPath），需要人类确认。'
-RESEAL = ('MakeAUsefulSlop：这条命令会重新封存门禁，把当前门禁与 linter 配置认定为可信基线，需要人类确认；'
+                '如需撤销接入，请用户按 bootstrap.md 的「撤销接入」执行。')
+UNINSTALL = 'MakeAUsefulSlop：这条命令会撤销本仓门禁接入（删除 .guardrails/ 并取消 core.hooksPath），需要用户确认。'
+RESEAL = ('MakeAUsefulSlop：这条命令会重新锁定门禁设置，把当前门禁与 linter 配置认定为可信基线，需要用户确认；'
           '可先看 .guardrails/reseal.sh --dry-run 列出的变动文件。')
 CONFIRM_SCRIPTS = {'uninstall.sh': UNINSTALL, 'reseal.sh': RESEAL}
 GATE_HOOKS = {'.guardrails', './.guardrails'}

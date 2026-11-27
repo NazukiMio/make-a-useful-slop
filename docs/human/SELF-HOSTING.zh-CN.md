@@ -31,7 +31,7 @@ git checkout -b iter/<topic>
 ## 3. 避免越改越偏的 5 条经验
 
 1. **绝不在对话中途改全局 `v(N)` 目录**：改动全落在 `iter/<topic>` 分支里。
-2. **只针对真问题动手，不空想加规则**：没有真实报错、真实 UX 别扭或实测复现的规则，一律 `[CUT]`；推后的想法统一追加到冷存储 `docs/spec/deferred.md`（平时不读入开发上下文，仅人类点名时才看）。
+2. **只针对真问题动手，不空想加规则**：没有真实报错、真实 UX 别扭或实测复现的规则，一律 `[CUT]`；推后的想法统一追加到搁置清单 `docs/spec/deferred.md`（平时不读入开发上下文，仅人类点名时才看）。
 3. **先跑真实结果，再叫审稿人挑刺**：先跑自测、对照实验或具体复现脚本，拿到真实输出后再让另一个全新只读代理看（禁止用自编内存 Mock 冒充真实端到端通过，缺真环境或浏览器时必须明写降级，防 AI 越改越重、顺从互夸）。
 4. **尊重人类锁定文档并做跨端抽查**：带明确禁止擅改声明的人类文档（如 `docs/human/README.zh-CN.md`）未经人类明确批准不得改动（建议变更可先放对照草稿供人类审阅）；刷新全局 `v(N)` 前用另一家客户端/模型 family 跑一次轻量化实战抽检。
 5. **刷新全局版前必须过这 4 关**：
@@ -60,6 +60,6 @@ git checkout -b iter/<topic>
 
 > 请调用本机全局已安装的 `make-a-useful-slop` 技能（`v(N)`），帮我迭代当前 MakeAUsefulSlop 主仓（`v(N+1)`）。**不要改动全局技能目录里的任何文件，未经批准也不要改动人类锁定文档；不要对主仓跑 `bootstrap` 写入下游 `.guardrails/profile` 或 `gate2.sha`。**把工作区里的 `.guardrails/`、`templates/`、`skills/` 和 `scripts/` 当成普通产品源码来改。
 >
-> 要求：跨文件改动先走 `procedures/product-critique.md`（若需求有歧义先发 3–5 题短问卷，做五维批判并停在 Gate 1 等我拍板）；**没有真实故障、UX 痛点或先红后绿复现用例撑腰的新规则一律 `[CUT]`**。验证时跑 `bash scripts/install-skill.sh --sync` 与 `bash tests/guardrail-selftest/run.sh`，并派独立只读审稿人按 `slop-audit.md`（先看运行证据与范围契约，禁假 Mock 过关；若改到 `.guardrails/` 安全逻辑则加 `security-check.md`）挑刺。
+> 要求：跨文件改动先走 `procedures/product-critique.md`（若需求有歧义先发 3–5 题短问卷，做五问检查并停在 Gate 1 等我决定）；**没有真实故障、UX 痛点或先红后绿复现用例撑腰的新规则一律 `[CUT]`**。验证时跑 `bash scripts/install-skill.sh --sync` 与 `bash tests/guardrail-selftest/run.sh`，并派独立只读审稿人按 `slop-audit.md`（先看运行证据与范围契约，禁假 Mock 过关；若改到 `.guardrails/` 安全逻辑则加 `security-check.md`）挑刺。
 >
 > 本轮要解决的真实问题 / 实测反馈：`<在这里贴上具体问题、测试报告或复现现象>`。

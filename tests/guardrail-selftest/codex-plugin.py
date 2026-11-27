@@ -179,7 +179,8 @@ assert hooks['PreToolUse'][0]['matcher'] == 'Bash|apply_patch|Edit|Write'
 
 repo = sandbox / 'handoff-repo'
 repo.mkdir()
-env = {**os.environ, 'PLUGIN_ROOT': str(plugin), 'PLUGIN_DATA': str(sandbox / 'handoff-data')}
+env = {**os.environ, 'PLUGIN_ROOT': str(plugin), 'PLUGIN_DATA': str(sandbox / 'handoff-data'),
+       'XDG_CONFIG_HOME': str(sandbox / 'handoff-xdg')}
 
 
 def git(*args):
@@ -194,7 +195,7 @@ def hook(name, turn, **overrides):
     }}) + '\n' + overrides.pop('transcript_suffix', ''))
     event = {
         'hook_event_name': name, 'cwd': str(repo), 'session_id': 'session',
-        'turn_id': str(turn), 'permission_mode': 'default', 'prompt': 'MAUS 交付检查\n检查证据',
+        'turn_id': str(turn), 'permission_mode': 'default', 'prompt': '再检查一遍\n检查证据',
         'transcript_path': str(transcript),
         **overrides,
     }
@@ -229,11 +230,15 @@ assert not handoff(1)
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
-assert not hook('UserPromptSubmit', 2, prompt='普通对话\nMAUS 交付检查')
+assert not hook('UserPromptSubmit', 2, prompt='不用再检查一遍了')
 assert not hook('Stop', 2)
 assert not hook('UserPromptSubmit', 3, permission_mode='plan')
 assert not hook('Stop', 3)
-assert '缺少 artifacts/verify-report.json' in handoff(4)
+plain_note = handoff(4)
+assert plain_note.startswith('MakeAUsefulSlop · 交付核对没通过') and 'artifacts' not in plain_note, plain_note
+report_prefs = sandbox / 'handoff-xdg/make-a-useful-slop/prefs.json'
+report_prefs.parent.mkdir(parents=True)
+report_prefs.write_text('{"report": "technical"}')
 
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
@@ -248,10 +253,10 @@ document = {
     'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
 }
 report.write_text(json.dumps(document))
-assert not handoff(6)
+assert '核对通过' in handoff(6)
 assert not hook('UserPromptSubmit', 7)
 assert not hook('Stop', 7, session_id='other-session')
-assert not hook('Stop', 7)
+assert '核对通过' in hook('Stop', 7)
 (repo / 'untracked.txt').touch()
 assert '未提交变更' in handoff(8)
 git('add', 'untracked.txt')
@@ -260,6 +265,7 @@ assert '旧提交' in handoff(9)
 document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
 report.write_text(json.dumps(document))
 assert '验证未通过' in handoff(10)
+report_prefs.unlink()
 auto_code = repo / 'tool.py'
 assert not hook('UserPromptSubmit', 20, prompt='修一下导出按钮')
 auto_code.write_text('VALUE = 1\n')
@@ -285,9 +291,10 @@ assert not hook('Stop', 23, last_assistant_message='done')
 assert not hook('UserPromptSubmit', 25, prompt='再修一次')
 auto_code.write_text('VALUE = 4\n')
 assert not hook('Stop', 25, last_assistant_message='已修好')
-assert '未提交变更' in handoff(26)
+assert '交付核对没通过' in handoff(26)
 (repo / '.guardrails/profile').write_text('preset=medium\n')
 auto_code.unlink()
+report_prefs.write_text('{"report": "technical"}')
 (repo / 'notes.md').unlink()
 assert not hook('UserPromptSubmit', 11)
 (repo / '.guardrails/profile').unlink()
@@ -323,8 +330,8 @@ assert pre('Bash', {'command': 'git commit --no-verify -m x'})['permissionDecisi
 denied = pre('apply_patch', profile_patch)
 assert denied['permissionDecision'] == 'deny' and '允许改门禁配置' in denied['permissionDecisionReason'], denied
 assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: src/x.py\n+x\n*** End Patch'}) is None
-assert '允许读冷存想法' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
-assert '允许重新封存' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
+assert '允许读搁置的想法' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
+assert '允许重新锁定门禁' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
 assert not hook('UserPromptSubmit', 40, prompt='这次允许你改门禁配置')
 assert not hook('Stop', 40)
 assert pre('apply_patch', profile_patch) is None

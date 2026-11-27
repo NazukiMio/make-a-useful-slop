@@ -21,7 +21,7 @@ assert set(hooks) == {'SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop'}
 assert hooks['PreToolUse'][0]['matcher'] == 'Read|Grep|Bash|Edit|Write|MultiEdit|NotebookEdit'
 commands = {group['hooks'][0]['command'] for groups in hooks.values() for group in groups}
 assert commands == {'python3 -B "${CLAUDE_PLUGIN_ROOT}/hooks/maus_hook.py"'}
-assert (plugin / 'hooks/handoff-mode.txt').read_text(encoding='utf-8') == 'remind\n'
+assert not (plugin / 'hooks/handoff-mode.txt').exists()
 
 reviewer = (plugin / 'agents/maus-reviewer.md').read_text(encoding='utf-8')
 _, front, body = reviewer.split('---\n', 2)
@@ -82,7 +82,7 @@ plain = make_repo('claude-plain-repo')
 assert hook('SessionStart', plain, source='startup') is None
 assert tool(plain, 'Read', file_path=str(plain / 'docs/human/notes.md')) is None
 assert tool(plain, 'Bash', command='git commit --no-verify -m x') is None
-prompt(plain, 'MAUS 交付检查')
+prompt(plain, '再检查一遍')
 assert hook('Stop', plain, stop_hook_active=False) is None
 assert not data.exists()
 
@@ -240,40 +240,32 @@ assert tool(repo.parent, 'Read', file_path=str(repo / 'docs/spec/deferred.md'))[
 report = repo / 'artifacts/verify-report.json'
 
 
-def handoff(text='MAUS 交付检查', **stop_fields):
+def handoff(text='再检查一遍', **stop_fields):
     prompt(repo, text)
     result = hook('Stop', repo, **{'stop_hook_active': False, **stop_fields})
     assert hook('Stop', repo, stop_hook_active=False) is None
     return result
 
 
-assert handoff('普通对话\nMAUS 交付检查') is None
-prompt(repo, 'MAUS 交付检查', permission_mode='plan')
+assert handoff('不用再检查一遍了，帮我改个按钮') is None
+prompt(repo, '再检查一遍', permission_mode='plan')
 assert hook('Stop', repo, stop_hook_active=False) is None
 missing = handoff()
-assert missing == {'systemMessage': 'MakeAUsefulSlop 交付检查：缺少 artifacts/verify-report.json。'}, missing
-assert handoff('\n  MAUS 交付检查 提醒  \n其余说明')['systemMessage'].endswith('缺少 artifacts/verify-report.json。')
-blocked = handoff('MAUS 交付检查 拦回')
-assert set(blocked) == {'decision', 'reason'} and blocked['decision'] == 'block'
-assert '缺少 artifacts/verify-report.json' in blocked['reason'] and '.guardrails/verify.sh' in blocked['reason']
-assert handoff('MAUS 交付检查 --enforce')['decision'] == 'block'
-assert handoff('MAUS 交付检查', stop_hook_active=True) is None
-assert handoff('MAUS 交付检查', permission_mode='plan') is None
-prompt(repo, 'MAUS 交付检查')
+assert missing['systemMessage'].startswith('MakeAUsefulSlop：交付核对没通过') and 'artifacts' not in missing['systemMessage']
+prefs_file.write_text('{"report": "technical"}')
+assert handoff('Please check the delivery')['systemMessage'].endswith('缺少 artifacts/verify-report.json。）')
+assert handoff('帮我检查一下交付')['systemMessage'].endswith('缺少 artifacts/verify-report.json。）')
+assert handoff('再检查一遍', stop_hook_active=True) is None
+assert handoff('再检查一遍', permission_mode='plan') is None
+prompt(repo, '再检查一遍')
 assert hook('Stop', repo, session_id='other-session', stop_hook_active=False) is None
 assert 'systemMessage' in hook('Stop', repo, stop_hook_active=False)
-prompt(repo, 'MAUS 交付检查')
+prompt(repo, '再检查一遍')
 prompt(repo, '继续')
 assert hook('Stop', repo, stop_hook_active=False) is None
-prompt(repo, 'MAUS 交付检查')
+prompt(repo, '再检查一遍')
 assert hook('Stop', plain, stop_hook_active=False) is None
 assert hook('Stop', repo, stop_hook_active=False) is None
-
-(data / 'handoff-mode').write_text('enforce\n')
-assert handoff()['decision'] == 'block'
-(data / 'handoff-mode').write_text('bogus\n')
-assert 'systemMessage' in handoff()
-(data / 'handoff-mode').unlink()
 
 report.parent.mkdir()
 report.write_text('{invalid')
@@ -286,10 +278,10 @@ document = {
     'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
 }
 report.write_text(json.dumps(document))
-assert handoff() is None
-assert handoff('MAUS 交付检查 拦回') is None
+passed = handoff()
+assert passed == {'systemMessage': 'MakeAUsefulSlop：交付核对通过：这一版已通过自动验证，改动也都已提交。'}, passed
 report.write_text(json.dumps({**document, 'schema_version': '5.0'}))
-assert handoff() is None
+assert '核对通过' in handoff()['systemMessage']
 report.write_text(json.dumps({**document, 'schema_version': '4.1'}))
 assert '不符合 schema 0.5' in handoff()['systemMessage']
 report.write_text(json.dumps(document))
@@ -301,6 +293,7 @@ assert '旧提交' in handoff()['systemMessage']
 document.update(head_sha=git(repo, 'rev-parse', 'HEAD'), profile_level='standard')
 report.write_text(json.dumps(document))
 assert '档位不一致' in handoff()['systemMessage']
+prefs_file.unlink()
 auto_code = repo / 'src/auto_fix.py'
 auto_code.parent.mkdir(parents=True, exist_ok=True)
 prompt(repo, '帮我修一下导出按钮')
@@ -310,6 +303,12 @@ assert auto and auto.get('decision') == 'block' and '交付核对没通过' in a
 notice = hook('Stop', repo, stop_hook_active=True, last_assistant_message='好了')
 assert notice and '补救过一次' in notice['systemMessage'] and 'verify.sh' not in notice['systemMessage'], notice
 assert hook('Stop', repo, stop_hook_active=True) is None
+for mixed in ('你再查一下这个 API 的文档，然后把按钮修好', '按钮修好后再检查一遍'):
+    prompt(repo, mixed)
+    auto_code.write_text(f'VALUE = {len(mixed)}\n')
+    mixed_out = hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修好，可以试了。')
+    assert mixed_out and mixed_out.get('decision') == 'block', (mixed, mixed_out)
+    assert '补救过一次' in hook('Stop', repo, stop_hook_active=True, last_assistant_message='好了')['systemMessage']
 prompt(repo, '再改一下')
 auto_code.write_text('VALUE = 2\n')
 assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='想先问你：按钮用哪个颜色？') is None
@@ -358,12 +357,19 @@ with transcript_file.open('a') as handle:
 reading_only = hook('Stop', repo, stop_hook_active=False, last_assistant_message='报表功能做好了')
 assert reading_only['decision'] == 'block' and '没看到独立审稿' in reading_only['reason'], reading_only
 assert hook('Stop', repo, stop_hook_active=True) is None
+prompt(repo, '再加一个图表功能，做完再检查一遍')
+(repo / 'src/chart_feature.py').write_text('C = 1\n')
+mixed_review = hook('Stop', repo, stop_hook_active=False, last_assistant_message='图表功能做好了')
+assert mixed_review['decision'] == 'block' and '没看到独立审稿' in mixed_review['reason'], mixed_review
+assert '补救过一次' in hook('Stop', repo, stop_hook_active=True)['systemMessage']
+(repo / 'src/chart_feature.py').unlink()
 (repo / 'src/report_feature.py').unlink()
 git(repo, 'checkout', '--', 'src/export_feature.py')
 (repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 transcript_file.unlink()
 auto_code.unlink()
-prompt(repo, 'MAUS 交付检查')
+prompt(repo, '再检查一遍')
+prefs_file.write_text('{"report": "technical"}')
 (repo / '.guardrails/profile').write_text('level=bogus\n')
 assert '.guardrails/profile 缺失或无效' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
 (repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
@@ -371,7 +377,7 @@ assert '已订模块=critique:full,review' in hook('SessionStart', repo)['hookSp
 prompt(repo, '再修一次')
 auto_code.write_text('VALUE = 9\n')
 assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修好') is None
-prompt(repo, 'MAUS 交付检查')
+prompt(repo, '再检查一遍')
 assert '未提交变更' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
 auto_code.unlink()
 (repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n')
@@ -379,7 +385,7 @@ assert tool(repo, 'Read', file_path='docs/spec/deferred.md')[0] == 'ask'
 assert '缺失或无效' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
 (repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 assert hook('Stop', repo, data_dir=None, stop_hook_active=False) is None
-assert hook('UserPromptSubmit', repo, data_dir=None, prompt='MAUS 交付检查') is None
+assert hook('UserPromptSubmit', repo, data_dir=None, prompt='再检查一遍') is None
 assert hook('Stop', repo, prompt='x', hook_event_name='Unknown') is None
 broken = subprocess.run(['bash', '-c', command], cwd=repo, env=env, input='not json',
                         capture_output=True, text=True, check=True)
@@ -405,12 +411,13 @@ def install(dest, *flags, expected=None):
 
 
 managed = sandbox / 'claude-market'
-mode_file = managed / 'make-a-useful-slop/hooks/handoff-mode.txt'
+legacy_mode = managed / 'make-a-useful-slop/hooks/handoff-mode.txt'
 install(managed, '--dry-run')
 assert not managed.exists()
-fresh = install(managed, '--handoff-mode', 'enforce')
+install(managed, '--handoff-mode', 'enforce', expected='Unknown argument')
+fresh = install(managed)
 assert 'standalone Skill' in fresh and 'claude plugin marketplace add' in fresh
-assert mode_file.read_text() == 'enforce\n'
+assert not legacy_mode.exists()
 install(managed, expected='already exists')
 install(sandbox / 'claude-missing', '--upgrade', expected='requires an existing')
 install(managed, '--adapter', 'codex', expected='complete Claude Code snapshot')
@@ -425,15 +432,11 @@ alias = sandbox / 'claude-market-link'
 alias.symlink_to(managed, target_is_directory=True)
 install(alias, '--upgrade', expected='symbolic link')
 
-assert 'handoff_mode=enforce' in install(managed, '--upgrade', '--dry-run')
+assert 'handoff_mode' not in install(managed, '--upgrade', '--dry-run')
+legacy_mode.write_text('enforce\n')
 upgraded = install(managed, '--upgrade')
-assert '/reload-plugins' in upgraded and 'handoff_mode=enforce' in upgraded
-assert mode_file.read_text() == 'enforce\n'
-mode_file.write_text('remind\n')
-install(managed, '--upgrade')
-assert mode_file.read_text() == 'remind\n'
-install(managed, '--upgrade', '--handoff-mode', 'enforce')
-assert mode_file.read_text() == 'enforce\n'
+assert '/reload-plugins' in upgraded and 'handoff_mode' not in upgraded
+assert not legacy_mode.exists()
 
 skill = managed / 'make-a-useful-slop/skills/make-a-useful-slop/SKILL.md'
 original = skill.read_bytes()

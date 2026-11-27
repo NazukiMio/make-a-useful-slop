@@ -23,7 +23,7 @@
 - 开局要人类手工重签 `gate2.sha` / `manifest.sha256`。
 - 模型路由 4 题问卷（`procedures/model-routing.md`）。
 - 任意宿主插件锻造（`procedures/plugin-forge.md` 第二节第 2–3 步）。
-- 交付检查首行暗号「MAUS 交付检查」。
+- 交付检查首行暗号「MAUS 交付检查」（后改为自然说法「再检查一遍」等，见 `decisions.md`）。
 
 ## 验收标准
 - 新手仓用超轻量路径提交纯网页 JS、`.sh`、单文件 Python 均一次通过；自测覆盖这三种情况。

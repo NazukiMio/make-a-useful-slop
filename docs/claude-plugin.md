@@ -25,7 +25,7 @@ claude plugin marketplace add "$marketplace_dir"
 claude plugin install make-a-useful-slop@make-a-useful-slop-local
 ```
 
-Add `--handoff-mode enforce` to the first command to make enforce the default for the delivery check, and `--dry-run` to preview it. The installer refuses a `--dest` inside Claude Code's own plugin storage.
+Add `--dry-run` to the first command to preview it. The installer refuses a `--dest` inside Claude Code's own plugin storage.
 
 If `~/.claude/skills/make-a-useful-slop` also exists, the installer warns you. Claude Code would load both copies of the skill, so remove the standalone one once the plugin works.
 
@@ -40,21 +40,15 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 Then start a new session, or run `/reload-plugins` in an open one. `claude plugin update` is not needed: Claude Code reports that a local-folder plugin has nothing to update and picks up the new files on reload.
 
-An upgrade keeps your `handoff-mode` unless you pass `--handoff-mode`. It leaves `${CLAUDE_PLUGIN_DATA}` (including your own `handoff-mode` override) and your Claude Code settings alone. The installer records a checksum for every packaged file. It refuses to upgrade a directory it did not create, or one containing edited or extra files, so it never overwrites your changes. Repackage into a new directory in that case.
+An upgrade leaves `${CLAUDE_PLUGIN_DATA}` and your Claude Code settings alone, and removes the `hooks/handoff-mode.txt` left by older versions. The installer records a checksum for every packaged file. It refuses to upgrade a directory it did not create, or one containing edited or extra files, so it never overwrites your changes. Repackage into a new directory in that case.
 
 ## Delivery check
 
 **It runs automatically; there is nothing to memorize.** In a repository initialized with MakeAUsefulSlop whose package includes the delivery check (Medium and Heavy do by default), whenever a turn changed code files (web files such as HTML/CSS/Vue/Svelte included) and the agent announces it is done ("done", "fixed", "ready"…), the plugin checks `artifacts/verify-report.json` and the Git state; if the package includes independent review and the turn delivered a new feature (new code files or a large change), it also checks that a reviewer subagent was dispatched this turn. If the check fails, it sends the agent back once to commit and run `.guardrails/verify.sh` itself; you only see a plain-language notice if it still fails after that. Docs-only turns and turns where the agent is still asking you something stay silent.
 
-The first-line phrases below still work, to force a check this turn even without code changes or to switch the mode for one turn:
+To force a check this turn even without code changes, just say so in the chat: "check delivery", "recheck", or in Chinese 「再检查一遍」「帮我检查一下交付」. Then you always get the result when the turn ends: a pass note, or what is missing. Negated phrasing such as "no need to recheck" does not trigger it. It has to be its own sentence ("recheck why the login test fails" does not count), and it does not switch off the automatic check for that turn.
 
-| First line | Mode |
-| :--- | :--- |
-| `MAUS 交付检查` | The default: `${CLAUDE_PLUGIN_DATA}/handoff-mode`, then the installer's `--handoff-mode`, otherwise `remind` |
-| `MAUS 交付检查 提醒` or `MAUS 交付检查 --remind` | `remind`: when the turn ends, Claude Code shows a notice if the report is missing, stale, failing, or the worktree has uncommitted changes |
-| `MAUS 交付检查 拦回` or `MAUS 交付检查 --enforce` | `enforce`: in the same cases, the `Stop` hook sends Claude back once to fix the evidence or explain why it is stopping |
-
-The check reuses `scripts/lib/handoff_core.py`, so it applies the same Git and `artifacts/verify-report.json` rules as the Antigravity and Codex plugins. A valid report, an ordinary turn, plan mode and a turn you interrupt all stay silent. Each request is checked at most once, and the hook stands down when `stop_hook_active` is set, so it cannot loop.
+The check reuses `scripts/lib/handoff_core.py`, so it applies the same Git and `artifacts/verify-report.json` rules as the Antigravity and Codex plugins. For automatic checks, a valid report, an ordinary turn, plan mode and a turn you interrupt all stay silent. Each request is checked at most once, and the hook stands down when `stop_hook_active` is set, so it cannot loop.
 
 ## Verified behavior
 
@@ -62,7 +56,7 @@ The check reuses `scripts/lib/handoff_core.py`, so it applies the same Git and `
 
 - `claude plugin validate --strict` passes for the marketplace and the plugin.
 - `marketplace add` and `install` work from an isolated `CLAUDE_CONFIG_DIR`, and `claude plugin details` lists the skill, `maus-reviewer` and the 4 hooks.
-- Live `claude -p --plugin-dir` sessions showed the session context and the read guard (in both `default` and `bypassPermissions` mode), and denied `--no-verify` without creating a commit. Enforce mode sent Claude back once and the turn ended after 2 turns. Remind mode showed one notice. A non-MAUS repo stayed silent.
+- Live `claude -p --plugin-dir` sessions showed the session context and the read guard (in both `default` and `bypassPermissions` mode), and denied `--no-verify` without creating a commit. (These live runs predate 0.6.0; the delivery check now runs automatically or when you ask for it, as described above, and is covered by the selftest.) A non-MAUS repo stayed silent.
 
 The commit guard reads the command text: it catches `git` behind wrappers (`env`, `sudo`, `time`…), inside `( )`, `$( )`, backticks, `bash -c` and `eval`, and `GIT_CONFIG_*` overrides of `core.hooksPath`. Commands it cannot see, such as a script file or a git alias, still get through, and `.guardrails/verify.sh` remains the check that catches commits made without the gate. It may also deny harmless text like `echo git commit --no-verify`.
 

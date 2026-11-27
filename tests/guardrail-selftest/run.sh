@@ -1062,27 +1062,18 @@ if [ "$RC" -eq 0 ] \
   && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/.guardrails" >/dev/null; then
   pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" 2>&1); RC=$?
-  expect_ok "Antigravity hooks enforce guardrails and user-selectable remind/enforce delivery checks"
+  expect_ok "Antigravity hooks enforce guardrails and on-request delivery checks"
 else
   fail "installer --target antigravity" "$OUT"
 fi
-OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --handoff-mode enforce --dest "$SANDBOX/agy-enforce" 2>&1); RC=$?
-if [ "$RC" -eq 0 ] && [ "$(cat "$SANDBOX/agy-enforce/hooks/handoff-mode.txt")" = "enforce" ]; then
-  pass "installer --target antigravity --handoff-mode enforce writes default enforce mode"
+HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --dest "$SANDBOX/agy-legacy" >/dev/null 2>&1
+printf 'enforce\n' > "$SANDBOX/agy-legacy/hooks/handoff-mode.txt"
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --dest "$SANDBOX/agy-legacy" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ ! -e "$SANDBOX/agy-legacy/hooks/handoff-mode.txt" ] \
+  && ! HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --handoff-mode enforce --dest "$SANDBOX/agy-x" >/dev/null 2>&1; then
+  pass "installer --target antigravity drops the old handoff-mode file and rejects --handoff-mode"
 else
-  fail "installer --handoff-mode enforce" "$OUT"
-fi
-OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --dest "$SANDBOX/agy-enforce" 2>&1); RC=$?
-if [ "$RC" -eq 0 ] && [ "$(cat "$SANDBOX/agy-enforce/hooks/handoff-mode.txt")" = "enforce" ]; then
-  pass "installer --target antigravity in-place upgrade preserves existing handoff_mode"
-else
-  fail "installer preserves existing handoff_mode on upgrade" "$OUT"
-fi
-OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --handoff-mode remind --dest "$SANDBOX/agy-enforce" 2>&1); RC=$?
-if [ "$RC" -eq 0 ] && [ "$(cat "$SANDBOX/agy-enforce/hooks/handoff-mode.txt")" = "remind" ]; then
-  pass "installer --target antigravity --handoff-mode remind overrides existing mode"
-else
-  fail "installer explicit handoff_mode override" "$OUT"
+  fail "installer handoff-mode removal" "$OUT"
 fi
 
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude 2>&1)
@@ -1250,23 +1241,29 @@ if grep -qx "name: make-a-useful-slop" "$SKILL_ROOT/SKILL.md" && grep -q '^descr
 else
   fail "SKILL.md frontmatter or cold-storage rule"
 fi
-if grep -Fq 'PM 决策单' "$SKILL_ROOT/SKILL.md" \
-  && grep -Fq 'Mode B' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '首版' "$SKILL_ROOT/procedures/product-critique.md" \
+if grep -Fq '请你决定的问题' "$SKILL_ROOT/SKILL.md" \
+  && grep -Fq '接手已有项目时' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq '首版跑通后' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq '功能越加越多时' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq '同类问题返工两次时' "$SKILL_ROOT/procedures/product-critique.md" \
   && grep -Fq '无人值守' "$SKILL_ROOT/procedures/product-critique.md" \
   && grep -Fq 'NEEDS_DECISION' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq 'PM 决策单' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '概念预算' "$SKILL_ROOT/procedures/verify-forge.md" \
-  && grep -Fq '零文档盲用' "$SKILL_ROOT/procedures/verify-forge.md" \
-  && grep -Fq '后悔药' "$SKILL_ROOT/procedures/verify-forge.md" \
+  && grep -Fq '请你决定的问题' "$SKILL_ROOT/procedures/product-critique.md" \
+  && grep -Fq '功能数量上限' "$SKILL_ROOT/procedures/verify-forge.md" \
+  && grep -Fq '不看说明直接用' "$SKILL_ROOT/procedures/verify-forge.md" \
+  && grep -Fq '能改错、能撤销' "$SKILL_ROOT/procedures/verify-forge.md" \
   && grep -Fq 'product-critique.md' "$SKILL_ROOT/procedures/slop-audit.md" \
-  && grep -Fq '后悔药' "$SKILL_ROOT/procedures/slop-audit.md" \
-  && grep -Fq 'Day-2' "$SKILL_ROOT/procedures/slop-audit.md" \
+  && grep -Fq '能改错、能撤销' "$SKILL_ROOT/procedures/slop-audit.md" \
+  && grep -Fq '用了一段时间之后' "$SKILL_ROOT/procedures/slop-audit.md" \
   && grep -Fq '仅限' "$SKILL_ROOT/procedures/security-check.md"; then
-  pass "PM decision briefs, 5 progress inflections, 5 usability probes, and bounded security wired"
+  pass "decision questions, 5 checkpoints, 5 usability checks, and bounded security wired"
 else
-  fail "PM decision briefs, usability probes, or bounded security wiring"
+  fail "decision questions, usability checks, or bounded security wiring"
 fi
+JARGON='拐点|决策单|拍板|封存|Day-2|坏味道|happy-path|嘴炮|洁癖|ADHD|后悔药|冷存|环内|自闭环|Mode [AB]|实锤|首屏信噪比|自我感动|异想天开|假绿|刹车|仪式|快通道|探针|PM 决策'
+OUT=$(grep -EHn "$JARGON" "$SKILL_ROOT/SKILL.md" "$SKILL_ROOT"/procedures/*.md "$SKILL_ROOT"/profiles/*.md "$SKILL_ROOT"/adapters/*.md \
+  "$REPO"/scripts/*/agents/maus-reviewer.md 2>&1; grep -EHn 'guardrail-forger, Mode' "$REPO"/.guardrails/*.sh 2>&1)
+if [ -z "$OUT" ]; then pass "skill, adapter and reviewer text uses plain wording (no internal jargon)"; else fail "jargon left in skill text" "$OUT"; fi
 if grep -Fq 'procedures/onboarding.md' "$SKILL_ROOT/SKILL.md" && grep -Fq 'docs/spec/decisions.md' "$SKILL_ROOT/SKILL.md" \
   && grep -Fq 'prefs.json' "$SKILL_ROOT/SKILL.md" && grep -Fq '大白话' "$SKILL_ROOT/SKILL.md" \
   && grep -Fq 'prefs.json' "$SKILL_ROOT/procedures/onboarding.md" && grep -Fq '大白话' "$SKILL_ROOT/procedures/onboarding.md" \
@@ -1298,6 +1295,19 @@ print(' '.join(t for t, want in cases.items() if bool(c.DELIVERY.search(t)) != w
 PYEOF
 )
 if [ -z "$OUT" ]; then pass "auto delivery check ignores 'not finished yet' replies"; else fail "delivery claim regex misfires" "$OUT"; fi
+OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import handoff_core as c
+yes = ['再检查一遍', '帮我检查一下交付', 'check delivery', 'recheck', '别忘了再检查一遍', '没问题的话再检查一遍',
+       "Don't forget to recheck the delivery", '重新检查一下', '复查一下交付', 'check again', '交付检查']
+no = ['不用再检查一遍了', 'no need to recheck', '你再检查一下登录函数为什么返回 500', '你再查一下这个 API 的文档',
+      '测试又挂了，再查一次日志', 'Can you recheck why the login test fails?', 'add a recheck button',
+      '帮我写个检查交付日期的函数', '给订单表加一个验收检查字段', '<task-notification>I will recheck</task-notification>修按钮']
+print(' | '.join([t for t in yes if not c.wants_check(t)] + [t for t in no if c.wants_check(t)]))
+PYEOF
+)
+if [ -z "$OUT" ]; then pass "manual delivery check triggers only on a standalone request"; else fail "manual check phrase misfires" "$OUT"; fi
 
 for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check structure-check plugin-forge model-routing; do
   budget "$SKILL_ROOT/procedures/$p.md" 35

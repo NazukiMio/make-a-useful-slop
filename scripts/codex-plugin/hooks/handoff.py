@@ -18,7 +18,6 @@ def _load_core():
 _core = _load_core()
 _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
-TRIGGER = _core.TRIGGER
 git_root = _core.git_root
 read_profile = _core.read_profile
 
@@ -93,7 +92,7 @@ def handle(event):
     if name == 'UserPromptSubmit':
         if event.get('permission_mode') == 'plan':
             return None
-        explicit = event.get('prompt', '').partition('\n')[0].strip() == TRIGGER
+        explicit = _core.wants_check(event.get('prompt'))
         repo = git_root(event['cwd'])
         if (repo is not None and read_profile(repo, GUARDRAILS) is not None
                 and (explicit or _core.checks_enabled(repo, GUARDRAILS))):
@@ -131,22 +130,23 @@ def handle(event):
         return None
     try:
         repo = git_root(event['cwd'])
-        if repo is None or str(repo) != registration['repo']:
-            return None
-        records = _core.transcript_records(event.get('transcript_path'), registration['submitted_at'])
-        problem = _core.turn_problem(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
-                                     bounced=bounced)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        problem = 'delivery', '无法读取或检查本轮交付证据。'
-    if not problem:
         return None
-    kind, message = problem
-    if bounced:
-        return {'systemMessage': f'MakeAUsefulSlop · {_core.still_failing_notice(message)}'}
-    if not registration.get('explicit', True):
+    if repo is None or str(repo) != registration['repo']:
+        return None
+    try:
+        records = _core.transcript_records(event.get('transcript_path'), registration['submitted_at'])
+    except (OSError, ValueError):
+        records = []
+    verdict = _core.turn_verdict(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
+                                 bounced=bounced)
+    if verdict is None:
+        return None
+    action, text = verdict
+    if action == 'bounce':
         marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
-        return {'decision': 'block', 'reason': _core.bounce_reason(message) if kind == 'delivery' else message}
-    return {'systemMessage': f'MakeAUsefulSlop · {message}'}
+        return {'decision': 'block', 'reason': text}
+    return {'systemMessage': f'MakeAUsefulSlop · {text}'}
 
 
 if __name__ == '__main__':

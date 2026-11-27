@@ -26,7 +26,6 @@ _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 
 GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/.guardrails'
-DEFAULT_MODE_FILE = Path(__file__).resolve().parent / 'handoff-mode.txt'
 
 
 def resolve_cwd(event):
@@ -41,21 +40,6 @@ def resolve_cwd(event):
         if path.is_dir():
             return path
     return None
-
-
-def default_handoff_mode(plugin_data):
-    candidates = []
-    if isinstance(plugin_data, str) and plugin_data:
-        candidates.append(Path(plugin_data) / 'handoff-mode')
-    candidates.append(DEFAULT_MODE_FILE)
-    return _core.default_handoff_mode(candidates)
-
-
-def parse_trigger(raw_input, default_mode):
-    if not isinstance(raw_input, str):
-        return None
-    match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw_input, re.DOTALL)
-    return _core.requested_mode(match.group(1) if match else raw_input, default_mode)
 
 
 def inspect_transcript(event):
@@ -197,26 +181,25 @@ def handle_pre_tool_use(event, cwd):
 
 
 def handle_pre_invocation(event, cwd):
-    fallback = default_handoff_mode(os.environ.get('PLUGIN_DATA'))
-    mode = parse_trigger(event.get('lastUserInput'), fallback)
     if cwd is None:
         return {}
     guarded = _core.guarded_repo(cwd)
     raw = event.get('lastUserInput')
     match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL) if isinstance(raw, str) else None
+    explicit = _core.wants_check(match.group(1) if match else raw)
     if guarded is not None and match:
         _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, match.group(1))
     repo = git_root(cwd)
     if repo is None or read_profile(repo, GUARDRAILS) is None:
         return {}
-    if mode is None and not _core.checks_enabled(repo, GUARDRAILS):
+    if not explicit and not _core.checks_enabled(repo, GUARDRAILS):
         return {}
     turn_info = inspect_transcript(event)
     marker = marker_path(event, turn_info['turn_key'])
     if marker is None or marker.exists():
         return {}
     prune_markers(marker.parent)
-    write_json_atomic(marker, {'repo': str(repo), 'mode': mode or fallback, 'explicit': mode is not None,
+    write_json_atomic(marker, {'repo': str(repo), 'explicit': explicit,
                                'start': _core.code_state(repo), 'consumed': False})
     return {}
 
@@ -225,11 +208,8 @@ def checked(cwd, registration, turn_info, *, bounced=False):
     repo = git_root(cwd) if cwd is not None else None
     if repo is None or str(repo) != registration.get('repo'):
         return None
-    try:
-        return _core.turn_problem(repo, GUARDRAILS, registration, turn_info['final_text'], turn_info['records'],
-                                  bounced=bounced)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return 'delivery', '无法读取或检查本轮交付证据。'
+    return _core.turn_verdict(repo, GUARDRAILS, registration, turn_info['final_text'], turn_info['records'],
+                              bounced=bounced)
 
 
 def user_note(text):
@@ -246,16 +226,16 @@ def handle_post_invocation(event, cwd):
     registration = load_marker(marker)
     if not registration or registration.get('consumed'):
         return {}
-    auto = not registration.get('explicit', True)
-    if (auto and not registration.get('bounced')) or (not auto and registration.get('mode') != 'remind'):
+    bounced = registration.get('bounced') is True
+    if not registration.get('explicit', True) and not bounced:
         return {}
     if not turn_info['is_ending'] or turn_info['exited_plan']:
         return {}
-    write_json_atomic(marker, {**registration, 'consumed': True})
-    problem = checked(cwd, registration, turn_info, bounced=auto)
-    if not problem:
+    verdict = checked(cwd, registration, turn_info, bounced=bounced)
+    if verdict is not None and verdict[0] == 'bounce':
         return {}
-    return user_note(_core.still_failing_notice(problem[1]) if auto else problem[1])
+    write_json_atomic(marker, {**registration, 'consumed': True})
+    return user_note(verdict[1]) if verdict else {}
 
 
 def handle_stop(event, cwd):
@@ -272,25 +252,11 @@ def handle_stop(event, cwd):
     if turn_info['exited_plan']:
         return {}
     write_json_atomic(marker, {**registration, 'consumed': True})
-    if not registration.get('explicit', True):
-        problem = checked(cwd, registration, turn_info)
-        if not problem:
-            return {}
-        write_json_atomic(marker, {**registration, 'bounced': True})
-        kind, message = problem
-        return {'decision': 'continue', 'reason': _core.bounce_reason(message) if kind == 'delivery' else message}
-    if registration.get('mode') != 'enforce':
+    verdict = checked(cwd, registration, turn_info)
+    if verdict is None or verdict[0] != 'bounce':
         return {}
-    problem = checked(cwd, registration, turn_info)
-    if not problem:
-        return {}
-    return {
-        'decision': 'continue',
-        'reason': (
-            f'MakeAUsefulSlop · {problem[1]} '
-            '请先补齐提交并运行 .guardrails/verify.sh，或在回复中明确说明原因后结束。'
-        ),
-    }
+    write_json_atomic(marker, {**registration, 'bounced': True})
+    return {'decision': 'continue', 'reason': verdict[1]}
 
 
 def handle(event):

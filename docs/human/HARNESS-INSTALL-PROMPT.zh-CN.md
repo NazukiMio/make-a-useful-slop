@@ -11,7 +11,7 @@ MakeAUsefulSlop 提供**两个层级的安装方式**，按需要选择（互不
 
 | 工具 | 轻量 Skill（层级 1） | 原生 Plugin（层级 2） | 允许内置脚本？ | 保留 Adapter |
 | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`<br>（`~/.gemini/config/skills/make-a-useful-slop/`） | `bash scripts/install-skill.sh --target antigravity`<br>（`~/.gemini/config/plugins/make-a-useful-slop/`，可选 `--handoff-mode remind\|enforce`；详看 [Antigravity 插件](../antigravity-plugin.md)） | 允许 | `gemini.md` |
+| **Antigravity** | `bash scripts/install-skill.sh --target antigravity-skill`<br>（`~/.gemini/config/skills/make-a-useful-slop/`） | `bash scripts/install-skill.sh --target antigravity`<br>（`~/.gemini/config/plugins/make-a-useful-slop/`；详看 [Antigravity 插件](../antigravity-plugin.md)） | 允许 | `gemini.md` |
 | **Codex** | `bash scripts/install-skill.sh --target codex`<br>（`~/.codex/skills/make-a-useful-slop/`） | `bash scripts/install-skill.sh --target codex-plugin --dest <marketplace_dir>`<br>（原地升级加 `--upgrade`；详看 [Codex 插件](../codex-plugin.md)） | 允许 | `codex.md` |
 | **Claude Code** | `bash scripts/install-skill.sh --target claude`<br>（`~/.claude/skills/make-a-useful-slop/`） | `bash scripts/install-skill.sh --target claude-plugin --dest <marketplace_dir>`<br>（再执行 `claude plugin marketplace add` 与 `claude plugin install`；原地升级加 `--upgrade`；详看 [Claude Code 插件](../claude-plugin.zh-CN.md)） | 允许 | `claude.md` |
 | **Gemini CLI / Extensions** | 纯规则模式加 `--markdown-only` 或用下方提示词 | 若宿主机支持扩展，按下方锻造提示词接入（不可削弱宿主权限检查） | 扩展允许 / 纯 `GEMINI.md` 禁止 | `gemini.md` |
