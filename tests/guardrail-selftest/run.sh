@@ -1433,6 +1433,14 @@ print(' | '.join(bad))
 PYEOF
 )
 if [ -z "$OUT" ]; then pass "secret files: value-printing commands ask, name-only and write-only commands pass, grants are exact"; else fail "secret file read guard misfires" "$OUT"; fi
+HR_RULES='src/auth/**,**/billing/*.py,cfg/?.yml,docs/a.b'
+HR_FILES=$'src/auth/a.py\nsrc/auth/x/y.ts\nsrc/authz.py\nbilling/pay.py\napp/billing/pay.py\napp/billing/sub/pay.py\ncfg/a.yml\ncfg/ab.yml\ndocs/a.b\ndocs/aXb'
+GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/.guardrails/lib.sh" "$HR_RULES")
+HOOK_HITS=$(printf '%s\n' "$HR_FILES" | python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import handoff_core as h
+[print(p) for p in sys.stdin.read().split() if h.high_risk_rule(sys.argv[2], p)]' "$REPO/scripts/lib" "$HR_RULES")
+if [ "$GATE_HITS" = "$HOOK_HITS" ] && [ "$(printf '%s\n' "$HOOK_HITS" | wc -l | tr -d ' ')" = 6 ]; then
+  pass "high-risk reminder matches paths exactly like the commit gate"
+else fail "high-risk reminder and commit gate disagree" "gate=[$GATE_HITS] hook=[$HOOK_HITS]"; fi
 
 for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check structure-check plugin-forge model-routing; do
   budget "$SKILL_ROOT/procedures/$p.md" 35

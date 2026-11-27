@@ -89,9 +89,12 @@ def load_grants(data_dir, session, repo):
         data = json.loads(path.read_text(encoding='utf-8')) if path else {}
     except (OSError, ValueError):
         return set()
-    if not isinstance(data, dict) or time.time() - float(data.get('at', 0)) > GRANT_TTL:
+    try:
+        fresh = isinstance(data, dict) and time.time() - float(data.get('at', 0)) <= GRANT_TTL
+        scopes = data.get('scopes') if fresh else []
+        return {scope for scope in scopes if isinstance(scope, str) and scope in GRANT_PATTERNS}
+    except (TypeError, ValueError, OverflowError):
         return set()
-    return {scope for scope in data.get('scopes', []) if scope in GRANT_PATTERNS}
 
 
 def record_grants(data_dir, session, repo, prompt):
@@ -294,6 +297,15 @@ def written_paths(segment, words):
     elif name == 'apply_patch':
         found += PATCH_HEADER.findall(segment)
     return found
+
+
+def shell_writes(command):
+    if not isinstance(command, str):
+        return []
+    targets = PATCH_HEADER.findall(command) if 'apply_patch' in command else []
+    for segment in SEGMENT.split(command):
+        targets += written_paths(segment, split_words(segment))
+    return targets
 
 
 def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config_active=True):

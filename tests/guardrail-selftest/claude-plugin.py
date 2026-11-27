@@ -55,7 +55,16 @@ def tool(cwd, name, **tool_input):
         return None
     specific = output['hookSpecificOutput']
     assert set(output) == {'hookSpecificOutput'} and specific['hookEventName'] == 'PreToolUse'
+    if 'permissionDecision' not in specific:
+        assert set(specific) == {'hookEventName', 'additionalContext'}, specific
+        return None
     return specific['permissionDecision'], specific['permissionDecisionReason']
+
+
+def risk_note(session, name='Write', agent=None, **tool_input):
+    extra = {'agent_id': agent} if agent else {}
+    output = hook('PreToolUse', repo, session_id=session, tool_name=name, tool_input=tool_input, **extra)
+    return output['hookSpecificOutput'].get('additionalContext') if output else None
 
 
 def prompt(cwd, text, **fields):
@@ -258,6 +267,43 @@ prompt(repo, '这次允许读 .env')
 assert tool(repo, 'Bash', command='cat .env') is None
 prompt(repo, '收回授权')
 assert tool(repo, 'Bash', command='cat .env')[0] == 'ask'
+
+first_note = risk_note('risk', file_path=str(repo / 'src/auth/login.py'), content='x')
+assert 'src/auth/login.py' in first_note and 'src/auth/**' in first_note and '官方直连' in first_note, first_note
+risk_output = hook('PreToolUse', repo, session_id='risk-only', tool_name='Edit',
+                   tool_input={'file_path': str(repo / 'src/auth/a.py')})['hookSpecificOutput']
+assert 'permissionDecision' not in risk_output and risk_output['additionalContext'], risk_output
+assert risk_note('risk', file_path=str(repo / 'src/auth/session.py'), content='x') is None
+assert risk_note('risk', file_path=str(repo / 'src/app.py'), content='x') is None
+assert risk_note('risk-read', 'Read', file_path=str(repo / 'src/auth/login.py')) is None
+assert 'src/auth/token.py' in risk_note('risk-shell', 'Bash', command='echo x > src/auth/token.py')
+assert risk_note('risk-shell', 'Bash', command='sed -i s/a/b/ src/auth/token.py') is None
+hook('SessionStart', repo, session_id='risk', source='compact')
+assert 'src/auth/after.py' in risk_note('risk', file_path=str(repo / 'src/auth/after.py'), content='x')
+assert risk_note('risk', file_path=str(repo / 'src/auth/again.py'), content='x') is None
+assert 'src/auth' in risk_note('risk-dir', 'Bash', command='rm -rf src/auth')
+assert risk_note('risk-dir', 'Bash', command='rm -rf src') is None
+assert 'src/auth/sub.py' in risk_note('risk', agent='helper', file_path=str(repo / 'src/auth/sub.py'), content='x')
+reminders = data / 'reminders'
+for corrupt in ('null', '5', '[1]', 'not json'):
+    for stale in reminders.iterdir():
+        keys = json.loads(stale.read_text()) if stale.read_text().startswith('{') else {}
+        stale.write_text('{' + ', '.join(f'{json.dumps(k)}: {corrupt}' for k in keys) + '}' if corrupt in ('null', '5')
+                         else corrupt)
+    assert tool(repo, 'Write', file_path=str(repo / '.github/workflows/ci.yml'), content='x')[0] == 'ask', corrupt
+    assert tool(repo, 'Bash', command='cat .env > src/auth/x.py')[0] == 'ask', corrupt
+prompt(repo, '这次允许读 .env')
+for grant_file in (data / 'grants').iterdir():
+    grant_file.write_text('{"at": "x", "scopes": ["secret"]}')
+assert tool(repo, 'Bash', command='cat .env')[0] == 'ask'
+prompt(repo, '收回授权')
+for stale in list(reminders.iterdir()):
+    stale.unlink()
+    stale.mkdir()
+assert 'additionalContext' in hook('SessionStart', repo, session_id='risk', source='compact')['hookSpecificOutput']
+(repo / '.guardrails/profile').write_text('preset=heavy\n')
+assert risk_note('risk-none', file_path=str(repo / 'src/auth/login.py'), content='x') is None
+(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 
 report = repo / 'artifacts/verify-report.json'
 

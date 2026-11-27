@@ -34,6 +34,13 @@ def maus_repo(cwd):
 
 
 def session_start(event):
+    if event.get('source') in ('compact', 'clear'):
+        seen = reminder_path(event)
+        try:
+            if seen is not None:
+                seen.unlink(missing_ok=True)
+        except OSError:
+            pass
     cwd = event_cwd(event)
     repo = _core.guarded_repo(cwd)
     if repo is None:
@@ -65,6 +72,51 @@ def plugin_data():
     return os.environ.get('CLAUDE_PLUGIN_DATA')
 
 
+def reminder_path(event):
+    data, session = plugin_data(), event.get('session_id')
+    if not (isinstance(data, str) and data and isinstance(session, str) and session):
+        return None
+    return Path(data) / 'reminders' / hashlib.sha256(session.encode('utf-8')).hexdigest()
+
+
+def high_risk_note(event, repo, rels):
+    try:
+        return fresh_reminder(event, repo, rels)
+    except Exception:  # noqa: BLE001  a broken reminder must never swallow an ask
+        return None
+
+
+def fresh_reminder(event, repo, rels):
+    details = _core.read_profile_details(repo, GUARDRAILS) if rels else None
+    patterns = details['high_risk_paths'] if details else ''
+    hits = [(rel, rule) for rel in rels if patterns and (rule := _core.high_risk_rule(patterns, rel))]
+    path = reminder_path(event) if hits else None
+    if path is None:
+        return None
+    try:
+        seen = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        seen = {}
+    seen = seen if isinstance(seen, dict) else {}
+    agent = event.get('agent_id') if isinstance(event.get('agent_id'), str) else ''
+    key = f'{repo}\n{agent}'
+    shown = seen.get(key) if isinstance(seen.get(key), list) else []
+    fresh = next(((rel, rule) for rel, rule in hits if rule not in shown), None)
+    if fresh is None:
+        return None
+    pending = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as pending:
+            json.dump({**seen, key: [*shown, fresh[1]]}, pending)
+        os.replace(pending.name, path)
+    except OSError:
+        if pending is not None:
+            Path(pending.name).unlink(missing_ok=True)
+        return None
+    return _core.HIGH_RISK_NOTE.format(rel=fresh[0], rule=fresh[1])
+
+
 def pre_tool_use(event):
     tool_input = event.get('tool_input')
     if not isinstance(tool_input, dict):
@@ -80,6 +132,7 @@ def pre_tool_use(event):
         grants = _policy.load_grants(plugin_data(), session, repo)
         decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
                                           config_active=_core.read_profile(repo, GUARDRAILS) is not None)
+        written = [rel for target in _policy.shell_writes(command) for rel in _policy.repo_rel(repo, target, cwd) or []]
     else:
         if name in ('Read', 'Grep'):
             kind, raw = 'read', tool_input.get('file_path') if name == 'Read' else tool_input.get('path')
@@ -95,11 +148,14 @@ def pre_tool_use(event):
         decision = _policy.file_decision(kind, rels, _policy.load_grants(plugin_data(), session, repo),
                                          config_active=_core.read_profile(repo, GUARDRAILS) is not None,
                                          raws=[p for p in (raw, tool_input.get('glob')) if isinstance(p, str)])
-    if decision is None:
-        return None
-    return {'hookSpecificOutput': {
-        'hookEventName': 'PreToolUse', 'permissionDecision': decision[0], 'permissionDecisionReason': decision[1],
-    }}
+        written = rels if kind == 'write' else []
+    note = high_risk_note(event, repo, written) if decision is None or decision[0] == 'ask' else None
+    output = {'hookEventName': 'PreToolUse'}
+    if decision is not None:
+        output.update(permissionDecision=decision[0], permissionDecisionReason=decision[1])
+    if note:
+        output['additionalContext'] = note
+    return {'hookSpecificOutput': output} if len(output) > 1 else None
 
 
 def marker_path(event):

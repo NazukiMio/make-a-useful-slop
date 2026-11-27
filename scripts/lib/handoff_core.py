@@ -347,6 +347,31 @@ def profile_summary(details):
     return text + '。未订的模块不要执行；用户要增减模块时按 onboarding.md 改 profile 并记进 decisions.md。'
 
 
+HIGH_RISK_NOTE = ('MakeAUsefulSlop：{rel} 在高风险路径（{rule}）里：只做最小改动，改完跑 .guardrails/verify.sh，'
+                  '交付前派独立审稿；这一步只用官方直连模型，别派给第三方接口。')
+
+
+def glob_to_re(pattern):
+    index, out = 0, ['^']
+    while index < len(pattern):
+        if pattern[index:index + 3] == '**/':
+            out.append('(?:.*/)?')
+            index += 3
+        elif pattern[index:index + 2] == '**':
+            out.append('.*')
+            index += 2
+        else:
+            char = pattern[index]
+            out.append('[^/]*' if char == '*' else '[^/]' if char == '?' else re.escape(char))
+            index += 1
+    return re.compile(''.join(out) + '$')
+
+
+def high_risk_rule(patterns, rel):
+    return next((rule for rule in (p.strip() for p in patterns.split(','))
+                 if rule and any(glob_to_re(rule).fullmatch(path) for path in (rel, rel.rstrip('/') + '/_'))), None)
+
+
 PROFILE_BROKEN = ('MakeAUsefulSlop：本仓库有 .guardrails/ 但 profile 缺失或无效，提交会被门禁拦下；'
                   '先按技能 make-a-useful-slop 的 onboarding.md 修好 profile。')
 
