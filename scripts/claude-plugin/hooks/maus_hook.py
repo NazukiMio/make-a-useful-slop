@@ -47,9 +47,9 @@ def session_start(event):
         return None
     details = _core.read_profile_details(repo, GUARDRAILS)
     if details is None:
-        context = _core.PROFILE_BROKEN
+        context = _core.language_line() + _core.PROFILE_BROKEN
     else:
-        context = (f"MakeAUsefulSlop plugin active: {_core.profile_summary(details)} "
+        context = _core.language_line() + (f"MakeAUsefulSlop plugin active: {_core.profile_summary(details)} "
                    "Load skill 'make-a-useful-slop' for planning, coding, or review; "
                    "use the read-only 'maus-reviewer' agent for independent review.")
         context += _core.report_context()
@@ -170,6 +170,7 @@ def user_prompt_submit(event):
     guarded = _core.guarded_repo(event_cwd(event))
     if guarded is not None:
         _policy.record_grants(plugin_data(), event.get('session_id'), guarded, event.get('prompt'))
+        _core.remember_language(event.get('prompt'))
     marker = marker_path(event)
     if marker is None:
         return

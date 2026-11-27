@@ -83,6 +83,7 @@ def handle(event):
         guarded = _core.guarded_repo(Path(event['cwd']))
         if guarded is not None:
             _policy.record_grants(data, event.get('session_id'), guarded, event.get('prompt'))
+            _core.remember_language(event.get('prompt'))
     session, turn = event.get('session_id'), event.get('turn_id')
     if not all(isinstance(value, str) and value for value in (data, session, turn)):
         return None

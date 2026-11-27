@@ -118,7 +118,10 @@ agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
 agy_prefs.parent.mkdir(parents=True)
 agy_prefs.write_text('{"report": "plain", "ask": "thorough"}')
 plain_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
-assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg
+assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg and '未记录回复语言' in plain_msg
+agy_prefs.write_text('{"report": "plain", "lang": "zh-CN"}')
+lang_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert '回复语言=zh-CN' in lang_msg and '按钮' in lang_msg, lang_msg
 agy_prefs.write_text('{"report": 1}')
 assert '未定汇报档位' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 agy_prefs.unlink()
@@ -145,6 +148,7 @@ assert guard('run_command', {'CommandLine': 'cut -s -d= -f1 .env'}) == {}
 assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .guardrails/profile'}).get('decision') == 'force_ask'
 assert run_hook(CMD_PRE_INV, {'hookEventName': 'PreInvocation', 'cwd': str(repo), 'conversationId': 'conv-guard',
                               'lastUserInput': '<USER_REQUEST>这次允许你改门禁配置</USER_REQUEST>'}) == {}
+assert json.loads(agy_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
 assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}) == {}
 assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile')}, 'conv-other').get('decision') == 'force_ask'
 for protected in ('docs/spec/Deferred.md', 'docs/spec/deferred.md', 'docs/human/../spec/deferred.md'):

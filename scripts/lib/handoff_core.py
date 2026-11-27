@@ -9,6 +9,7 @@ REPORT = 'artifacts/verify-report.json'
 LEGACY_SCHEMA_VERSIONS = {'5.0'}
 REPORT_TIERS = ('plain', 'balanced', 'technical')
 ASK_STYLES = ('brief', 'thorough')
+LANG_TAG = re.compile(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}')
 CODE_EXTS = ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 'go', 'rs', 'swift', 'c', 'cpp',
              'cc', 'h', 'hpp', 'java', 'kt', 'rb', 'sh', 'bash', 'sql',
              'html', 'htm', 'css', 'scss', 'sass', 'less', 'vue', 'svelte', 'astro')
@@ -45,17 +46,78 @@ def local_file(path):
     return path.is_file() and path.resolve() == path
 
 
+def prefs_path():
+    xdg = os.environ.get('XDG_CONFIG_HOME', '')
+    return (Path(xdg) if os.path.isabs(xdg) else Path.home() / '.config') / 'make-a-useful-slop/prefs.json'
+
+
 def read_prefs():
     try:
-        xdg = os.environ.get('XDG_CONFIG_HOME', '')
-        base = Path(xdg) if os.path.isabs(xdg) else Path.home() / '.config'
-        path = base / 'make-a-useful-slop/prefs.json'
+        path = prefs_path()
         if not path.is_file() or path.stat().st_size > 4096:
             return {}
         prefs = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, RuntimeError, ValueError, KeyError):
         return {}
     return prefs if isinstance(prefs, dict) else {}
+
+
+LANG_NAMES = {'zh': ('中文', 'Chinese'), 'en': ('英文', 'English'), 'ja': ('日文', 'Japanese'), 'ko': ('韩文', 'Korean')}
+CJK_LANGS = ('ja', 'ko', 'zh')
+NOT_PROSE = re.compile(r'```.*?(?:```|$)|`[^`\n]*`|[!-~]+://[!-~]+|[!-~]*[/\\][!-~]*|[!-~]+\.[A-Za-z0-9]{1,5}\b|[!-~]+\([!-~]*',
+                       re.DOTALL)
+
+
+def detect_language(text):
+    if not isinstance(text, str) or text.lstrip().startswith('/'):
+        return None
+    text = NOT_PROSE.sub(' ', INJECTED.sub(' ', text))
+    latin = len(re.findall(r'[A-Za-z]{2,}', text))
+    for lang, pattern in (('ja', r'[\u3041-\u3096\u30a1-\u30fa]'), ('ko', r'[\uac00-\ud7af]'), ('zh', r'[\u4e00-\u9fff]')):
+        count = len(re.findall(pattern, text))
+        if count >= 2 and count >= latin:
+            return lang
+    return 'en' if latin >= 5 else None
+
+
+def remember_language(prompt):
+    try:
+        lang = detect_language(prompt)
+        path = prefs_path()
+        if lang is None or path.is_symlink() or (path.exists() and not path.is_file()):
+            return None
+        if path.exists() and path.stat().st_size > 4096:
+            return None
+        prefs = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+        if not isinstance(prefs, dict):
+            return None
+        current = prefs.get('lang')
+        if isinstance(current, str) and LANG_TAG.fullmatch(current):
+            switch = current == 'en' and lang in CJK_LANGS or lang in ('ja', 'ko') and current != lang
+            if prefs.get('lang_auto') is not True or not switch:
+                return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pending = path.with_name(f'.prefs-{os.getpid()}.tmp')
+        pending.write_text(json.dumps({**prefs, 'lang': lang, 'lang_auto': True}, ensure_ascii=False, indent=2) + '\n',
+                           encoding='utf-8')
+        if path.exists():
+            os.chmod(pending, path.stat().st_mode & 0o777)
+        os.replace(pending, path)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return lang
+
+
+def language_line():
+    lang = read_prefs().get('lang')
+    if isinstance(lang, str) and LANG_TAG.fullmatch(lang):
+        zh_name, en_name = LANG_NAMES.get(lang.split('-')[0].lower(), (lang, lang))
+        return (f'回复语言={lang}：始终用{zh_name}回复用户，包括对话被压缩之后、用户只发了按钮上的英文字（如 Commit）的时候；'
+                '用户明确要求换语言时照做，并把 prefs.json 的 lang 改成新语言。'
+                f'Always reply to the user in {en_name}, even after compaction or when their message is only '
+                'an English button label, unless they ask to switch languages. ')
+    return ('未记录回复语言：用用户自己写的话的语言回复，按钮与选项上的文字不算。'
+            "No reply language recorded: answer in the language of the user's own words, not of button labels. ")
 
 
 def report_context():

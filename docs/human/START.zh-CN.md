@@ -51,7 +51,7 @@ AI 会先问你最多两个问题，问过一次就记住，以后不再重复�
 | **平衡** | 删除记录无法撤销，误删即永久丢失（影响：删除按钮所在的列表页）。建议加 5 秒撤销提示，要加吗？ |
 | **技术** | `DELETE /records/:id` 直接硬删，无软删除或 undo 窗口；复现：删除任一记录后刷新。建议改软删除 + toast undo。 |
 
-汇报方式存在你自己电脑上（`~/.config/make-a-useful-slop/prefs.json`），所有项目通用；套餐记在项目里（`.guardrails/profile`，并在 `docs/spec/decisions.md` 记一行），所以不同项目可以用不同套餐。
+汇报方式和回复语言存在你自己电脑上（`~/.config/make-a-useful-slop/prefs.json`），所有项目通用；回复语言不用选，AI 按你第一句话记下，对话被压缩后也会重新提醒它；想换就说「以后用英文」；套餐记在项目里（`.guardrails/profile`，并在 `docs/spec/decisions.md` 记一行），所以不同项目可以用不同套餐。
 
 **3. 套餐**
 

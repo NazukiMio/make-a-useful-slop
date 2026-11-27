@@ -7,7 +7,7 @@
 | 组件 | 作用 |
 | :--- | :--- |
 | 技能 `make-a-useful-slop` | 与独立 Skill 相同的工作流，只保留 `adapters/claude.md` |
-| `maus-session`（`SessionStart`） | 在有有效 `.guardrails/profile` 的仓库里，把套餐、已订模块和 `high_risk_paths` 写入会话上下文；有 `.guardrails/` 但 profile 写错时改为提示修好 |
+| `maus-session`（`SessionStart`） | 在有有效 `.guardrails/profile` 的仓库里，把回复语言、套餐、已订模块和 `high_risk_paths` 写入会话上下文（开场和每次对话被压缩后都会写，所以压缩后 AI 不会换成别的语言；回复语言由插件按你在本仓说的第一句话自动记进 `prefs.json`，按钮上的英文不算）；有 `.guardrails/` 但 profile 写错时改为提示修好 |
 | `maus-guard`（`PreToolUse`） | AI 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加、读项目里其他文档不受影响）、读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，都不受影响；`source .env` 会把值载进 AI 的 shell，仍要问）、用 `Edit`/`Write` 或明显的 shell 写入去改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）、运行 `reseal.sh` / `uninstall.sh` 前先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读搁置的想法」「允许读 .env」「允许重新锁定门禁」），本次会话内就不再问。设了 `high_risk_paths` 时，AI 改这些路径里的文件前，会在 AI 的上下文里补一句提醒（最小改动、改完跑检查、交付前独立审稿、只用官方直连模型）；不问你也不拦，每条规则每次对话只提醒一次（子代理单独算），对话被压缩后重新提醒一次；删除或复制整个目录（如 `rm -rf src/auth`）也算。其余调用不输出任何内容 |
 | `maus-handoff`（`UserPromptSubmit` + `Stop`） | 按需开启的交付检查，见下文 |
 | 代理 `maus-reviewer` | 全新上下文的 Deep 档审稿人（`model: opus`），工具为 `Read, Grep, Glob, Bash, Skill`，不给编辑或写入工具 |

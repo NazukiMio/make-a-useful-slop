@@ -20,11 +20,11 @@
 
 ## 三、落盘
 - 套餐与每次增减写入 `docs/spec/decisions.md`（格式见 `product-critique.md`），中度/重度按套餐继续 `bootstrap.md`；改 profile 前插件会请用户确认（只能拒绝不能弹窗的客户端，请用户说一句「允许改门禁配置」），重度或设了 `high_risk_paths` 的仓门禁已锁定，改完还要走 `reseal.sh` 重新锁定。
-- 汇报方式写入用户级 `prefs.json`：`{"report": "plain|balanced|technical", "ask": "brief|thorough", "updated_at": "YYYY-MM-DD"}`；用户跳过不选即记为 `plain`；只读沙盒写不进时仅在本会话生效，不报错。严禁写入任何凭据或项目隐私。
+- 汇报方式写入用户级 `prefs.json`：`{"report": "plain|balanced|technical", "ask": "brief|thorough", "lang": "<插件自动记，如 zh、en>", "updated_at": "YYYY-MM-DD"}`；用户跳过不选即记为 `plain`；`lang` 不提问，插件按用户自己写的话自动记（带 `lang_auto`，记成英文后用户写中日韩会自动改；没装插件时由 AI 记）；用户明说换语言时 AI 改 `lang` 并去掉 `lang_auto`；只读沙盒写不进时仅在本会话生效，不报错。严禁写入任何凭据或项目隐私。
 - 打扰频率不存长期偏好：只认本会话内的临时说法（如「我去睡了，按推荐走」），按 `product-critique.md` 无人值守规则推进，会话结束即失效。
 
 ## 四、之后每次汇报
-- 按 `prefs.json` 的汇报方式说话；未定或读不到时一律用大白话。
+- 按 `prefs.json` 的汇报方式和 `lang` 说话；未定或读不到时一律用大白话，语言跟用户自己写的话走。按钮与选项上的文字（如英文的「Commit」）不算换语言；用户说「以后用英文」才改 `lang`。
 - `plain` / `balanced` 下，BLOCK、NEEDS_DECISION、PASS、`[KEEP]`/`[CUT_CANDIDATE]`、模块 id 等内部标签只在 AI 之间使用，必须翻成「对你有什么影响」，不直接出现。
 - 用户中途说「看不懂」「说简单点」时，立即降一档并更新 `prefs.json`。
 

@@ -16,7 +16,7 @@ bash scripts/install-skill.sh --target antigravity
 
 所有 Hook 仅在存在有效 `.guardrails/profile` 的 Git 仓库内生效；非 MakeAUsefulSlop 仓库全程静默，返回 `{}`。
 
-- **`SessionStart`**：探测 `.guardrails/profile`，向会话注入一行当前套餐、已订模块与 `high_risk_paths` 摘要；有 `.guardrails/` 但 profile 写错时改为提示修好。Claude 版在改高风险路径的文件前还会再补一句提醒；Antigravity 改文件前的钩子只能放行、询问或拒绝，不能附带文字，所以这里只有开场这一行。
+- **`SessionStart`**：探测 `.guardrails/profile`，向会话注入一行回复语言、当前套餐、已订模块与 `high_risk_paths` 摘要（回复语言由 `PreInvocation` 按你在本仓说的第一句话自动记进 `prefs.json`）；有 `.guardrails/` 但 profile 写错时改为提示修好。Claude 版在改高风险路径的文件前还会再补一句提醒；Antigravity 改文件前的钩子只能放行、询问或拒绝，不能附带文字，所以这里只有开场这一行。
 - **`PreToolUse`**：
   - `read_file` / `view_file` 读取 `docs/spec/deferred.md`（搁置的计划外想法）时触发 `force_ask`；项目里的其他文档照常可读，往 `deferred.md` 追加不受限制。
   - 读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件），不论用读文件工具还是 `run_command` 里的 `cat` 等，都触发 `force_ask`；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，不受影响；`source .env` 仍要问。这是护栏，`python -c "open('.env')"`、用变量绕一下的 `f=.env; cat "$f"`、在整个项目里递归搜索的 `grep -r KEY .`、`Grep` 用 `*` 这类宽泛的 glob、`docker run --env-file .env … env` 把值打印出来这类绕法拦不住。

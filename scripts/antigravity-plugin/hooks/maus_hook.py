@@ -142,9 +142,9 @@ def handle_session_start(cwd):
         return {}
     details = read_profile_details(repo, GUARDRAILS)
     if details is None:
-        msg = _core.PROFILE_BROKEN
+        msg = _core.language_line() + _core.PROFILE_BROKEN
     else:
-        msg = f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
+        msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
         msg += " Load skill 'make-a-useful-slop' for planning, coding, or review."
         msg += _core.report_context()
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}
@@ -191,6 +191,7 @@ def handle_pre_invocation(event, cwd):
     explicit = _core.wants_check(match.group(1) if match else raw)
     if guarded is not None and match:
         _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, match.group(1))
+        _core.remember_language(match.group(1))
     repo = git_root(cwd)
     if repo is None or read_profile(repo, GUARDRAILS) is None:
         return {}

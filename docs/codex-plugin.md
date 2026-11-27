@@ -13,7 +13,7 @@ codex plugin marketplace add "$marketplace_dir"
 codex plugin add make-a-useful-slop@make-a-useful-slop-local
 ```
 
-保留 marketplace 目录。在 Codex Desktop 打开 **设置 → Hooks**，或点击输入框附近的 **Review hooks**，审阅 MakeAUsefulSlop 的 `UserPromptSubmit` 和 `Stop`。终端版 Codex 的入口是 `/hooks`。信任记录对应当前包内容，更新后需要重新审阅。 [Codex hook 信任说明](https://learn.chatgpt.com/docs/hooks)
+保留 marketplace 目录。在 Codex Desktop 打开 **设置 → Hooks**，或点击输入框附近的 **Review hooks**，审阅 MakeAUsefulSlop 的 `UserPromptSubmit` 和 `Stop`（`UserPromptSubmit` 还会按你在接入了 MAUS 的仓库里说的第一句话，把回复语言记进 `~/.config/make-a-useful-slop/prefs.json`；Codex 不能往对话里注入文字，AI 要靠技能说明自己去读这个文件）。终端版 Codex 的入口是 `/hooks`。信任记录对应当前包内容，更新后需要重新审阅。 [Codex hook 信任说明](https://learn.chatgpt.com/docs/hooks)
 
 ## 原地升级
 

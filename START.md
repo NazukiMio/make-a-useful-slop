@@ -51,7 +51,7 @@ The agent first asks you at most two questions, remembers the answers, and does 
 | **Balanced** | Deleting a record cannot be undone; a mistaken delete is permanent (affects the list page with the delete button). Suggest a 5-second undo prompt — add it? |
 | **Technical** | `DELETE /records/:id` hard-deletes with no soft delete or undo window; repro: delete any record and refresh. Suggest soft delete + toast undo. |
 
-Your reporting style is stored on your own machine (`~/.config/make-a-useful-slop/prefs.json`) and shared by all projects; the package is stored in the project (`.guardrails/profile`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages.
+Your reporting style and reply language are stored on your own machine (`~/.config/make-a-useful-slop/prefs.json`) and shared by all projects; the language is taken from your first message without asking and is re-stated to the agent after the conversation is compacted (say "reply in Chinese from now on" to change it); the package is stored in the project (`.guardrails/profile`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages.
 
 **3. Packages**
 

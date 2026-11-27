@@ -237,7 +237,7 @@ assert not hook('Stop', 3)
 plain_note = handoff(4)
 assert plain_note.startswith('MakeAUsefulSlop · 交付核对没通过') and 'artifacts' not in plain_note, plain_note
 report_prefs = sandbox / 'handoff-xdg/make-a-useful-slop/prefs.json'
-report_prefs.parent.mkdir(parents=True)
+assert json.loads(report_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
 report_prefs.write_text('{"report": "technical"}')
 
 report = repo / 'artifacts/verify-report.json'
@@ -380,3 +380,4 @@ package(solo, '--uninstall', '--dry-run')
 assert solo.is_dir()
 package(solo, '--uninstall')
 assert not solo.exists()
+
