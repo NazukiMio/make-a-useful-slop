@@ -18,7 +18,7 @@ else
 fi
 ```
 
-4. 从 `$SRC/.guardrails/`、`$SRC/templates/.gitleaks.toml` 补齐对应目标文件。复用已有配置和锁定记录，保留团队入口及链接；遇同名不同内容先核对用途。按已选套餐初始化缺失的 `.guardrails/profile`（`preset=medium|heavy`；用户增减过模块时加一行完整的 `modules=a,b,...`；可选 `high_risk_paths`；不写行内注释），`artifacts/` 只追加一次。确保新复制的门禁脚本可执行。
+4. 从 `$SRC/.guardrails/`、`$SRC/templates/.gitleaks.toml` 补齐对应目标文件。复用已有配置和锁定记录，保留团队入口及链接；遇同名不同内容先核对用途。按已选套餐初始化缺失的 `.guardrails/profile`（`preset=medium|heavy`；用户增减过模块时加一行完整的 `modules=a,b,...`；可选 `high_risk_paths`；不写行内注释），在 `.gitignore` 追加一次 `artifacts/`。确保新复制的门禁脚本可执行。
 5. 仅在可启用默认入口时设置本仓路径：
 
 ```sh

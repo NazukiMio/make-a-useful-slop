@@ -1339,8 +1339,11 @@ if grep -Fq '请你决定的问题' "$SKILL_ROOT/SKILL.md" \
   && grep -Fq 'product-critique.md' "$SKILL_ROOT/procedures/slop-audit.md" \
   && grep -Fq '能改错、能撤销' "$SKILL_ROOT/procedures/slop-audit.md" \
   && grep -Fq '用了一段时间之后' "$SKILL_ROOT/procedures/slop-audit.md" \
-  && grep -Fq '仅限' "$SKILL_ROOT/procedures/security-check.md"; then
-  pass "decision questions, 5 checkpoints, 5 usability checks, and bounded security wired"
+  && grep -Fq '仅限' "$SKILL_ROOT/procedures/security-check.md" \
+  && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/claude.md" && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/codex.md" \
+  && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/gemini.md" && grep -Fq 'artifacts/verify-output.log' "$SKILL_ROOT/procedures/slop-audit.md" \
+  && grep -Fq '官方直连' "$SKILL_ROOT/procedures/model-routing.md" && grep -Fq '审核过的第三方' "$SKILL_ROOT/procedures/model-routing.md"; then
+  pass "decision questions, 5 checkpoints, 5 usability checks, bounded security, hand-off and trust-tier rules wired"
 else
   fail "decision questions, usability checks, or bounded security wiring"
 fi
