@@ -84,7 +84,7 @@ if [ -f .guardrails/gate2-init.sha ]; then
 fi
 
 MANIFEST_OK=false
-if [ -f "$MANIFEST_FILE" ] && [ -z "$(manifest_missing_core)" ] && shasum -a 256 -c "$MANIFEST_FILE" >/dev/null 2>&1; then
+if [ -f "$MANIFEST_FILE" ] && [ -z "$(manifest_missing_core)" ] && manifest_ok; then
   MANIFEST_OK=true
 fi
 
@@ -103,9 +103,10 @@ if [ "$SEAL_REQUIRED" = true ]; then
     GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
       .guardrails/ ':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha' \
       ':(exclude).guardrails/manifest.sha256' \
-      .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json pyproject.toml ruff.toml \
-      .ruff.toml mypy.ini package.json .github/workflows/)
+      .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
+      .ruff.toml mypy.ini .github/workflows/)
     append_tamper "$GATE2_DIFF"
+    append_tamper "$(field_tamper "$GATE2_NORM")"
   fi
   if $HAS_INIT_FILE; then
     if [ -z "$INIT_RAW" ] || ! INIT_NORM=$(normalize_sha "$INIT_RAW"); then

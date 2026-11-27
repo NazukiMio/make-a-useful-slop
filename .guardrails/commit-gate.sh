@@ -63,8 +63,8 @@ if [ -f "$MANIFEST_FILE" ]; then
   if [ -n "$MISSING_CORE" ]; then
     die ".guardrails/manifest.sha256 is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Re-seal: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
   fi
-  shasum -a 256 -c "$MANIFEST_FILE" >/dev/null 2>&1 ||
-    die ".guardrails/manifest.sha256 checksum mismatch (guardrail tamper blocked). If the change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
+  manifest_ok ||
+    die ".guardrails/manifest.sha256 checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
 fi
 
 # Step 1: secret scan (mandatory in strict/high-risk/sealed; opportunistic in lightweight standard)

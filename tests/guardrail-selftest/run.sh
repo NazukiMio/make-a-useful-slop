@@ -55,6 +55,26 @@ inject() {
 
 gate() { OUT=$(cd "$R" && git add -A && .guardrails/commit-gate.sh 2>&1); RC=$?; }
 gcommit() { OUT=$(cd "$R" && git add -A && git commit -q -m "$1" 2>&1); RC=$?; }
+old_python_manifest() {
+  (
+    cd "$1" || exit 1
+    # shellcheck source=/dev/null
+    . .guardrails/lib.sh
+    # shellcheck disable=SC2329
+    python3() {
+      if [ "$1" = -I ]; then
+        shift 3
+        local code=$1
+        shift
+        command python3 -I -B -c "import sys; sys.modules['tomllib'] = None
+$code" "$@"
+      else
+        command python3 "$@"
+      fi
+    }
+    manifest_ok || { printf 'mismatch: %s\n' "$MANIFEST_BAD"; exit 1; }
+  )
+}
 reset_tree() { git -C "$R" reset -q --hard HEAD && git -C "$R" clean -fdq; }
 
 setup_go() {
@@ -446,7 +466,71 @@ EOF
       && [ -z "$(git -C "$R" diff --cached --name-only)" ] && printf '%s' "$OUT" | grep -q 'seal files are restored'; then
       pass "a gate-rejected reseal restores the seal files and leaves nothing staged"
     else fail "rejected reseal cleanup (rc=$RC)" "$OUT $(git -C "$R" status --short)"; fi
-    git -C "$R" checkout -q -- .guardrails/approved-suppressions.txt
+    git -C "$R" checkout -q -- .guardrails/approved-suppressions.txt 2>/dev/null || rm -f "$R/.guardrails/approved-suppressions.txt"
+    printf '{"name":"app","dependencies":{"chart.js":"4"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
+    printf '[project]\nname = "app"\ndependencies = ["requests"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && grep -q 'package.json#fields' "$R/.guardrails/manifest.sha256" \
+      && grep -q 'pyproject.toml#fields' "$R/.guardrails/manifest.sha256" && grep -q 'pyproject.toml#raw' "$R/.guardrails/manifest.sha256" \
+      && ! grep -Eq '[[:space:]]\*?pyproject.toml$' "$R/.guardrails/manifest.sha256"; then
+      pass "seal records only the check-related fields of package.json and pyproject.toml"
+    else fail "field seal (rc=$RC)" "$OUT"; fi
+    OUT=$(old_python_manifest "$R"); RC=$?
+    expect_ok "Python without tomllib: an untouched pyproject.toml still matches the seal"
+    grep -v '#fields$' "$R/.guardrails/manifest.sha256" >"$R/manifest.tmp" && mv "$R/manifest.tmp" "$R/.guardrails/manifest.sha256"
+    git -C "$R" commit -q --no-verify -am "seal written by an old Python"
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && grep -q 'pyproject.toml#fields' "$R/.guardrails/manifest.sha256" \
+      && grep -q 'package.json#fields' "$R/.guardrails/manifest.sha256"; then
+      pass "reseal on a newer Python restores field-only sealing after an old-Python seal"
+    else fail "field lines not restored (rc=$RC)" "$OUT"; fi
+    printf '{"name":"app","version":"1.1.0","scripts":{"dev":"vite"},"dependencies":{"chart.js":"4","dayjs":"1"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
+    printf '[project]\nname = "app"\ndependencies = ["requests", "rich"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
+    gcommit "add ordinary dependencies"
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    ROUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1)
+    if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ] \
+      && printf '%s' "$ROUT" | grep -q 'Already sealed'; then
+      pass "sealed repo: adding ordinary dependencies needs no reseal"
+    else fail "ordinary dependency after seal (rc=$RC verify rc=$VRC)" "$OUT $VOUT $ROUT"; fi
+    printf '{"extends":"./node_modules/@acme/tsbase/tsconfig.json"}\n' >"$R/tsconfig.json"
+    printf '{"name":"app","dependencies":{"chart.js":"4","dayjs":"1","@acme/tsbase":"1.0.0"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    printf '{"name":"app","dependencies":{"chart.js":"4","dayjs":"1","@acme/tsbase":"2.0.0"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
+    gcommit "bump the tsconfig base"
+    expect_block "sealed repo: bumping the package tsconfig extends (via node_modules path) is blocked" "checksum mismatch.*package.json"
+    git -C "$R" checkout -q -- package.json
+    for bad in '"devDependencies":{"typescript":"npm:noop@1"}' \
+      '"devDependencies":{"typescript":"5.4.0"},"overrides":{"typescript":"npm:noop@1"}' \
+      '"devDependencies":{"typescript":"5.4.0"},"scripts":{"postinstall":"cp stub node_modules/.bin/tsc"}' \
+      '"devDependencies":{"typescript":"5.4.0"},"optionalDependencies":{"zz":"file:./tools/zz"}'; do
+      printf '{"name":"app","dependencies":{"chart.js":"4","dayjs":"1"},%s}\n' "$bad" >"$R/package.json"
+      gcommit "weaken checks"
+      expect_block "sealed repo: package.json change that can swap the checker is blocked ($bad)" "checksum mismatch.*package.json"
+      git -C "$R" commit -q --no-verify -m "sneak"
+      VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+      if [ "$VRC" -ne 0 ] && [ "$(jq -r '.tamper_files | index("package.json") != null' "$JSON")" = true ]; then
+        pass "verify.sh reports it as tamper ($bad)"
+      else fail "package.json tamper not reported ($bad, verify rc=$VRC)" "$VOUT"; fi
+      git -C "$R" reset -q --hard HEAD~1
+    done
+    printf '[project]\nname = "app"\nrequires-python = ">=3.8"\ndependencies = ["requests", "rich"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
+    gcommit "lower requires-python"
+    expect_block "sealed repo: lowering requires-python in pyproject.toml is blocked" "checksum mismatch.*pyproject.toml"
+    git -C "$R" checkout -q -- pyproject.toml
+    printf '[project]\nname = "app"\ndependencies = ["requests", "rich"]\n\n[tool.ruff]\nline-length = 300\n' >"$R/pyproject.toml"
+    gcommit "loosen ruff"
+    expect_block "sealed repo: editing [tool.ruff] in pyproject.toml is blocked" "checksum mismatch.*pyproject.toml"
+    git -C "$R" commit -q --no-verify -m "sneak"
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    if [ "$VRC" -ne 0 ] && [ "$(jq -r '.tamper_files | index("pyproject.toml") != null' "$JSON")" = true ]; then
+      pass "verify.sh reports a loosened [tool.ruff] as tamper"
+    else fail "pyproject tamper not reported (verify rc=$VRC)" "$VOUT"; fi
+    git -C "$R" reset -q --hard HEAD~1
+    printf '[project]\nname = "app"\ndependencies = ["requests", "rich", "httpx"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
+    OUT=$(old_python_manifest "$R"); RC=$?
+    expect_block "Python without tomllib: pyproject.toml falls back to whole-file watch" "pyproject.toml"
+    reset_tree
 
     new_repo seal-rebase standard
     gcommit base

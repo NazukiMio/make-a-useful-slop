@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 cd "$ROOT"
+# shellcheck source=/dev/null
+. "$ROOT/.guardrails/lib.sh"
 DRY_RUN=false
 if [ "$#" -eq 1 ] && [ "$1" = --dry-run ]; then
   DRY_RUN=true
@@ -40,7 +42,7 @@ indent() { sed 's/^/  /'; }
 write_manifest() {
   local f
   local -a sealed=()
-  for f in .guardrails/* .gitleaks.toml .golangci.* eslint.config.* tsconfig.json pyproject.toml ruff.toml .ruff.toml mypy.ini; do
+  for f in .guardrails/* .gitleaks.toml .golangci.* eslint.config.* tsconfig.json ruff.toml .ruff.toml mypy.ini; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     case "$f" in
       .guardrails/gate2.sha | .guardrails/manifest.sha256 | .guardrails/gate2-init.sha) continue ;;
@@ -48,7 +50,10 @@ write_manifest() {
     git check-ignore -q -- "$f" && continue
     sealed+=("$f")
   done
-  shasum -a 256 "${sealed[@]}" .guardrails/gate2-init.sha >.guardrails/manifest.sha256
+  {
+    shasum -a 256 "${sealed[@]}" .guardrails/gate2-init.sha
+    manifest_field_lines
+  } >.guardrails/manifest.sha256
 }
 
 others=()
@@ -84,9 +89,13 @@ fi
 pending=$(git -c core.quotePath=false status --porcelain --untracked-files=all -- "${WATCHED[@]}" "${NOT_WATCHED[@]}")
 committed=""
 if ancestor "$OLD_GATE2"; then
-  committed=$(git -c core.quotePath=false diff --no-renames --name-only "$OLD_GATE2" HEAD -- "${WATCHED[@]}" "${NOT_WATCHED[@]}")
+  committed=$(
+    git -c core.quotePath=false diff --no-renames --name-only "$OLD_GATE2" HEAD -- "${WATCHED[@]}" "${NOT_WATCHED[@]}" \
+      ':(exclude)package.json' ':(exclude)pyproject.toml'
+    field_tamper "$OLD_GATE2"
+  )
   if [ -z "$committed" ] && [ -z "$pending" ] && [ "${#notes[@]}" -eq 0 ] && [ "$NEW_INIT" = "$CUR_INIT" ] &&
-    shasum -a 256 -c .guardrails/manifest.sha256 >/dev/null 2>&1; then
+    manifest_ok && [ -z "$(manifest_fields_missing)" ]; then
     echo "[reseal] Already sealed; nothing changed since the last seal."
     exit 0
   fi

@@ -67,7 +67,7 @@ Your reporting style is stored on your own machine (`~/.config/make-a-useful-slo
 
 - **Light** fits toy web pages and single-file scripts: no gate; it can only add the requirements check and the light security list — anything else means moving to Medium.
 - **Medium** (recommended) fits everyday tools and long-lived products; for a long-lived product, ask for the full requirements check.
-- **Heavy** fits accounts, money, privacy, and core libraries. Starting it takes 1–2 extra approvals (locking the gate config, installing gitleaks).
+- **Heavy** fits accounts, money, privacy, and core libraries. Starting it takes 1–2 extra approvals (locking the gate config, installing gitleaks). Adding ordinary dependencies later needs no re-lock; only changes to the check tools or their config do.
 - **Adding or dropping parts**: just say so. Some parts need others — the structure check needs the requirements check, and the full security check needs the independent review — so the agent adds or drops those together and tells you. The plugin asks before any change to the package or gate config (in Codex, which cannot show a prompt, say "this time you may edit the gate config"); in Heavy the gate config is locked, so the change also needs re-locking (`reseal.sh`).
 - **Sensitive project without the full security check**: the agent reminds you once and records your answer; it does not ask again.
 - **Known gap**: the requirements check and the independent review are followed as instructions; if the agent skips one, no code catches it.

@@ -141,7 +141,7 @@ read_high_risk_paths() {
 }
 
 match_high_risk_files() {
-  python3 -B -c '
+  python3 -I -B -c '
 import re, sys
 
 def glob_to_re(pat):
@@ -171,7 +171,7 @@ for raw in sys.stdin:
 }
 
 validate_report_schema() {
-  python3 -B - "$1" "$2" <<'PYEOF'
+  python3 -I -B - "$1" "$2" <<'PYEOF'
 import json
 import re
 import sys
@@ -236,6 +236,144 @@ manifest_missing_core() {
   [ -f .guardrails/lang-rules.sh ] && req+=(.guardrails/lang-rules.sh)
   for f in "${req[@]}"; do
     manifest_tracks_file "$f" || printf '%s\n' "$f"
+  done
+}
+
+FIELD_FILES=(package.json pyproject.toml)
+
+# field_digest <name> [config-text]: stdin is the file; hashes only what can weaken checks. Exit 3: needs Python 3.11+.
+field_digest() {
+  python3 -I -B -c '
+import hashlib, json, re, sys
+name = sys.argv[1].rsplit("/", 1)[-1]
+config = sys.argv[2] if len(sys.argv) > 2 else ""
+raw = sys.stdin.buffer.read()
+tool = re.compile(r"^(?:typescript|@typescript/.+|globals|.*eslint.*|.*tsconfig.*)$")
+hook = re.compile(r"^(?:pre|post)?(?:install|prepare|dependencies)$")
+def package(spec):
+    spec = re.sub(r"^(?:\./)*node_modules/", "", spec)
+    if spec.startswith((".", "/", "node:")):
+        return None
+    parts = spec.split("/")
+    return "/".join(parts[:2]) if spec.startswith("@") else parts[0]
+specs = [s for m in re.finditer(r"\"extends\"\s*:\s*(\[[^\]]*\]|\"[^\"]*\")", config) for s in re.findall(r"\"([^\"]+)\"", m.group(1))]
+specs += re.findall(r"(?:\bfrom|\brequire\s*\(|\bimport\s*\(|\bimport)\s*[\"\x27]([^\"\x27]+)[\"\x27]", config)
+refs = {p for p in map(package, specs) if p}
+def keep(dep, version):
+    return bool(tool.match(dep)) or dep in refs or not isinstance(version, str) or re.search(r"[:/]", version) is not None
+def pick():
+    if not raw.strip():
+        return {}
+    if name == "package.json":
+        data = json.loads(raw)
+        out = {k: data[k] for k in ("overrides", "resolutions", "patchedDependencies", "type", "eslintConfig",
+                                    "trustedDependencies", "workspaces", "catalog", "catalogs") if k in data}
+        if isinstance(data.get("pnpm"), dict):
+            out["pnpm"] = {k: v for k, v in data["pnpm"].items() if k in ("overrides", "patchedDependencies", "packageExtensions")}
+        scripts = data.get("scripts")
+        out["scripts"] = {k: v for k, v in scripts.items() if hook.match(k)} if isinstance(scripts, dict) else scripts
+        for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+            deps = data.get(section)
+            out[section] = {k: v for k, v in deps.items() if keep(k, v)} if isinstance(deps, dict) else deps
+        return {k: v for k, v in out.items() if v}
+    try:
+        import tomllib
+    except ImportError:
+        sys.exit(3)
+    data = tomllib.loads(raw.decode("utf-8"))
+    found = data.get("tool", {})
+    out = {k: found[k] for k in ("ruff", "mypy", "pytest", "coverage", "uv") if k in found}
+    if "requires-python" in data.get("project", {}):
+        out["requires-python"] = data["project"]["requires-python"]
+    return out
+try:
+    text = json.dumps(pick(), sort_keys=True, ensure_ascii=False)
+except (ValueError, TypeError, AttributeError, UnicodeDecodeError):
+    text = "raw:" + hashlib.sha256(raw).hexdigest()
+print(hashlib.sha256(text.encode("utf-8")).hexdigest())
+' "$@"
+}
+
+# config_refs [commit]: tsconfig.json and eslint.config.* text (worktree, or as of <commit>).
+config_refs() {
+  local f
+  if [ -z "${1:-}" ]; then
+    for f in tsconfig.json eslint.config.*; do
+      if [ -f "$f" ] && [ ! -L "$f" ]; then cat -- "$f"; fi
+    done
+  else
+    while IFS= read -r f; do
+      case "$f" in tsconfig.json | eslint.config.*) git show "$1:$f" 2>/dev/null || true ;; esac
+    done < <(git ls-tree --name-only "$1" 2>/dev/null || true)
+  fi
+}
+
+worktree_file() {
+  if [ -f "$1" ] && [ ! -L "$1" ]; then cat -- "$1"; fi
+}
+
+manifest_entry() {
+  awk -v want="$1" '{ path = $2; sub(/^\*/, "", path); if (path == want) print $1 }' "$MANIFEST_FILE"
+}
+
+manifest_field_lines() {
+  local f digest
+  for f in "${FIELD_FILES[@]}"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    git check-ignore -q -- "$f" && continue
+    if digest=$(worktree_file "$f" | field_digest "${f##*/}" "$(config_refs)"); then
+      printf '%s  %s#fields\n' "$digest" "$f"
+    fi
+    [ "$f" = package.json ] && continue
+    digest=$(worktree_file "$f" | shasum -a 256)
+    printf '%s  %s#raw\n' "${digest%% *}" "$f"
+  done
+}
+
+manifest_fields_missing() {
+  local f
+  for f in "${FIELD_FILES[@]}"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    git check-ignore -q -- "$f" && continue
+    [ -z "$(manifest_entry "$f#fields")" ] || continue
+    if worktree_file "$f" | field_digest "${f##*/}" >/dev/null 2>&1; then printf '%s\n' "$f"; fi
+  done
+}
+
+# manifest_ok: sets MANIFEST_BAD to the files that no longer match the seal.
+manifest_ok() {
+  MANIFEST_BAD=""
+  [ -f "$MANIFEST_FILE" ] || { MANIFEST_BAD=$MANIFEST_FILE; return 1; }
+  local plain rc f want raw got
+  plain=$(grep -Ev '#(fields|raw)$' "$MANIFEST_FILE" | shasum -a 256 -c - 2>/dev/null)
+  rc=$?
+  MANIFEST_BAD=$(printf '%s\n' "$plain" | sed -n 's/: FAILED.*$//p')
+  [ "$rc" -eq 0 ] || [ -n "$MANIFEST_BAD" ] || MANIFEST_BAD=$MANIFEST_FILE
+  for f in "${FIELD_FILES[@]}"; do
+    want=$(manifest_entry "$f#fields")
+    raw=$(manifest_entry "$f#raw")
+    [ -n "$want$raw" ] || continue
+    if [ -n "$want" ] && got=$(worktree_file "$f" | field_digest "${f##*/}" "$(config_refs)"); then
+      [ "$got" = "$want" ] && continue
+    elif [ -n "$raw" ]; then
+      got=$(worktree_file "$f" | shasum -a 256)
+      [ "${got%% *}" = "$raw" ] && continue
+    fi
+    MANIFEST_BAD="${MANIFEST_BAD:+$MANIFEST_BAD$'\n'}$f"
+  done
+  [ -z "$MANIFEST_BAD" ]
+}
+
+# field_tamper <old-commit>: FIELD_FILES whose guarded fields differ between <old-commit> and HEAD.
+field_tamper() {
+  local f old new
+  for f in "${FIELD_FILES[@]}"; do
+    if old=$({ git show "$1:$f" 2>/dev/null || true; } | field_digest "$f" "$(config_refs "$1")") &&
+      new=$({ git show "HEAD:$f" 2>/dev/null || true; } | field_digest "$f" "$(config_refs HEAD)"); then
+      [ "$old" = "$new" ] || printf '%s\n' "$f"
+    elif [ "$(git rev-parse -q --verify "$1:$f" 2>/dev/null)" != "$(git rev-parse -q --verify "HEAD:$f" 2>/dev/null)" ]; then
+      printf '%s\n' "$f"
+    fi
   done
 }
 
@@ -315,7 +453,7 @@ syntax_only_ok() {
 }
 
 check_plain_py() {
-  python3 - "$@" <<'PYEOF' || return 1
+  python3 -I -B - "$@" <<'PYEOF' || return 1
 import sys
 bad = 0
 for name in sys.argv[1:]:
