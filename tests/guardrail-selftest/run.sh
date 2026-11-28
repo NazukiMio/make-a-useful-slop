@@ -295,6 +295,22 @@ EOF
   printf 'def (:\n' >"$R/broken.py"
   gate
   expect_block "standard: .py syntax error blocked" "broken.py"
+  rm -f "$R/broken.py"
+  printf 'def load(p):\n    try:\n        return open(p).read()\n    except Exception:\n        return {}\n' >"$R/swallow.py"
+  gate
+  expect_block "standard: Python catch-all except that swallows the error is blocked without ruff" "swallow.py:4: error is swallowed"
+  printf 'def load(p):\n    try:\n        return int(p)\n    except ValueError:\n        return None\n' >"$R/swallow.py"
+  gate
+  expect_ok "standard: a specific except that returns a fallback still passes"
+  printf 'try { run() } catch (e) {}\n' >"$R/swallow.js"
+  gate
+  expect_block "standard: empty JavaScript catch is blocked without eslint" "swallow.js:1: error is swallowed"
+  mkdir -p "$R/static/js"
+  printf 'try{a()}catch(e){}\n' >"$R/static/js/lib.min.js"
+  printf 'swallow.js:catch (e) {}\n' >"$R/.guardrails/approved-suppressions.txt"
+  gate
+  expect_ok "standard: a swallow listed in approved-suppressions.txt passes, and a vendored .min.js library is not scanned"
+  rm -rf "$R/swallow.py" "$R/swallow.js" "$R/static" "$R/.guardrails/approved-suppressions.txt"
   new_repo plain-py-strict strict
   printf 'print("hi")\n' >"$R/hello.py"
   gate

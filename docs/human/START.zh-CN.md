@@ -2,6 +2,8 @@
 
 [中文版 README](README.zh-CN.md) · [English Quick Start](../../START.md) · [费用/质量/时间总览](COST-QUALITY-TIME.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
 
+> **不会敲命令？** 把这个文件夹交给你的 AI 工具（Claude Code、Codex 等），对它说：「按 INSTALL.md 帮你自己装上 MakeAUsefulSlop」。它会自己装好，并告诉你接下来点哪里。
+
 按你实际使用的 AI 客户端安装一次全局技能包，然后在目标项目按需开启。AI 会推荐一个套餐（轻度 / 中度 / 重度），你在任何阶段都可以增减里面的内容。*（几十行的一次性草稿脚本可跳过本框架。）*
 
 ---
@@ -107,7 +109,7 @@ AI 会先问你最多两个问题，问过一次就记住，以后不再重复�
 | **不想再用了，要从项目里撤掉** | 先运行 `.guardrails/uninstall.sh --dry-run` 看会删什么，再去掉 `--dry-run` 执行；不会自动提交，随时可按提示恢复。 |
 | **写码中途冒出计划外新需求** | `product-critique.md` 会先停下，用 <=5 行问你要不要做，默认把暂缓的想法记进搁置清单 `docs/spec/deferred.md`（平时不读入开发上下文）。 |
 | **需要回顾之前推后的想法** | 明确对 AI 说：“查看 `docs/spec/deferred.md`，总结之前推后未做的想法。” |
-| **提交被静默吞错规则拦截（`nilerr`/`BLE001`/`no-empty`）** | 基础 Lint 配置禁止静默忽略错误；请显式处理、包装或向上返回该错误。 |
+| **提交被静默吞错规则拦截（`nilerr`/`BLE001`/`no-empty`，或提示 "error is swallowed"）** | 门禁禁止静默忽略错误；让 AI 处理、记日志或向上抛出。确实要忽略时，由你在 `.guardrails/approved-suppressions.txt` 加一行 `路径:那一行里的文字`。 |
 | **项目新增 Rust / Shell / SQL / Ruby / C++** | 暂存未覆盖后缀时门禁会拦截并提示 `Invoke skill 'make-a-useful-slop' (procedure: lang-forge)`。 |
 | **仓内曾改过 `internal/auth/`，本次只改 1 行 UI** | 运行 `.guardrails/verify.sh --since <本次动手前SHA>`，仅按本次改动文件判定是否触发 `security-check`。 |
 | **某一行确实必须保留 Lint 豁免** | 人类在 `.guardrails/approved-suppressions.txt` 添加一行 `相对路径:精确子串`。 |

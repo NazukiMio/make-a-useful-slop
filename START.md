@@ -2,6 +2,8 @@
 
 [README](README.md) · **English** | [中文快速上手](docs/human/START.zh-CN.md) · [Cost / Quality / Time](docs/human/COST-QUALITY-TIME.md) · [Cross-Tool Setup](docs/human/HARNESS-INSTALL-PROMPT.md) · [Self-Hosting](docs/human/SELF-HOSTING.md) · Prior Benchmarks: [EN](docs/human/test-report.md) | [中文](docs/human/test-report.zh-CN.md)
 
+> **Can't run commands?** Hand this folder to your AI tool (Claude Code, Codex, …) and say: "Install MakeAUsefulSlop for yourself by following INSTALL.md". It installs itself and tells you what to click next.
+
 Install MakeAUsefulSlop globally **for the client you use**, then turn it on per project. The agent recommends a package — light, medium, or heavy — and you can add or drop parts of it at any stage. *(Skip this framework for tiny throwaway scripts.)*
 
 ---
@@ -107,7 +109,7 @@ For experienced users who want precise control; newcomers only need the opening 
 | **Removing MakeAUsefulSlop from a project** | Run `.guardrails/uninstall.sh --dry-run` to see what it would remove, then run it without `--dry-run`; nothing is committed and it prints how to undo. |
 | **Unrequested feature pops up mid-task** | `product-critique.md` stops and asks you in <=5 lines, and by default parks the idea in `docs/spec/deferred.md` (never loaded into coding context by default). |
 | **Reviewing previously deferred ideas** | Explicitly tell the agent: *"Check `docs/spec/deferred.md` and summarize what ideas we deferred earlier."* |
-| **Silent-error lint failure (`nilerr`, `BLE001`, `no-empty`)** | Base lint configs reject swallowing or ignoring errors silently; handle, wrap, or explicitly propagate the error. |
+| **Silent-error failure (`nilerr`, `BLE001`, `no-empty`, or "error is swallowed")** | The gate rejects swallowing or ignoring errors silently; handle, log, or re-raise the error. If ignoring it is truly intended, you add `path:<text on that line>` to `.guardrails/approved-suppressions.txt`. |
 | **Adding Rust, Shell, SQL, Ruby, C++** | Staging a new extension prompts `Invoke skill 'make-a-useful-slop' (procedure: lang-forge)` to wire stack checks. |
 | **Small UI tweak on a repo that also has `internal/auth/`** | Run `.guardrails/verify.sh --since <pre-task-sha>` so only files changed in this task trigger `security-check`. |
 | **Legitimate one-line linter exception** | Human adds one `relative/path:exact-substring` line in `.guardrails/approved-suppressions.txt`. |

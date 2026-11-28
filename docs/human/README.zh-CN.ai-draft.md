@@ -4,6 +4,8 @@
 
 [English](../../README.md) · **中文版 README** · [中文快速上手](START.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
 
+> **不会敲命令？** 把这个文件夹交给你的 AI 工具（Claude Code、Codex 等），对它说：「按 INSTALL.md 帮你自己装上 MakeAUsefulSlop」。它会自己装好，并告诉你接下来点哪里。
+
 **我知道的，Vibe Coding 太快反馈太刺激，太令人兴奋了**
 
 **所以我们停不下来，给Github的屎山指数级地添砖加瓦**
@@ -55,7 +57,7 @@ MakeAUsefulSlop 是一套在AI编程中使用的**反垃圾需求 + 设计审计
 ## v0.6.0 实际怎么落地的（技术细节）
 
 1. **`procedures/product-critique.md`（规划、短问卷与冷存储）**：开工前先做 10 秒安全边界初筛，主动向人类发 3–5 题短问卷收敛模糊想法，并参考 1–2 个同类产品提炼范式与避坑点（严禁把大公司重型脚手架搬进小项目）；从产品 / 用户 / 工程三视角做五维批判后产出 `docs/spec/01-scope.md` 与 `docs/spec/02-arch.md`，停在 **Gate 1** 等你拍板再写源码。开发中遇插入式需求触发「反 ADHD 刹车」，暂缓想法统一追加进 `docs/spec/deferred.md`（首行标 `<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`，平时禁止读入开发上下文，只有你明确说回顾推后想法时才打开）。
-2. **`.guardrails/` 与 `templates/`（代码卫生与提交门禁）**：每次 `git commit` 通过 `commit-gate.sh` 与 `comment-guard.py` 机械拦截对话式/逃生舱注释（切断 AI 注释共谋）、行内禁警标记（`//nolint`、`@ts-ignore`、`# noqa`、`pylint: disable`、`#![allow(` 等）、静默吞错（Go `nilerr`/`errorlint`、Python `BLE001`/`S110`、TS `no-empty`/`no-floating-promises`）、工作区半暂存错位、`--assume-unchanged` 或仓外软链藏代码绕过，以及模块越界导入。
+2. **`.guardrails/` 与 `templates/`（代码卫生与提交门禁）**：每次 `git commit` 通过 `commit-gate.sh` 与 `comment-guard.py` 机械拦截对话式/逃生舱注释（切断 AI 注释共谋）、行内禁警标记（`//nolint`、`@ts-ignore`、`# noqa`、`pylint: disable`、`#![allow(` 等）、静默吞错（Go `nilerr`/`errorlint`、Python `BLE001`/`S110`、TS `no-empty`/`no-floating-promises`；项目还没配检查规则时，内置检查也会拦下什么都不做的 Python 宽泛 `except` 和 JavaScript 空 `catch`）、工作区半暂存错位、`--assume-unchanged` 或仓外软链藏代码绕过，以及模块越界导入。
 3. **`procedures/slop-audit.md`（真跑实证 + 跨模型审稿）**：宿主具备浏览器/CDP 或 CLI 执行能力时，写码方须先像人类测试员一样启动应用跑通主流程，集齐真实交互/报错输出与边界测试；再派全新只读审稿人（优先换用不同模型家族）**先读运行产物与 `01-scope.md`，再看 `git diff <diff_base>..HEAD`**。每条结论须附运行证据或 `文件:行` 溯源，严禁用自编内存 Mock 冒充端到端通过（缺真环境必须在报告里写明降级）；三态结论 `BLOCK / NEEDS_DECISION / PASS`，同阶段最多收敛 2 轮防过度打磨。
 4. **`procedures/security-check.md` 与 `.guardrails/verify.sh`（安全按需上浮）**：轻量 `standard` 档免 SHA 锁定仪式、`gitleaks` 本机有则扫、没装仅提示；一旦触及登录鉴权、资金账本、隐私数据、公网写接口，或配置 `high_risk_paths` / `strict`，自动启用 `gitleaks`、规则防篡改锁定、`verify.sh --since <基线>`（输出并自检 schema 0.5 报告）与零豁免安全核查（IDOR、整数溢出、脱敏与错误回显、生产暴露测试钩子等）。
 5. **`procedures/guardrail-forger.md` 与 `lang-forge.md`（规则配置与演进）**：按项目技术栈写入基础 Lint 与架构边界规则，并在 `/tmp` 跑通正反探针验证；仅当同类语法或边界错误重复出现 `>= 2` 次才通过 Mode B 固化进 Lint 规则（不为单次审美调整堆砌规则）；Go / Python / TS 之外的语言通过 `lang-forge.md` 接入对应检查。

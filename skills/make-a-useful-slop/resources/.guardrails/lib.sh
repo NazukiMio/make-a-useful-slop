@@ -442,7 +442,10 @@ check_plain_js() {
   has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
   if [ -n "$has_cfg" ]; then
     run_js eslint eslint --max-warnings=0 "$@" || rc=1
-  elif [ "$jsx" -eq 1 ]; then
+  else
+    swallow_hits "$@" || rc=1
+  fi
+  if [ -z "$has_cfg" ] && [ "$jsx" -eq 1 ]; then
     echo "[guardrails] Note: .jsx files are not syntax-checked without eslint.config.*; run lang-forge to add one." >&2
   fi
   return "$rc"
@@ -465,7 +468,72 @@ for name in sys.argv[1:]:
         bad = 1
 sys.exit(bad)
 PYEOF
-  echo "[guardrails] Note: Python checked for syntax only (no pyproject.toml); run guardrail-forger to add ruff/mypy when the project grows." >&2
+  swallow_hits "$@" || return 1
+  echo "[guardrails] Note: Python checked for syntax and swallowed errors only (no pyproject.toml); run guardrail-forger to add ruff/mypy when the project grows." >&2
+}
+
+# Zero-dependency catch for the most common silent error swallowing when no linter config exists yet.
+swallow_hits() {
+  python3 -I -B - "$APPROVED_FILE" "$@" <<'PYEOF'
+import ast, re, sys
+
+approved_file, names = sys.argv[1], sys.argv[2:]
+approved = []
+try:
+    with open(approved_file, encoding='utf-8') as handle:
+        approved = [line.rstrip('\n').split(':', 1) for line in handle if ':' in line and not line.startswith('#')]
+except OSError:
+    pass
+JS_EMPTY = re.compile(r'catch\s*(?:\(\s*[\w$]*\s*\))?\s*\{\s*\}'
+                      r'|\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*(?:\{\s*\}|null|undefined|void 0)\s*\)')
+
+
+def broad(node):
+    if node is None:
+        return True
+    if isinstance(node, ast.Tuple):
+        return any(broad(item) for item in node.elts)
+    return isinstance(node, ast.Name) and node.id in ('Exception', 'BaseException')
+
+
+def python_hits(text):
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ExceptHandler) and broad(node.type) and not any(
+                isinstance(inner, (ast.Raise, ast.Call)) for stmt in node.body for inner in ast.walk(stmt)):
+            yield node.lineno
+
+
+def js_hits(text):
+    for match in JS_EMPTY.finditer(text):
+        yield text.count('\n', 0, match.start()) + 1
+
+
+VENDORED = re.compile(r'(?:^|/)(?:vendor|vendors|third_party|node_modules)/|\.min\.[cm]?js$')
+
+bad = 0
+for name in names:
+    try:
+        with open(name, encoding='utf-8-sig', errors='replace') as handle:
+            text = handle.read()
+        lines = text.splitlines()
+        if not name.endswith('.py') and VENDORED.search(name):
+            continue
+        hits = sorted(set(python_hits(text) if name.endswith('.py') else js_hits(text)))
+        for number in hits:
+            line = lines[number - 1] if number <= len(lines) else ''
+            if not name.endswith('.py') and len(line) > 500:
+                continue
+            if any(path == name and needle and needle in line for path, needle in approved):
+                continue
+            print(f'{name}:{number}: error is swallowed (a catch-all except/catch that neither handles, logs nor re-raises). '
+                  'Catch the specific error you expect (e.g. ValueError), or handle, log or re-raise it; '
+                  'if ignoring is truly intended, a human adds '
+                  f'"{name}:<text on that line>" to .guardrails/approved-suppressions.txt.', file=sys.stderr)
+            bad = 1
+    except (OSError, SyntaxError, ValueError, RecursionError):
+        continue
+sys.exit(bad)
+PYEOF
 }
 
 sh_unguarded() {

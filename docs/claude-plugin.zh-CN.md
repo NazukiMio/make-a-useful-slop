@@ -60,4 +60,4 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 提交保护只分析命令文本：能识别包在 `env`、`sudo`、`time` 等之后，或放在 `( )`、`$( )`、反引号、`bash -c`、`eval` 里的 `git`，以及用 `GIT_CONFIG_*` 改写 `core.hooksPath` 的写法。脚本文件或 git 别名里的命令它看不到，这类绕过仍由 `.guardrails/verify.sh` 在事后查出。它也可能误拒 `echo git commit --no-verify` 这类无害文本。
 
-保护能看到传给 `Read`、`Grep`、`Edit`、`Write`、`MultiEdit`、`NotebookEdit` 的路径，以及明显的 shell 写法（`cat`、重定向、`sed -i`、`cp`/`mv`/`rm`、`git checkout --`）。`cd docs/spec && cat deferred.md`、`python -c "open('.env')"` 这类间接写法、用变量绕一下的 `f=.env; cat "$f"`、在整个项目里递归搜索的 `grep -r KEY .`、`Grep` 用 `*` 这类宽泛的 glob、`docker run --env-file .env … env` 把值打印出来、对 `docs` 这类上级目录的 `Grep`、自己写文件的脚本都拦不住；它是防护栏，不是沙箱。非交互的 `claude -p` 无法回答保护提出的确认，会把这次读取当作被拒绝。
+保护能看到传给 `Read`、`Grep`、`Edit`、`Write`、`MultiEdit`、`NotebookEdit` 的路径，以及明显的 shell 写法（`cat`、重定向、`sed -i`、`cp`/`mv`/`rm`、`git checkout --`）。它只防 AI 顺手的常见写法，不追绕法：换个写法（比如 `python -c "open('.env')"`、先存进变量再读、在整个项目里递归搜索）就拦不住。它是防护栏，不是沙箱；真正的硬关卡是提交门禁。非交互的 `claude -p` 无法回答保护提出的确认，会把这次读取当作被拒绝。
