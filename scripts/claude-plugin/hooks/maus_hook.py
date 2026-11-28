@@ -47,7 +47,10 @@ def session_start(event):
         return None
     details = _core.read_profile_details(repo, GUARDRAILS)
     if details is None:
-        context = _core.language_line() + _core.PROFILE_BROKEN
+        warning = _core.profile_warning(repo)
+        if warning is None:
+            return None
+        context = _core.language_line() + warning
     else:
         context = _core.language_line() + (f"MakeAUsefulSlop plugin active: {_core.profile_summary(details)} "
                    "Load skill 'make-a-useful-slop' for planning, coding, or review; "

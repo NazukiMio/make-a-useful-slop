@@ -142,7 +142,10 @@ def handle_session_start(cwd):
         return {}
     details = read_profile_details(repo, GUARDRAILS)
     if details is None:
-        msg = _core.language_line() + _core.PROFILE_BROKEN
+        warning = _core.profile_warning(repo)
+        if warning is None:
+            return {}
+        msg = _core.language_line() + warning
     else:
         msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
         msg += " Load skill 'make-a-useful-slop' for planning, coding, or review."

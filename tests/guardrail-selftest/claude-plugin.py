@@ -96,6 +96,20 @@ prompt(plain, '再检查一遍')
 assert hook('Stop', plain, stop_hook_active=False) is None
 assert not data.exists()
 
+unwired = make_repo('claude-unwired-repo')
+(unwired / '.guardrails').mkdir()
+assert hook('SessionStart', unwired, source='startup') is None, 'gate not wired, no profile: stay quiet'
+git(unwired, 'config', 'core.hooksPath', str(unwired / '.guardrails'))
+assert '缺失或无效' in hook('SessionStart', unwired, source='startup')['hookSpecificOutput']['additionalContext']
+git(unwired, 'config', 'core.hooksPath', '.husky')
+assert hook('SessionStart', unwired, source='startup') is None, 'hooks run by another manager: stay quiet'
+git(unwired, 'config', 'core.hooksPath', '/dev/null')
+(unwired / '.guardrails/profile').symlink_to(unwired / 'missing-profile')
+assert '缺失或无效' in hook('SessionStart', unwired, source='startup')['hookSpecificOutput']['additionalContext']
+(unwired / '.guardrails/profile').unlink()
+(unwired / '.guardrails/profile').write_text('level=bogus\n')
+assert '缺失或无效' in hook('SessionStart', unwired, source='startup')['hookSpecificOutput']['additionalContext']
+
 repo = make_repo('claude-maus-repo')
 (repo / '.guardrails').mkdir()
 (repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')

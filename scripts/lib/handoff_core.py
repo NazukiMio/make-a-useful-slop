@@ -439,6 +439,24 @@ PROFILE_BROKEN = ('MakeAUsefulSlop：本仓库有 .guardrails/ 但 profile 缺�
                   '先按技能 make-a-useful-slop 的 onboarding.md 修好 profile。')
 
 
+def gate_wired(repo):
+    hooks = git(repo, 'config', '--get', 'core.hooksPath')
+    if hooks.returncode != 0 or not hooks.stdout.strip():
+        return False
+    target = Path(hooks.stdout.strip()).expanduser()
+    try:
+        return (target if target.is_absolute() else repo / target).resolve() == (repo / '.guardrails').resolve()
+    except (OSError, RuntimeError):
+        return False
+
+
+def profile_warning(repo):
+    # Silent where .guardrails/ is only present (MAUS source repo, half-done setup): nothing is blocked there.
+    if os.path.lexists(repo / '.guardrails/profile') or gate_wired(repo):
+        return PROFILE_BROKEN
+    return None
+
+
 def schema_version(schema):
     return json.loads(schema.read_text(encoding='utf-8'))['properties']['schema_version']['const']
 

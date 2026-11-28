@@ -63,6 +63,12 @@ plain_repo = sandbox / 'agy-plain-repo'
 plain_repo.mkdir()
 subprocess.run(['git', 'init', '-q'], cwd=plain_repo, check=True)
 assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}
+(plain_repo / '.guardrails').mkdir()
+assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}, 'gate not wired, no profile: stay quiet'
+subprocess.run(['git', 'config', 'core.hooksPath', '.guardrails'], cwd=plain_repo, check=True)
+assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+subprocess.run(['git', 'config', '--unset', 'core.hooksPath'], cwd=plain_repo, check=True)
+(plain_repo / '.guardrails').rmdir()
 assert run_hook_raw(CMD_PRE_TOOL, {
     'hookEventName': 'PreToolUse',
     'cwd': str(plain_repo),

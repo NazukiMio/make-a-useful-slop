@@ -1,8 +1,8 @@
 ---
 name: make-a-useful-slop
-description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.7.0 (product critique, scope control, evidence-first review, and on-demand security).
+description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.7.1 (product critique, scope control, evidence-first review, and on-demand security).
 ---
-# MakeAUsefulSlop v0.7.0
+# MakeAUsefulSlop v0.7.1
 
 套餐有三档：轻度（light）、标准（Standard，也叫中度、medium）、严格（Strict，也叫重度、heavy）；用户用哪种叫法都算同一档，对用户统一说「轻度 / 标准 / 严格」。先读 `.guardrails/profile`（`preset=medium|heavy`，可选 `modules=`、`high_risk_paths=`；无 `modules=` 即用套餐默认模块）、`docs/spec/decisions.md` 与用户级 `prefs.json`；轻度没有 profile，记在 `decisions.md` 并走 `procedures/lite.md`。profile 缺失/无效或未定汇报方式时先走 `procedures/onboarding.md`（只读审计可先按推荐套餐进行，在「请你决定的问题」里补问；只读审稿人与子代理不定档）。
 
