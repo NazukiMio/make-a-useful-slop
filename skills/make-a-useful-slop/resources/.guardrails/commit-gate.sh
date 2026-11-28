@@ -86,6 +86,14 @@ else
   echo "[commit-gate] Note: gitleaks not installed; skipping secret scan in lightweight standard mode (install: brew install gitleaks)." >&2
 fi
 
+# Step 2b: length limits and wording rules for text written for AI (module prompt)
+if has_module prompt "$(read_modules --staged)"; then
+  command -v python3 >/dev/null 2>&1 || die "Missing python3."
+  git cat-file -e :.guardrails/prompt-budget 2>/dev/null || [ -f .guardrails/prompt-budget ] ||
+    die "Module 'prompt' is on but .guardrails/prompt-budget is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 1)."
+  python3 -I -B .guardrails/prompt-check.py --staged || exit 1
+fi
+
 # Step 3: partition staged files
 TS_FILES=()
 PY_FILES=()

@@ -329,7 +329,7 @@ EOF
     setup_py tamper
     git -C "$R" add -A && git -C "$R" commit -q -m "guardrails" 2>&1
     git -C "$R" rev-parse HEAD >"$R/.guardrails/gate2.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
     gcommit "seal"
     expect_ok "seal commit passes the hook"
     OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
@@ -367,7 +367,7 @@ EOF
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
     gcommit "seal"
     expect_ok "pure-Go strict seal commit passes"
     OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
@@ -392,7 +392,7 @@ EOF
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/lang-rules.sh .guardrails/gate2-init.sha .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/lang-rules.sh .guardrails/gate2-init.sha .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
     git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "seal1"
     printf 'import os  # no''qa: F401\n' >"$R/app/old.py"
     printf '#!/usr/bin/env bash\n# shellcheck dis''able=SC2086\necho ok\n' >"$R/scripts/bad.sh"
@@ -602,7 +602,7 @@ EOF
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
   printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
   gcommit "seal-strict"
   expect_ok "strict minimal seal commit passes"
 
@@ -618,9 +618,9 @@ EOF
   expect_block "index/worktree desync on .guardrails/profile blocked at commit-gate" "Partially staged"
   git -C "$R" reset -q HEAD .guardrails/profile && git -C "$R" checkout -- .guardrails/profile
 
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
   printf 'preset=medium\n' >"$R/.guardrails/profile"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "downgrade-with-manifest-rewrite"
   OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
   RC=$?
@@ -643,7 +643,7 @@ EOF
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
   gate
   expect_block "sealed manifest omitting profile blocked at commit-gate" "does not track .guardrails/profile"
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "omit-profile-from-manifest"
@@ -764,7 +764,7 @@ RULES
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
     gcommit "seal-hr"
     expect_ok "standard + high_risk_paths seal passes"
     OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
@@ -815,7 +815,7 @@ RULES
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
     gcommit "seal"
     printf '# TO''DO: dirty blob\ndef fn(x):\n    return x\n' >"$R/app/a.py"
     git -C "$R" add app/a.py
@@ -834,7 +834,7 @@ RULES
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
     gcommit "seal"
     EXT_PY="$SANDBOX/ext-suppress.py"
     printf 'import os  # no''qa: F401\n' >"$EXT_PY"
@@ -856,7 +856,7 @@ RULES
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
   gcommit "seal"
   expect_ok "seal-tamper-v411 base passes"
 
@@ -894,7 +894,7 @@ RULES
   FULL_SHA=$(git -C "$R" rev-parse HEAD)
   SHORT_SHA=$(git -C "$R" rev-parse --short=7 HEAD)
   printf '%s\n' "$FULL_SHA" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
   gcommit "seal"
   printf '%s\n' "$SHORT_SHA" >"$R/.guardrails/gate2.sha"
   gcommit "short-gate2"
@@ -958,7 +958,7 @@ RULES
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
   gcommit "seal"
   git -C "$R" rm -q .guardrails/manifest.sha256 .guardrails/gate2.sha
   git -C "$R" commit -q --no-verify -m "strip-seal"
@@ -1039,6 +1039,103 @@ for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium
   expect_block "bad profile names the problem: ${spec##*|}" "${spec##*|}"
 done
 
+echo "== 7j prompt module (length limits and wording rules for text written for AI)"
+new_repo prompt-unit standard
+PC="$R/.guardrails/prompt-check.py"
+mkdir -p "$R/skills/a" "$R/prompts"
+printf '1\n2\n3\n4\n5\n' >"$R/skills/a/SKILL.md"
+printf 'one\ntwo\n' >"$R/skills/a/sub.md"
+printf 'say BLOCK to the user\n' >"$R/prompts/reply.md"
+cat >"$R/.guardrails/prompt-budget" <<'PB'
+# notes are fine
+limit skills/**/*.md 3 -
+limit skills/a/SKILL.md 5 100
+deny prompts/*.md \bBLOCK\b
+need skills/a/SKILL.md (?m)^1$
+need skills/a/sub.md must-mention-me
+limit docs/*.md 10 -
+PB
+OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
+if [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'skills/a/SKILL.md: 5 lines' \
+  && printf '%s' "$OUT" | grep -q "prompts/reply.md:1: contains 'BLOCK'" \
+  && printf '%s' "$OUT" | grep -q 'skills/a/sub.md: must mention' \
+  && ! printf '%s' "$OUT" | grep -q 'skills/a/SKILL.md: must mention' \
+  && printf '%s' "$OUT" | grep -q 'rule line 7 (limit docs/\*.md) matches no file' \
+  && printf '%s' "$OUT" | grep -q 'ask the user first'; then
+  pass "prompt-check: last matching limit wins, deny/need report file and line, stale rules are named"
+else fail "prompt-check rule semantics (rc=$RC)" "$OUT"; fi
+printf '1\n2\n3\n4\n5\n6\n' >"$R/skills/a/SKILL.md"
+printf '%s\n' "日本語の文字は一文字ずつ数える" >"$R/skills/a/sub.md"
+printf 'limit skills/a/SKILL.md 5 -\nlimit skills/a/sub.md - 10\n' >"$R/.guardrails/prompt-budget"
+OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
+if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'SKILL.md: 6 lines, limit 5' && printf '%s' "$OUT" | grep -q 'sub.md: 16 characters, limit 10'; then
+  pass "prompt-check counts lines like wc -l and characters (not bytes) like wc -m"
+else fail "prompt-check counting (rc=$RC)" "$OUT"; fi
+mkdir -p "$R/ai"
+printf 'Project rules\n' >"$R/ai/main.md"
+ln -s main.md "$R/ai/link.md"
+printf 'a\r\nb\r\nc\r\n' >"$R/ai/crlf.md"
+printf 'caf\xe9\n' >"$R/ai/latin.md"
+printf 'limit ai/*.md 3 14\nlimit ai/crlf.md - 8\nneed ai/link.md Project rules\n' >"$R/.guardrails/prompt-budget"
+(cd "$R" && git add ai .guardrails/prompt-budget)
+S_OUT=$(cd "$R" && python3 -I -B "$PC" --staged 2>&1); S_RC=$?
+F_OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); F_RC=$?
+if [ "$S_RC" = 1 ] && [ "$S_OUT" = "$F_OUT" ] && [ "$F_RC" = 1 ] && printf '%s' "$F_OUT" | grep -q 'latin.md: not UTF-8' \
+  && printf '%s' "$F_OUT" | grep -q 'crlf.md: 9 characters, limit 8' && ! printf '%s' "$F_OUT" | grep -q 'link.md\|main.md'; then
+  pass "prompt-check: staged and full runs agree on symlinks and CRLF, and report non-UTF-8 files instead of skipping them"
+else fail "prompt-check staged/full mismatch (staged rc=$S_RC, full rc=$F_RC)" "$S_OUT ---- $F_OUT"; fi
+(cd "$R" && git rm -rq --cached ai && rm -rf ai)
+BADCFG=""
+for cfg in 'limit skills/*.md 3' 'limit skills/*.md x -' 'deny ../x.md foo' 'need ./a.md foo' 'deny a.md (' 'cap a.md 3 3' 'deny a.md'; do
+  printf '%s\n' "$cfg" >"$R/.guardrails/prompt-budget"
+  OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
+  { [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'line 1'; } || BADCFG="$BADCFG [$cfg rc=$RC]"
+done
+OUT=$(cd "$R" && rm .guardrails/prompt-budget && python3 -I -B "$PC" 2>&1); RC=$?
+[ "$RC" -eq 2 ] || BADCFG="$BADCFG [missing rc=$RC]"
+if [ -z "$BADCFG" ]; then pass "prompt-check rejects malformed or missing rules with exit 2 and the line number"
+else fail "prompt-check bad rules" "$BADCFG"; fi
+
+new_repo prompt-gate standard
+printf 'modules=delivery,review,prompt\n' >>"$R/.guardrails/profile"
+mkdir -p "$R/skills/a"
+printf 'limit skills/**/*.md 3 -\ndeny skills/**/*.md NEEDS_DECISION\n' >"$R/.guardrails/prompt-budget"
+printf 'ok\n' >"$R/skills/a/SKILL.md"
+printf '# app\n' >"$R/README.md"
+gcommit base
+expect_ok "prompt module: a file within its limit commits"
+printf '1\n2\n3\n4\n' >"$R/skills/a/SKILL.md"
+gate
+expect_block "prompt module: the commit gate blocks a staged file over its line limit" 'SKILL.md: 4 lines, limit 3'
+printf 'tell them NEEDS_DECISION\n' >"$R/skills/a/SKILL.md"
+gate
+expect_block "prompt module: the commit gate blocks a denied word" "contains 'NEEDS_DECISION'"
+reset_tree
+printf '1\n2\n3\n4\n' >"$R/README.md"
+printf 'limit skills/**/*.md 3 -\nlimit docs/*.md 3 -\n' >"$R/.guardrails/prompt-budget"
+gate
+expect_ok "prompt module: the gate checks only staged files it covers and skips stale-rule reports"
+reset_tree
+git -C "$R" rm -q .guardrails/prompt-budget
+gate
+expect_block "prompt module on without .guardrails/prompt-budget names the procedure" 'prompt-budget is missing'
+reset_tree
+printf 'preset=medium\n' >"$R/.guardrails/profile"
+printf '1\n2\n3\n4\n5\n' >"$R/skills/a/SKILL.md"
+gcommit "module off: long text commits"
+expect_ok "without the prompt module, long text files commit as before"
+if have jq; then
+  printf 'preset=medium\nmodules=delivery,review,prompt\n' >"$R/.guardrails/profile"
+  gcommit "turn the module on"
+  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  JSON="$R/artifacts/verify-report.json"
+  if [ "$RC" -eq 0 ] && [ "$(jq -r .lint_exit "$JSON")" = 1 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] \
+    && printf '%s' "$OUT" | grep -q 'SKILL.md: 5 lines'; then
+    pass "prompt module: turning it on commits, then verify.sh reports files already over their limit"
+  else fail "prompt module verify (rc=$RC lint_exit=$(jq -r .lint_exit "$JSON" 2>/dev/null))" "$OUT"; fi
+else skip "prompt module verify" "jq missing"; fi
+
+R="$SANDBOX/pkg-parse"
 printf 'preset=medium\r\nmodules= delivery ,\treview\r\n' >"$R/.guardrails/profile"
 got=$(cd "$R" && "$PARSE_SH" -c 'source .guardrails/lib.sh; read_profile && read_modules')
 if [ "$got" = "standard
@@ -1343,86 +1440,13 @@ if [ "$RC" -eq 0 ] && [ "$(git -C "$R" config --get core.hooksPath)" = .husky ] 
   pass "repo uninstall leaves a foreign hooksPath alone and points at the remaining caller"
 else fail "repo uninstall with husky (rc=$RC)" "$OUT"; fi
 
-budget() {
-  local n
-  if [ ! -f "$1" ]; then fail "missing instruction file: $1"; return; fi
-  n=$(wc -l <"$1" | tr -d ' ')
-  if [ "$n" -le "$2" ]; then pass "$1 has $n lines (max $2)"; else fail "$1 has $n lines (max $2)"; fi
-}
 SKILL_ROOT="$REPO/skills/make-a-useful-slop"
-budget "$SKILL_ROOT/SKILL.md" 30
 DOC_BAD=""
-for spec in README.md:60 START.md:45 START.zh-CN.md:45 INSTALL.md:65 docs/human/README.zh-CN.ai-draft.md:60 docs/guide/*.md:45; do
-  for f in "$REPO"/${spec%:*}; do
-    [ -f "$f" ] || { DOC_BAD="$DOC_BAD missing:${f#"$REPO"/}"; continue; }
-    [ "$(wc -l <"$f" | tr -d ' ')" -le "${spec##*:}" ] || DOC_BAD="$DOC_BAD long:${f#"$REPO"/}"
-  done
-done
 for f in "$REPO"/START.md "$REPO"/docs/guide/*.md; do
   case "$f" in *.zh-CN.md) continue ;; esac
   [ -f "${f%.md}.zh-CN.md" ] || DOC_BAD="$DOC_BAD no-zh:${f#"$REPO"/}"
 done
-USER_DOCS=("$REPO/README.md" "$REPO/START.md" "$REPO/START.zh-CN.md" "$REPO/docs/human/README.zh-CN.ai-draft.md" "$REPO"/docs/guide/*.md)
-# shellcheck disable=SC2016
-JARGON=$(grep -lE 'Gate 1|NEEDS_DECISION|BLOCK|`standard`|`strict`|Day-2|决策单' "${USER_DOCS[@]}")
-VERSIONED=$(grep -lE 'v0\.[0-9]+\.[0-9]+' "$REPO/START.md" "$REPO/START.zh-CN.md" "$REPO"/docs/guide/*.md)
-if [ -z "$DOC_BAD$JARGON$VERSIONED" ]; then
-  pass "user docs stay short, bilingual, version-free and free of internal jargon"
-else fail "user docs drift" "$DOC_BAD $JARGON $VERSIONED"; fi
-if grep -qx "name: make-a-useful-slop" "$SKILL_ROOT/SKILL.md" && grep -q '^description: Use when' "$SKILL_ROOT/SKILL.md" && grep -Fq 'docs/spec/deferred.md' "$SKILL_ROOT/SKILL.md"; then
-  pass "SKILL.md frontmatter and cold-storage deferred.md rule valid"
-else
-  fail "SKILL.md frontmatter or cold-storage rule"
-fi
-if grep -Fq '请你决定的问题' "$SKILL_ROOT/SKILL.md" \
-  && grep -Fq '接手已有项目时' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '首版跑通后' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '功能越加越多时' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '同类问题返工两次时' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '无人值守' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq 'NEEDS_DECISION' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '请你决定的问题' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq '功能数量上限' "$SKILL_ROOT/procedures/verify-forge.md" \
-  && grep -Fq '不看说明直接用' "$SKILL_ROOT/procedures/verify-forge.md" \
-  && grep -Fq '能改错、能撤销' "$SKILL_ROOT/procedures/verify-forge.md" \
-  && grep -Fq 'product-critique.md' "$SKILL_ROOT/procedures/slop-audit.md" \
-  && grep -Fq '能改错、能撤销' "$SKILL_ROOT/procedures/slop-audit.md" \
-  && grep -Fq '用了一段时间之后' "$SKILL_ROOT/procedures/slop-audit.md" \
-  && grep -Fq '仅限' "$SKILL_ROOT/procedures/security-check.md" \
-  && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/claude.md" && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/codex.md" \
-  && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/gemini.md" && grep -Fq 'artifacts/verify-output.log' "$SKILL_ROOT/procedures/slop-audit.md" \
-  && grep -Fq '## 派活给便宜模型' "$SKILL_ROOT/procedures/team.md" && grep -Fq 'Model Tier' "$SKILL_ROOT/procedures/team.md" \
-  && grep -Fq 'procedures/team.md' "$SKILL_ROOT/adapters/claude.md" && grep -Fq 'procedures/team.md' "$SKILL_ROOT/adapters/codex.md" \
-  && grep -Fq 'procedures/team.md' "$SKILL_ROOT/adapters/gemini.md" && grep -Fq 'team.md' "$SKILL_ROOT/SKILL.md" \
-  && grep -Fq '官方直连' "$SKILL_ROOT/procedures/model-routing.md" && grep -Fq '审核过的第三方' "$SKILL_ROOT/procedures/model-routing.md"; then
-  pass "decision questions, 5 checkpoints, 5 usability checks, bounded security, hand-off and trust-tier rules wired"
-else
-  fail "decision questions, usability checks, or bounded security wiring"
-fi
-JARGON='拐点|决策单|拍板|封存|Day-2|坏味道|happy-path|嘴炮|洁癖|ADHD|后悔药|冷存|环内|自闭环|Mode [AB]|实锤|首屏信噪比|自我感动|异想天开|假绿|刹车|仪式|快通道|探针|PM 决策'
-OUT=$(grep -EHn "$JARGON" "$SKILL_ROOT/SKILL.md" "$SKILL_ROOT"/procedures/*.md "$SKILL_ROOT"/profiles/*.md "$SKILL_ROOT"/adapters/*.md \
-  "$REPO"/scripts/*/agents/maus-reviewer.md 2>&1; grep -EHn 'guardrail-forger, Mode' "$REPO"/.guardrails/*.sh 2>&1)
-if [ -z "$OUT" ]; then pass "skill, adapter and reviewer text uses plain wording (no internal jargon)"; else fail "jargon left in skill text" "$OUT"; fi
-if grep -Fq 'procedures/onboarding.md' "$SKILL_ROOT/SKILL.md" && grep -Fq 'docs/spec/decisions.md' "$SKILL_ROOT/SKILL.md" \
-  && grep -Fq 'prefs.json' "$SKILL_ROOT/SKILL.md" && grep -Fq '大白话' "$SKILL_ROOT/SKILL.md" \
-  && grep -Fq 'prefs.json' "$SKILL_ROOT/procedures/onboarding.md" && grep -Fq '大白话' "$SKILL_ROOT/procedures/onboarding.md" \
-  && grep -Fq '打扰频率不存长期偏好' "$SKILL_ROOT/procedures/onboarding.md" && ! grep -Eq 'cadence|频率.{0,8}写入' "$SKILL_ROOT/procedures/onboarding.md" \
-  && grep -Fq 'decisions.md' "$SKILL_ROOT/procedures/product-critique.md" \
-  && grep -Fq 'thorough' "$SKILL_ROOT/procedures/onboarding.md" && grep -Fq 'brief' "$SKILL_ROOT/procedures/bootstrap.md" \
-  && grep -Fq '绝不主动' "$SKILL_ROOT/procedures/plugin-forge.md" && grep -Fq '绝不主动' "$SKILL_ROOT/procedures/model-routing.md" \
-  && ! grep -q 'plugin-forge' "$SKILL_ROOT/profiles/standard.md" "$SKILL_ROOT/profiles/strict.md" \
-  && grep -Fq 'procedures/lite.md' "$SKILL_ROOT/SKILL.md" && grep -Fq 'lite.md' "$SKILL_ROOT/procedures/onboarding.md" \
-  && grep -Fq 'reseal.sh' "$SKILL_ROOT/procedures/bootstrap.md" && grep -Fq 'reseal.sh' "$SKILL_ROOT/procedures/guardrail-forger.md" \
-  && grep -Fq 'onboarding.md' "$SKILL_ROOT/procedures/bootstrap.md" \
-  && grep -Fq 'AskUserQuestion' "$SKILL_ROOT/adapters/claude.md" \
-  && grep -Fq 'onboarding.md' "$SKILL_ROOT/adapters/gemini.md" \
-  && grep -Fq '编号文本选项' "$SKILL_ROOT/adapters/codex.md"; then
-  pass "onboarding, report tiers, decision log, and per-host question tools wired"
-else
-  fail "onboarding / report tier / decision log wiring"
-fi
-budget "$SKILL_ROOT/profiles/standard.md" 35
-budget "$SKILL_ROOT/profiles/strict.md" 35
+if [ -z "$DOC_BAD" ]; then pass "user docs keep an English and a Chinese version"; else fail "user docs missing a translation" "$DOC_BAD"; fi
 OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -1484,22 +1508,10 @@ if [ "$GATE_HITS" = "$HOOK_HITS" ] && [ "$(printf '%s\n' "$HOOK_HITS" | wc -l | 
   pass "high-risk reminder matches paths exactly like the commit gate"
 else fail "high-risk reminder and commit gate disagree" "gate=[$GATE_HITS] hook=[$HOOK_HITS]"; fi
 
-for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check structure-check plugin-forge model-routing team; do
-  budget "$SKILL_ROOT/procedures/$p.md" 35
-done
-CHAR_BAD=""
-for spec in SKILL.md:5200 profiles/*.md:1600 adapters/*.md:2000 procedures/*.md:5500; do
-  for f in "$SKILL_ROOT"/${spec%:*}; do
-    [ "$(wc -m <"$f" | tr -d ' ')" -le "${spec##*:}" ] || CHAR_BAD="$CHAR_BAD ${f#"$SKILL_ROOT"/}"
-  done
-done
-for f in "$REPO"/scripts/*/agents/maus-reviewer.md; do
-  [ "$(wc -m <"$f" | tr -d ' ')" -le 2400 ] || CHAR_BAD="$CHAR_BAD ${f#"$REPO"/}"
-done
-if [ -z "$CHAR_BAD" ]; then pass "skill and reviewer files stay within character budgets"; else fail "skill files over character budget" "$CHAR_BAD"; fi
-for a in gemini claude codex; do
-  budget "$SKILL_ROOT/adapters/$a.md" 35
-done
+OUT=$(python3 -I -B "$REPO/.guardrails/prompt-check.py" --root "$REPO" --config tests/guardrail-selftest/prompt-budget 2>&1); RC=$?
+if [ "$RC" -eq 0 ]; then
+  pass "MAUS passes its own prompt-budget: skill, reviewer and user-doc length limits, plain wording, client-neutral shared text, wiring"
+else fail "MAUS prompt-budget findings (rc=$RC)" "$OUT"; fi
 
 LEGACY_CLEAN=true
 for p in engine .makeausefulslop .harness .allcodeisslop plugins templates/commit-gate.sh ORCHESTRATOR.md skills/make-a-useful-slop/profiles/L1-lite.md skills/make-a-useful-slop/profiles/L2-standard.md skills/make-a-useful-slop/profiles/L3-strict.md skills/make-a-useful-slop/procedures/market-gate.md skills/make-a-useful-slop/procedures/evidence-audit.md; do
@@ -1515,12 +1527,6 @@ else
   fail "root vendor leak or legacy files remain"
 fi
 
-if ! grep -riEq 'codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]' \
-  "$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures" "$REPO/.guardrails"; then
-  pass "shared skill and guardrails are client-neutral"
-else
-  fail "shared instructions or guardrails contain client-specific references"
-fi
 
 ADAPTER_OK=true
 for a in gemini claude codex; do

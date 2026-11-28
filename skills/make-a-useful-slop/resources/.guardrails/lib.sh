@@ -24,7 +24,7 @@ validate_high_risk_paths() {
   return 0
 }
 
-MODULES_KNOWN="delivery review structure critique:brief critique:full security:light security:full"
+MODULES_KNOWN="delivery review structure prompt critique:brief critique:full security:light security:full"
 
 preset_modules() {
   case "$1" in
@@ -230,12 +230,14 @@ manifest_missing_core() {
     .guardrails/commit-gate.sh
     .guardrails/verify.sh
     .guardrails/comment-guard.py
+    .guardrails/prompt-check.py
     .guardrails/lib.sh
     .guardrails/pre-commit
     .guardrails/verify-report.schema.json
   )
   [ -f .guardrails/gate2-init.sha ] && req+=(.guardrails/gate2-init.sha)
   [ -f .guardrails/lang-rules.sh ] && req+=(.guardrails/lang-rules.sh)
+  [ -f .guardrails/prompt-budget ] && req+=(.guardrails/prompt-budget)
   for f in "${req[@]}"; do
     manifest_tracks_file "$f" || printf '%s\n' "$f"
   done

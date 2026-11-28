@@ -1,8 +1,8 @@
 ---
 name: make-a-useful-slop
-description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.6.1 (product critique, scope control, evidence-first review, and on-demand security).
+description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.7.0 (product critique, scope control, evidence-first review, and on-demand security).
 ---
-# MakeAUsefulSlop v0.6.1
+# MakeAUsefulSlop v0.7.0
 
 套餐有三档：轻度（light）、标准（Standard，也叫中度、medium）、严格（Strict，也叫重度、heavy）；用户用哪种叫法都算同一档，对用户统一说「轻度 / 标准 / 严格」。先读 `.guardrails/profile`（`preset=medium|heavy`，可选 `modules=`、`high_risk_paths=`；无 `modules=` 即用套餐默认模块）、`docs/spec/decisions.md` 与用户级 `prefs.json`；轻度没有 profile，记在 `decisions.md` 并走 `procedures/lite.md`。profile 缺失/无效或未定汇报方式时先走 `procedures/onboarding.md`（只读审计可先按推荐套餐进行，在「请你决定的问题」里补问；只读审稿人与子代理不定档）。
 
@@ -22,7 +22,7 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 | 交付、收尾 | 构建验证；本轮改过代码且仓里有 `.guardrails/` 时，宣布完成前先提交并跑 `.guardrails/verify.sh`（订了 `delivery` 时插件会自动核对，没过先退回给你补救一次；订了 `review` 的新功能还会核对有没有派审稿）；再报下方「交付三件事」 |
 
 - 若技能内 `adapters/` 存在文件，直接读取其中唯一文件（勿凭客户端名称猜测路径）。最小改动；优先删减而非包一层；不写解释性废话注释，防止下一位审稿者被注释带偏。
-- 模块 → 文件（未订不加载）：`critique` → `product-critique.md`；`review` → `slop-audit.md`；`security:light` → `security-check.md` 轻度清单，`security:full` → 全文件；`delivery` 由插件执行；`structure` → `structure-check.md`。其余按需：`onboarding.md`、`lite.md`、`bootstrap.md`、`guardrail-forger.md`、`lang-forge.md`、`verify-forge.md`，派子代理、做构建验证或审稿前读 `team.md`；`plugin-forge.md` 与 `model-routing.md` 仅在用户主动提出时加载。
+- 模块 → 文件（未订不加载）：`critique` → `product-critique.md`；`review` → `slop-audit.md`；`security:light` → `security-check.md` 轻度清单，`security:full` → 全文件；`delivery` 由插件执行；`structure` → `structure-check.md`；`prompt` → `prompt-check.md`（只在开这个模块、改到 `prompt-budget` 的 `limit` 覆盖的文件、或门禁报它的错时读）。其余按需：`onboarding.md`、`lite.md`、`bootstrap.md`、`guardrail-forger.md`、`lang-forge.md`、`verify-forge.md`，派子代理、做构建验证或审稿前读 `team.md`；`plugin-forge.md` 与 `model-routing.md` 仅在用户主动提出时加载。
 
 ## 实现与交付
 - 安全检查按已订档位走（不为了安全把普通报错改得让人看不懂）；未订但项目碰到账号/资金/隐私时按 `onboarding.md` 提醒一次；标准档局部小修免审稿。

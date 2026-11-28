@@ -269,6 +269,15 @@ if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   fi
 fi
 
+if has_module prompt "$PROFILE_MODULES"; then
+  if [ -f .guardrails/prompt-budget ]; then
+    lint python3 -I -B .guardrails/prompt-check.py
+  else
+    echo "[verify] Module 'prompt' is on but .guardrails/prompt-budget is missing (procedure: prompt-check, section 1)." >&2
+    LINT_EXIT=1
+  fi
+fi
+
 CLEAN=true
 [ -z "$(git status --porcelain -- . ':(exclude)artifacts')" ] || CLEAN=false
 
