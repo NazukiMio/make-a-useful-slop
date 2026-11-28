@@ -84,9 +84,11 @@ parse_profile() {
     line="${line%$'\r'}"
     if [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]]; then
       continue
-    elif [[ "$line" =~ ^[[:space:]]*preset=(medium|heavy)[[:space:]]*$ ]]; then
+    elif [[ "$line" =~ ^[[:space:]]*preset=(medium|heavy|standard|strict)[[:space:]]*$ ]]; then
       [ -z "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset= is set twice"; return 1; }
       PROFILE_PRESET="${BASH_REMATCH[1]}"
+      [ "$PROFILE_PRESET" = standard ] && PROFILE_PRESET=medium
+      [ "$PROFILE_PRESET" = strict ] && PROFILE_PRESET=heavy
     elif [[ "$line" =~ ^[[:space:]]*modules=(.*)$ ]]; then
       [ "$seen_mod" -eq 0 ] || { PROFILE_ERROR="modules= is set twice"; return 1; }
       normalize_modules "${BASH_REMATCH[1]}" || return 1
@@ -99,7 +101,7 @@ parse_profile() {
       PROFILE_HR=$(trim "${BASH_REMATCH[1]}")
       seen_hr=1
     elif [[ "$line" =~ ^[[:space:]]*preset= ]]; then
-      PROFILE_ERROR="preset must be medium or heavy (the light preset installs no gate)"
+      PROFILE_ERROR="preset must be medium (standard) or heavy (strict); the light preset installs no gate"
       return 1
     elif [[ "$line" =~ ^[[:space:]]*level= ]]; then
       PROFILE_ERROR="level= was replaced by preset=medium|heavy"

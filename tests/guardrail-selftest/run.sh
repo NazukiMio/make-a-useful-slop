@@ -1022,9 +1022,14 @@ printf 'preset=medium\n' >"$R/.guardrails/profile"
 D=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
 printf 'preset=heavy\n' >"$R/.guardrails/profile"
 H=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
-if [ "$D" = "delivery critique:brief review security:light" ] && [ "$H" = "delivery critique:full review structure security:full" ]; then
-  pass "presets default to their modules when modules= is absent"
-else fail "preset defaults" "$D / $H"; fi
+printf 'preset=standard\n' >"$R/.guardrails/profile"
+SA=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
+printf 'preset=strict\n' >"$R/.guardrails/profile"
+HA=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
+if [ "$D" = "delivery critique:brief review security:light" ] && [ "$H" = "delivery critique:full review structure security:full" ] \
+  && [ "$SA" = "$D" ] && [ "$HA" = "$H" ]; then
+  pass "presets default to their modules when modules= is absent; standard/strict are aliases of medium/heavy"
+else fail "preset defaults" "$D / $H / $SA / $HA"; fi
 for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium\nmodules=structure|needs 'critique'" \
   "preset=medium\nmodules=review,review|listed twice" "preset=light|light preset installs no gate" \
   "level=standard|replaced by preset" "preset=medium\nmodules=\nmodules=|modules= is set twice" \
@@ -1386,6 +1391,9 @@ if grep -Fq '请你决定的问题' "$SKILL_ROOT/SKILL.md" \
   && grep -Fq '仅限' "$SKILL_ROOT/procedures/security-check.md" \
   && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/claude.md" && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/codex.md" \
   && grep -Fq '派活给便宜模型' "$SKILL_ROOT/adapters/gemini.md" && grep -Fq 'artifacts/verify-output.log' "$SKILL_ROOT/procedures/slop-audit.md" \
+  && grep -Fq '## 派活给便宜模型' "$SKILL_ROOT/procedures/team.md" && grep -Fq 'Model Tier' "$SKILL_ROOT/procedures/team.md" \
+  && grep -Fq 'procedures/team.md' "$SKILL_ROOT/adapters/claude.md" && grep -Fq 'procedures/team.md' "$SKILL_ROOT/adapters/codex.md" \
+  && grep -Fq 'procedures/team.md' "$SKILL_ROOT/adapters/gemini.md" && grep -Fq 'team.md' "$SKILL_ROOT/SKILL.md" \
   && grep -Fq '官方直连' "$SKILL_ROOT/procedures/model-routing.md" && grep -Fq '审核过的第三方' "$SKILL_ROOT/procedures/model-routing.md"; then
   pass "decision questions, 5 checkpoints, 5 usability checks, bounded security, hand-off and trust-tier rules wired"
 else
@@ -1476,9 +1484,19 @@ if [ "$GATE_HITS" = "$HOOK_HITS" ] && [ "$(printf '%s\n' "$HOOK_HITS" | wc -l | 
   pass "high-risk reminder matches paths exactly like the commit gate"
 else fail "high-risk reminder and commit gate disagree" "gate=[$GATE_HITS] hook=[$HOOK_HITS]"; fi
 
-for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check structure-check plugin-forge model-routing; do
+for p in onboarding lite bootstrap product-critique guardrail-forger lang-forge verify-forge slop-audit security-check structure-check plugin-forge model-routing team; do
   budget "$SKILL_ROOT/procedures/$p.md" 35
 done
+CHAR_BAD=""
+for spec in SKILL.md:5200 profiles/*.md:1600 adapters/*.md:2000 procedures/*.md:5500; do
+  for f in "$SKILL_ROOT"/${spec%:*}; do
+    [ "$(wc -m <"$f" | tr -d ' ')" -le "${spec##*:}" ] || CHAR_BAD="$CHAR_BAD ${f#"$SKILL_ROOT"/}"
+  done
+done
+for f in "$REPO"/scripts/*/agents/maus-reviewer.md; do
+  [ "$(wc -m <"$f" | tr -d ' ')" -le 2400 ] || CHAR_BAD="$CHAR_BAD ${f#"$REPO"/}"
+done
+if [ -z "$CHAR_BAD" ]; then pass "skill and reviewer files stay within character budgets"; else fail "skill files over character budget" "$CHAR_BAD"; fi
 for a in gemini claude codex; do
   budget "$SKILL_ROOT/adapters/$a.md" 35
 done

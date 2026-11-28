@@ -1,4 +1,4 @@
-# MakeAUsefulSlop v0.6.0
+# MakeAUsefulSlop v0.6.1
 
 English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [For maintainers](docs/maintainer/README.md)
 

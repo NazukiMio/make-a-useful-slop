@@ -7,9 +7,9 @@ MakeAUsefulSlop spends extra tokens up front (asking, testing, a second reviewer
 | Package | What costs extra | Rough bill vs. no workflow |
 | :--- | :--- | :--- |
 | Light | Almost nothing: the skill text adds about 2k tokens; local checks cost no tokens | about the same |
-| Medium, small fix | A failing test first, then a minimal fix; no heavy review | about 1.1× |
-| Medium, new feature | Requirements check, real tests, an independent reviewer | about 2–3× |
-| Heavy | Everything above plus a full security review; each extra review round adds more | about 2× when the first review passes (checking risks up front often avoids rework), up to 6× when review sends it back twice |
+| Standard, small fix | A failing test first, then a minimal fix; no heavy review | about 1.1× |
+| Standard, new feature | Requirements check, real tests, an independent reviewer | about 2–3× |
+| Strict | Everything above plus a full security review; each extra review round adds more | about 2× when the first review passes (checking risks up front often avoids rework), up to 6× when review sends it back twice |
 
 **What you get back**: in the same tests, plain "build me X" runs often needed a rework round that cost more than the review would have, and a small model alone missed real bugs such as an overflow that bypassed a budget limit. The workflow pays off most on projects you keep using; for a one-off script, pick Light.
 

@@ -20,7 +20,7 @@ It does not switch itself on in every folder, so research or writing work is lef
 
 The first time, the agent asks at most two questions and remembers the answers:
 
-- **Which package?** It checks whether the project touches accounts, money or private data and recommends Light, Medium or Heavy with a one-line reason. Reply "OK", or adjust it. [What the packages contain](docs/guide/packages.md)
+- **Which package?** It checks whether the project touches accounts, money or private data and recommends Light, Standard or Strict with a one-line reason. Reply "OK", or adjust it. [What the packages contain](docs/guide/packages.md)
 - **How should it report to you?** It shows the same issue written plainly, balanced, and technically; pick the one you like.
 
 ## 3. While it works, you only do three things
@@ -29,7 +29,7 @@ The first time, the agent asks at most two questions and remembers the answers:
 - **Say when something is unclear**: "simpler please". It drops a level and remembers.
 - **Look at what you get**: when it is done, it tells you what works now, how to try it yourself, and what still needs your decision. Try it, and describe anything that looks wrong.
 
-With the plugin installed and a Medium or Heavy package, the delivery is checked automatically every time the agent says it is done; say "check delivery" to check it yourself. Every decision you make is kept in `docs/spec/decisions.md`, so it is not asked again.
+With the plugin installed and a Standard or Strict package, the delivery is checked automatically every time the agent says it is done; say "check delivery" to check it yourself. Every decision you make is kept in `docs/spec/decisions.md`, so it is not asked again.
 
 ## More
 

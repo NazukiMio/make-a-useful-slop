@@ -2,7 +2,7 @@
 
 从本技能 `resources/templates/` 解析基础模板（纯 Markdown 模式从 `$MAKEAUSEFULSLOP_HOME/templates/` 解析）。不得引用未声明路径。
 
-## 一、首次配置（阶段 2，`standard` 只做基础部分）
+## 一、首次配置（标准档只做基础部分）
 1. 读 `docs/spec/02-arch.md`，跑 `.guardrails/commit-gate.sh --doctor` 检查所需 linter（Go `golangci-lint`、Py `ruff`/`mypy`、TS `bun`/`eslint`/`tsc`）；缺失给一行安装命令待批。
 2. 按技术栈生成规则配置并替换 `[FORGER_INJECTION_SLOT: ...]`：
    - Go：`go-golangci-base.yml` -> `.golangci.yml`，执行 `golangci-lint config verify`；

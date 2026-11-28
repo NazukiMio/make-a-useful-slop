@@ -6,9 +6,9 @@ In your first conversation the agent asks at most two setup questions: which pac
 
 ## Packages
 
-| Part | What it does | Light | Medium | Heavy |
+| Part | What it does | Light | Standard | Strict |
 | :--- | :--- | :---: | :---: | :---: |
-| Commit gate | Before each commit, blocks chatty comments, silently swallowed errors, and leaked keys (key scanning needs `gitleaks`: used in Medium when installed, required in Heavy) | — | ✓ | ✓ |
+| Commit gate | Before each commit, blocks chatty comments, silently swallowed errors, and leaked keys (key scanning needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
 | Delivery check | When the agent says it is done, checks that the work is committed and verified | — | ✓ | ✓ |
 | Requirements check | Restates your idea, cuts features you do not need, stops scope creep | asked once | short | full |
 | Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
@@ -16,10 +16,12 @@ In your first conversation the agent asks at most two setup questions: which pac
 | Security check | Light: a 5-point self-check when login, permissions, money or personal data is touched. Full: a separate security review | — | light | full |
 | Tamper protection | Locks the gate settings; changing them needs your OK | — | — | ✓ |
 
+Any name works when you talk to the agent: Standard is also called Medium, Strict is also called Heavy.
+
 - **Light**: toy web pages and single-file scripts. No gate.
-- **Medium** (recommended): everyday tools and long-lived products.
-- **Heavy**: accounts, money, private data, core libraries. Starting it takes one or two extra approvals.
-- **Changing parts**: just say "no independent review" or "add the full security check". Parts that depend on each other are added or dropped together, and the agent tells you. The plugin asks before the package changes; in Heavy the gate settings must also be re-locked.
+- **Standard** (recommended): everyday tools and long-lived products.
+- **Strict**: accounts, money, private data, core libraries. Starting it takes one or two extra approvals.
+- **Changing parts**: just say "no independent review" or "add the full security check". Parts that depend on each other are added or dropped together, and the agent tells you. The plugin asks before the package changes; in Strict the gate settings must also be re-locked.
 - **Known gap**: the requirements check and the review are instructions to the agent; if it skips one, no code catches it.
 
 The package is stored in the project (`.guardrails/profile`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages.

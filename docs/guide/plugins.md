@@ -27,7 +27,7 @@ This is a guardrail for the common ways an agent does these things, not a sandbo
 
 ## Delivery check
 
-In a project whose package includes it (Medium and Heavy do), whenever a turn changed code and the agent says it is done, the plugin checks that the work is committed and the verification report is current. If not, it sends the agent back once to fix it; you only get a short notice if it still fails. If your package includes independent review, a new feature delivered without a reviewer is sent back the same way. Say "check delivery" at any time to get the result either way.
+In a project whose package includes it (Standard and Strict do), whenever a turn changed code and the agent says it is done, the plugin checks that the work is committed and the verification report is current. If not, it sends the agent back once to fix it; you only get a short notice if it still fails. If your package includes independent review, a new feature delivered without a reviewer is sent back the same way. Say "check delivery" at any time to get the result either way.
 
 Where you see the result: Claude Code and Antigravity show it in the conversation; Codex shows it under **… → Hook stats → Stop** below the reply.
 

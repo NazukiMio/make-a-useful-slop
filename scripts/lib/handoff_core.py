@@ -403,7 +403,8 @@ def delivery_enabled(repo, guardrails_dir):
 
 
 def profile_summary(details):
-    text = f"套餐={details['preset']}（门禁 {details['level']}）；已订模块={','.join(details['modules']) or '无'}"
+    name = '严格' if details['preset'] == 'heavy' else '标准'
+    text = f"套餐={name}（preset={details['preset']}，对用户说「{name}」）；已订模块={','.join(details['modules']) or '无'}"
     if details['high_risk_paths']:
         text += f"；high_risk_paths={details['high_risk_paths']}"
     return text + '。未订的模块不要执行；用户要增减模块时按 onboarding.md 改 profile 并记进 decisions.md。'

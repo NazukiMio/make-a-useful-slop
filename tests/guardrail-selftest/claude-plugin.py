@@ -113,7 +113,7 @@ git(repo, 'commit', '-qm', 'Initialize fixture')
 
 context = hook('SessionStart', repo, source='startup')['hookSpecificOutput']
 assert context['hookEventName'] == 'SessionStart'
-assert '套餐=heavy' in context['additionalContext'] and 'high_risk_paths=src/auth/**' in context['additionalContext']
+assert '套餐=严格（preset=heavy' in context['additionalContext'] and 'high_risk_paths=src/auth/**' in context['additionalContext']
 assert 'maus-reviewer' in context['additionalContext']
 assert '未定汇报档位' in context['additionalContext'] and '大白话优先' in context['additionalContext']
 prefs_file = xdg / 'make-a-useful-slop/prefs.json'

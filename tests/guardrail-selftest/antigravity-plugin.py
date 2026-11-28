@@ -112,7 +112,7 @@ git('commit', '-qm', 'Initialize fixture')
 
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
-assert '套餐=medium' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+assert '套餐=标准（preset=medium' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
 assert '未定汇报档位' in session_msg
 agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
 agy_prefs.parent.mkdir(parents=True)
