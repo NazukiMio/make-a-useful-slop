@@ -8,16 +8,16 @@ You are an AI coding tool. The user downloaded this folder and asked you to inst
 - **What the user asked for**: "install the skill" means the skill only. "Install the plugin", "install the skill and then upgrade it to a plugin", or no preference means the plugin when your tool has one below, otherwise the skill. The plugin already contains the skill, so install the plugin directly instead of a separate skill first.
 - The plugin is the same skill plus automatic checks (a delivery check when you say you are done, asking before reading secret files or changing gate config, keeping the reply language after compaction). Recommend it when your tool has one.
 
-## 2. Install (run from this folder; needs git, bash and python3; never use sudo, never edit files in this folder)
+## 2. Install (run from this folder; needs git, bash, python3 and jq; never use sudo, never edit files in this folder)
 
-If `git` or `python3` is missing (on macOS a window may offer to install developer tools), tell the user what is missing and stop until they have installed it.
+If `git`, `python3` or `jq` is missing (on macOS a window may offer to install developer tools), tell the user what is missing and stop until they have installed it.
 
 | Tool | Plugin | Skill only |
 | :--- | :--- | :--- |
 | Claude Code | block A below | `bash scripts/install-skill.sh --target claude` |
 | Codex | block B below | `bash scripts/install-skill.sh --target codex` |
 | Antigravity | `bash scripts/install-skill.sh --target antigravity` | `bash scripts/install-skill.sh --target antigravity-skill` |
-| Other tools | only if the user asks for one: follow `docs/plugin-forging.md` and `skills/make-a-useful-slop/procedures/plugin-forge.md`, and show the user your plan before building anything | default: `bash scripts/install-skill.sh --target custom --dest <the folder your tool loads skills from>/make-a-useful-slop` (note the last folder); add `--markdown-only` if your tool may not run scripts from a skill |
+| Other tools | only if the user asks for one: follow `docs/maintainer/plugin-forging.md` and `skills/make-a-useful-slop/procedures/plugin-forge.md`, and show the user your plan before building anything | default: `bash scripts/install-skill.sh --target custom --dest <the folder your tool loads skills from>/make-a-useful-slop` (note the last folder); add `--markdown-only` if your tool may not run scripts from a skill |
 
 Block A (Claude Code plugin):
 
@@ -41,6 +41,7 @@ codex plugin add make-a-useful-slop@make-a-useful-slop-local
 - If Codex says the marketplace `make-a-useful-slop-local` "is already added from a different source" (an older install used another folder), run `codex plugin marketplace remove make-a-useful-slop-local` and repeat block B.
 - Add `--dry-run` to any `install-skill.sh` line to preview it first.
 - If the installer warns about another copy of the skill, tell the user and ask before deleting anything.
+- **Uninstall** (only when the user asks): rerun the same `install-skill.sh` line with `--uninstall` instead of `--upgrade` (drop `--markdown-only` if it was there); it prints any plugin command still needed (such as `claude plugin uninstall …`).
 
 ## 3. Check
 

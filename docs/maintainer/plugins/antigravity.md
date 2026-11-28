@@ -10,7 +10,7 @@
 bash scripts/install-skill.sh --target antigravity
 ```
 
-安装或更新后可在 Antigravity 的 Customizations 页面一键启用或停用插件；若存在旧的独立技能目录 `~/.gemini/config/skills/make-a-useful-slop`，建议移除以免覆盖插件开关。重新运行 `--target antigravity` 即原地升级；旧版留下的 `hooks/handoff-mode.txt` 会随升级删除。更多跨端规范见 [插件规章与通用锻造指南](plugin-forging.md)。
+安装或更新后可在 Antigravity 的 Customizations 页面一键启用或停用插件；若存在旧的独立技能目录 `~/.gemini/config/skills/make-a-useful-slop`，建议移除以免覆盖插件开关。重新运行 `--target antigravity` 即原地升级；旧版留下的 `hooks/handoff-mode.txt` 会随升级删除。更多跨端规范见 [插件规章与通用锻造指南](../plugin-forging.md)。
 
 ## 自动护栏与 Hook 行为
 

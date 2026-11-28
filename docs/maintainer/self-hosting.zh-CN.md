@@ -1,6 +1,6 @@
 # 用已安装版本迭代主仓指南（v0.6.0）
 
-[中文 README](README.zh-CN.md) · [中文快速上手](START.zh-CN.md) · **中文迭代指南** | [English Guide](SELF-HOSTING.md) · [历史实证报告](test-report.zh-CN.md)
+[中文 README](../human/README.zh-CN.md) · [中文快速上手](../../START.zh-CN.md) · **中文迭代指南** | [English Guide](self-hosting.md) · [历史实证报告](../archive/test-report.zh-CN.md)
 
 当你要在 MakeAUsefulSlop 主仓自己改自己（用全局已装好的 **`v(N)`** 去测主仓分支 **`v(N+1)`**）时，按这个做法来，既不用开 `git worktree`，也不会把裁判和被测代码搅在一起。
 

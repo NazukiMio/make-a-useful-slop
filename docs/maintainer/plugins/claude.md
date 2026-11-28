@@ -1,6 +1,6 @@
 # Claude Code Native Plugin
 
-[English](claude-plugin.md) · [中文](claude-plugin.zh-CN.md) · [Plugin Charter & Forging](plugin-forging.md)
+[English](claude.md) · [中文](claude.zh-CN.md) · [Plugin Charter & Forging](../plugin-forging.md)
 
 The plugin bundles the same MakeAUsefulSlop skill and Claude adapter as `--target claude`, plus hooks and a read-only reviewer agent. It needs Claude Code with plugin support, Git, Bash and Python 3, and it has been tested with Claude Code 2.1.330.
 

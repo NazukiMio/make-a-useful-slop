@@ -1,6 +1,6 @@
 # Iterating on MakeAUsefulSlop with an Installed Snapshot (v0.6.0)
 
-[README](../../README.md) · [Quick Start](../../START.md) · **Self-Hosting (EN)** | [中文维护指南](SELF-HOSTING.zh-CN.md) · [Prior Test Report](test-report.md)
+[README](../../README.md) · [Quick Start](../../START.md) · **Self-Hosting (EN)** | [中文维护指南](self-hosting.zh-CN.md) · [Prior Test Report](../archive/test-report.md)
 
 Use this workflow when improving MakeAUsefulSlop (`v(N+1)`) **with an already installed global release (`v(N)`)** acting as the outside judge. Keeping the installed copy frozen avoids self-editing blind spots without needing git worktrees.
 

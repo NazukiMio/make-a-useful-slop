@@ -1346,6 +1346,24 @@ budget() {
 }
 SKILL_ROOT="$REPO/skills/make-a-useful-slop"
 budget "$SKILL_ROOT/SKILL.md" 30
+DOC_BAD=""
+for spec in README.md:60 START.md:45 START.zh-CN.md:45 INSTALL.md:65 docs/human/README.zh-CN.ai-draft.md:60 docs/guide/*.md:45; do
+  for f in "$REPO"/${spec%:*}; do
+    [ -f "$f" ] || { DOC_BAD="$DOC_BAD missing:${f#"$REPO"/}"; continue; }
+    [ "$(wc -l <"$f" | tr -d ' ')" -le "${spec##*:}" ] || DOC_BAD="$DOC_BAD long:${f#"$REPO"/}"
+  done
+done
+for f in "$REPO"/START.md "$REPO"/docs/guide/*.md; do
+  case "$f" in *.zh-CN.md) continue ;; esac
+  [ -f "${f%.md}.zh-CN.md" ] || DOC_BAD="$DOC_BAD no-zh:${f#"$REPO"/}"
+done
+USER_DOCS=("$REPO/README.md" "$REPO/START.md" "$REPO/START.zh-CN.md" "$REPO/docs/human/README.zh-CN.ai-draft.md" "$REPO"/docs/guide/*.md)
+# shellcheck disable=SC2016
+JARGON=$(grep -lE 'Gate 1|NEEDS_DECISION|BLOCK|`standard`|`strict`|Day-2|决策单' "${USER_DOCS[@]}")
+VERSIONED=$(grep -lE 'v0\.[0-9]+\.[0-9]+' "$REPO/START.md" "$REPO/START.zh-CN.md" "$REPO"/docs/guide/*.md)
+if [ -z "$DOC_BAD$JARGON$VERSIONED" ]; then
+  pass "user docs stay short, bilingual, version-free and free of internal jargon"
+else fail "user docs drift" "$DOC_BAD $JARGON $VERSIONED"; fi
 if grep -qx "name: make-a-useful-slop" "$SKILL_ROOT/SKILL.md" && grep -q '^description: Use when' "$SKILL_ROOT/SKILL.md" && grep -Fq 'docs/spec/deferred.md' "$SKILL_ROOT/SKILL.md"; then
   pass "SKILL.md frontmatter and cold-storage deferred.md rule valid"
 else
@@ -1506,10 +1524,10 @@ else
 fi
 
 AI_FILES=("$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures" "$SKILL_ROOT/adapters" "$REPO/.guardrails/verify-report.schema.json")
-if grep -rEq 'docs/audit|docs/research|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
+if grep -rEq 'docs/audit|docs/research|docs/archive|docs/guide|docs/maintainer|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
 if grep -rEq 'porter|mygo|GOTOOLCHAIN|ldflags|askpass|backend-dev|gui-dev' "${AI_FILES[@]}"; then fail "foreign-repo terms remain"; else pass "foreign-repo terms purged"; fi
 shopt -s nullglob
-for h in "$REPO"/docs/human/test-report*.md "$REPO/docs/human/verification-matrix-v2-archive.md" "$REPO"/docs/human/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md "$REPO/docs/learning-roadmap.md"; do
+for h in "$REPO"/docs/archive/*.md "$REPO"/docs/archive/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md; do
   first_line=$(head -n 1 "$h")
   if [ "$first_line" = "<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->" ]; then
     pass "HUMAN-ONLY header present: $h"

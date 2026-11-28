@@ -1,6 +1,6 @@
 # Claude Code 原生插件
 
-[English](claude-plugin.md) · [中文](claude-plugin.zh-CN.md) · [插件规章与通用锻造指南](plugin-forging.md)
+[English](claude.md) · [中文](claude.zh-CN.md) · [插件规章与通用锻造指南](../plugin-forging.md)
 
 插件与 `--target claude` 打包同一份 MakeAUsefulSlop 技能和 Claude 适配器，另外附带 Hook 和只读审稿代理。需要支持插件的 Claude Code、Git、Bash 和 Python 3，已在 Claude Code 2.1.330 实测。
 
