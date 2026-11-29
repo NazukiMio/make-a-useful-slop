@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# AllCodeIsSlop v3.0 Architectural Redesign Proposal
+# AllCodeIsSlop v0.3.0 Architectural Redesign Proposal
 
 > **Synthesis Scope**: Reconciles Stage 1 findings from [lauren-poteto-study.md](../research/lauren-poteto-study.md), [v2-reality-audit.md](./v2-reality-audit.md), and [v2-sandbox-evidence.md](./v2-sandbox-evidence.md) under confirmed user constraints (`1A` zero-install approval gate, `2A` 1–3 person velocity with tiered gates, `3` runnable Go/Py/TS templates + on-demand language guardrail skill, `4` `GEMINI.md` purge & token isolation).
 > **Fact Reconciliation**: `templates/.gitleaks.toml` exists on disk as a 7-line `useDefault = true` stub (`verifier` Probe 2 hit a relative path resolution error from `/tmp`, whereas `auditor-reality` P2-12 accurately audited its contents). However, the stub lacks fixture allowlists and fails if `gitleaks` is absent.
@@ -8,7 +8,7 @@
 
 ## 1. Final Stage 1 Adjudication Matrix
 
-| Target / Mechanism | Verdict | Stage 1 Evidence IDs | v3.0 Architectural Decision |
+| Target / Mechanism | Verdict | Stage 1 Evidence IDs | v0.3.0 Architectural Decision |
 | :--- | :---: | :--- | :--- |
 | **5-Phase Ceremony for All Changes** | `[REWRITE]` | P1-12, P2-11, Poteto §3 | Replace rigid single track with **Tiered Gates**: **Tier 0/1 Fast Path** (1–3 files, bugfix/small feature) vs. **Tier 2 Full Gated Path** (greenfield, cross-module, high-risk). |
 | **4 Mandatory Phase-1 Docs + "Test Dept Group"** | `[CUT]` | P2-10, P2-11, Poteto §2.2 | Cut enterprise theater. Collapse Phase 1 into 2 crisp specs (`01-scope.md`, `02-arch.md`); replace "Test Dept Group" with contract-first test step + `builder-verifier`. |
@@ -64,7 +64,7 @@ AllCodeIsSlop/
 
 ### 2.2 Hard Line & Token Budget Table
 
-| File Path | Audience Tier | Current Tokens | v3.0 Max Lines | v3.0 Max Tokens | Context Hygiene Enforcement Rule |
+| File Path | Audience Tier | Current Tokens | v0.3.0 Max Lines | v0.3.0 Max Tokens | Context Hygiene Enforcement Rule |
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | `GEMINI.md` | **Tier 1: AI-Always** | ~1,286 | **35 lines** | **$\le 550$** | Zero project-specific lore; pure Tier 0–3 table, lifecycle, 3-pool routing. |
 | `ORCHESTRATOR.md` | **Tier 2: AI-OnDemand** | ~1,197 | **45 lines** | **$\le 650$** | State machine table (Inputs, Gate Script, Output); delegates steps to skills. |
@@ -249,7 +249,7 @@ export default defineConfig(
 
 Nothing has been installed. To execute Round 2 empirical dogfooding across Go, Python (`uv`), and TypeScript (`bun`), approve the following minimal free CLI tools:
 
-| Tool | Install Command | Size / Scope | Why Needed for v3.0 Dogfooding | Fallback if Declined |
+| Tool | Install Command | Size / Scope | Why Needed for v0.3.0 Dogfooding | Fallback if Declined |
 | :--- | :--- | :--- | :--- | :--- |
 | **`gitleaks`** | `brew install gitleaks` | ~15 MB global binary | Stage 0/all-phase secret scanning (`gitleaks git --staged --redact`). | Pure-Python regex entropy scanner in `.guardrails/` (lower recall). |
 | **`golangci-lint` (v2)** | `brew install golangci-lint` | ~35 MB global binary | Runs `errcheck`, `govet`, `staticcheck`, `gosec`, `godox`, `depguard` in one v2 binary (eliminates standalone `gosec`). | `go vet ./...` + custom `go/ast` boundary script (loses `gosec`/`errcheck`). |

@@ -5,4 +5,5 @@ __pycache__/
 node_modules/
 .DS_Store
 # Original Conversation
-docs/human/source/梦开始的地方.md
+docs/archive/source/梦开始的地方.md
+docs/research/Jev-Engineering-for-Coding-Agents.pdf

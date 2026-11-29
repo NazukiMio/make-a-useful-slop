@@ -11,12 +11,10 @@ HOOKS_DIR = Path(__file__).resolve().parent
 if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 _core = importlib.import_module('handoff_core')
-is_blocked_git_commit = importlib.import_module('commit_guard').is_blocked_git_commit
+_guard = importlib.import_module('commit_guard')
+_policy = importlib.import_module('policy')
 
 GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/.guardrails'
-DEFAULT_MODE_FILE = HOOKS_DIR / 'handoff-mode.txt'
-PROTECTED_DIR = 'docs/human'
-PROTECTED_FILE = 'docs/spec/deferred.md'
 
 
 def event_cwd(event):
@@ -36,43 +34,90 @@ def maus_repo(cwd):
 
 
 def session_start(event):
+    if event.get('source') in ('compact', 'clear'):
+        seen = reminder_path(event)
+        try:
+            if seen is not None:
+                seen.unlink(missing_ok=True)
+        except OSError:
+            pass
     cwd = event_cwd(event)
-    repo = _core.git_root(cwd) if cwd else None
-    details = _core.read_profile_details(repo, GUARDRAILS) if repo else None
-    if details is None:
+    repo = _core.guarded_repo(cwd)
+    if repo is None:
         return None
-    context = f"MakeAUsefulSlop plugin active: level={details['level']}"
-    if details['high_risk_paths']:
-        context += f"; high_risk_paths={details['high_risk_paths']}"
-    context += (". Load skill 'make-a-useful-slop' for planning, coding, or review; "
-                "use the read-only 'maus-reviewer' agent for independent review.")
+    details = _core.read_profile_details(repo, GUARDRAILS)
+    if details is None:
+        warning = _core.profile_warning(repo)
+        if warning is None:
+            return None
+        context = _core.language_line() + warning
+    else:
+        context = _core.language_line() + (f"MakeAUsefulSlop plugin active: {_core.profile_summary(details)} "
+                   "Load skill 'make-a-useful-slop' for planning, coding, or review; "
+                   "use the read-only 'maus-reviewer' agent for independent review.")
+        context += _core.report_context()
     return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': context}}
 
 
-def protected_path(raw, cwd):
+def locate(raw, cwd):
     if not isinstance(raw, str) or not raw or cwd is None:
-        return None
+        return None, []
     try:
         typed = Path(os.path.normpath(Path(raw) if Path(raw).is_absolute() else cwd.resolve() / raw))
-        candidates = {typed, typed.resolve()}
+        anchor = next((p for p in [typed, *typed.parents] if p.is_dir() and not p.is_symlink()), None)
     except (OSError, RuntimeError):
+        return None, []
+    repo = _core.guarded_repo(anchor)
+    return repo, _policy.repo_rel(repo, str(typed), cwd) or []
+
+
+def plugin_data():
+    return os.environ.get('CLAUDE_PLUGIN_DATA')
+
+
+def reminder_path(event):
+    data, session = plugin_data(), event.get('session_id')
+    if not (isinstance(data, str) and data and isinstance(session, str) and session):
         return None
-    if not any(PROTECTED_DIR in path.as_posix().casefold() or PROTECTED_FILE in path.as_posix().casefold()
-               for path in candidates):
+    return Path(data) / 'reminders' / hashlib.sha256(session.encode('utf-8')).hexdigest()
+
+
+def high_risk_note(event, repo, rels):
+    try:
+        return fresh_reminder(event, repo, rels)
+    except Exception:  # noqa: BLE001  a broken reminder must never swallow an ask
         return None
-    for path in candidates:
-        anchor = next((parent for parent in path.parents if parent.is_dir() and not parent.is_symlink()), None)
-        repo = maus_repo(anchor)
-        try:
-            rel = path.relative_to(repo).as_posix() if repo else None
-        except ValueError:
-            continue
-        if rel is None:
-            continue
-        folded = rel.casefold()
-        if folded in (PROTECTED_DIR, PROTECTED_FILE) or folded.startswith(f'{PROTECTED_DIR}/'):
-            return rel
-    return None
+
+
+def fresh_reminder(event, repo, rels):
+    details = _core.read_profile_details(repo, GUARDRAILS) if rels else None
+    patterns = details['high_risk_paths'] if details else ''
+    hits = [(rel, rule) for rel in rels if patterns and (rule := _core.high_risk_rule(patterns, rel))]
+    path = reminder_path(event) if hits else None
+    if path is None:
+        return None
+    try:
+        seen = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        seen = {}
+    seen = seen if isinstance(seen, dict) else {}
+    agent = event.get('agent_id') if isinstance(event.get('agent_id'), str) else ''
+    key = f'{repo}\n{agent}'
+    shown = seen.get(key) if isinstance(seen.get(key), list) else []
+    fresh = next(((rel, rule) for rel, rule in hits if rule not in shown), None)
+    if fresh is None:
+        return None
+    pending = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as pending:
+            json.dump({**seen, key: [*shown, fresh[1]]}, pending)
+        os.replace(pending.name, path)
+    except OSError:
+        if pending is not None:
+            Path(pending.name).unlink(missing_ok=True)
+        return None
+    return _core.HIGH_RISK_NOTE.format(rel=fresh[0], rule=fresh[1])
 
 
 def pre_tool_use(event):
@@ -81,21 +126,39 @@ def pre_tool_use(event):
         return None
     cwd = event_cwd(event)
     name = event.get('tool_name')
+    session = event.get('session_id')
     if name == 'Bash':
-        reason = is_blocked_git_commit(tool_input.get('command'))
-        if reason is None or maus_repo(cwd) is None:
+        command = tool_input.get('command')
+        repo = _core.guarded_repo(cwd)
+        if not isinstance(command, str) or repo is None:
             return None
-        decision = 'deny'
+        grants = _policy.load_grants(plugin_data(), session, repo)
+        decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
+                                          config_active=_core.read_profile(repo, GUARDRAILS) is not None)
+        written = [rel for target in _policy.shell_writes(command) for rel in _policy.repo_rel(repo, target, cwd) or []]
     else:
-        raw = tool_input.get('file_path') if name == 'Read' else tool_input.get('path') if name == 'Grep' else None
-        rel = protected_path(raw, cwd)
-        if rel is None:
+        if name in ('Read', 'Grep'):
+            kind, raw = 'read', tool_input.get('file_path') if name == 'Read' else tool_input.get('path')
+        elif name in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
+            kind, raw = 'write', tool_input.get('file_path') or tool_input.get('notebook_path')
+        else:
             return None
-        decision = 'ask'
-        reason = f'MakeAUsefulSlop 规则限制读取 {rel}，请人类明确确认后再放行。'
-    return {'hookSpecificOutput': {
-        'hookEventName': 'PreToolUse', 'permissionDecision': decision, 'permissionDecisionReason': reason,
-    }}
+        repo, rels = locate(raw, cwd)
+        if repo is None and kind == 'read' and (_policy.secret_path(raw) or _policy.secret_path(tool_input.get('glob'))):
+            repo = _core.guarded_repo(cwd)
+        if repo is None:
+            return None
+        decision = _policy.file_decision(kind, rels, _policy.load_grants(plugin_data(), session, repo),
+                                         config_active=_core.read_profile(repo, GUARDRAILS) is not None,
+                                         raws=[p for p in (raw, tool_input.get('glob')) if isinstance(p, str)])
+        written = rels if kind == 'write' else []
+    note = high_risk_note(event, repo, written) if decision is None or decision[0] == 'ask' else None
+    output = {'hookEventName': 'PreToolUse'}
+    if decision is not None:
+        output.update(permissionDecision=decision[0], permissionDecisionReason=decision[1])
+    if note:
+        output['additionalContext'] = note
+    return {'hookSpecificOutput': output} if len(output) > 1 else None
 
 
 def marker_path(event):
@@ -106,25 +169,31 @@ def marker_path(event):
     return Path(data) / 'handoff' / hashlib.sha256(session.encode('utf-8')).hexdigest()
 
 
-def default_mode():
-    data = os.environ.get('CLAUDE_PLUGIN_DATA')
-    return _core.default_handoff_mode([*([Path(data) / 'handoff-mode'] if data else []), DEFAULT_MODE_FILE])
-
-
 def user_prompt_submit(event):
+    guarded = _core.guarded_repo(event_cwd(event))
+    if guarded is not None:
+        _policy.record_grants(plugin_data(), event.get('session_id'), guarded, event.get('prompt'))
+        _core.remember_language(event.get('prompt'))
     marker = marker_path(event)
     if marker is None:
         return
     marker.unlink(missing_ok=True)
     if event.get('permission_mode') == 'plan':
         return
-    mode = _core.requested_mode(event.get('prompt'), default_mode())
-    repo = maus_repo(event_cwd(event)) if mode else None
-    if repo is None:
+    explicit = _core.wants_check(event.get('prompt'))
+    repo = maus_repo(event_cwd(event))
+    if repo is None or not (explicit or _core.checks_enabled(repo, GUARDRAILS)):
         return
+    path = event.get('transcript_path')
+    try:
+        submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
+    except OSError:
+        submitted_at = 0
+    registration = {'repo': str(repo), 'explicit': explicit,
+                    'start': _core.code_state(repo), 'submitted_at': submitted_at}
     marker.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
-        json.dump({'repo': str(repo), 'mode': mode}, pending)
+        json.dump(registration, pending)
     os.replace(pending.name, marker)
 
 
@@ -137,27 +206,28 @@ def stop(event):
     except (OSError, ValueError):
         return None
     marker.unlink(missing_ok=True)
-    if event.get('stop_hook_active') or event.get('permission_mode') == 'plan':
+    if not isinstance(registration, dict):
         return None
-    if not isinstance(registration, dict) or registration.get('mode') not in ('remind', 'enforce'):
+    bounced = registration.get('bounced') is True
+    if event.get('permission_mode') == 'plan' or (event.get('stop_hook_active') and not bounced):
         return None
     cwd = event_cwd(event)
     repo = _core.git_root(cwd) if cwd else None
     if repo is None or str(repo) != registration.get('repo'):
         return None
     try:
-        profile = _core.read_profile(repo, GUARDRAILS)
-        message = (_core.check_report(repo, profile, GUARDRAILS) if profile
-                   else '当前仓库的 .guardrails/profile 缺失或无效。')
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        message = '无法读取或检查本轮交付证据。'
-    if not message:
+        records = _core.transcript_records(event.get('transcript_path'), registration.get('submitted_at', 0))
+    except (OSError, ValueError):
+        records = []
+    verdict = _core.turn_verdict(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
+                                 bounced=bounced)
+    if verdict is None:
         return None
-    if registration['mode'] == 'remind':
-        return {'systemMessage': f'MakeAUsefulSlop 交付检查：{message}'}
-    return {'decision': 'block', 'reason': (
-        f'MakeAUsefulSlop · {message} 请先补齐提交并运行 .guardrails/verify.sh，或在回复中明确说明原因后结束。'
-    )}
+    action, text = verdict
+    if action == 'bounce':
+        marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
+        return {'decision': 'block', 'reason': text}
+    return {'systemMessage': f'MakeAUsefulSlop：{text}'}
 
 
 HANDLERS = {

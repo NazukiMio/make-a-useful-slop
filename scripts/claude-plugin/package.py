@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 atomic_swap = importlib.import_module('atomic_dir').atomic_swap
 
 MARKER = '.maus-package.json'
-MODE_FILE = 'make-a-useful-slop/hooks/handoff-mode.txt'
+LEGACY_MODE_FILE = 'make-a-useful-slop/hooks/handoff-mode.txt'
 
 
 def inventory(root):
@@ -24,7 +24,7 @@ def inventory(root):
             continue
         if not stat.S_ISREG(info.st_mode):
             raise ValueError(f'Unsupported file or link in Claude marketplace: {path}')
-        if path.name == '.DS_Store' or name in (MARKER, MODE_FILE):
+        if path.name == '.DS_Store' or name in (MARKER, LEGACY_MODE_FILE):
             continue
         files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return files
@@ -64,11 +64,7 @@ def check(dest, upgrade):
     if changed:
         raise ValueError(f'Claude marketplace contains custom or missing package files: {changed[0]}. '
                          'Preserve your changes and use a separate --dest for the new package.')
-    try:
-        mode = (dest / MODE_FILE).read_text(encoding='utf-8').strip()
-    except OSError:
-        return ''
-    return mode if mode in ('remind', 'enforce') else ''
+    return ''
 
 
 def publish(stage, dest, upgrade):

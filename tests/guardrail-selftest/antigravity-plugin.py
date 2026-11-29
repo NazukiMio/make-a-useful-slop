@@ -14,11 +14,12 @@ assert manifest['name'] == 'make-a-useful-slop'
 hooks_cfg = json.loads((plugin / 'hooks.json').read_text(encoding='utf-8'))
 assert set(hooks_cfg.keys()) == {'maus-session', 'maus-guard', 'maus-handoff'}
 assert 'SessionStart' in hooks_cfg['maus-session']
-assert hooks_cfg['maus-guard']['PreToolUse'][0]['matcher'] == 'read_file|run_command'
+assert hooks_cfg['maus-guard']['PreToolUse'][0]['matcher'] == ('read_file|view_file|run_command|write_to_file|replace_file_content|'
+                                                                'multi_replace_file_content|edit_file|create_file|delete_file')
 assert set(hooks_cfg['maus-handoff'].keys()) == {'PreInvocation', 'PostInvocation', 'Stop'}
 assert (plugin / 'hooks/maus_hook.py').is_file()
 assert (plugin / 'hooks/handoff_core.py').is_file()
-assert (plugin / 'hooks/handoff-mode.txt').read_text(encoding='utf-8').strip() == 'remind'
+assert not (plugin / 'hooks/handoff-mode.txt').exists()
 
 reviewer = (plugin / 'agents/maus-reviewer.md').read_text(encoding='utf-8')
 assert 'name: maus-reviewer' in reviewer
@@ -27,6 +28,8 @@ assert 'mainAgent: false' in reviewer
 assert 'edit_file' not in reviewer and 'write_file' not in reviewer
 
 plugin_data = sandbox / 'agy-data'
+agy_xdg = sandbox / 'agy-xdg'
+os.environ['XDG_CONFIG_HOME'] = str(agy_xdg)
 transcript = sandbox / 'agy-transcript.jsonl'
 
 
@@ -60,6 +63,12 @@ plain_repo = sandbox / 'agy-plain-repo'
 plain_repo.mkdir()
 subprocess.run(['git', 'init', '-q'], cwd=plain_repo, check=True)
 assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}
+(plain_repo / '.guardrails').mkdir()
+assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}, 'gate not wired, no profile: stay quiet'
+subprocess.run(['git', 'config', 'core.hooksPath', '.guardrails'], cwd=plain_repo, check=True)
+assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+subprocess.run(['git', 'config', '--unset', 'core.hooksPath'], cwd=plain_repo, check=True)
+(plain_repo / '.guardrails').rmdir()
 assert run_hook_raw(CMD_PRE_TOOL, {
     'hookEventName': 'PreToolUse',
     'cwd': str(plain_repo),
@@ -74,7 +83,7 @@ assert run_hook(CMD_PRE_INV, {
     'hookEventName': 'PreInvocation',
     'cwd': str(plain_repo),
     'conversationId': 'conv-plain',
-    'lastUserInput': 'MAUS 交付检查',
+    'lastUserInput': '再检查一遍',
 }) == {}
 assert run_hook(CMD_POST_INV, {
     'hookEventName': 'PostInvocation',
@@ -102,16 +111,53 @@ git('config', 'user.name', 'Selftest')
 git('config', 'user.email', 'selftest@example.com')
 git('config', 'commit.gpgsign', 'false')
 (repo / '.guardrails').mkdir()
-(repo / '.guardrails/profile').write_text('level=standard\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
+(repo / '.guardrails/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
 (repo / 'README.md').write_text('# app\n', encoding='utf-8')
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
-assert 'level=standard' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+assert '套餐=标准（preset=medium' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+assert '未定汇报档位' in session_msg
+agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
+agy_prefs.parent.mkdir(parents=True)
+agy_prefs.write_text('{"report": "plain", "ask": "thorough"}')
+plain_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg and '未记录回复语言' in plain_msg
+agy_prefs.write_text('{"report": "plain", "lang": "zh-CN"}')
+lang_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert '回复语言=zh-CN' in lang_msg and '按钮' in lang_msg, lang_msg
+agy_prefs.write_text('{"report": 1}')
+assert '未定汇报档位' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+agy_prefs.unlink()
 
-for protected in ('docs/human/README.zh-CN.md', 'docs/spec/deferred.md'):
+assert run_hook_raw(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
+                             'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/human/README.zh-CN.md'}}}).stdout == ''
+
+
+def guard(name, args, conversation='conv-guard'):
+    out = run_hook_raw(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo), 'conversationId': conversation,
+                                      'toolCall': {'name': name, 'args': args}}).stdout
+    return json.loads(out) if out else {}
+
+
+assert guard('view_file', {'AbsolutePath': str(repo / 'docs/spec/deferred.md')}).get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
+assert guard('replace_file_content', {'TargetFile': str(repo / 'src/app.py')}) == {}
+assert guard('view_file', {'AbsolutePath': str(repo / '.env')}).get('decision') == 'force_ask'
+assert guard('read_file', {'Path': str(sandbox / 'home/.ssh/id_rsa')}).get('decision') == 'force_ask'
+assert guard('read_file', {'Path': str(sandbox / 'home/.ssh/config')}) == {}
+assert guard('view_file', {'AbsolutePath': str(repo / '.env.sample')}) == {}
+assert guard('run_command', {'CommandLine': 'head -3 .env'}).get('decision') == 'force_ask'
+assert guard('run_command', {'CommandLine': 'cut -s -d= -f1 .env'}) == {}
+assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .guardrails/profile'}).get('decision') == 'force_ask'
+assert run_hook(CMD_PRE_INV, {'hookEventName': 'PreInvocation', 'cwd': str(repo), 'conversationId': 'conv-guard',
+                              'lastUserInput': '<USER_REQUEST>这次允许你改门禁配置</USER_REQUEST>'}) == {}
+assert json.loads(agy_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
+assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}) == {}
+assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile')}, 'conv-other').get('decision') == 'force_ask'
+for protected in ('docs/spec/Deferred.md', 'docs/spec/deferred.md', 'docs/human/../spec/deferred.md'):
     res = run_hook(CMD_PRE_TOOL, {
         'hookEventName': 'PreToolUse',
         'cwd': str(repo),
@@ -124,6 +170,11 @@ assert run_hook_raw(CMD_PRE_TOOL, {
     'cwd': str(repo),
     'toolCall': {'name': 'read_file', 'args': {'Path': 'README.md'}},
 }).stdout == ''
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n', encoding='utf-8')
+assert run_hook(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
+                               'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/spec/deferred.md'}}}).get('decision') == 'force_ask'
+assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+(repo / '.guardrails/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
 
 for bad_cmd in (
     'git commit --no-verify -m x',
@@ -179,25 +230,28 @@ def base_event(name, prompt):
     }
 
 
-write_transcript(0, '普通对话\nMAUS 交付检查', [{'content': '完成。'}])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '普通对话\nMAUS 交付检查')) == {}
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', '普通对话\nMAUS 交付检查')) == {}
-assert run_hook(CMD_STOP, {**base_event('Stop', '普通对话\nMAUS 交付检查'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+write_transcript(0, '不用再检查一遍了', [{'content': '完成。'}])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '不用再检查一遍了')) == {}
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', '不用再检查一遍了')) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', '不用再检查一遍了'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
 
-wrapped_prompt = '<USER_REQUEST>\nMAUS 交付检查\n检查证据\n</USER_REQUEST>'
+wrapped_prompt = '<USER_REQUEST>\n帮我检查一下交付\n</USER_REQUEST>'
 write_transcript(10, wrapped_prompt, [])
 assert run_hook(CMD_PRE_INV, base_event('PreInvocation', wrapped_prompt)) == {}
 write_transcript(10, wrapped_prompt, [{'content': '', 'tool_calls': [{'name': 'run_command'}]}])
 assert run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt)) == {}
 write_transcript(10, wrapped_prompt, [{'content': '已完成。'}])
 post_out = run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt))
-assert '缺少 artifacts/verify-report.json' in post_out['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+plain_note = post_out['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+assert '交付核对没通过' in plain_note and 'artifacts' not in plain_note, plain_note
 assert post_out['injectSteps'][0]['systemMessage']['systemMessage'] == ''
 assert run_hook(CMD_POST_INV, base_event('PostInvocation', wrapped_prompt)) == {}
 assert run_hook(CMD_STOP, {**base_event('Stop', wrapped_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
 
+agy_prefs.write_text('{"report": "technical"}')
 
-def run_remind_turn(step_idx, prompt='MAUS 交付检查\n核验'):
+
+def run_check_turn(step_idx, prompt='再检查一遍'):
     write_transcript(step_idx, prompt, [])
     assert run_hook(CMD_PRE_INV, base_event('PreInvocation', prompt)) == {}
     write_transcript(step_idx, prompt, [{'content': '已核验。'}])
@@ -212,51 +266,74 @@ def run_remind_turn(step_idx, prompt='MAUS 交付检查\n核验'):
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
 report.write_text('{invalid', encoding='utf-8')
-assert '不符合 v5.0' in run_remind_turn(20)
+assert '不符合 schema 0.5' in run_check_turn(20)
 
 document = {
-    'schema_version': '5.0', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
+    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
     'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
     'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
 }
 report.write_text(json.dumps(document), encoding='utf-8')
-assert run_remind_turn(30) == ''
+assert '交付核对通过' in run_check_turn(30)
 
 (repo / 'untracked.txt').touch()
-assert '未提交变更' in run_remind_turn(40)
+assert '未提交变更' in run_check_turn(40)
 git('add', 'untracked.txt')
 git('commit', '-qm', 'Advance fixture')
-assert '旧提交' in run_remind_turn(50)
+assert '旧提交' in run_check_turn(50)
 document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
 report.write_text(json.dumps(document), encoding='utf-8')
-assert '验证未通过' in run_remind_turn(60)
+assert '验证未通过' in run_check_turn(60)
 
-enforce_prompt = 'MAUS 交付检查 拦回\n检查'
-write_transcript(70, enforce_prompt, [])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', enforce_prompt)) == {}
-write_transcript(70, enforce_prompt, [{'content': '计划完成', 'tool_calls': [{'name': 'exit_plan_mode'}]}])
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', enforce_prompt)) == {}
-assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
-write_transcript(70, enforce_prompt, [{'content': '执行完成。'}])
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', enforce_prompt)) == {}
-stop_out = run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'})
-assert stop_out.get('decision') == 'continue'
-assert '验证未通过' in stop_out.get('reason', '')
-assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
 
-write_transcript(80, enforce_prompt, [])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', enforce_prompt)) == {}
-write_transcript(80, enforce_prompt, [{'content': '取消。'}])
-assert run_hook(CMD_STOP, {**base_event('Stop', enforce_prompt), 'terminationReason': 'USER_CANCELED'}) == {}
+def run_auto_turn(step_idx, prompt, change, reply, followup=None):
+    write_transcript(step_idx, prompt, [])
+    assert run_hook(CMD_PRE_INV, base_event('PreInvocation', prompt)) == {}
+    change()
+    write_transcript(step_idx, prompt, [{'content': reply}])
+    assert run_hook(CMD_POST_INV, base_event('PostInvocation', prompt)) == {}
+    stop = run_hook(CMD_STOP, {**base_event('Stop', prompt), 'terminationReason': 'NO_TOOL_CALL'})
+    if not stop:
+        return '', ''
+    assert stop.get('decision') == 'continue', stop
+    write_transcript(step_idx, prompt, [{'content': reply}, {'content': followup or '好了'}])
+    out = run_hook(CMD_POST_INV, base_event('PostInvocation', prompt))
+    assert run_hook(CMD_STOP, {**base_event('Stop', prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+    return stop['reason'], out['injectSteps'][0]['systemMessage']['metadata']['user_markdown'] if out else ''
 
-plugin_data.mkdir(parents=True, exist_ok=True)
-(plugin_data / 'handoff-mode').write_text('enforce\n', encoding='utf-8')
-write_transcript(90, 'MAUS 交付检查\n默认变拦回', [])
-assert run_hook(CMD_PRE_INV, base_event('PreInvocation', 'MAUS 交付检查\n默认变拦回')) == {}
-write_transcript(90, 'MAUS 交付检查\n默认变拦回', [{'content': '完成。'}])
-assert run_hook(CMD_POST_INV, base_event('PostInvocation', 'MAUS 交付检查\n默认变拦回')) == {}
-assert run_hook(CMD_STOP, {**base_event('Stop', 'MAUS 交付检查\n默认变拦回'), 'terminationReason': 'NO_TOOL_CALL'}).get('decision') == 'continue'
-assert '验证未通过' in run_remind_turn(100, 'MAUS 交付检查 提醒\n本轮改回提醒')
+
+agy_prefs.unlink()
+auto_code = repo / 'tool.py'
+bounce, notice = run_auto_turn(200, '修一下导出按钮', lambda: auto_code.write_text('V = 1\n'), '已修好，可以试了。')
+assert '交付核对没通过' in bounce and 'verify.sh' in bounce, bounce
+assert '补救过一次' in notice and 'verify.sh' not in notice, notice
+assert run_auto_turn(210, '再改一下', lambda: auto_code.write_text('V = 2\n'), '想先问你：按钮用哪个颜色？') == ('', '')
+assert run_auto_turn(220, '只改文档', lambda: (repo / 'notes.md').write_text('docs\n'), 'done') == ('', '')
+assert run_auto_turn(230, '改样式', lambda: (repo / 'style.css').write_text('a{}\n'), '已完成')[0]
+profile_text = (repo / '.guardrails/profile').read_text(encoding='utf-8')
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief\n', encoding='utf-8')
+assert run_auto_turn(240, '再修一次', lambda: auto_code.write_text('V = 3\n'), '已修好') == ('', '')
+(repo / '.guardrails/profile').write_text(profile_text, encoding='utf-8')
+auto_code.unlink()
+(repo / 'notes.md').unlink()
+(repo / 'style.css').unlink()
+
+agy_prefs.write_text('{"report": "technical"}')
+check_prompt = 'check delivery'
+write_transcript(70, check_prompt, [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', check_prompt)) == {}
+write_transcript(70, check_prompt, [{'content': '计划完成', 'tool_calls': [{'name': 'exit_plan_mode'}]}])
+assert run_hook(CMD_POST_INV, base_event('PostInvocation', check_prompt)) == {}
+assert run_hook(CMD_STOP, {**base_event('Stop', check_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+write_transcript(70, check_prompt, [{'content': '执行完成。'}])
+note = run_hook(CMD_POST_INV, base_event('PostInvocation', check_prompt))
+assert '验证未通过' in note['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+assert run_hook(CMD_STOP, {**base_event('Stop', check_prompt), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+
+write_transcript(80, check_prompt, [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', check_prompt)) == {}
+write_transcript(80, check_prompt, [{'content': '取消。'}])
+assert run_hook(CMD_STOP, {**base_event('Stop', check_prompt), 'terminationReason': 'USER_CANCELED'}) == {}
 assert not (plugin / 'hooks/__pycache__').exists()

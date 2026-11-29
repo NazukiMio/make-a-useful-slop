@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -21,10 +22,10 @@ check_report = _core.check_report
 git_root = _core.git_root
 read_profile = _core.read_profile
 read_profile_details = _core.read_profile_details
-is_blocked_git_commit = importlib.import_module('commit_guard').is_blocked_git_commit
+_guard = importlib.import_module('commit_guard')
+_policy = importlib.import_module('policy')
 
 GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/.guardrails'
-DEFAULT_MODE_FILE = Path(__file__).resolve().parent / 'handoff-mode.txt'
 
 
 def resolve_cwd(event):
@@ -41,23 +42,8 @@ def resolve_cwd(event):
     return None
 
 
-def default_handoff_mode(plugin_data):
-    candidates = []
-    if isinstance(plugin_data, str) and plugin_data:
-        candidates.append(Path(plugin_data) / 'handoff-mode')
-    candidates.append(DEFAULT_MODE_FILE)
-    return _core.default_handoff_mode(candidates)
-
-
-def parse_trigger(raw_input, default_mode):
-    if not isinstance(raw_input, str):
-        return None
-    match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw_input, re.DOTALL)
-    return _core.requested_mode(match.group(1) if match else raw_input, default_mode)
-
-
 def inspect_transcript(event):
-    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False}
+    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False, 'final_text': None, 'records': []}
     path = event.get('transcriptPath')
     if isinstance(path, str) and path:
         try:
@@ -84,6 +70,7 @@ def inspect_transcript(event):
                 break
         if last_user_idx is not None:
             after = records[last_user_idx + 1:]
+            result['records'] = after
             if after:
                 tail = after[-1]
                 content = tail.get('content')
@@ -94,6 +81,7 @@ def inspect_transcript(event):
                     and bool(content.strip())
                 ):
                     result['is_ending'] = True
+                    result['final_text'] = content
                 for rec in reversed(after):
                     if rec.get('type') == 'PLANNER_RESPONSE':
                         tool_calls = rec.get('tool_calls') or []
@@ -125,6 +113,20 @@ def load_marker(marker):
     return data
 
 
+def prune_markers(directory, max_age=7 * 86400):
+    cutoff = time.time() - max_age
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_file(follow_symlinks=False) and entry.stat().st_mtime < cutoff:
+                os.unlink(entry.path)
+        except OSError:
+            continue
+
+
 def marker_path(event, turn_key):
     plugin_data = os.environ.get('PLUGIN_DATA')
     conv_id = event.get('conversationId')
@@ -135,79 +137,91 @@ def marker_path(event, turn_key):
 
 
 def handle_session_start(cwd):
-    repo = git_root(cwd) if cwd else None
+    repo = _core.guarded_repo(cwd)
     if repo is None:
         return {}
     details = read_profile_details(repo, GUARDRAILS)
     if details is None:
-        return {}
-    msg = f"MakeAUsefulSlop active: level={details['level']}"
-    if details['high_risk_paths']:
-        msg += f"; high_risk_paths={details['high_risk_paths']}"
-    msg += ". Load skill 'make-a-useful-slop' for planning, coding, or review."
+        warning = _core.profile_warning(repo)
+        if warning is None:
+            return {}
+        msg = _core.language_line() + warning
+    else:
+        msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
+        msg += " Load skill 'make-a-useful-slop' for planning, coding, or review."
+        msg += _core.report_context()
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}
 
 
+READ_TOOLS = {'read_file', 'view_file'}
+WRITE_TOOLS = {'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'edit_file', 'create_file',
+               'delete_file'}
+PATH_KEYS = ('TargetFile', 'AbsolutePath', 'Path', 'FilePath', 'file_path', 'path')
+
+
 def handle_pre_tool_use(event, cwd):
-    repo = git_root(cwd) if cwd else None
-    if repo is None or read_profile(repo, GUARDRAILS) is None:
+    repo = _core.guarded_repo(cwd)
+    if repo is None:
         return {}
     tool_call = event.get('toolCall')
-    if not isinstance(tool_call, dict):
+    if not isinstance(tool_call, dict) or not isinstance(tool_call.get('args'), dict):
         return {}
-    name = tool_call.get('name')
-    args = tool_call.get('args')
-    if not isinstance(args, dict):
-        return {}
-    if name == 'read_file':
-        raw_path = args.get('Path')
-        if not isinstance(raw_path, str) or not raw_path:
-            return {}
-        target = Path(raw_path)
-        if not target.is_absolute():
-            target = cwd / target
-        try:
-            rel = target.resolve().relative_to(repo).as_posix()
-        except (OSError, ValueError):
-            return {}
-        if rel == 'docs/human' or rel.startswith('docs/human/') or rel == 'docs/spec/deferred.md':
-            return {
-                'decision': 'force_ask',
-                'reason': f'MakeAUsefulSlop 规则限制读取 {rel}，请人类明确确认后再放行。',
-            }
-        return {}
+    name, args = tool_call.get('name'), tool_call['args']
+    grants = _policy.load_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo)
+    active = read_profile(repo, GUARDRAILS) is not None
     if name == 'run_command':
-        reason = is_blocked_git_commit(args.get('CommandLine'))
-        if reason:
-            return {'decision': 'deny', 'reason': reason}
-    return {}
+        decision = _policy.shell_decision(args.get('CommandLine'), grants, _guard.configured_aliases(cwd), repo=repo,
+                                          cwd=cwd, config_active=active)
+    elif name in READ_TOOLS or name in WRITE_TOOLS:
+        rels = [rel for key in PATH_KEYS if isinstance(args.get(key), str)
+                for rel in (_policy.repo_rel(repo, args[key], cwd) or [])]
+        raws = [args[key] for key in PATH_KEYS if isinstance(args.get(key), str)]
+        decision = _policy.file_decision('read' if name in READ_TOOLS else 'write', rels, grants, config_active=active,
+                                         raws=raws)
+    else:
+        return {}
+    if decision is None:
+        return {}
+    return {'decision': 'force_ask' if decision[0] == 'ask' else decision[0], 'reason': decision[1]}
 
 
 def handle_pre_invocation(event, cwd):
-    mode = parse_trigger(event.get('lastUserInput'), default_handoff_mode(os.environ.get('PLUGIN_DATA')))
-    if mode is None or cwd is None:
+    if cwd is None:
         return {}
+    guarded = _core.guarded_repo(cwd)
+    raw = event.get('lastUserInput')
+    match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL) if isinstance(raw, str) else None
+    explicit = _core.wants_check(match.group(1) if match else raw)
+    if guarded is not None and match:
+        _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, match.group(1))
+        _core.remember_language(match.group(1))
     repo = git_root(cwd)
     if repo is None or read_profile(repo, GUARDRAILS) is None:
+        return {}
+    if not explicit and not _core.checks_enabled(repo, GUARDRAILS):
         return {}
     turn_info = inspect_transcript(event)
     marker = marker_path(event, turn_info['turn_key'])
     if marker is None or marker.exists():
         return {}
-    write_json_atomic(marker, {'repo': str(repo), 'mode': mode, 'consumed': False})
+    prune_markers(marker.parent)
+    write_json_atomic(marker, {'repo': str(repo), 'explicit': explicit,
+                               'start': _core.code_state(repo), 'consumed': False})
     return {}
 
 
-def verify_repo_state(cwd, expected_repo):
-    if cwd is None:
+def checked(cwd, registration, turn_info, *, bounced=False):
+    repo = git_root(cwd) if cwd is not None else None
+    if repo is None or str(repo) != registration.get('repo'):
         return None
-    repo = git_root(cwd)
-    if repo is None or str(repo) != expected_repo:
-        return None
-    profile = read_profile(repo, GUARDRAILS)
-    if profile is None:
-        return '当前仓库的 .guardrails/profile 缺失或无效。'
-    return check_report(repo, profile, GUARDRAILS)
+    return _core.turn_verdict(repo, GUARDRAILS, registration, turn_info['final_text'], turn_info['records'],
+                              bounced=bounced)
+
+
+def user_note(text):
+    return {'injectSteps': [{'systemMessage': {
+        'systemMessage': '', 'metadata': {'user_markdown': f'> **MakeAUsefulSlop 交付检查**：{text}'},
+    }}]}
 
 
 def handle_post_invocation(event, cwd):
@@ -216,27 +230,18 @@ def handle_post_invocation(event, cwd):
     if marker is None:
         return {}
     registration = load_marker(marker)
-    if not registration or registration.get('consumed') or registration.get('mode') != 'remind':
+    if not registration or registration.get('consumed'):
+        return {}
+    bounced = registration.get('bounced') is True
+    if not registration.get('explicit', True) and not bounced:
         return {}
     if not turn_info['is_ending'] or turn_info['exited_plan']:
         return {}
-    write_json_atomic(marker, {**registration, 'consumed': True})
-    try:
-        message = verify_repo_state(cwd, registration.get('repo'))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        message = '无法读取或检查本轮交付证据。'
-    if not message:
+    verdict = checked(cwd, registration, turn_info, bounced=bounced)
+    if verdict is not None and verdict[0] == 'bounce':
         return {}
-    return {
-        'injectSteps': [
-            {
-                'systemMessage': {
-                    'systemMessage': '',
-                    'metadata': {'user_markdown': f'> **MakeAUsefulSlop 交付检查**：{message}'},
-                }
-            }
-        ]
-    }
+    write_json_atomic(marker, {**registration, 'consumed': True})
+    return user_note(verdict[1]) if verdict else {}
 
 
 def handle_stop(event, cwd):
@@ -247,27 +252,17 @@ def handle_stop(event, cwd):
     registration = load_marker(marker)
     if not registration or registration.get('consumed'):
         return {}
-    if event.get('terminationReason') != 'NO_TOOL_CALL':
+    if event.get('terminationReason') != 'NO_TOOL_CALL' or registration.get('bounced'):
         write_json_atomic(marker, {**registration, 'consumed': True})
         return {}
     if turn_info['exited_plan']:
         return {}
     write_json_atomic(marker, {**registration, 'consumed': True})
-    if registration.get('mode') != 'enforce':
+    verdict = checked(cwd, registration, turn_info)
+    if verdict is None or verdict[0] != 'bounce':
         return {}
-    try:
-        message = verify_repo_state(cwd, registration.get('repo'))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        message = '无法读取或检查本轮交付证据。'
-    if not message:
-        return {}
-    return {
-        'decision': 'continue',
-        'reason': (
-            f'MakeAUsefulSlop · {message} '
-            '请先补齐提交并运行 .guardrails/verify.sh，或在回复中明确说明原因后结束。'
-        ),
-    }
+    write_json_atomic(marker, {**registration, 'bounced': True})
+    return {'decision': 'continue', 'reason': verdict[1]}
 
 
 def handle(event):

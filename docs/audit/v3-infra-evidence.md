@@ -1,7 +1,7 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# v3.0 Infra Empirical Evidence (`verifier`, Stage A2)
+# v0.3.0 Infra Empirical Evidence (`verifier`, Stage A2)
 
-Isolated verification of v3.0 guardrails and self-test suite. No v3.0 blueprint files were modified; `/tmp/allcodeisslop-ts-deps` was preserved; `/tmp/allcodeisslop-infra-probe` was cleaned up after capture.
+Isolated verification of v0.3.0 guardrails and self-test suite. No v0.3.0 blueprint files were modified; `/tmp/allcodeisslop-ts-deps` was preserved; `/tmp/allcodeisslop-infra-probe` was cleaned up after capture.
 
 ## Summary Matrix
 

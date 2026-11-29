@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# v2.0 Sandbox Empirical Evidence (`verifier`)
+# v0.2.0 Sandbox Empirical Evidence (`verifier`)
 
 Isolated probe executed in `/tmp/allcodeisslop-v2-probe` (cleaned up via `rm -rf /tmp/allcodeisslop-v2-probe` after capture). Host workspace was not modified; no software was installed on the host.
 

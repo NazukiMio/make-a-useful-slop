@@ -1,5 +1,5 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# MakeAUsefulSlop v5.0 Wave 2 实测报告：小修快通道、模型路由与返工成本（Benchmark A & B）
+# MakeAUsefulSlop v0.5.0 Wave 2 实测报告：小修快通道、模型路由与返工成本（Benchmark A & B）
 
 > **计费与真实性声明**：本报告全部 Token 均直接解析自 Antigravity 实际运行生成的 `transcript.jsonl`（[collect_tokens.py](../../benchmarks/v5-evidence/harness/collect_tokens.py)），按 **2026-11-25 Google 官方 Gemini 4 API 正价**（含 95% 隐式缓存折扣，Output 含 thinking tokens）折算美元，不作假、不混用折扣价凑数；所有 7 组完整可运行 Go 工程、外置黑盒评测 JSON（含 Phase 2 初验与 Phase 3 终验）、精确 Token 账单与 Git 历史均归档于 [benchmarks/v5-evidence/](../../benchmarks/v5-evidence/)，可随时复跑复核。
 

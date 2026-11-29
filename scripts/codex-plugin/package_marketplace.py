@@ -4,6 +4,7 @@ import importlib
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 from contextlib import contextmanager
@@ -17,9 +18,8 @@ MARKETPLACE = f'{PLUGIN}-local'
 INDEX = Path('.agents/plugins/marketplace.json')
 MANIFEST = Path('.codex-plugin/plugin.json')
 MARKER = Path('.maus-package.json')
-LEGACY = Path(__file__).with_name('legacy-package.json')
 BYTECODE_DIR = Path('hooks/__pycache__')
-HANDOFF_BYTECODE = re.compile(r'handoff_core\.(?:cpython-\d+|pypy\d+)(?:\.opt-[12])?\.pyc')
+HANDOFF_BYTECODE = re.compile(r'(?:handoff_core|commit_guard|policy)\.(?:cpython-\d+|pypy\d+)(?:\.opt-[12])?\.pyc')
 
 
 def overlaps(left, right):
@@ -116,25 +116,15 @@ def inspect(dest, upgrade):
 
     files, directories = package_inventory(plugin)
     marker = plugin / MARKER
-    if marker.is_file():
-        recorded = read_json(marker)
-        if not isinstance(recorded, dict) or MANIFEST.as_posix() not in recorded:
-            raise ValueError(f'Invalid Codex plugin package inventory: {marker}')
-        expected = set(recorded)
-        observed = checksums(plugin, expected & files)
-        modified = {name for name, digest in observed.items() if recorded[name] != digest}
-    else:
-        # Legacy installers bundled the checkout's payload without recording its hashes.
-        legacy = read_json(LEGACY)
-        expected = set(legacy['files']) | (set(legacy['optional_files']) & files)
-        modified = set()
-        for name, original in legacy['config'].items():
-            if name in files:
-                installed = read_json(plugin / name)
-                if name == MANIFEST.as_posix() and isinstance(installed, dict):
-                    installed.pop('version', None)
-                if installed != original:
-                    modified.add(name)
+    if not marker.is_file():
+        raise ValueError(f'No install inventory at {marker}: this marketplace predates managed upgrades. '
+                         'Package a fresh marketplace with a new --dest, then point Codex at it.')
+    recorded = read_json(marker)
+    if not isinstance(recorded, dict) or MANIFEST.as_posix() not in recorded:
+        raise ValueError(f'Invalid Codex plugin package inventory: {marker}')
+    expected = set(recorded)
+    observed = checksums(plugin, expected & files)
+    modified = {name for name, digest in observed.items() if recorded[name] != digest}
     unexpected = sorted((files ^ expected) | modified)
     expected_directories = {parent for name in expected for parent in Path(name).parents if parent != Path('.')}
     unexpected.extend(str(path) for path in sorted(directories ^ expected_directories))
@@ -172,9 +162,28 @@ def publish(dest, stage, upgrade):
             atomic_swap(stage, dest, upgrade=False)
 
 
+def remove(dest, dry_run):
+    with marketplace_lock(dest):
+        inspect(dest, True)
+        catalog = read_json(dest / INDEX)
+        others = [entry for entry in catalog['plugins'] if entry.get('name') != PLUGIN]
+        target = dest / PLUGIN if others else dest
+        if dry_run:
+            sys.stdout.write(f'[dry-run] would remove Codex {"plugin" if others else "marketplace"} {target}\n')
+            return
+        shutil.rmtree(target)
+        if others:
+            catalog['plugins'] = others
+            (dest / INDEX).write_text(json.dumps(catalog, indent=2) + '\n', encoding='utf-8')
+    sys.stdout.write(f'[install-skill] Removed Codex {"plugin" if others else "marketplace"} {target}\n')
+
+
 def main():
     action, requested, upgrade, *args = sys.argv[1:]
     dest = destination(requested)
+    if action == 'remove':
+        remove(dest, upgrade == 'true')
+        return
     upgrade = upgrade == 'true'
     if action == 'prepare':
         if upgrade and dest.parent.is_dir():

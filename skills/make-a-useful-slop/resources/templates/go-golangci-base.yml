@@ -5,13 +5,10 @@ linters:
     - govet
     - staticcheck
     - gosec
-    - godox
     - depguard
     - nilerr
     - errorlint
   settings:
-    godox:
-      keywords: ["TODO", "FIXME", "HACK", "XXX"]
     depguard:
       rules:
         base-security:

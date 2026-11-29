@@ -10,7 +10,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Read|Grep|Bash",
+        "matcher": "Read|Grep|Bash|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           { "type": "command", "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/maus_hook.py\"", "timeout": 10 }
         ]

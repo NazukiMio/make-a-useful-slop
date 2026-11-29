@@ -1,7 +1,7 @@
 <!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
-# v2.0 Reality Audit
+# v0.2.0 Reality Audit
 
-- **Scope:** every v2.0 file in the repo (`git status`: all untracked, `main` has 0 commits). Read-only. Nothing was installed and no file was modified.
+- **Scope:** every v0.2.0 file in the repo (`git status`: all untracked, `main` has 0 commits). Read-only. Nothing was installed and no file was modified.
 - **Host evidence (2026-11-19):** present: `git`, `python3`, `uv`, `bun`, `go`, `jq`, `bash 5.3` (`/opt/homebrew/bin/bash` is first on `PATH`). Missing: `gitleaks`, `ruff`, `mypy`, `node`, `npx`, `tsc`, `eslint`, `golangci-lint`, `gosec`, `shellcheck`, `lefthook`, `pre-commit`. Also missing: `~/.agent-blueprint/`.
 - **Static checks run:** `bash -n templates/commit-gate.sh` passes. The file has its exec bit set and no CRLF line endings. No linter could run, because none is installed.
 - **Tags:** `P0` blocker, `P1` high, `P2` medium. Categories: `[FAKE] [BROKEN] [THEATER] [IMMATURE] [BLOAT]`.

@@ -3,6 +3,7 @@
 import io
 import os
 import re
+import subprocess
 import sys
 import tokenize
 from collections.abc import Iterator
@@ -18,10 +19,10 @@ SH_EXTS = {".sh", ".bash"}
 RB_EXTS = {".rb"}
 SQL_EXTS = {".sql"}
 
-TAGS = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b", re.IGNORECASE)
+TAGS = re.compile(r"(?i:\b(?:TODO|FIXME|HACK)\b)|\bXXX\b(?!-)")
 NARRATION_CJK = re.compile("修复了|更新了|解决了|新增了|修改了|改好了|临时方案|按要求|根据反馈|暂时先这样|临时先这样")
 NARRATION_EN = re.compile(
-    r"\b(here we|fixed the|updated to|as requested|temporary fix|quick hack)\b",
+    r"\b(here we|fixed the|as requested|temporary fix|quick hack)\b",
     re.IGNORECASE,
 )
 RUST_CHAR = re.compile(r"'(?:\\[^'\n]*|[^\\'\n])'")
@@ -278,15 +279,63 @@ def violation(text: str) -> str:
     return ""
 
 
-def main(paths: list[str]) -> int:
+HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def rename_sources(base: str | None) -> dict[str, str]:
+    scope = ["--cached"] if base is None else [base, "HEAD"]
+    status = subprocess.run(["git", "diff", "--name-status", "-z", "-M", *scope],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    parts = status.stdout.split("\0")
+    sources: dict[str, str] = {}
+    i = 0
+    while i < len(parts) - 1:
+        if parts[i][:1] in ("R", "C"):
+            sources[parts[i + 2]] = parts[i + 1]
+            i += 3
+        else:
+            i += 2
+    return sources
+
+
+def added_lines(path: str, base: str | None, source: str | None) -> set[int] | None:
+    scope = ["--cached"] if base is None else [base, "HEAD"]
+    diff = subprocess.run(
+        ["git", "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "-M",
+         *scope, "--", *([source] if source else []), path],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    )
+    if diff.returncode != 0:
+        return None
+    lines: set[int] = set()
+    for hunk in HUNK.finditer(diff.stdout):
+        start = int(hunk.group(1))
+        lines.update(range(start, start + int(hunk.group(2) or 1)))
+    return lines
+
+
+def main(argv: list[str]) -> int:
+    diff_mode = argv[:1] in (["--staged"], ["--since"])
+    base = argv[1] if argv[:1] == ["--since"] else None
+    paths = argv[(2 if base else 1) if diff_mode else 0:]
+    if base:
+        changed = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", base, "HEAD"],
+                                 capture_output=True, text=True, encoding="utf-8", check=False)
+        if changed.returncode == 0:
+            touched = set(changed.stdout.split("\0"))
+            paths = [path for path in paths if path in touched]
+    sources = rename_sources(base) if diff_mode else {}
     found = 0
     for path in paths:
+        scope = added_lines(path, base, sources.get(path)) if diff_mode else None
         try:
             with open(path, encoding="utf-8", errors="replace", newline="") as handle:
                 src = handle.read().replace("\r\n", "\n")
         except OSError:
             continue
         for line, text in comments_of(path, src):
+            if scope is not None and line not in scope:
+                continue
             matched = violation(text)
             if matched:
                 print(f"{path}:{line}: {MESSAGE.format(matched)}")

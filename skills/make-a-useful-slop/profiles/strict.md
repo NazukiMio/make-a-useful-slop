@@ -1,18 +1,9 @@
-# Strict（高危后端、资金账本、多租户与核心公共库）
+# 严格档（Strict；也叫重度 / heavy）
 
-在 `product-critique.md` 五拐点、PM 决策单与 5 项产品可用性硬检基础上，强制开启全套物理防篡改（`gitleaks`、`gate2.sha`、`manifest.sha256`、`.guardrails/verify.sh`），且**任何代码改动无条件叠加 `procedures/security-check.md`**（注意防回显仅限凭据与隐私字段，禁反噬常规报错）。
+账号、资金账本、多租户、隐私数据与核心公共库。先按 `profiles/standard.md` 做，本档再多出下面几条。
 
-## 强制生命周期（阶段 0–5 + 五拐点推送）
-若当前以独立技能运行且本机未记拒绝，可在定级阶段按 `procedures/plugin-forge.md` 轻问一次是否升级插件。
-| 阶段 / 拐点 | 输入 | Agent 环内动作 | 出口 |
-| :--- | :--- | :--- | :--- |
-| 0 初始化 | 人类定级 strict | `procedures/bootstrap.md` | 提交门禁 + `level=strict` + `gate2.sha` + 强制 `gitleaks` + 建议 CI `CODEOWNERS` |
-| 1 意图成形 | 人类想法 | `procedures/product-critique.md` 拐点 1（单点小修先写边界失败测试） | **方向拍板单** + `01-scope.md` + 含威胁边界的 `02-arch.md` |
-| 2 护栏封存 | `02-arch.md` | `procedures/guardrail-forger.md`（仅 strict 跑 `/tmp` 探针与封存） | 锁定 `gate2.sha`、`gate2-init.sha` 与含 `profile` 的 `manifest.sha256` |
-| 3 体验迭代 | 已锁定护栏 | 为 `[KEEP]` 建边界测试；**拐点 2** 首版体验自检 + **拐点 3** 反 ADHD 刹车 | 零抑制符、零废话注释、测试全绿 |
-| 4 去重双审 | 真实证据 + HEAD | 验证方跑单测/剧本 happy-path 与 `.guardrails/verify.sh`；只读审稿人**不重跑已绿项**，专攻 5 项可用性硬检 + `security-check.md`（<=2 轮） | `profile_level == "strict"`、`overall_pass == true`、`BLOCK` 环内修通、`PASS` |
-| 5 交付 PM | 双重闭环通过 | 交付可运行产物、怎么试、待拍板 `NEEDS_DECISION` 与审稿模型披露 | PM 验收；同类问题 >=2 次走拐点 5 固化 |
-
-## 铁律
-- 任何代码改动交付前都必须重跑 `.guardrails/verify.sh`（小修可带 `--since`）并完成全新只读可用性+安全双审，绝不口头自查放行。
-- 无法跨模型家族/跨配额池审稿时必须显式标明降级并提示人类复审；远端防篡改推荐开启受保护分支 CI + `CODEOWNERS` 锁定 `.guardrails/`。
+- **开工即锁定门禁设置**：初始化走 `bootstrap.md`（`preset=heavy`），强制 `gitleaks`；按 `guardrail-forger.md` 第 5 步在 `mktemp -d` 跑 1 反例 + 1 正例，再锁定 `gate2.sha`、`gate2-init.sha` 与含 `profile` 的 `manifest.sha256`。远端防篡改推荐受保护分支 CI + `CODEOWNERS` 锁定 `.guardrails/`。
+- **开工前多一步**：`02-arch.md` 要写威胁边界；为 `[KEEP]` 建边界测试；单点小修也先写边界失败测试。
+- **每次代码改动都双审**：交付前重跑 `.guardrails/verify.sh`（小修可带 `--since`），报告须 `profile_level == "strict"`、`overall_pass == true`；再做全新只读的可用性 + 安全双审（默认 `security:full`；用户把 `security` 降为轻度或退订时按 `slop-audit.md` 处理，变更记在 `decisions.md`），不能口头自查放行。
+- **审稿跨家族**：做不到时写明降级并提示用户换另一个工具复审；交付附审稿模型披露。
+- **不回显的要求只针对凭据与隐私字段**，不影响常规报错。

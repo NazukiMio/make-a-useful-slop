@@ -58,7 +58,11 @@ HEAD_SHA=$(git rev-parse --verify -q HEAD) || {
 
 PROFILE_LEVEL=$(read_profile) || PROFILE_LEVEL="invalid"
 HR_PATTERNS=""
-[ "$PROFILE_LEVEL" != "invalid" ] && HR_PATTERNS=$(read_high_risk_paths)
+PROFILE_MODULES=""
+if [ "$PROFILE_LEVEL" != "invalid" ]; then
+  HR_PATTERNS=$(read_high_risk_paths)
+  PROFILE_MODULES=$(read_modules)
+fi
 
 SEAL_REQUIRED=false
 if [ "$PROFILE_LEVEL" = "strict" ] \
@@ -80,13 +84,13 @@ if [ -f .guardrails/gate2-init.sha ]; then
 fi
 
 MANIFEST_OK=false
-if [ -f "$MANIFEST_FILE" ] && [ -z "$(manifest_missing_core)" ] && shasum -a 256 -c "$MANIFEST_FILE" >/dev/null 2>&1; then
+if [ -f "$MANIFEST_FILE" ] && [ -z "$(manifest_missing_core)" ] && manifest_ok; then
   MANIFEST_OK=true
 fi
 
 TAMPER=""
 if [ "$PROFILE_LEVEL" = "invalid" ]; then
-  append_tamper ".guardrails/profile (missing or invalid)"
+  append_tamper ".guardrails/profile (invalid: $(profile_problem))"
 fi
 if [ "$SEAL_REQUIRED" = true ]; then
   if [ -z "$GATE2_RAW" ] || ! GATE2_NORM=$(normalize_sha "$GATE2_RAW"); then
@@ -99,9 +103,10 @@ if [ "$SEAL_REQUIRED" = true ]; then
     GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
       .guardrails/ ':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha' \
       ':(exclude).guardrails/manifest.sha256' \
-      .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json pyproject.toml ruff.toml \
-      .ruff.toml mypy.ini package.json .github/workflows/)
+      .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
+      .ruff.toml mypy.ini .github/workflows/)
     append_tamper "$GATE2_DIFF"
+    append_tamper "$(field_tamper "$GATE2_NORM")"
   fi
   if $HAS_INIT_FILE; then
     if [ -z "$INIT_RAW" ] || ! INIT_NORM=$(normalize_sha "$INIT_RAW"); then
@@ -161,11 +166,6 @@ for f in "${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}"; 
   [ -z "$out" ] || SUPPRESS="$SUPPRESS$out"$'\n'
 done
 
-COMMENT_EXIT=0
-if [ "${#ALL_CODE[@]}" -gt 0 ]; then
-  python3 .guardrails/comment-guard.py "${ALL_CODE[@]}" || COMMENT_EXIT=$?
-fi
-
 LINT_EXIT=0
 TEST_EXIT=0
 lint() { "$@" || LINT_EXIT=1; }
@@ -198,7 +198,10 @@ if [ "${#GO_FILES[@]}" -gt 0 ]; then
     LINT_EXIT=1
   fi
 fi
-if [ "${#PY_FILES[@]}" -gt 0 ]; then
+if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS"; then
+  check_plain_py "${PY_FILES[@]}" || LINT_EXIT=1
+  echo '[verify] pytest: command not run (no pyproject.toml).' >&2
+elif [ "${#PY_FILES[@]}" -gt 0 ]; then
   if [ -f pyproject.toml ]; then
     lint run_py ruff check "${PY_FILES[@]}"
     lint run_py mypy --strict "${PY_FILES[@]}"
@@ -213,7 +216,9 @@ if [ "${#PY_FILES[@]}" -gt 0 ]; then
     LINT_EXIT=1
   fi
 fi
-if [ "${#TS_FILES[@]}" -gt 0 ]; then
+if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
+  check_plain_js "${TS_FILES[@]}" || LINT_EXIT=1
+elif [ "${#TS_FILES[@]}" -gt 0 ]; then
   has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
   if [ -f tsconfig.json ] && [ -n "$has_cfg" ]; then
     lint run_js tsc typescript --noEmit
@@ -232,6 +237,23 @@ fi
 if [ "$(( ${#GO_FILES[@]} + ${#PY_FILES[@]} + ${#TS_FILES[@]} ))" -eq 0 ]; then
   echo '[verify] No built-in test command run (no Go, Python, or JS/TS code).' >&2
 fi
+PLAIN_SH=()
+GUARDED=()
+for f in ${OTHER_CODE[@]+"${OTHER_CODE[@]}"}; do
+  case "$f" in
+    *.sh | *.bash)
+      if syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS" && sh_unguarded "$f"; then
+        PLAIN_SH+=("$f")
+        continue
+      fi
+      ;;
+  esac
+  GUARDED+=("$f")
+done
+if [ "${#PLAIN_SH[@]}" -gt 0 ]; then
+  check_plain_sh "${PLAIN_SH[@]}" || LINT_EXIT=1
+fi
+OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   if [ -f .guardrails/lang-rules.sh ]; then
     for f in "${OTHER_CODE[@]}"; do
@@ -243,6 +265,15 @@ if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
     lint bash .guardrails/lang-rules.sh "${OTHER_CODE[@]}"
   else
     echo "[verify] Unguarded language files (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge)." >&2
+    LINT_EXIT=1
+  fi
+fi
+
+if has_module prompt "$PROFILE_MODULES"; then
+  if [ -f .guardrails/prompt-budget ]; then
+    lint python3 -I -B .guardrails/prompt-check.py
+  else
+    echo "[verify] Module 'prompt' is on but .guardrails/prompt-budget is missing (procedure: prompt-check, section 1)." >&2
     LINT_EXIT=1
   fi
 fi
@@ -293,6 +324,15 @@ elif [ -n "$INIT_NORM" ] && [ "$(git cat-file -t "$INIT_NORM" 2>/dev/null)" = co
 else
   CHANGED_FILES=$(git -c core.quotePath=false diff-tree --root --no-commit-id --name-only -r HEAD)
 fi
+
+COMMENT_EXIT=0
+if [ "${#ALL_CODE[@]}" -gt 0 ]; then
+  if [ -n "$DIFF_BASE" ]; then
+    python3 .guardrails/comment-guard.py --since "$DIFF_BASE" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+  else
+    python3 .guardrails/comment-guard.py "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+  fi
+fi
 HR_MATCHES=""
 if [ -n "$HR_PATTERNS" ] && [ -n "$CHANGED_FILES" ]; then
   HR_MATCHES=$(printf '%s\n' "$CHANGED_FILES" | match_high_risk_files "$HR_PATTERNS") || {
@@ -302,7 +342,7 @@ if [ -n "$HR_PATTERNS" ] && [ -n "$CHANGED_FILES" ]; then
 fi
 HR_JSON=$(to_array "$HR_MATCHES")
 AUDIT_REQUIRED=false
-if [ "$PROFILE_LEVEL" = "strict" ] || [ "$HR_JSON" != "[]" ]; then
+if has_module security:full "$PROFILE_MODULES" || [ "$HR_JSON" != "[]" ]; then
   AUDIT_REQUIRED=true
 fi
 
@@ -319,7 +359,7 @@ if [ "$PROFILE_LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MA
 fi
 
 jq -n \
-  --arg schema_version "5.0" --arg profile_level "$PROFILE_LEVEL" \
+  --arg schema_version "$(jq -r .properties.schema_version.const .guardrails/verify-report.schema.json)" --arg profile_level "$PROFILE_LEVEL" \
   --arg head_sha "$HEAD_SHA" --arg gate2_sha "$GATE2_NORM" --arg init_sha "$INIT_NORM" \
   --arg diff_base "$DIFF_BASE" --arg timestamp_utc "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson manifest_ok "$MANIFEST_OK" --argjson worktree_clean "$CLEAN" \

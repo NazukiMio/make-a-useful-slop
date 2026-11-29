@@ -1,7 +1,6 @@
-<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 <!-- 此文档禁止 AI 在人类批准的情况以外改动，改动先在 README.zh-CN.ai-draft.md 中展示，用户会自行参考 -->
 
-# MakeAUsefulSlop v5.0
+# MakeAUsefulSlop v0.6.0
 
 [English](../../README.md) · **中文版 README** · [中文快速上手](START.zh-CN.md) · [跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md) · [用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md) · 历史实证报告：[中文](test-report.zh-CN.md) | [English](test-report.md)
 
@@ -20,7 +19,7 @@ MakeAUsefulSlop 是一套在AI编程中使用的**反垃圾需求 + 设计审计
 ## 它解决什么？
 
 1. **AI 起稿的输入只有你的自然语言**：一句话编程听起来很美，但是 AI 的幻觉会无限放大这种没有边际没有范例的输入。
-2. **「ADHD 式」开发与顺从堆功能**：AI 在写代码，你将会有更多时间思考，于是你的主意越来越多；AI 又极度讨好，屎山就顺理成章地堆起来了。
+2. **想法越来越多，AI 又照单全收**：AI 在写代码，你将会有更多时间思考，于是你的主意越来越多；AI 又极度讨好，屎山就顺理成章地堆起来了。
 3. **AI 把注释当代码**：AI并不是天生会写代码的，它只是不断的推演下一个词；Agent 习惯用注释作为「逃生舱」来为错误实现辩解；而这些错误的注释，它们又成为藏在代码里的提示词，反过来影响审核它的 Agent，屎山变成了房间里的大象。
 4. **AI 没有大局观**：随着代码变多，对话的上下文也越来越长，AI 的注意力也越来越涣散，逐渐失去对项目的认知，而走进奇怪的方向。
 5. **安全走两极端**：全靠开发者的意识，不要么没有安全检查，要么一个小脚本的护栏厚得像银行金库大门。
@@ -53,13 +52,13 @@ MakeAUsefulSlop 是一套在AI编程中使用的**反垃圾需求 + 设计审计
 3. **更少的伪需求**：Vibe Coding 有个很大的问题就是堆砌需求，堆砌安全设计，自我感动式的「用户视角」，然后做出来没人用，或者只有一两个核心功能起作用了，剩下的功能 365 天就安装那天看了一眼；我们让 Agent 狠狠地砍
 4. **查漏补缺**：在伪需求暴涨的同时，真需求也逐渐被忽视；很多用户使用 Agent，不过是在复刻无数个自己，得不到真实团队的辩论和建议；让 Agent 不要那么听话，它能帮你找出来不足的地方
 
-## v5.0 实际怎么落地的（技术细节）
+## v0.6.0 实际怎么落地的（技术细节）
 
-1. **`procedures/product-critique.md`（规划、短问卷与冷存储）**：开工前先做 10 秒安全边界初筛，主动向人类发 3–5 题短问卷收敛模糊想法，并参考 1–2 个同类产品提炼范式与避坑点（严禁把大公司重型脚手架搬进小项目）；从产品 / 用户 / 工程三视角做五维批判后产出 `docs/spec/01-scope.md` 与 `docs/spec/02-arch.md`，停在 **Gate 1** 等你拍板再写源码。开发中遇插入式需求触发「反 ADHD 刹车」，暂缓想法统一追加进 `docs/spec/deferred.md`（首行标 `<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`，平时禁止读入开发上下文，只有你明确说回顾推后想法时才打开）。
+1. **`procedures/product-critique.md`（规划、短问卷与搁置清单）**：开工前先做 10 秒安全边界初筛，主动向人类发 3–5 题短问卷收敛模糊想法，并参考 1–2 个同类产品提炼范式与避坑点（严禁把大公司重型脚手架搬进小项目）；从产品 / 用户 / 工程三视角做五维批判后产出 `docs/spec/01-scope.md` 与 `docs/spec/02-arch.md`，停在 **Gate 1** 等你决定再写源码。开发中冒出计划外需求时先停下问你，暂缓的想法统一追加进 `docs/spec/deferred.md`（首行标 `<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`，平时禁止读入开发上下文，只有你明确说回顾推后想法时才打开）。
 2. **`.guardrails/` 与 `templates/`（代码卫生与提交门禁）**：每次 `git commit` 通过 `commit-gate.sh` 与 `comment-guard.py` 机械拦截对话式/逃生舱注释（切断 AI 注释共谋）、行内禁警标记（`//nolint`、`@ts-ignore`、`# noqa`、`pylint: disable`、`#![allow(` 等）、静默吞错（Go `nilerr`/`errorlint`、Python `BLE001`/`S110`、TS `no-empty`/`no-floating-promises`）、工作区半暂存错位、`--assume-unchanged` 或仓外软链藏代码绕过，以及模块越界导入。
 3. **`procedures/slop-audit.md`（真跑实证 + 跨模型审稿）**：宿主具备浏览器/CDP 或 CLI 执行能力时，写码方须先像人类测试员一样启动应用跑通主流程，集齐真实交互/报错输出与边界测试；再派全新只读审稿人（优先换用不同模型家族）**先读运行产物与 `01-scope.md`，再看 `git diff <diff_base>..HEAD`**。每条结论须附运行证据或 `文件:行` 溯源，严禁用自编内存 Mock 冒充端到端通过（缺真环境必须在报告里写明降级）；三态结论 `BLOCK / NEEDS_DECISION / PASS`，同阶段最多收敛 2 轮防过度打磨。
-4. **`procedures/security-check.md` 与 `.guardrails/verify.sh`（安全按需上浮）**：轻量 `standard` 档免 SHA 锁定仪式、`gitleaks` 本机有则扫、没装仅提示；一旦触及登录鉴权、资金账本、隐私数据、公网写接口，或配置 `high_risk_paths` / `strict`，自动启用 `gitleaks`、规则防篡改锁定、`verify.sh --since <基线>`（输出并自检 Schema 5.0 报告）与零豁免安全核查（IDOR、整数溢出、脱敏与错误回显、生产暴露测试钩子等）。
-5. **`procedures/guardrail-forger.md` 与 `lang-forge.md`（规则配置与演进）**：按项目技术栈写入基础 Lint 与架构边界规则，并在 `/tmp` 跑通正反探针验证；仅当同类语法或边界错误重复出现 `>= 2` 次才通过 Mode B 固化进 Lint 规则（不为单次审美调整堆砌规则）；Go / Python / TS 之外的语言通过 `lang-forge.md` 接入对应检查。
+4. **`procedures/security-check.md` 与 `.guardrails/verify.sh`（安全按需上浮）**：轻量 `standard` 档免 SHA 锁定仪式、`gitleaks` 本机有则扫、没装仅提示；一旦触及登录鉴权、资金账本、隐私数据、公网写接口，或配置 `high_risk_paths` / `strict`，自动启用 `gitleaks`、规则防篡改锁定、`verify.sh --since <基线>`（输出并自检 schema 0.5 报告）与零豁免安全核查（IDOR、整数溢出、脱敏与错误回显、生产暴露测试钩子等）。
+5. **`procedures/guardrail-forger.md` 与 `lang-forge.md`（规则配置与演进）**：按项目技术栈写入基础 Lint 与架构边界规则，并在 `/tmp` 用正反例验证；仅当同类语法或边界错误重复出现 `>= 2` 次才按第二节固化进 Lint 规则（不为单次审美调整堆砌规则）；Go / Python / TS 之外的语言通过 `lang-forge.md` 接入对应检查。
 
 ## 实话实说：Token 开销与「打磨过头」的边界
 
@@ -71,13 +70,14 @@ MakeAUsefulSlop 是一套在AI编程中使用的**反垃圾需求 + 设计审计
 
 所以 MakeAUsefulSlop 按改动量级分配力气：
 
-- **`standard`（日常前端 UI、CLI 与实用工具默认档）**：小型改动走快通道（写失败复现测试 -> 最小修改 -> 提交门禁，不拉重型审稿）；里程碑阶段，对过去的设计和未实现的计划进行不同维度视角的评价 + 加实测结果；安全审计强度则跟着内容走。
-- **`strict`（鉴权、支付账本、多租户后端、核心基础库）**：强制 `gitleaks`、保留 `.guardrails/` 签名锁定与 `verify.sh` 校验证书，任何代码改动无条件执行跨模型 `slop-audit` + `security-check`。
-- 无论是大型项目，还是小脚本，都给你最高的权限；项目会在初期给你建议，但你仍然可以选择降低，还是提高循环的级别。
+- **轻度套餐（网页小玩具、单文件脚本）**：不装门禁，只用本机零 token 工具自检，可选一次需求体检。
+- **中度套餐（日常前端 UI、CLI 与实用工具默认）**：小型改动走快通道（写失败复现测试 -> 最小修改 -> 提交门禁，不拉重型审稿）；里程碑阶段，对过去的设计和未实现的计划进行不同维度视角的评价 + 加实测结果；安全审计强度则跟着内容走。
+- **重度套餐（鉴权、支付账本、多租户后端、核心基础库）**：强制 `gitleaks`、保留 `.guardrails/` 签名锁定与 `verify.sh` 校验证书，任何代码改动都执行跨模型 `slop-audit` + `security-check`。
+- 无论是大型项目，还是小脚本，都给你最高的权限：AI 会推荐一个套餐，你可以随时增减里面的内容（独立审稿、安全检查、结构检查等），详见[快速上手](START.zh-CN.md)。
 
 ## 60 秒先跑一遍自测
 
-这个脚本**不会改动你本机全局插件或任何真实工程**：它只在 `/tmp` 里现建一批用完即删的临时 Git 仓库，把 130+ 项端到端测试（提交门禁、废话注释拦截、静默吞错、防绕过回归、Schema 5.0 报告自检、各端独立安装隔离与文件行数预算）完整跑一遍，方便你在 60 秒内确认本机环境正常后再决定要不要安装。
+这个脚本**不会改动你本机全局插件或任何真实工程**：它只在 `/tmp` 里现建一批用完即删的临时 Git 仓库，把 130+ 项端到端测试（提交门禁、废话注释拦截、静默吞错、防绕过回归、schema 0.5 报告自检、各端独立安装隔离与文件行数预算）完整跑一遍，方便你在 60 秒内确认本机环境正常后再决定要不要安装。
 
 ```bash
 bash tests/guardrail-selftest/run.sh
@@ -85,17 +85,17 @@ bash tests/guardrail-selftest/run.sh
 TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-下一步：**[中文快速上手（START.zh-CN.md）](START.zh-CN.md)** · **[跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md)** · **[用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md)**。
+下一步：**[中文快速上手（START.zh-CN.md）](START.zh-CN.md)**——第一次用先看其中的 **Step 3：开发 Playbook** · **[跨工具安装指南](HARNESS-INSTALL-PROMPT.zh-CN.md)** · **[用已安装版本迭代主仓](SELF-HOSTING.zh-CN.md)**。
 
 ## 仓库结构
 
 ```text
 MakeAUsefulSlop/
-├── README.md                          # [HUMAN-ONLY] 英文总览
-├── START.md                           # [HUMAN-ONLY] 英文快速上手
-├── .guardrails/                       # Git 提交门禁、verify.sh、comment-guard.py 与 Schema 5.0
+├── README.md                          # 英文总览
+├── START.md                           # 英文快速上手
+├── .guardrails/                       # Git 提交门禁、verify.sh、comment-guard.py 与 schema 0.5
 ├── templates/                         # Go / Python / TS 基础 lint 模板与下游 CI 工作流
-├── skills/make-a-useful-slop/         # 跨客户端通用技能包（v5.0）
+├── skills/make-a-useful-slop/         # 跨客户端通用技能包（v0.6.0）
 │   ├── SKILL.md                       # 总入口（<=25 行）
 │   ├── profiles/{standard,strict}.md  # 两档工作流规则
 │   ├── procedures/                    # bootstrap / product-critique / guardrail-forger / lang-forge / slop-audit / security-check
@@ -108,11 +108,11 @@ MakeAUsefulSlop/
 │   ├── claude-plugin/                 # Claude Code 清单、maus_hook.py、maus-reviewer 代理与升级打包器
 │   └── codex-plugin/                  # Codex marketplace 清单、交付 Hook 与升级打包器
 ├── tests/guardrail-selftest/run.sh    # 端到端沙盒回归与红队用例集
-└── docs/                              # [HUMAN-ONLY] 中英双语文档、历史实测报告与审计档案
+└── docs/                              # 中英双语文档、历史实测报告与审计档案（调研与审计档案仅本仓自用）
 ```
 
 ## 坦诚的边界
 
 - **本地 Git 钩子防手滑，防不了 AI 在终端强行绕过**：Git 提交时的 `--no-verify` 是 `git commit --no-verify` 这个开关——只要加上它，Git 就会跳过本地所有 `pre-commit` 检查直接提交。因为本地编码 AI 代理是在你的本机工作区里跑终端命令，默认拿着跟你一样的读写与命令行权限，真遇到模型偷懒时它技术上确实可以直接传 `--no-verify` 或自己改掉 `.guardrails/`。所以高危仓库真正的防篡改不能只靠本地脚本，而要靠托管平台的受保护分支 CI（`templates/github/workflows/verify.yml`）加上 `CODEOWNERS` 锁死 `.guardrails/`。
 - **流程纪律仍受限于客户端本身的能力**：像发短问卷打磨、真机点开页面/CLI 自测、开全新只读子代理跨模型审稿、平时不读 `docs/spec/deferred.md` 这些设计把控环节，依赖于当前客户端是否支持子代理和浏览器/运行时工具。当客户端缺某项能力时，这套流程只能做到**逼它诚实标出“未覆盖哪些真环境”**，无法在单端弱能力环境下强行全自动闭环。
-- **审稿只是放大你的判断力，替不了你定方向**：这套 SOP 能帮你砍掉伪需求、拦住 AI 顺手加戏和偷懒写法、把真正拿不准的设计/审美分歧整理成 `NEEDS_DECISION` 摆在你面前，但“值不值得做、体验对不对味”最终还是得由你拍板。
+- **审稿只是放大你的判断力，替不了你定方向**：这套 SOP 能帮你砍掉伪需求、拦住 AI 顺手加戏和偷懒写法、把真正拿不准的设计/审美分歧整理成请你决定的问题摆在你面前，但“值不值得做、体验对不对味”最终还是得由你决定。

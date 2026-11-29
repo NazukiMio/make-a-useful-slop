@@ -1,0 +1,40 @@
+# Packages and report styles
+
+[中文](packages.zh-CN.md) · [Back to START](../../START.md)
+
+In your first conversation the agent asks at most two setup questions: which package, and how it should report to you. You never need to remember the details below; just say what you want to change.
+
+## Packages
+
+| Part | What it does | Light | Standard | Strict |
+| :--- | :--- | :---: | :---: | :---: |
+| Commit gate | Before each commit, blocks chatty comments, silently swallowed errors, and leaked keys (key scanning needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
+| Delivery check | When the agent says it is done, checks that the work is committed and verified | — | ✓ | ✓ |
+| Requirements check | Restates your idea, cuts features you do not need, stops scope creep | asked once | short | full |
+| Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
+| Structure check | Shows which features get tangled with each other (a hint, never forced) | — | can add | ✓ |
+| Prompt check | For projects whose product is text for AI (skills, prompts): length limits per file that the commit gate enforces, raised only with your OK, plus an extra review and a quick scenario test when those files change. Suggested when the agent finds such files | — | can add | can add |
+| Security check | Light: a 5-point self-check when login, permissions, money or personal data is touched. Full: a separate security review | — | light | full |
+| Tamper protection | Locks the gate settings; changing them needs your OK | — | — | ✓ |
+
+Any name works when you talk to the agent: Standard is also called Medium, Strict is also called Heavy.
+
+- **Light**: toy web pages and single-file scripts. No gate.
+- **Standard** (recommended): everyday tools and long-lived products.
+- **Strict**: accounts, money, private data, core libraries. Starting it takes one or two extra approvals.
+- **Changing parts**: just say "no independent review" or "add the full security check". Parts that depend on each other are added or dropped together, and the agent tells you. The plugin asks before the package changes; in Strict the gate settings must also be re-locked.
+- **Known gap**: the requirements check and the review are instructions to the agent; if it skips one, no code catches it.
+
+The package is stored in the project (`.guardrails/profile`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages.
+
+## Report styles
+
+The same issue, written three ways:
+
+| Style | Example |
+| :--- | :--- |
+| **Plain** (default) | Once you delete a record there is no way to get it back. Deleting last month's bill by mistake means typing it in again. Add an "Undo" button? |
+| **Balanced** | Deleting a record cannot be undone; a mistaken delete is permanent (the list page). Add a 5-second undo prompt? |
+| **Technical** | `DELETE /records/:id` hard-deletes with no undo window; repro: delete any record and refresh. Suggest soft delete + undo toast. |
+
+Say "simpler please" or "more technical" at any time, "reply in English from now on" to switch language, or "redo the setup questions" to choose again. Your style and reply language are stored on your own machine (`~/.config/make-a-useful-slop/prefs.json`) and shared by all projects; the language is taken from your own first message.

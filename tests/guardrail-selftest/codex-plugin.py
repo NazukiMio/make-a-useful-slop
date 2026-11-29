@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import py_compile
@@ -8,6 +9,8 @@ from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
 installer = Path(__file__).resolve().parents[2] / 'scripts/install-skill.sh'
+version = (installer.parents[1] / '.guardrails/VERSION').read_text().strip()
+assert json.loads((marketplace / 'make-a-useful-slop/.codex-plugin/plugin.json').read_text())['version'] == version
 home = sandbox / 'codex-upgrade-home'
 codex_home = home / 'custom-codex'
 codex_home.mkdir(parents=True)
@@ -42,15 +45,22 @@ def package(dest, *flags, expected=None):
     return output
 
 
-legacy = sandbox / 'legacy marketplace'
+sys.path.insert(0, str(installer.parent / 'codex-plugin'))
+packager = importlib.import_module('package_marketplace')
+
+
+def reseal(plugin):
+    names, _ = packager.package_inventory(plugin)
+    (plugin / '.maus-package.json').write_text(json.dumps(packager.checksums(plugin, names)))
+
+
+legacy = sandbox / 'older marketplace'
 shutil.copytree(marketplace, legacy)
 legacy_plugin = legacy / 'make-a-useful-slop'
 legacy_marker = legacy_plugin / '.maus-package.json'
-legacy_marker.unlink()
 core = legacy_plugin / 'hooks/handoff_core.py'
 py_compile.compile(str(core), doraise=True)
 bytecode_dir = core.parent / '__pycache__'
-core.unlink()
 legacy_hook = legacy_plugin / 'hooks/handoff.py'
 legacy_hook.write_text('# Hook implementation from an older checkout\n')
 hook_config = legacy_plugin / 'hooks/hooks.json'
@@ -58,6 +68,8 @@ new_hook_config = hook_config.read_bytes()
 hook_config.write_bytes(new_hook_config.replace(b'python3 -B ', b'python3 '))
 legacy_skill = legacy_plugin / 'skills/make-a-useful-slop/SKILL.md'
 legacy_skill.write_text('Skill snapshot from an older checkout\n')
+reseal(legacy_plugin)
+older_marker = legacy_marker.read_bytes()
 legacy_index = legacy / '.agents/plugins/marketplace.json'
 catalog = json.loads(legacy_index.read_text())
 catalog['plugins'][0]['source'] = './make-a-useful-slop'
@@ -76,7 +88,7 @@ loose.parent.mkdir()
 loose.symlink_to(home / 'old-skill')
 preview = package(legacy.name, '--upgrade', '--dry-run')
 assert 'operation=upgrade' in preview and 'may shadow' in preview and str(loose) in preview, preview
-assert not legacy_marker.exists() and not (legacy_plugin / 'hooks/handoff_core.py').exists()
+assert legacy_marker.read_bytes() == older_marker
 assert not (sandbox / 'missing-parent').exists()
 package('missing-parent/fresh', '--dry-run')
 assert not (sandbox / 'missing-parent').exists()
@@ -125,17 +137,22 @@ failed = subprocess.run(install_args(legacy, '--upgrade'), check=False, cwd=sand
                         capture_output=True, text=True)
 assert failed.returncode == 77, failed.stdout + failed.stderr
 assert legacy_hook.read_text() == '# Hook implementation from an older checkout\n'
-assert not legacy_marker.exists()
+assert legacy_marker.read_bytes() == older_marker
 
 (legacy_plugin / '.DS_Store').write_bytes(b'finder')
 updated = package(legacy, '--upgrade')
 assert 'review Hook trust again' in updated, updated
 assert not (legacy_plugin / '.DS_Store').exists()
-assert legacy_marker.is_file() and (legacy_plugin / 'hooks/handoff_core.py').is_file()
+assert legacy_marker.read_bytes() != older_marker and (legacy_plugin / 'hooks/handoff_core.py').is_file()
 assert not bytecode_dir.exists()
 assert legacy_hook.read_bytes() == (marketplace / 'make-a-useful-slop/hooks/handoff.py').read_bytes()
 assert legacy_index.read_bytes() == index_bytes and legacy_index.stat().st_ino == index_inode
 assert (custom / 'sentinel').read_text() == 'Other plugin data'
+
+unmanaged = sandbox / 'unmanaged marketplace'
+shutil.copytree(marketplace, unmanaged)
+(unmanaged / 'make-a-useful-slop/.maus-package.json').unlink()
+package(unmanaged, '--upgrade', expected='predates managed upgrades')
 assert all(path.read_bytes() == content for path, content in sentinels.items())
 
 hook_config.write_text(json.dumps(custom_hooks))
@@ -157,11 +174,13 @@ plugin = marketplace / index['plugins'][0]['source']['path']
 manifest = json.loads((plugin / '.codex-plugin/plugin.json').read_text())
 assert manifest['name'] == 'make-a-useful-slop'
 hooks = json.loads((plugin / manifest['hooks']).read_text())['hooks']
-assert set(hooks) == {'UserPromptSubmit', 'Stop'}
+assert set(hooks) == {'PreToolUse', 'UserPromptSubmit', 'Stop'}
+assert hooks['PreToolUse'][0]['matcher'] == 'Bash|apply_patch|Edit|Write'
 
 repo = sandbox / 'handoff-repo'
 repo.mkdir()
-env = {**os.environ, 'PLUGIN_ROOT': str(plugin), 'PLUGIN_DATA': str(sandbox / 'handoff-data')}
+env = {**os.environ, 'PLUGIN_ROOT': str(plugin), 'PLUGIN_DATA': str(sandbox / 'handoff-data'),
+       'XDG_CONFIG_HOME': str(sandbox / 'handoff-xdg')}
 
 
 def git(*args):
@@ -176,7 +195,7 @@ def hook(name, turn, **overrides):
     }}) + '\n' + overrides.pop('transcript_suffix', ''))
     event = {
         'hook_event_name': name, 'cwd': str(repo), 'session_id': 'session',
-        'turn_id': str(turn), 'permission_mode': 'default', 'prompt': 'MAUS 交付检查\n检查证据',
+        'turn_id': str(turn), 'permission_mode': 'default', 'prompt': '再检查一遍\n检查证据',
         'transcript_path': str(transcript),
         **overrides,
     }
@@ -185,6 +204,9 @@ def hook(name, turn, **overrides):
                             capture_output=True, text=True, check=True)
     if result.stdout:
         output = json.loads(result.stdout)
+        if set(output) == {'decision', 'reason'}:
+            assert output['decision'] == 'block'
+            return 'BLOCK:' + output['reason']
         assert set(output) == {'systemMessage'}
         return output['systemMessage']
     return ''
@@ -204,33 +226,37 @@ git('config', 'user.email', 'selftest@example.com')
 git('config', 'commit.gpgsign', 'false')
 assert not handoff(1)
 (repo / '.guardrails').mkdir()
-(repo / '.guardrails/profile').write_text('level=standard\n')
+(repo / '.guardrails/profile').write_text('preset=medium\n')
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
-assert not hook('UserPromptSubmit', 2, prompt='普通对话\nMAUS 交付检查')
+assert not hook('UserPromptSubmit', 2, prompt='不用再检查一遍了')
 assert not hook('Stop', 2)
 assert not hook('UserPromptSubmit', 3, permission_mode='plan')
 assert not hook('Stop', 3)
-assert '缺少 artifacts/verify-report.json' in handoff(4)
+plain_note = handoff(4)
+assert plain_note.startswith('MakeAUsefulSlop · 交付核对没通过') and 'artifacts' not in plain_note, plain_note
+report_prefs = sandbox / 'handoff-xdg/make-a-useful-slop/prefs.json'
+assert json.loads(report_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
+report_prefs.write_text('{"report": "technical"}')
 
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
 report.write_text('{invalid')
-assert '不符合 v5.0' in handoff(5)
+assert '不符合 schema 0.5' in handoff(5)
 
 document = {
-    'schema_version': '5.0', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
+    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
     'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
     'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
 }
 report.write_text(json.dumps(document))
-assert not handoff(6)
+assert '核对通过' in handoff(6)
 assert not hook('UserPromptSubmit', 7)
 assert not hook('Stop', 7, session_id='other-session')
-assert not hook('Stop', 7)
+assert '核对通过' in hook('Stop', 7)
 (repo / 'untracked.txt').touch()
 assert '未提交变更' in handoff(8)
 git('add', 'untracked.txt')
@@ -239,6 +265,37 @@ assert '旧提交' in handoff(9)
 document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
 report.write_text(json.dumps(document))
 assert '验证未通过' in handoff(10)
+report_prefs.unlink()
+auto_code = repo / 'tool.py'
+assert not hook('UserPromptSubmit', 20, prompt='修一下导出按钮')
+auto_code.write_text('VALUE = 1\n')
+bounce = hook('Stop', 20, last_assistant_message='已修好，可以试了。')
+assert bounce.startswith('BLOCK:') and '交付核对没通过' in bounce and 'verify.sh' in bounce, bounce
+notice = hook('Stop', 20, stop_hook_active=True, last_assistant_message='好了')
+assert '补救过一次' in notice and 'verify.sh' not in notice, notice
+assert not hook('Stop', 20, stop_hook_active=True)
+assert not hook('UserPromptSubmit', 21, prompt='再改一下')
+auto_code.write_text('VALUE = 2\n')
+assert not hook('Stop', 21, last_assistant_message='想先问你：按钮用哪个颜色？')
+assert not hook('UserPromptSubmit', 22, prompt='one more')
+auto_code.write_text('VALUE = 3\n')
+codex_reply = json.dumps({'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'content': [
+    {'type': 'output_text', 'text': 'Done, ready to try.'}]}}) + '\n'
+assert hook('Stop', 22, transcript_suffix=codex_reply).startswith('BLOCK:')
+assert not hook('UserPromptSubmit', 24)
+assert not hook('Stop', 24, stop_hook_active=True)
+assert not hook('UserPromptSubmit', 23, prompt='just docs')
+(repo / 'notes.md').write_text('docs\n')
+assert not hook('Stop', 23, last_assistant_message='done')
+(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief\n')
+assert not hook('UserPromptSubmit', 25, prompt='再修一次')
+auto_code.write_text('VALUE = 4\n')
+assert not hook('Stop', 25, last_assistant_message='已修好')
+assert '交付核对没通过' in handoff(26)
+(repo / '.guardrails/profile').write_text('preset=medium\n')
+auto_code.unlink()
+report_prefs.write_text('{"report": "technical"}')
+(repo / 'notes.md').unlink()
 assert not hook('UserPromptSubmit', 11)
 (repo / '.guardrails/profile').unlink()
 assert '.guardrails/profile 缺失或无效' in hook('Stop', 11)
@@ -246,7 +303,7 @@ assert not hook('Stop', 11)
 env['PLUGIN_DATA'] = '/dev/null'
 assert not hook('Stop', 12)
 env['PLUGIN_DATA'] = str(sandbox / 'handoff-data')
-(repo / '.guardrails/profile').write_text('level=standard\n')
+(repo / '.guardrails/profile').write_text('preset=medium\n')
 assert not hook('UserPromptSubmit', 13)
 assert not hook('Stop', 13, mode='plan')
 assert not hook('Stop', 13)
@@ -257,4 +314,70 @@ assert not hook('UserPromptSubmit', 15)
 assert '验证未通过' in hook('Stop', 15, transcript_suffix=long_turn)
 assert not hook('UserPromptSubmit', 16)
 assert not hook('Stop', 16, mode='plan', transcript_suffix=long_turn)
+
+
+def pre(name, tool_input, session='session'):
+    event = {'hook_event_name': 'PreToolUse', 'cwd': str(repo), 'session_id': session, 'turn_id': 'pre',
+             'tool_name': name, 'tool_input': tool_input}
+    command = hooks['PreToolUse'][0]['hooks'][0]['command']
+    result = subprocess.run(['bash', '-c', command], env=env, input=json.dumps(event), capture_output=True, text=True,
+                            check=True)
+    return json.loads(result.stdout)['hookSpecificOutput'] if result.stdout else None
+
+
+profile_patch = {'command': '*** Begin Patch\n*** Update File: .guardrails/profile\n@@\n-a\n+b\n*** End Patch'}
+assert pre('Bash', {'command': 'git commit --no-verify -m x'})['permissionDecision'] == 'deny'
+denied = pre('apply_patch', profile_patch)
+assert denied['permissionDecision'] == 'deny' and '允许改门禁配置' in denied['permissionDecisionReason'], denied
+assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: src/x.py\n+x\n*** End Patch'}) is None
+assert '允许读搁置的想法' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
+secret_denied = pre('Bash', {'command': 'cat .env.local'})
+assert secret_denied['permissionDecision'] == 'deny' and '允许读 .env' in secret_denied['permissionDecisionReason'], secret_denied
+assert pre('Bash', {'command': 'cut -s -d= -f1 .env.local'}) is None
+assert '允许重新锁定门禁' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
+assert not hook('UserPromptSubmit', 40, prompt='这次允许你改门禁配置')
+assert not hook('Stop', 40)
+assert pre('apply_patch', profile_patch) is None
+assert not hook('UserPromptSubmit', 41, prompt='收回授权')
+assert not hook('Stop', 41)
+heredoc = {'command': "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .guardrails/profile\n@@\n-a\n+b\n*** End Patch\nEOF"}
+assert pre('Bash', heredoc)['permissionDecision'] == 'deny'
+assert pre('Bash', {'command': f"sed -i '' s/a/b/ {repo}/.guardrails/profile"})['permissionDecision'] == 'deny'
+assert pre('Bash', {'command': 'npm install && .guardrails/verify.sh'}) is None
+for loose in ('go ahead and update the package.json deps', 'ok to modify the payment modules',
+              'allow you to update the package version'):
+    assert not hook('UserPromptSubmit', 42, prompt=loose)
+    assert not hook('Stop', 42)
+    assert pre('apply_patch', profile_patch)['permissionDecision'] == 'deny', loose
+for sneaky in ('printf x >| .guardrails/profile', 'echo x 2> .guardrails/profile'):
+    assert pre('Bash', {'command': sneaky})['permissionDecision'] == 'deny', sneaky
+assert pre('apply_patch', profile_patch, session='other')['permissionDecision'] == 'deny'
+
+document.update(overall_pass=True, test_exit=0)
+for turn, name, reviewed in ((30, 'export_feature', False), (31, 'import_feature', True)):
+    assert not hook('UserPromptSubmit', turn, prompt=f'加一个{name}')
+    (repo / f'{name}.py').write_text('X = 1\n')
+    git('add', '.')
+    git('commit', '-qm', name)
+    document.update(head_sha=git('rev-parse', 'HEAD'))
+    report.write_text(json.dumps(document))
+    reviewer_call = json.dumps({'type': 'response_item', 'payload': {
+        'type': 'function_call', 'name': 'spawn_agent', 'arguments': json.dumps({'agent': 'maus-reviewer'})}}) + '\n'
+    result = hook('Stop', turn, last_assistant_message='做好了', transcript_suffix=reviewer_call if reviewed else '')
+    if reviewed:
+        assert not result, result
+    else:
+        assert result.startswith('BLOCK:') and '没看到独立审稿' in result, result
+        assert not hook('Stop', turn, stop_hook_active=True)
 assert not (plugin / 'hooks/__pycache__').exists()
+
+package(legacy, '--uninstall')
+assert not legacy_plugin.exists() and (custom / 'sentinel').read_text() == 'Other plugin data'
+assert [entry['name'] for entry in json.loads(legacy_index.read_text())['plugins']] == ['custom']
+solo = sandbox / 'solo marketplace'
+shutil.copytree(marketplace, solo)
+package(solo, '--uninstall', '--dry-run')
+assert solo.is_dir()
+package(solo, '--uninstall')
+assert not solo.exists()
+

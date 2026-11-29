@@ -11,7 +11,7 @@
   "maus-guard": {
     "PreToolUse": [
       {
-        "matcher": "read_file|run_command",
+        "matcher": "read_file|view_file|run_command|write_to_file|replace_file_content|multi_replace_file_content|edit_file|create_file|delete_file",
         "hooks": [
           {
             "type": "command",
