@@ -173,6 +173,8 @@ index = json.loads((marketplace / '.agents/plugins/marketplace.json').read_text(
 plugin = marketplace / index['plugins'][0]['source']['path']
 manifest = json.loads((plugin / '.codex-plugin/plugin.json').read_text())
 assert manifest['name'] == 'make-a-useful-slop'
+maus_alias = (plugin / 'skills/maus/SKILL.md').read_text(encoding='utf-8')
+assert 'name: maus\n' in maus_alias and '../make-a-useful-slop/SKILL.md' in maus_alias
 hooks = json.loads((plugin / manifest['hooks']).read_text())['hooks']
 assert set(hooks) == {'PreToolUse', 'UserPromptSubmit', 'Stop'}
 assert hooks['PreToolUse'][0]['matcher'] == 'Bash|apply_patch|Edit|Write'

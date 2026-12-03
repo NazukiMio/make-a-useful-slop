@@ -1,19 +1,18 @@
 # plugin-forge
 
-仅在用户主动提出「升级为插件」或「给某个客户端做插件」时执行，按当前宿主能力决定是否与如何升级；**平时绝不主动询问**。
+Run ONLY when the user explicitly asks to "upgrade to plugin" or "build a plugin for a client". **Never proactively offer or ask.**
 
-## 一、触发条件与礼仪
-1. 若当前已在插件模式运行，或本机偏好文件已记为 `declined`（且本次非用户主动重提），直接跳过。
-2. 用户主动提出后，先用一句话确认意图：
-   > 「要把 MakeAUsefulSlop 升级为插件吗？插件能自动拦截绕过门禁的操作、开场提醒你选的汇报方式并自动做交付检查。」
-3. **拒绝记忆（严禁写入技能目录或项目仓）**：若用户拒绝，将 `{"<host>": {"status": "declined", "updated_at": "YYYY-MM-DD"}}` 写入用户级 `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/plugin-prefs.json`（只读沙盒无法写入时仅在当前会话静默，不报错），此后不再主动询问，直到用户重提。
+## 1. Trigger & Etiquette
+1. Skip if already running in plugin mode, or if user prefs mark this host `declined` (unless user explicitly brings it up again).
+2. Confirm once in plain words (user's language): upgrading to the plugin adds automatic gate-bypass blocking, session reminders for report tier/language, and automatic delivery verification.
+3. **Decline memory (never write into skill dir or project repo)**: If declined, write `{"<host>": {"status": "declined", "updated_at": "YYYY-MM-DD"}}` to `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/plugin-prefs.json` (in read-only sandboxes, keep in-session silently), then stay quiet until user re-asks.
 
-## 二、官方插件优先与任意宿主锻造
-1. **探测官方支持**：查找源仓（`$MAKEAUSEFULSLOP_HOME` 或含 `scripts/install-skill.sh` 的当前仓），运行 `scripts/install-skill.sh --help` 动态识别官方插件目标。
-   - 若存在官方支持且有源仓：给出安装命令（必要时附带可用选项说明），经确认后执行并核验已加载。
-   - 若存在官方支持但仅有独立技能快照：引导获取源仓后通过 `scripts/install-skill.sh` 安装，不拼凑残缺包。
-2. **无官方包时探测宿主真实能力**：核查宿主官方文档与配置机制——是否支持插件 Manifest、生命周期钩子（及工具拦截钩子是否支持安全弃权而不削弱宿主权限）、只读子代理、持久化数据目录、原生可调工具与仅限用户手输的斜杠命令。**不虚构能力**：若宿主不支持插件或钩子，坦诚建议保留轻量技能模式。
-3. **最小非侵入方案（先审后建）**：按下列规章出方案并等用户批准后再生成与自测：
-   - 所有 ID 带 `maus-` 命名空间，非 MAUS 仓（无 `.guardrails/profile`）全程静默。
-   - 不削弱宿主或其它插件权限；复用源仓共享护栏与核验核心，不把个人状态写进包体。
-   - 必须提供原地升级方案（保留用户既有模式/偏好）及正常/边界端到端自测。
+## 2. Official Plugin First, Then Custom Host Forging
+1. **Check official targets**: Locate source repo (`$MAKEAUSEFULSLOP_HOME` or repo containing `scripts/install-skill.sh`) and run `scripts/install-skill.sh --help` to list official plugin targets.
+   - If supported and source repo is available: show the install command (with options), run on approval, and verify it loaded.
+   - If supported but only a standalone skill snapshot exists: guide user to fetch the source repo and install via `scripts/install-skill.sh`; never cobble together an incomplete bundle.
+2. **Probe real host capabilities when no official target exists**: Check official host docs for plugin manifests, lifecycle hooks (and whether pre-tool hooks can safely abstain without weakening host permissions), read-only subagents, persistent data dirs, native tools, and human-only slash commands. **Never fabricate capabilities**: if unsupported, recommend staying on the lightweight skill.
+3. **Minimal non-invasive design (approve before building)**:
+   - Prefix all IDs with `maus-`; stay completely silent outside MAUS repos (no `.guardrails/profile`).
+   - Never weaken host/other-plugin permissions; reuse shared guardrails and verification core; never store personal state inside the package dir.
+   - Include an in-place upgrade path preserving user prefs plus normal/edge end-to-end self-tests.

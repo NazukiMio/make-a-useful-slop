@@ -1,7 +1,7 @@
 # Claude Code Adapter
 
-Claude Code 客户端的专属做法，与 `profiles/{standard,strict}.md` 配合。Model Tier、角色分工、派活给便宜模型与审稿怎么派见 `procedures/team.md`（派子代理、做构建验证或审稿前读）。
+Client-specific rules for Claude Code paired with `profiles/{standard,strict}.md`. Read `procedures/team.md` before delegating subagents, verifying, or reviewing (Model Tier, cheap-model delegation, and review protocol).
 
-- **Model Tier**：按客户端当前可选的模型别名与推理强度匹配，不写死版本号。
-- **提问**：定档（`onboarding.md`）与「请你决定的问题」一律用 `AskUserQuestion` 选择题，推荐项放第一个并标「（推荐）」；该工具不可用时退回编号选项。
-- **子代理**：用原生子代理；独立审稿优先插件自带的只读 `maus-reviewer`，不用 fork、不续接；并行写入范围重叠时串行或用隔离 worktree；取回结果后不续用临时子代理。
+- **Model Tier**: Match host model aliases and reasoning levels dynamically; never hardcode version numbers.
+- **Questions**: Use `AskUserQuestion` for onboarding (`onboarding.md`) and Decisions, putting the recommended option first; fall back to numbered options if unavailable.
+- **Subagents & Review**: Run build/test verification directly in the main session (do not spawn a subagent just for tests/`verify.sh`). For initial independent review, spawn the bundled read-only `maus-reviewer` fresh (no fork). For round-2 re-review after fixing `BLOCK`s, you may continue the same `maus-reviewer` with incremental `git diff <prev_sha>..HEAD` and updated `artifacts/` evidence. Serialize overlapping edits or isolate with worktrees; do not reuse temporary subagents for unrelated tasks.

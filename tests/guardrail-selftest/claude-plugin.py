@@ -31,6 +31,8 @@ assert {tool.strip() for tool in tools.split(',')} == {'Read', 'Grep', 'Glob', '
 agy_reviewer = (repo_root / 'scripts/antigravity-plugin/agents/maus-reviewer.md').read_text(encoding='utf-8')
 assert body == agy_reviewer.split('---\n', 2)[2]
 assert sorted(p.name for p in (plugin / 'skills/make-a-useful-slop/adapters').iterdir()) == ['claude.md']
+maus_alias = (plugin / 'skills/maus/SKILL.md').read_text(encoding='utf-8')
+assert 'name: maus\n' in maus_alias and '../make-a-useful-slop/SKILL.md' in maus_alias
 
 data = sandbox / 'claude-data'
 xdg = sandbox / 'claude-xdg'

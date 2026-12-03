@@ -1,35 +1,35 @@
 # onboarding
 
-开局定档：在写代码之前弄清「这个项目多大」，在第一次汇报之前弄清「怎么跟这位用户说话」（汇报方式）。已知的就不问，一句话也不多打扰；只读审稿人与子代理不定档，按主会话转来的汇报方式输出。
+Set project package before coding and user report tier before the first report. Never ask what is already known; read-only reviewers and subagents skip onboarding and inherit the main session's report tier.
 
-## 一、何时触发
-- 本项目首次使用：`docs/spec/decisions.md` 里没有「套餐」记录，且 `.guardrails/profile` 缺失或无效。
-- 用户级偏好 `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` 不存在或无效。
-- 用户说「重新定档」。（「说简单点」「技术一点」不重走定档，见第四节直接调档。）
+## 1. Triggers
+- First use in repo: no package entry in `docs/spec/decisions.md` and `.guardrails/profile` is missing or invalid.
+- User preference `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` is missing or invalid.
+- User explicitly asks to re-onboard. ("Make it simpler" / "more technical" only adjusts tier per section 4.)
 
-## 二、最多问 2 题（只问缺的那题，用宿主原生选择题工具，见 adapter；没有就用编号选项）
-1. **套餐**（替代 bootstrap 第 1 步，不再问第二遍）：先 10 秒初筛（碰不碰账号/资金/隐私/公网写），再直接给一个推荐并用一句话说理由，用户回「好」即定；想调的人说「不要审稿」「安全给我轻度的」，就在推荐套餐上增减，写好后复述最终订了什么。
-   - 轻度（网页小玩具、单文件脚本）：走 `lite.md`，不装门禁；只可加体检与轻度安全清单，要别的就建议升标准。
-   - 标准（推荐默认；日常工具与中长期产品）：`preset=medium` = 交付核对 + 简版体检 + 独立审稿 + 轻度安全；中长期产品加 `critique:full`。
-   - 严格（账号/资金/隐私/核心库）：`preset=heavy` = 标准全套 + 完整体检 + 结构检查 + 完整安全 + 锁定门禁设置；推荐时先说明开工要多点 1–2 次同意（锁定门禁设置、装 gitleaks）。
-   - 仓里有写给 AI 的文字（技能的 `SKILL.md`、`prompts/` 下的提示词、给 AI 的常驻说明文件）时，在标准或严格上推荐加订 `prompt`，一句话说明「给这些文件定长度上限，改它们时多一道检查」；同意后按 `prompt-check.md` 第一节写上限。
-   - 依赖：`structure` 需要 `critique`，`security:full` 需要 `review`；增订自动带上、退订连带退掉，并一句话告知。敏感项目没订 `security:full` 时提醒一次，结果记进 `decisions.md` 不再提。
-2. **汇报方式**：把下面同一件事的三种写法原样展示给用户，并说明「这只是示例，不是你的项目」，请用户按例子挑（推荐「大白话」）：
-   - `plain` 大白话：「你删掉一条记录后没法撤回，手一抖就永久丢了。比如误删了上个月的账单，只能重新手敲。建议加一个"撤销"按钮——要加吗？」
-   - `balanced` 平衡：「删除记录无法撤销，误删即永久丢失（影响：删除按钮所在的列表页）。建议加 5 秒撤销提示，要加吗？」
-   - `technical` 技术：「`DELETE /records/:id` 直接硬删，无软删除或 undo 窗口；复现：删除任一记录后刷新。建议改软删除 + toast undo。」
+## 2. Ask at Most 2 Questions (missing items only; use host native selector per adapter, else numbered options)
+1. **Package** (replaces bootstrap step 1; never ask twice): Do a 10s risk screen (auth/money/privacy/public writes), propose 1 recommended package with a 1-sentence reason. User can confirm or add/remove modules; restate final selection.
+   - **Light**: web toys, single-file scripts -> `lite.md`, no gates; may add critique or light security only (recommend Standard for anything else).
+   - **Standard** (default recommendation; daily tools & iterative products): `preset=medium` = `delivery`, `critique:brief`, `review`, `security:light`; add `critique:full` for long-lived products.
+   - **Strict** (auth/money/privacy/core libs): `preset=heavy` = Standard + `critique:full`, `structure`, `security:full`, sealed gates; mention 1–2 extra approvals upfront (sealing, installing `gitleaks`).
+   - If the repo holds AI-facing text (`SKILL.md`, `prompts/`, persistent AI instruction files), recommend adding `prompt` on Standard/Strict ("caps size and adds checks when editing AI prompts"); on approval, follow `prompt-check.md` section 1.
+   - Dependencies: `structure` requires `critique`; `security:full` requires `review`. Auto-add/drop dependents and notify in 1 sentence. If a sensitive repo omits `security:full`, remind once and record outcome in `decisions.md`.
+2. **Report tier**: Show the 3 examples below **rendered naturally in the user's language**, noting they are sample phrasing (not their project), and recommend `plain`:
+   - `plain`: "Once you delete a record, it's gone forever—one misclick wipes last month's bill and you have to retype it. Suggest adding an Undo button—add it?"
+   - `balanced`: "Record deletion is permanent with no undo (impact: list page delete action). Suggest a 5-second undo toast—add it?"
+   - `technical`: "`DELETE /records/:id` hard-deletes with no soft-delete or undo window; repro: delete any row and refresh. Suggest soft-delete + undo toast."
 
-## 三、落盘
-- 套餐与每次增减写入 `docs/spec/decisions.md`（格式见 `product-critique.md`），标准/严格按套餐继续 `bootstrap.md`；改 profile 前插件会请用户确认（只能拒绝不能弹窗的客户端，请用户说一句「允许改门禁配置」），严格或设了 `high_risk_paths` 的仓门禁已锁定，改完还要走 `reseal.sh` 重新锁定。
-- 汇报方式写入用户级 `prefs.json`：`{"report": "plain|balanced|technical", "ask": "brief|thorough", "lang": "<插件自动记，如 zh、en>", "updated_at": "YYYY-MM-DD"}`；用户跳过不选即记为 `plain`；`lang` 不提问，插件按用户自己写的话自动记（带 `lang_auto`，记成英文后用户写中日韩会自动改；没装插件时由 AI 记）；用户明说换语言时 AI 改 `lang` 并去掉 `lang_auto`；只读沙盒写不进时仅在本会话生效，不报错。严禁写入任何凭据或项目隐私。
-- 打扰频率不存长期偏好：只认本会话内的临时说法（如「我去睡了，按推荐走」），按 `product-critique.md` 无人值守规则推进，会话结束即失效。
+## 3. Persist
+- Write package and module changes to `docs/spec/decisions.md` (format in `product-critique.md`). For Standard/Strict, continue to `bootstrap.md`. Editing `profile` triggers plugin confirmation (no-dialog clients ask user to approve gate config edits); sealed repos (`heavy` or `high_risk_paths`) also require `.guardrails/reseal.sh`.
+- Write report tier to `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json`: `{"report": "plain|balanced|technical", "ask": "brief|thorough", "lang": "<auto, e.g. zh, en>", "updated_at": "YYYY-MM-DD"}`. Default to `plain` if skipped. Never ask for `lang` (plugin auto-records with `lang_auto` from user prose, updating `en` -> CJK automatically; without plugin, AI records it). On explicit language switch, update `lang` and remove `lang_auto`. In read-only sandboxes, keep in-session silently. Never write secrets or project data.
+- **Never persist interruption preference**: honor session-only phrasing (e.g., "going to sleep, use recommendations") via `product-critique.md` unattended rules; expires when session ends.
 
-## 四、之后每次汇报
-- 按 `prefs.json` 的汇报方式和 `lang` 说话；未定或读不到时一律用大白话，语言跟用户自己写的话走。按钮与选项上的文字（如英文的「Commit」）不算换语言；用户说「以后用英文」才改 `lang`。
-- `plain` / `balanced` 下，BLOCK、NEEDS_DECISION、PASS、`[KEEP]`/`[CUT_CANDIDATE]`、模块 id 等内部标签只在 AI 之间使用，必须翻成「对你有什么影响」，不直接出现。
-- 用户中途说「看不懂」「说简单点」时，立即降一档并更新 `prefs.json`。
+## 4. Ongoing Reporting
+- Always use `prefs.json` report tier and `lang` (fallback: `plain`, user's own prose language). UI button/option labels (e.g., "Commit") do not switch language; switch `lang` only on explicit request.
+- Under `plain`/`balanced`, translate `BLOCK`, `NEEDS_DECISION`, `PASS`, `[KEEP]`/`[CUT_CANDIDATE]`, and module IDs into user impact—never expose raw internal tags.
+- If user says "too technical" / "simpler", immediately step down one tier and update `prefs.json`.
 
-## 五、开工前问多少（`prefs.json` 的 `ask`；只管开工前的澄清，不影响五个检查时机与安全门禁）
-- `brief`（默认）：第一个对话最多问 3 题（上面的定档最多 2 题 + 1 次方向确认或需求体检邀请），其余延后：验证工作流/`CODEOWNERS` 推到第一次交付，`high_risk_paths` 只在选了严格时作为追问；插件升级与模型路由问卷只在用户主动提出时出现。
-- `thorough`：用户喜欢问清楚再动手——写码前把上述问题与需求细节一次问完，每轮最多 3 题，可多轮。
-- 不为此单独提问：第一次汇报末尾附一句「想先问清楚再动手的话，说一声"问清楚再做"」；用户说「问清楚再做」「少问点先做」时更新 `ask`。
+## 5. Pre-Coding Question Budget (`prefs.json` `ask`; affects pre-coding clarification only, never checkpoints or security gates)
+- `brief` (default): Max 3 questions in the opening turn (up to 2 onboarding + 1 direction/critique check). Defer CI workflows/`CODEOWNERS` to first delivery; ask `high_risk_paths` only on Strict; offer plugin/model-routing setup only if user asks.
+- `thorough`: Finish onboarding, deferred setup questions, and requirement details upfront (max 3 questions per round, multiple rounds allowed).
+- Never ask a separate question for `ask`: append one line to the first report letting the user opt into thorough upfront questions; update `ask` whenever user requests more/fewer upfront questions.

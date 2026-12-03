@@ -2,7 +2,7 @@
 
 # MakeAUsefulSlop v0.7.1
 
-[English](../../README.md) · **中文版 README** · [中文快速上手](../../START.zh-CN.md) · [维护者文档](../maintainer/README.md)
+[English](../../README.md) · **中文版 README** · [中文快速上手](../../START.zh-CN.md) · [实战效果复盘](../showcase/valisememo-one-prompt-frontend.zh-CN.md) · [维护者文档](../maintainer/README.md)
 
 > **不会敲命令？** 把这个文件夹交给你的 AI 工具（Claude Code、Codex 等），对它说：「按 INSTALL.md 帮你自己装上 MakeAUsefulSlop」。它会自己装好，并告诉你接下来点哪里。
 

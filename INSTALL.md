@@ -16,7 +16,7 @@ If `git`, `python3` or `jq` is missing (on macOS a window may offer to install d
 | :--- | :--- | :--- |
 | Claude Code | block A below | `bash scripts/install-skill.sh --target claude` |
 | Codex | block B below | `bash scripts/install-skill.sh --target codex` |
-| Antigravity | `bash scripts/install-skill.sh --target antigravity` | `bash scripts/install-skill.sh --target antigravity-skill` |
+| Antigravity | `bash scripts/install-skill.sh --target antigravity` (Subagent Edition, aliases `make-a-useful-slop` / `maus`) or `--target antigravity-official` (Official Edition, built-in subagents only, aliases `make-a-useful-slop-official` / `maus-o`; both can coexist, enable one at a time) | `bash scripts/install-skill.sh --target antigravity-skill` |
 | Other tools | only if the user asks for one: follow `docs/maintainer/plugin-forging.md` and `skills/make-a-useful-slop/procedures/plugin-forge.md`, and show the user your plan before building anything | default: `bash scripts/install-skill.sh --target custom --dest <the folder your tool loads skills from>/make-a-useful-slop` (note the last folder); add `--markdown-only` if your tool may not run scripts from a skill |
 
 Block A (Claude Code plugin):
@@ -45,7 +45,7 @@ codex plugin add make-a-useful-slop@make-a-useful-slop-local
 
 ## 3. Check
 
-- Plugin: `claude plugin list` or `codex plugin list` shows `make-a-useful-slop` as installed and enabled; for Antigravity, `~/.gemini/config/plugins/make-a-useful-slop/` exists.
+- Plugin: `claude plugin list` or `codex plugin list` shows `make-a-useful-slop` as installed and enabled; for Antigravity, `~/.gemini/config/plugins/make-a-useful-slop/` (or `make-a-useful-slop-official/`) exists.
 - Skill: the installer printed a folder named `make-a-useful-slop`, and `SKILL.md` is directly inside it.
 
 ## 4. Tell the user (at most 8 short lines, plain words)
@@ -55,5 +55,5 @@ codex plugin add make-a-useful-slop@make-a-useful-slop-local
    - Claude Code: start a new conversation, or type `/reload-plugins`.
    - Codex: start a new chat, then open Settings → Hooks (or type `/hooks`) and trust the MakeAUsefulSlop hooks.
    - Antigravity: turn the plugin on under Customizations.
-3. How to start a project: open a new project folder and say "Use make-a-useful-slop to build: <what you want>" (or the same in their language). It does not switch itself on in every folder, so research or writing work is left alone.
+3. How to start a project: open a new project folder and say "Use make-a-useful-slop (or `maus`; `maus-o` for Antigravity Official Edition) to build: <what you want>" (or the same in their language). It does not switch itself on in every folder, so research or writing work is left alone.
 4. The downloaded folder is not needed to run it, except after a `--markdown-only` install, which reads templates from it (keep it then); to upgrade later, download the new version and ask you to install it again.

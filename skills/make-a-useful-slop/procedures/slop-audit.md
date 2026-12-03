@@ -1,25 +1,25 @@
 # slop-audit
 
-批评必须建立在真实运行与使用证据上：先由构建验证方跑完机械测试，再由全新只读审稿人专攻「产品好不好用 + 用了一段时间之后的缺口 + 代码隐患」；修 bug 由 AI 自己完成，只把产品取舍交给用户。
+Critique must rest on real execution and usage evidence. Main session finishes mechanical verification first; read-only reviewer focuses exclusively on product usability, sustained-use gaps, and code defects. AI fixes bugs itself and escalates only product trade-offs.
 
-## 一、开审分流与分工（不重复劳动）
-1. **已有项目与扩展分流**：接到已有项目审计且缺 `01-scope.md`，或功能明显越加越多时，先过 `procedures/product-critique.md`「接手已有项目时」查方向与臃肿，再看代码。
-2. **验证方与审稿人分工不重叠**：
-   - **构建验证方**按 `docs/spec/verify-playbook.md`（缺则用 `verify-forge.md` 生成）跑全量单测、linter、`verify.sh`（若需）与剧本里的正常流程，用 `命令 2>&1 | tee -a artifacts/verify-output.log` 把原始输出原样落盘（每轮先追加一行表头 `HEAD <git rev-parse HEAD> clean|dirty`，不手写摘要冒充日志），只回传结论与文件路径；主会话派审稿时把路径交给审稿人（不许用自编的内存 Mock 冒充真端到端，缺真实环境须写明受限）。
-   - **审稿清单**：验证方跑完、派审稿前，主会话跑 `python3 <本技能目录>/tools/review_pack.py --repo . --base <本任务开始前的提交>`（找不到时用 `$MAKEAUSEFULSLOP_HOME/skills/make-a-useful-slop/tools/`；零 token，生成 `artifacts/review-pack.md`：版本、改动统计、改了哪些函数、测试、怎么跑、证据路径），把路径一并交给审稿人；纯 Markdown 安装没有脚本时跳过并告诉审稿人自己用 `git diff --stat` 定位。清单只用来定位，不放写代码者的看法。
-   - **独立只读审稿人**先读审稿清单定位，再按路径读日志、确认验证方输出覆盖当前 `HEAD` 后（不只看结论），**不重跑已通过的正常流程**，把全部精力放在下方「5 项产品可用性检查 + 破坏性边界 + 代码隐患」。
+## 1. Triage & Non-Overlapping Roles
+1. **Existing repo / scope creep triage**: On an existing repo lacking `docs/spec/01-scope.md`, or when scope is visibly bloating, run `procedures/product-critique.md` "Existing Project" before auditing code.
+2. **No duplicate work between verification and review**:
+   - **Main-session verification**: Follow `docs/spec/verify-playbook.md` (generate via `verify-forge.md` if missing) to run full tests, linters, `.guardrails/verify.sh` (when required), and normal playbook flows directly in the main session (do not spawn a separate test-runner subagent). Start each verification run by overwriting `artifacts/verify-output.log` with header `HEAD <git rev-parse HEAD> clean|dirty` (avoiding unbounded multi-run growth), then pipe commands via `cmd 2>&1 | tee -a artifacts/verify-output.log` (never hand-write log summaries). Inspect tail + `artifacts/verify-report.json`, and pass paths to the reviewer. Never fake E2E with custom in-memory mocks; note any missing real environment explicitly.
+   - **Review pack**: Before spawning review, run `python3 <skill-dir>/tools/review_pack.py --repo . --base <pre-task-sha>` (fallback: `$MAKEAUSEFULSLOP_HOME/skills/make-a-useful-slop/tools/`; zero tokens, writes `artifacts/review-pack.md` with version, diff stats, touched functions, tests, run info, and evidence status) and pass its path to the reviewer. Under markdown-only installs, skip and instruct reviewer to locate changes via `git diff --stat`. Pack is an index only—never include coder commentary.
+   - **Read-only reviewer**: Read `artifacts/review-pack.md`, verify `artifacts/verify-output.log` matches current `HEAD` (don't trust summaries blindly), **skip re-running already-passed normal-flow checks**, and focus on the 5 UX checks + destructive edge cases + code defects below.
 
-## 二、五项产品可用性检查 + 代码查错（顺序：先体验后 diff）
-1. **先做「5 项产品可用性检查」（与安全缺陷同等硬度，实际跑不通即可判 `BLOCK`）**：
-   - **能改错、能撤销**：手抖输错金额/参数/日期或录了脏数据时，能否轻松编辑、撤销或彻底删除（不能只有“取消”还留下脏记录）？
-   - **用了一段时间之后还顺**：不只测第一次新建，必测第 2 周/第 2 个月继续用（到期怎么顺延下一期、取消后怎么恢复、空状态与多条记录状态）。
-   - **第一屏就能看到核心功能（有 UI 必看真实视口）**：用真实浏览器或桌面视口实测，核心操作与总览必须在第一屏可见，不能被空图表、公告、装饰卡或非必填长表单挤下去。
-   - **报错说清哪里错、怎么改**：普通业务输入错误必须明说「哪一栏错 + 怎么改」并保留已填内容（不能为了安全改成什么都不说的报错）。
-   - **减功能别减掉正常操作**：控制数量的是**一级概念 / 顶层导航菜单 / 外部重依赖 / 只有界面没有功能的占位**；不能为了压路由数量砍掉正常的编辑与删除。
-2. **再看 `git diff <diff_base>..HEAD` 与测试**：附 `git diff --stat` 与行数；找出多包一层的无用抽象、违背 `02-arch.md` 单向依赖、静默吞错、N+1、缺幂等、只测 ASCII 或只测正常流程、给空功能打掩护的“看着通过其实没测到”的测试，以及会误导后人的废话注释或“先绕过去”的注释。
-3. **按需安全检查**：**仅当**涉及认证/权限/资金/隐私/公网写且已订 `security:full`，或 `audit_required == true` 时，叠加执行 `procedures/security-check.md`（只订 `security:light` 时由主会话按其轻度清单自查，审稿人不叠加）。订了 `prompt` 且改动碰到 `.guardrails/prompt-budget` 里 `limit` 覆盖的文件时，再按 `prompt-check.md` 第三节审。
+## 2. Five UX Checks + Code Audit (Order: UX First, Then Diff)
+1. **5 UX checks (hard as security bugs; reproducible failure = `BLOCK`)**:
+   - **Edit & undo mistakes**: Can a misentered amount/date/param or dirty record be edited, undone, or cleanly deleted (no orphaned "cancelled" junk)?
+   - **Sustained / repeat use**: Test beyond first creation—week 2 / month 2 flows (rollover, cancel-and-restore, empty state, many records).
+   - **First-screen visibility (real viewport required for UI)**: Verify in a real browser/desktop viewport that core actions and summary sit above the fold, not pushed down by empty charts, banners, decorative cards, or optional long forms.
+   - **Actionable errors**: Normal input errors must state which field failed + how to fix it while preserving typed values (never hide normal errors in the name of security).
+   - **Cut bloat, not core CRUD**: Cap top-level concepts, nav menus, heavy external deps, and dead UI stubs—never strip basic edit/delete to shrink route counts.
+2. **Inspect `git diff <diff_base>..HEAD` & tests**: Include `git diff --stat` and line counts. Flag useless wrapper abstractions, `02-arch.md` dependency violations, swallowed errors, N+1 queries, missing idempotency, ASCII/normal-flow-only tests, shallow tests masking stubs, and misleading/workaround comments.
+3. **On-demand overlays**: Overlay `procedures/security-check.md` **only** when touching auth/permissions/money/privacy/public writes with `security:full` subscribed, or `audit_required == true` (with `security:light` only, main session self-checks the Light Checklist; reviewer skips it). If `prompt` is subscribed and `prompt-budget`-limited files changed, overlay `prompt-check.md` section 3.
 
-## 三、AI 自己修好与最多 2 轮复审（下列结论标签只在 AI 之间使用，转给用户前按汇报方式翻译）
-- **`BLOCK`（必须附可执行的复现证据或真实视口实证（截图或坐标），不能只凭推理）**：由 AI 修好再审，不拿半成品打扰用户。
-- **`NEEDS_DECISION`**：现场无法复现的分歧、环境缺失，或需要删减/重排范围的产品取舍，整理成「请你决定的问题」。
-- **`PASS`**：上面两类都为 0 时放行，回复写清所审版本、验证依据与使用体验结论。
+## 3. Self-Fix & Max 2 Review Rounds (AI-only labels; translate per user's report tier before replying)
+- **`BLOCK` (must attach executable repro evidence or real-viewport screenshot/coordinates; never speculation)**: AI fixes and re-submits for round-2 re-review (may continue/message the same reviewer with incremental `git diff <prev_sha>..HEAD` + fresh `artifacts/verify-output.log` and `verify-report.json`); do not bother user with half-baked fixes.
+- **`NEEDS_DECISION`**: Unreproducible disagreements, missing environment, or product/scope trade-offs -> format as Decisions for the user.
+- **`PASS`**: Zero `BLOCK` and zero `NEEDS_DECISION`. State reviewed SHA/range, evidence verified, and UX findings.

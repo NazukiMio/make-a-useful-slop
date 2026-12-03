@@ -7,6 +7,7 @@ ROOT=$(git rev-parse --show-toplevel) || exit 1
 cd "$ROOT" || exit 1
 # shellcheck source=/dev/null
 . "$ROOT/.guardrails/lib.sh"
+use_staged_linter_exceptions
 
 doctor() {
   local t p first=1
@@ -40,8 +41,8 @@ HIDDEN_INDEX=$(hidden_index_files)
 BAD_SYMLINKS=$(forbidden_symlinks)
 [ -z "$BAD_SYMLINKS" ] || die "Symlinks are forbidden for code/guardrail/config files: $(printf '%s' "$BAD_SYMLINKS" | tr '\n' ' '). Replace with regular files."
 
-if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MANIFEST_FILE" 2>/dev/null)" ]; then
-  die "Partially staged .guardrails/profile or .guardrails/manifest.sha256. Stage all edits before committing."
+if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MANIFEST_FILE" "$LINTER_EXCEPTIONS_FILE" 2>/dev/null)" ]; then
+  die "Partially staged .guardrails/profile, .guardrails/manifest.sha256, or .guardrails/linter-exceptions. Stage all edits before committing."
 fi
 
 if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only -- "$MANIFEST_FILE" 2>/dev/null)" ]; then
@@ -66,6 +67,8 @@ if [ -f "$MANIFEST_FILE" ]; then
   manifest_ok ||
     die ".guardrails/manifest.sha256 checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
 fi
+
+validate_linter_exceptions || die "Invalid .guardrails/linter-exceptions. Fix or remove it before committing."
 
 # Step 1: secret scan (mandatory in strict/high-risk/sealed; opportunistic in lightweight standard)
 if command -v gitleaks >/dev/null 2>&1; then
@@ -144,14 +147,18 @@ python3 .guardrails/comment-guard.py --staged "${ALL_CODE[@]}" || exit 1
 # Step 5: per-language gates
 if [ "${#GO_FILES[@]}" -gt 0 ]; then
   [ -f go.mod ] || die "Go files staged but no go.mod. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1) first."
-  has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
-  [ -n "$has_cfg" ] || die "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-  need golangci-lint "brew install golangci-lint"
   need go "brew install go"
-  if git rev-parse --verify -q HEAD >/dev/null; then
-    golangci-lint run --new-from-rev=HEAD ./... || exit 1
+  if linter_exception_active golangci-lint; then
+    go vet ./... || exit 1
   else
-    golangci-lint run ./... || exit 1
+    has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
+    [ -n "$has_cfg" ] || die "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
+    need golangci-lint "brew install golangci-lint"
+    if git rev-parse --verify -q HEAD >/dev/null; then
+      golangci-lint run --new-from-rev=HEAD ./... || { linter_fail_hint golangci-lint; exit 1; }
+    else
+      golangci-lint run ./... || { linter_fail_hint golangci-lint; exit 1; }
+    fi
   fi
   go test -short ./... || exit 1
 fi
@@ -160,8 +167,20 @@ if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PR
   check_plain_py "${PY_FILES[@]}" || exit 1
 elif [ "${#PY_FILES[@]}" -gt 0 ]; then
   [ -f pyproject.toml ] || die "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-  run_py ruff check "${PY_FILES[@]}" || exit 1
-  run_py mypy --strict "${PY_FILES[@]}" || exit 1
+  py_fallback=0
+  if linter_exception_active ruff; then
+    py_fallback=1
+  else
+    run_py ruff check "${PY_FILES[@]}" || { linter_fail_hint ruff; exit 1; }
+  fi
+  if linter_exception_active mypy; then
+    py_fallback=1
+  else
+    run_py mypy --strict "${PY_FILES[@]}" || { linter_fail_hint mypy; exit 1; }
+  fi
+  if [ "$py_fallback" -eq 1 ]; then
+    check_plain_py --quiet "${PY_FILES[@]}" || exit 1
+  fi
   if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
     run_py pytest -q
     rc=$?
@@ -173,10 +192,14 @@ if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
   check_plain_js "${TS_FILES[@]}" || exit 1
 elif [ "${#TS_FILES[@]}" -gt 0 ]; then
   [ -f tsconfig.json ] || die "TS files staged but no tsconfig.json. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-  has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-  [ -n "$has_cfg" ] || die "No eslint.config.*. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
   run_js tsc typescript --noEmit || exit 1
-  run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}" || exit 1
+  if linter_exception_active eslint; then
+    swallow_hits "${TS_FILES[@]}" || exit 1
+  else
+    has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
+    [ -n "$has_cfg" ] || die "No eslint.config.*. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
+    run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}" || { linter_fail_hint eslint; exit 1; }
+  fi
   if has_files '*.test.*' '*.spec.*'; then
     need bun "brew install oven-sh/bun/bun"
     bun test || exit 1

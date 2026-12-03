@@ -4,33 +4,49 @@ import subprocess
 import sys
 from pathlib import Path
 
-plugin, sandbox = map(Path, sys.argv[1:])
+plugin = Path(sys.argv[1])
+sandbox = Path(sys.argv[2])
+edition = sys.argv[3] if len(sys.argv) > 3 else 'subagent'
+is_official = edition == 'official'
+expected_name = 'make-a-useful-slop-official' if is_official else 'make-a-useful-slop'
+expected_alias = 'maus-o' if is_official else 'maus'
+hook_prefix = 'maus-official' if is_official else 'maus'
 
 manifest = json.loads((plugin / 'plugin.json').read_text(encoding='utf-8'))
 allowed_manifest = {'name', 'displayName', 'version', 'description', 'repository', 'suggestedPrompts'}
 assert set(manifest.keys()) == allowed_manifest
-assert manifest['name'] == 'make-a-useful-slop'
+assert manifest['name'] == expected_name
+assert manifest['displayName'] == expected_name
 
 hooks_cfg = json.loads((plugin / 'hooks.json').read_text(encoding='utf-8'))
-assert set(hooks_cfg.keys()) == {'maus-session', 'maus-guard', 'maus-handoff'}
-assert 'SessionStart' in hooks_cfg['maus-session']
-assert hooks_cfg['maus-guard']['PreToolUse'][0]['matcher'] == ('read_file|view_file|run_command|write_to_file|replace_file_content|'
+assert set(hooks_cfg.keys()) == {f'{hook_prefix}-session', f'{hook_prefix}-guard', f'{hook_prefix}-handoff'}
+assert 'SessionStart' in hooks_cfg[f'{hook_prefix}-session']
+assert hooks_cfg[f'{hook_prefix}-guard']['PreToolUse'][0]['matcher'] == ('read_file|view_file|run_command|write_to_file|replace_file_content|'
                                                                 'multi_replace_file_content|edit_file|create_file|delete_file')
-assert set(hooks_cfg['maus-handoff'].keys()) == {'PreInvocation', 'PostInvocation', 'Stop'}
+assert set(hooks_cfg[f'{hook_prefix}-handoff'].keys()) == {'PreInvocation', 'PostInvocation', 'Stop'}
 assert (plugin / 'hooks/maus_hook.py').is_file()
 assert (plugin / 'hooks/handoff_core.py').is_file()
 assert not (plugin / 'hooks/handoff-mode.txt').exists()
 
-reviewer = (plugin / 'agents/maus-reviewer.md').read_text(encoding='utf-8')
-assert 'name: maus-reviewer' in reviewer
-assert 'subagent: true' in reviewer
-assert 'mainAgent: false' in reviewer
-assert 'edit_file' not in reviewer and 'write_file' not in reviewer
+alias_skill = (plugin / 'skills' / expected_alias / 'SKILL.md').read_text(encoding='utf-8')
+assert f'name: {expected_alias}' in alias_skill and f'../{expected_name}/SKILL.md' in alias_skill
 
-plugin_data = sandbox / 'agy-data'
-agy_xdg = sandbox / 'agy-xdg'
+if is_official:
+    assert not (plugin / 'agents').exists()
+    official_skill = (plugin / 'skills/make-a-useful-slop-official/SKILL.md').read_text(encoding='utf-8')
+    assert 'name: make-a-useful-slop-official\n' in official_skill and '(short alias: maus-o)' in official_skill
+    assert sorted(p.name for p in (plugin / 'skills/make-a-useful-slop-official/adapters').iterdir()) == ['gemini-official.md']
+else:
+    reviewer = (plugin / 'agents/maus-reviewer.md').read_text(encoding='utf-8')
+    assert 'name: maus-reviewer' in reviewer
+    assert 'subagent: true' in reviewer
+    assert 'mainAgent: false' in reviewer
+    assert 'edit_file' not in reviewer and 'write_file' not in reviewer
+
+plugin_data = sandbox / f'agy-data-{edition}'
+agy_xdg = sandbox / f'agy-xdg-{edition}'
 os.environ['XDG_CONFIG_HOME'] = str(agy_xdg)
-transcript = sandbox / 'agy-transcript.jsonl'
+transcript = sandbox / f'agy-transcript-{edition}.jsonl'
 
 
 def run_hook_raw(command, event, data_dir=plugin_data):
@@ -53,13 +69,13 @@ def run_hook(command, event, data_dir=plugin_data):
     return json.loads(result.stdout)
 
 
-CMD_SESSION = hooks_cfg['maus-session']['SessionStart'][0]['command']
-CMD_PRE_TOOL = hooks_cfg['maus-guard']['PreToolUse'][0]['hooks'][0]['command']
-CMD_PRE_INV = hooks_cfg['maus-handoff']['PreInvocation'][0]['command']
-CMD_POST_INV = hooks_cfg['maus-handoff']['PostInvocation'][0]['command']
-CMD_STOP = hooks_cfg['maus-handoff']['Stop'][0]['command']
+CMD_SESSION = hooks_cfg[f'{hook_prefix}-session']['SessionStart'][0]['command']
+CMD_PRE_TOOL = hooks_cfg[f'{hook_prefix}-guard']['PreToolUse'][0]['hooks'][0]['command']
+CMD_PRE_INV = hooks_cfg[f'{hook_prefix}-handoff']['PreInvocation'][0]['command']
+CMD_POST_INV = hooks_cfg[f'{hook_prefix}-handoff']['PostInvocation'][0]['command']
+CMD_STOP = hooks_cfg[f'{hook_prefix}-handoff']['Stop'][0]['command']
 
-plain_repo = sandbox / 'agy-plain-repo'
+plain_repo = sandbox / f'agy-plain-repo-{edition}'
 plain_repo.mkdir()
 subprocess.run(['git', 'init', '-q'], cwd=plain_repo, check=True)
 assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}
@@ -97,7 +113,7 @@ assert run_hook(CMD_STOP, {
     'terminationReason': 'NO_TOOL_CALL',
 }) == {}
 
-repo = sandbox / 'agy-maus-repo'
+repo = sandbox / f'agy-maus-repo-{edition}'
 repo.mkdir()
 
 
@@ -119,6 +135,7 @@ git('commit', '-qm', 'Initialize fixture')
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
 assert '套餐=标准（preset=medium' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+assert f"Load skill '{expected_name}' (alias: '{expected_alias}')" in session_msg, session_msg
 assert '未定汇报档位' in session_msg
 agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
 agy_prefs.parent.mkdir(parents=True)
@@ -336,4 +353,51 @@ write_transcript(80, check_prompt, [])
 assert run_hook(CMD_PRE_INV, base_event('PreInvocation', check_prompt)) == {}
 write_transcript(80, check_prompt, [{'content': '取消。'}])
 assert run_hook(CMD_STOP, {**base_event('Stop', check_prompt), 'terminationReason': 'USER_CANCELED'}) == {}
+
+# Verify FEATURE_LINES=150 and swarm / official slop-audit review detection.
+big_file = repo / 'big.py'
+big_file.write_text('X = 0\n', encoding='utf-8')
+git('add', 'big.py')
+git('commit', '-qm', 'seed big.py')
+document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=True, test_exit=0)
+report.write_text(json.dumps(document), encoding='utf-8')
+
+write_transcript(300, '重构一下 big.py', [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '重构一下 big.py')) == {}
+big_file.write_text(''.join(f'V{i} = {i}\n' for i in range(100)), encoding='utf-8')
+git('add', 'big.py')
+git('commit', '-qm', '100 lines edit')
+document.update(head_sha=git('rev-parse', 'HEAD'))
+report.write_text(json.dumps(document), encoding='utf-8')
+write_transcript(300, '重构一下 big.py', [{'content': '已完成。'}])
+assert run_hook(CMD_STOP, {**base_event('Stop', '重构一下 big.py'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+
+write_transcript(310, '继续扩写 big.py', [])
+assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '继续扩写 big.py')) == {}
+big_file.write_text(''.join(f'W{i} = {i}\n' for i in range(160)), encoding='utf-8')
+git('add', 'big.py')
+git('commit', '-qm', '160 lines edit')
+document.update(head_sha=git('rev-parse', 'HEAD'))
+report.write_text(json.dumps(document), encoding='utf-8')
+write_transcript(310, '继续扩写 big.py', [{'content': '已完成。'}])
+rev_bounce = run_hook(CMD_STOP, {**base_event('Stop', '继续扩写 big.py'), 'terminationReason': 'NO_TOOL_CALL'})
+assert rev_bounce.get('decision') == 'continue' and '没看到独立审稿' in rev_bounce['reason'], rev_bounce
+
+for step_base, tool_call in (
+    (320, {'name': 'invoke_subagent', 'args': {'agent': 'research', 'prompt': 'Run slop-audit read-only review'}}),
+    (330, {'name': 'swarm', 'args': {'action': 'add', 'name': 'reviewer', 'brief': 'Run slop-audit review'}}),
+):
+    write_transcript(step_base, '再加一个大改动', [])
+    assert run_hook(CMD_PRE_INV, base_event('PreInvocation', '再加一个大改动')) == {}
+    big_file.write_text(''.join(f'Z{step_base}_{i} = {i}\n' for i in range(160)), encoding='utf-8')
+    git('add', 'big.py')
+    git('commit', '-qm', f'edit-{step_base}')
+    document.update(head_sha=git('rev-parse', 'HEAD'))
+    report.write_text(json.dumps(document), encoding='utf-8')
+    write_transcript(step_base, '再加一个大改动', [
+        {'content': '', 'tool_calls': [tool_call]},
+        {'content': '已完成。'},
+    ])
+    assert run_hook(CMD_STOP, {**base_event('Stop', '再加一个大改动'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+
 assert not (plugin / 'hooks/__pycache__').exists()

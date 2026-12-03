@@ -5,6 +5,8 @@ SUPPRESS_RE='eslint-disable|noqa|type:[[:space:]]*ignore|mypy:[[:space:]]*ignore
 APPROVED_FILE=".guardrails/approved-suppressions.txt"
 PROFILE_FILE=".guardrails/profile"
 MANIFEST_FILE=".guardrails/manifest.sha256"
+LINTER_EXCEPTIONS_FILE=".guardrails/linter-exceptions"
+LINTER_EXC_STAGED=0
 
 validate_high_risk_paths() {
   local raw=$1 item ws
@@ -238,6 +240,7 @@ manifest_missing_core() {
   [ -f .guardrails/gate2-init.sha ] && req+=(.guardrails/gate2-init.sha)
   [ -f .guardrails/lang-rules.sh ] && req+=(.guardrails/lang-rules.sh)
   [ -f .guardrails/prompt-budget ] && req+=(.guardrails/prompt-budget)
+  [ -f .guardrails/linter-exceptions ] && req+=(.guardrails/linter-exceptions)
   for f in "${req[@]}"; do
     manifest_tracks_file "$f" || printf '%s\n' "$f"
   done
@@ -444,8 +447,8 @@ check_plain_js() {
     echo "[guardrails] node not found; skipped the JavaScript syntax check." >&2
   fi
   has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-  if [ -n "$has_cfg" ]; then
-    run_js eslint eslint --max-warnings=0 "$@" || rc=1
+  if [ -n "$has_cfg" ] && ! linter_exception_active eslint; then
+    run_js eslint eslint --max-warnings=0 "$@" || { linter_fail_hint eslint; rc=1; }
   else
     swallow_hits "$@" || rc=1
   fi
@@ -460,6 +463,11 @@ syntax_only_ok() {
 }
 
 check_plain_py() {
+  local quiet=0
+  if [ "${1:-}" = "--quiet" ]; then
+    quiet=1
+    shift
+  fi
   python3 -I -B - "$@" <<'PYEOF' || return 1
 import sys
 bad = 0
@@ -473,7 +481,9 @@ for name in sys.argv[1:]:
 sys.exit(bad)
 PYEOF
   swallow_hits "$@" || return 1
-  echo "[guardrails] Note: Python checked for syntax and swallowed errors only (no pyproject.toml); run guardrail-forger to add ruff/mypy when the project grows." >&2
+  if [ "$quiet" -eq 0 ]; then
+    echo "[guardrails] Note: Python checked for syntax and swallowed errors only (no pyproject.toml); run guardrail-forger to add ruff/mypy when the project grows." >&2
+  fi
 }
 
 # Zero-dependency catch for the most common silent error swallowing when no linter config exists yet.
@@ -638,4 +648,198 @@ run_js() {
 has_files() {
   [ -n "$(find . \( -path ./node_modules -o -path ./.git -o -path ./.venv -o -path ./artifacts -o -path ./templates \) -prune -o \
     \( -name "$1" -o -name "$2" \) -print | head -n 1)" ]
+}
+
+linter_exceptions_present() {
+  if [ "$LINTER_EXC_STAGED" -eq 1 ]; then
+    git cat-file -e ":$LINTER_EXCEPTIONS_FILE" 2>/dev/null
+  else
+    [ -f "$LINTER_EXCEPTIONS_FILE" ] && [ ! -L "$LINTER_EXCEPTIONS_FILE" ]
+  fi
+}
+
+use_staged_linter_exceptions() {
+  LINTER_EXC_STAGED=1
+}
+
+linter_exceptions_src() {
+  if [ "$LINTER_EXC_STAGED" -eq 1 ]; then
+    git show ":$LINTER_EXCEPTIONS_FILE"
+  else
+    cat -- "$LINTER_EXCEPTIONS_FILE"
+  fi
+}
+
+validate_linter_exceptions() {
+  linter_exceptions_present || return 0
+  local src
+  src=$(linter_exceptions_src) || { echo "[guardrails] Cannot read $LINTER_EXCEPTIONS_FILE." >&2; return 1; }
+  python3 -I -B -c '
+import re, sys
+
+ALLOWED = {"golangci-lint", "mypy", "ruff", "eslint"}
+WILDCARD = re.compile(r"[*?\[\]]")
+VER_RE = re.compile(r"^v?[0-9]+(?:\.[0-9]+)*$")
+TAIL_UNTIL = re.compile(r"\s+until_tool=(\S+)$")
+
+seen = set()
+errors = []
+for lineno, raw in enumerate(sys.stdin.read().splitlines(), 1):
+    line = raw.rstrip("\r").strip()
+    if not line or line.startswith("#"):
+        continue
+    parts = line.split(None, 1)
+    tool = parts[0]
+    if WILDCARD.search(tool):
+        errors.append(f"line {lineno}: wildcards are not allowed (\x27{tool}\x27)")
+        continue
+    if tool not in ALLOWED:
+        allowed_str = ", ".join(sorted(ALLOWED))
+        errors.append(f"line {lineno}: tool \x27{tool}\x27 is not whitelisted (allowed: {allowed_str})")
+        continue
+    if tool in seen:
+        errors.append(f"line {lineno}: duplicate entry for \x27{tool}\x27")
+        continue
+    seen.add(tool)
+    if len(parts) < 2:
+        errors.append(f"line {lineno}: missing reason= for \x27{tool}\x27")
+        continue
+    rest = parts[1].strip()
+    until = ""
+    if rest.startswith("until_tool="):
+        sub = rest.split(None, 1)
+        until = sub[0][len("until_tool="):]
+        rest = sub[1].strip() if len(sub) > 1 else ""
+        if not rest.startswith("reason="):
+            errors.append(f"line {lineno}: expected \x27reason=<text>\x27 after until_tool=")
+            continue
+        reason = rest[len("reason="):].strip()
+    elif rest.startswith("reason="):
+        body = rest[len("reason="):].strip()
+        m = TAIL_UNTIL.search(body)
+        if m:
+            until = m.group(1)
+            reason = body[:m.start()].strip()
+        else:
+            reason = body
+    else:
+        errors.append(f"line {lineno}: expected \x27<tool> [until_tool=<ver>] reason=<text>\x27")
+        continue
+    if until:
+        if WILDCARD.search(until) or not VER_RE.fullmatch(until):
+            errors.append(f"line {lineno}: invalid until_tool version \x27{until}\x27")
+            continue
+    if not reason:
+        errors.append(f"line {lineno}: empty reason for \x27{tool}\x27")
+        continue
+    if "until_tool=" in reason:
+        errors.append(f"line {lineno}: duplicate until_tool= for \x27{tool}\x27")
+
+if errors:
+    for err in errors:
+        print(f"[guardrails] Invalid .guardrails/linter-exceptions {err}", file=sys.stderr)
+    sys.exit(1)
+' <<<"$src"
+}
+
+installed_linter_version() {
+  local tool=$1 raw=""
+  case "$tool" in
+    golangci-lint)
+      command -v golangci-lint >/dev/null 2>&1 && raw=$(golangci-lint --version 2>&1 || true)
+      ;;
+    mypy | ruff)
+      if command -v "$tool" >/dev/null 2>&1; then
+        raw=$("$tool" --version 2>&1 || true)
+      elif command -v uv >/dev/null 2>&1; then
+        raw=$(uv run --offline --quiet --with "$tool" "$tool" --version 2>/dev/null || true)
+      fi
+      ;;
+    eslint)
+      if [ -x "node_modules/.bin/eslint" ] && command -v bun >/dev/null 2>&1; then
+        raw=$(bun --bun node_modules/.bin/eslint --version 2>&1 || true)
+      elif [ -x "node_modules/.bin/eslint" ] && command -v node >/dev/null 2>&1; then
+        raw=$(node_modules/.bin/eslint --version 2>&1 || true)
+      elif command -v eslint >/dev/null 2>&1; then
+        raw=$(eslint --version 2>&1 || true)
+      fi
+      ;;
+  esac
+  [ -n "$raw" ] || return 1
+  python3 -I -B -c '
+import re, sys
+text = sys.stdin.read()
+m = re.search(r"\bv?([0-9]+(?:\.[0-9]+)+)\b", text) or re.search(r"\bv?([0-9]+)\b", text)
+if not m:
+    sys.exit(1)
+print(m.group(1))
+' <<<"$raw"
+}
+
+# linter_exception_active <tool>: returns 0 when exempted and not expired, 1 otherwise.
+linter_exception_active() {
+  local tool=$1 src parsed until reason got cmp
+  linter_exceptions_present || return 1
+  src=$(linter_exceptions_src) || return 1
+  parsed=$(python3 -I -B -c '
+import re, sys
+
+want = sys.argv[1]
+TAIL_UNTIL = re.compile(r"\s+until_tool=(\S+)$")
+for raw in sys.stdin.read().splitlines():
+    line = raw.rstrip("\r").strip()
+    if not line or line.startswith("#"):
+        continue
+    parts = line.split(None, 1)
+    if parts[0] != want or len(parts) < 2:
+        continue
+    rest = parts[1].strip()
+    until = ""
+    if rest.startswith("until_tool="):
+        sub = rest.split(None, 1)
+        until = sub[0][len("until_tool="):]
+        reason = sub[1].strip()[len("reason="):].strip() if len(sub) > 1 else ""
+    elif rest.startswith("reason="):
+        body = rest[len("reason="):].strip()
+        m = TAIL_UNTIL.search(body)
+        if m:
+            until = m.group(1)
+            reason = body[:m.start()].strip()
+        else:
+            reason = body
+    else:
+        continue
+    print(f"{until}\t{reason}")
+    sys.exit(0)
+sys.exit(1)
+' "$tool" <<<"$src") || return 1
+  until=${parsed%%$'\t'*}
+  reason=${parsed#*$'\t'}
+  got=$(installed_linter_version "$tool" 2>/dev/null || true)
+  if [ -n "$until" ] && [ -n "$got" ]; then
+    cmp=$(python3 -I -B - "$got" "$until" <<'PYEOF'
+import sys
+def norm(v):
+    return [int(x) for x in v.lstrip("v").split(".")]
+a, b = norm(sys.argv[1]), norm(sys.argv[2])
+n = max(len(a), len(b))
+a += [0] * (n - len(a))
+b += [0] * (n - len(b))
+print("expired" if a >= b else "active")
+PYEOF
+    )
+    if [ "$cmp" = "expired" ]; then
+      printf "[guardrails] Linter exception for '%s' expired (installed %s >= until_tool %s); running %s normally. Remove '%s' from %s.\n" \
+        "$tool" "$got" "$until" "$tool" "$tool" "$LINTER_EXCEPTIONS_FILE" >&2
+      return 1
+    fi
+  fi
+  printf "[guardrails] ACTIVE LINTER EXCEPTION: %s (reason: %s%s%s). Running fallback checks instead.\n" \
+    "$tool" "$reason" "${until:+; until_tool=$until}" "${got:+; installed=$got}" >&2
+  return 0
+}
+
+linter_fail_hint() {
+  printf "[guardrails] '%s' failed. Fix the finding; if %s lags behind a newer language version, do NOT use --no-verify or inline suppressions — ask a human to add a scoped entry to %s.\n" \
+    "$1" "$1" "$LINTER_EXCEPTIONS_FILE" >&2
 }

@@ -1,21 +1,21 @@
-# lite（轻度套餐）
+# lite (Light Package)
 
-超轻量路径：网页小玩具、单文件脚本这类不碰账号/资金/隐私/公网写、不长期保存用户数据的小项目。目标是不加额外流程、额外 token 最少。
+Ultra-light path for web toys and single-file scripts with no auth/money/privacy/public writes and no long-term user data. Goal: minimal ceremony, minimal token overhead.
 
-## 一、开工前只问一次
-用一句大白话问：「要不要先花一轮做需求体检？好处：先帮你砍掉用不上的功能、少返工；代价：多 1–2 轮问答，会多花一些 token。」默认不做，用户说要再走 `product-critique.md`「开工前」的简版（3 句复述 + 1 个验收标准）。之后每个新需求也只问这一次，不走完整的「开工前」检查。
+## 1. Ask Once Before Coding
+Ask once in plain words (in the user's language): whether they want a 1-round requirement critique first (pros: trims unneeded features and rework; cost: 1–2 extra Q&A turns and extra tokens). Default: skip. If user opts in, run `product-critique.md` "Before Coding" short form (3-sentence restatement + 1 acceptance criterion). Ask at most once per new feature; skip full pre-coding critique.
 
-## 二、不做的事
-- 不跑 `bootstrap.md`、不装 `.guardrails/`、不锁定门禁设置、不跑 `verify.sh`。
-- 不拉独立审稿子代理，不列成串的待决定问题（真有取舍时一句话问一次）。
+## 2. Skip
+- Skip `bootstrap.md`, `.guardrails/`, sealing, and `verify.sh`.
+- Skip independent review subagents and long decision lists (ask 1 concise sentence only when a real trade-off exists).
 
-## 三、写完只用零 token 的本机工具自检
-- 按文件类型挑能用的：`node --check`、`python3 -m py_compile`、`bash -n`；本机装了 `shellcheck` / `gitleaks` 就顺手跑。工具不存在就跳过，不安装新东西。
-- 实际跑一遍主流程（打开页面、执行脚本），把结果截图或输出摘要给用户。
-- 交付按 `onboarding.md` 的汇报方式只说：现在能做什么、怎么亲自试。
+## 3. Zero-Token Local Self-Check
+- Run available local checks by file type: `node --check`, `python3 -m py_compile`, `bash -n`; opportunistically run `shellcheck` / `gitleaks` if installed. Skip missing tools; never install new ones.
+- Run the main flow once (open page / run script) and share screenshot or output summary.
+- Deliver in the user's report tier (`onboarding.md`): what works now and how to try it.
 
-## 四、何时提议升级
-出现任一情况时停一下，问一次要不要升到标准套餐（不静默升级）：开始碰账号/资金/隐私/公网写；要长期保存用户数据；要加第二个独立功能或文件明显变多；用户想要体检与轻度安全清单以外的模块。用户要轻度安全清单时，写完按 `security-check.md` 轻度清单自查一遍。
+## 4. When to Propose Upgrading
+Pause and ask once to upgrade to Standard (never silently upgrade) if: auth/money/privacy/public writes appear; persistent user data is needed; a second independent feature or many files appear; or the user wants modules beyond critique and light security. If light security is enabled, self-check `security-check.md` Light Checklist before delivery.
 
-## 五、落盘
-只在 `docs/spec/decisions.md` 追加一行「套餐=轻度」（加了体检或轻度安全清单也写上），免得下次重问（文件不存在就按 `product-critique.md` 的表头新建）；不建其他文件。用户同意升级时再追加一行「套餐=标准」并注明推翻哪一行，然后走 `bootstrap.md`。
+## 5. Persist
+Append 1 row (`package=light`, noting critique or light security if added) to `docs/spec/decisions.md` so onboarding isn't repeated (create with `product-critique.md` table header if absent); create no other spec files. On upgrade approval, append a row (`package=standard`, noting superseded row) and run `bootstrap.md`.

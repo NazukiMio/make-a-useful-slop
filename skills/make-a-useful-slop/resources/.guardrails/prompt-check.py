@@ -2,21 +2,54 @@
 """Check text files written for AI (skills, prompts, instruction files) against .guardrails/prompt-budget.
 
 Rules, one per line ('#' starts a note line; a glob never contains spaces):
-  limit <glob> <max_lines|-> <max_chars|->   the last matching limit line wins for a file
-  deny  <glob> <python regex>                  every matching file must not match
-  need  <glob> <python regex>                  every matching file must match
+  limit <glob> <max_lines|-> <max_chars|-> [<max_tokens|->]  the last matching limit line wins for a file
+  deny  <glob> <python regex>                                every matching file must not match
+  need  <glob> <python regex>                                every matching file must match
 Globs are repo-relative: '*' stays inside one folder, '**/' spans folders.
 Symlinks are skipped in both modes (the file they point to is checked under its own path);
 a covered file that is not UTF-8 text is reported, never skipped.
 Exit 0 = clean, 1 = findings (printed to stderr), 2 = unreadable or invalid rules.
 """
 import argparse
+import math
 import os
 import re
 import subprocess
 import sys
 
 DEFAULT_CONFIG = ".guardrails/prompt-budget"
+
+
+def is_cjk(code):
+    return (
+        0x3000 <= code <= 0x303F
+        or 0x3040 <= code <= 0x30FF
+        or 0x3400 <= code <= 0x4DBF
+        or 0x4E00 <= code <= 0x9FFF
+        or 0xAC00 <= code <= 0xD7AF
+        or 0xFF00 <= code <= 0xFFEF
+    )
+
+
+def estimate_tokens(text):
+    """Offline deterministic CJK+ASCII token estimator (zero third-party deps)."""
+    if not text:
+        return 0
+    total = 0.0
+    for ch in text:
+        code = ord(ch)
+        if code < 128:
+            if ch.isalnum():
+                total += 0.25
+            elif ch.isspace():
+                total += 0.25 if ch == "\n" else 0.1
+            else:
+                total += 0.5
+        elif is_cjk(code):
+            total += 1.3
+        else:
+            total += 1.0
+    return math.ceil(total)
 
 
 def glob_to_re(pat):
@@ -55,7 +88,7 @@ def parse_rules(text):
         parts = line.split(None, 2)
         kind = parts[0]
         if kind not in ("limit", "deny", "need") or len(parts) < 3:
-            errors.append(f"line {number}: expected 'limit <glob> <lines> <chars>', 'deny <glob> <regex>' or 'need <glob> <regex>'")
+            errors.append(f"line {number}: expected 'limit <glob> <lines> <chars> [<tokens>]', 'deny <glob> <regex>' or 'need <glob> <regex>'")
             continue
         glob = parts[1]
         if glob.startswith(("/", "./")) or ".." in glob.split("/"):
@@ -63,9 +96,11 @@ def parse_rules(text):
             continue
         if kind == "limit":
             caps = parts[2].split()
-            if len(caps) != 2 or not all(c == "-" or c.isdigit() for c in caps):
-                errors.append(f"line {number}: limit needs two numbers (or '-') for lines and characters")
+            if len(caps) not in (2, 3) or not all(c == "-" or c.isdigit() for c in caps):
+                errors.append(f"line {number}: limit needs 2 or 3 numbers (or '-') for lines, characters, and optional tokens")
                 continue
+            if len(caps) == 2:
+                caps.append("-")
             value = tuple(None if c == "-" else int(c) for c in caps)
         else:
             try:
@@ -82,6 +117,7 @@ def main():
     ap.add_argument("--config", default=DEFAULT_CONFIG)
     ap.add_argument("--root", default=".")
     ap.add_argument("--staged", action="store_true", help="check staged files only, reading the index")
+    ap.add_argument("--stats", action="store_true", help="print lines, chars, and estimated tokens for limited files")
     opts = ap.parse_args()
     root = opts.root
 
@@ -138,12 +174,17 @@ def main():
             continue
         limits = [r for r in matched if r[1] == "limit"]
         if limits:
-            number, _, glob, _, (max_lines, max_chars) = limits[-1]
+            number, _, glob, _, (max_lines, max_chars, max_tokens) = limits[-1]
             lines, chars = text.count("\n"), len(text)
+            tokens = estimate_tokens(text) if (max_tokens is not None or opts.stats) else None
+            if opts.stats:
+                print(f"{path}: {lines} lines, {chars} chars, ~{tokens} tokens")
             if max_lines is not None and lines > max_lines:
                 hits.append(f"{path}: {lines} lines, limit {max_lines} (rule line {number}: {glob})")
             if max_chars is not None and chars > max_chars:
                 hits.append(f"{path}: {chars} characters, limit {max_chars} (rule line {number}: {glob})")
+            if max_tokens is not None and tokens > max_tokens:
+                hits.append(f"{path}: ~{tokens} tokens, limit {max_tokens} (rule line {number}: {glob})")
         for number, kind, glob, _, rx in matched:
             if kind == "deny":
                 for lineno, line in enumerate(text.splitlines(), 1):

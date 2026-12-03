@@ -1,13 +1,13 @@
 # security-check
 
-按需安全核查清单：已订 `security:full` 且项目或改动明确涉及认证鉴权、权限边界、多租户隔离、资金账本、密钥凭据、显式隐私数据或公网写接口，或 `audit_required=true` 时，由只读审稿人叠加执行全文件；普通单机 UI 或无敏感数据的日常工具直接跳过本文件（不能仅因普通表单有备注框就拉起全套锁定流程或隐藏常规报错）。
+On-demand security checklist: read-only reviewer overlays this entire file when `security:full` is subscribed and the repo/change touches auth, permissions, multi-tenancy, money/ledgers, credentials/keys, explicit privacy data, or public write endpoints—or when `audit_required == true`. Skip for plain local tools/UIs without sensitive data (never trigger full sealing or obscure normal form errors just because a form has a notes field).
 
-## 轻度清单（订 `security:light` 时：改动碰到登录/权限/金额/个人信息才查，由主会话自查，不另请审稿人）
-1. 不存明文密码与密钥；2. 新接口有权限检查；3. 金额/数量有边界校验；4. 日志不出现密钥与个人信息；5. 删除和改动可追溯。任一不满足就先修再交付。
+## Light Checklist (`security:light`: main session self-checks when touching login/permissions/money/PII; no separate reviewer overlay)
+1. No plaintext passwords or secrets stored; 2. New endpoints enforce authz checks; 3. Amounts/quantities validate bounds; 4. Logs redact secrets and PII; 5. Deletes and mutations are traceable. Fix any failure before delivery.
 
-## 核查项（已确认的安全缺陷严禁降级为 Low/Info 放行）
-1. **证据与锁定校验**：仅在 `strict` 或门禁已锁定的仓核验 `head_sha == git rev-parse HEAD`、`diff_base`、`profile_level`、`manifest_ok`/`worktree_clean`/`overall_pass` 为 `true`、`tamper_files`/`suppression_hits` 为空、`gitleaks_exit == 0`；不符直接 `BLOCK`。
-2. **契约与规范一致性**：涉及安全的 `[KEEP]` 条款必须有边界断言测试；若 `01-scope.md` 与 `02-arch.md` 冲突判 `NEEDS_DECISION`。
-3. **鉴权与越权（IDOR / Privilege）**：跨租户读写、重复 Key/Token Hash 冲突、空状态首次接管、默认配置 fail-open（如限额 `0` 当无限）。
-4. **算术、并发与状态机**：`int64`/金额加法防回绕溢出，负/零边界校验，状态机防跳过与终态重放，锁与原子落盘（如 `0600` 权限）。
-5. **精确脱敏（不影响普通报错）**：正则匹配含 `:` `.` `/` `+` `=` 的敏感凭据，禁止测试时钟/覆盖参数（如 `--at`）暴露生产入口。**「禁止回显原始输入」仅限认证口令、API Key、Token 及显式隐私字段**；普通业务参数/表单拼写错误必须明说错在哪一栏、怎么改。
+## Full Audit Items (confirmed security bugs MUST NOT be downgraded to Low/Info)
+1. **Evidence & seal verification**: On `strict` or sealed repos, verify `head_sha == git rev-parse HEAD`, `diff_base`, `profile_level`, `manifest_ok`/`worktree_clean`/`overall_pass == true`, empty `tamper_files`/`suppression_hits`, and `gitleaks_exit == 0`; any mismatch = `BLOCK`.
+2. **Contract consistency**: Security-relevant `[KEEP]` items must have boundary assertion tests; conflict between `01-scope.md` and `02-arch.md` = `NEEDS_DECISION`.
+3. **Authz & privilege boundaries (IDOR)**: Cross-tenant reads/writes, duplicate key/token hash collisions, empty-state first-claim takeover, fail-open defaults (e.g., quota `0` treated as unlimited).
+4. **Arithmetic, concurrency, state machines**: `int64`/money overflow checks, negative/zero bounds, state-skip/terminal-replay protection, locking and atomic writes (e.g., `0600` perms).
+5. **Targeted redaction (preserve normal errors)**: Redact secrets containing `:`, `.`, `/`, `+`, `=`; never expose test clock/override flags (e.g., `--at`) on production entry points. **No-echo applies strictly to passwords, API keys, tokens, and explicit PII**; normal input/form typos must state which field failed and how to fix it.

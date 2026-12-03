@@ -1,16 +1,17 @@
 # Antigravity 原生插件
 
-插件打包同一份 MakeAUsefulSlop 技能、`gemini` 适配器、共享护栏资源、插件内置只读审稿代理（`agents/maus-reviewer.md`）以及根目录生命周期钩子（`hooks.json`）。需要 Antigravity 执行环境、Git、Bash 和 Python 3。
+Antigravity 提供两个可共存的本地插件版本，按审稿代理偏好二选一（可同时安装切换，建议在 Customizations 页面同一时间只启用一个）：
+
+| 版本 | 安装命令 | 默认目录与名称 | 短别名 | 审稿方式 |
+| :--- | :--- | :--- | :--- | :--- |
+| **子代理版（默认）** | `bash scripts/install-skill.sh --target antigravity` | `~/.gemini/config/plugins/make-a-useful-slop`（`displayName: make-a-useful-slop`） | `maus` / `make-a-useful-slop` | 附带只读 `agents/maus-reviewer.md` + `adapters/gemini.md` |
+| **官方子代理版** | `bash scripts/install-skill.sh --target antigravity-official` | `~/.gemini/config/plugins/make-a-useful-slop-official`（`displayName: make-a-useful-slop-official`） | `maus-o` / `make-a-useful-slop-official` | 不带 `agents/` 目录；`adapters/gemini-official.md` 用内置 `research` / `self` / `run_workflow`（均要求禁改仓且提示含 `slop-audit`） |
+
+两版共享同一份 MakeAUsefulSlop 技能、共享护栏资源与根目录生命周期钩子（`hooks.json`；官方版使用 `maus-official-*` 钩子分组名避免命名冲突）。需要 Antigravity 执行环境、Git、Bash 和 Python 3。
 
 ## 安装与管理
 
-在源码仓运行以下命令，生成或更新 Antigravity 本地插件（默认安装到 `~/.gemini/config/plugins/make-a-useful-slop/`）：
-
-```sh
-bash scripts/install-skill.sh --target antigravity
-```
-
-安装或更新后可在 Antigravity 的 Customizations 页面一键启用或停用插件；若存在旧的独立技能目录 `~/.gemini/config/skills/make-a-useful-slop`，建议移除以免覆盖插件开关。重新运行 `--target antigravity` 即原地升级；旧版留下的 `hooks/handoff-mode.txt` 会随升级删除。更多跨端规范见 [插件规章与通用锻造指南](../plugin-forging.md)。
+在源码仓运行上方对应命令即可生成或原地升级本地插件；安装后可在 Antigravity 的 Customizations 页面一键启用或停用。若存在旧的独立技能目录 `~/.gemini/config/skills/make-a-useful-slop`，建议移除以免覆盖插件开关。重新运行对应 `--target` 即原地升级；旧版留下的 `hooks/handoff-mode.txt` 会随升级删除；卸载加 `--uninstall`。更多跨端规范见 [插件规章与通用锻造指南](../plugin-forging.md)。
 
 ## 自动护栏与 Hook 行为
 
@@ -35,7 +36,7 @@ bash scripts/install-skill.sh --target antigravity
 
 ## Antigravity 原生工具与轮次路由
 
-- 阶段进度通过 `update_steps` / `update_focus` 同步（`standard` 局部小修在主会话直接完成，0 轮额外编排）。
+- 阶段进度通过 `update_steps` / `update_focus` 同步（`standard` 1–3 文件局部小修与全部构建/测试/`verify.sh` 验证均在主会话直接完成，0 轮额外编排）。
 - 新特性与 Gate 1 优先使用 `ask_question` 收敛正常/边界样例与取舍，并用带 `RequestFeedback: true` 的 Artifact 形成 Proceed 门禁；界面取舍可用 `generative_ui` 预览，UI 验收通过浏览器子代理获取真实证据。
-- 阶段 4 审稿常规改动派发内置只读 `maus-reviewer`，多模块、`strict` 或高危改动使用 `run_workflow` 并行审计并强制 JSON Schema 输出（最多 2 轮收敛）；多作者并行写文件先给出拆分方案并经用户同意后再启动 `swarm`。
-- 需要深度访谈、规划或大工程模式时，适配器仅推荐用户手动输入对应斜杠命令（如 `/grill-me`、`/plan`、`/teamwork`、`/boost`、`/goal`、`/compact`）。
+- 多模块开发、并行作者（互斥文件范围）与多角色审查默认优先用 `/swarm`（`swarm` 工具）；单模块独立审稿在子代理版派 `maus-reviewer`，在官方版用内置 `research`（纯只读检查）或 `self`/`run_workflow`（需复现命令、多模块、`strict` 或高危改动，均禁止改仓并在提示中写明 `slop-audit`）。第 2 轮复审可续接同一审稿人并只给增量 `git diff <prev_sha>..HEAD` 与更新后的证据。
+- 需要深度访谈、规划或大工程模式时，适配器仅推荐用户手动输入对应斜杠命令（如 `/grill-me`、`/plan`、`/goal`、`/compact`）。

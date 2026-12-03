@@ -1,27 +1,28 @@
-# team（分工与派活；派子代理、做构建验证或审稿前读）
+# team (Delegation & Roles; read before subagents, verification, or review)
 
-## Model Tier（无固定版本号）
-| Model Tier | 用途 |
+## Model Tier (version-free)
+| Model Tier | Use |
 | :--- | :--- |
-| Light | 范围明确的测试、构建、巡检与资料检索 |
-| Standard | 常规编排、单模块实现与一般诊断 |
-| Deep | 核心安全、并发、复杂架构与独立审稿 |
+| Light | Scoped searches, quick lookups, small prompt smoke checks |
+| Standard | Routine orchestration, single-module implementation, general diagnosis |
+| Deep | Core security, concurrency, complex architecture, independent review |
 
-按宿主当前可选的模型、推理强度、可委派能力与额度匹配 Model Tier，不写死版本号。模型下线或限额时先换同档，再选更高档；没有合适选项时报告受影响的任务并保留已有证据。自配 API 时按 `model-routing.md` 的接口分级选模型。
+Match Model Tier to host models, reasoning levels, delegation support, and quota—never hardcode version numbers. On deprecation/quota exhaustion, switch to same tier first, then higher tier; if none available, report impacted work and keep evidence. For custom APIs, follow `model-routing.md`.
 
-## 角色
-| 角色 | Model Tier 与职责 |
+## Roles
+| Role | Tier & Ownership |
 | :--- | :--- |
-| 编排者（主会话） | Standard，复杂架构用 Deep。持有范围、决定与证据，贯穿全程 |
-| 领域开发 | Standard，核心改动用 Deep。按特性委派，只改业务与测试代码 |
-| 构建验证 | Light。跑测试、linter 与正常流程，用 `命令 2>&1 \| tee -a artifacts/verify-output.log` 把原始输出落盘（每轮先追加一行 `HEAD <git rev-parse HEAD> clean\|dirty`），只回传结论与路径；不用自编的内存 Mock 冒充端到端 |
-| 独立审稿 | Deep。按下方「审稿怎么派」与 `slop-audit.md` |
-| 专项调研 | Light，复杂问题用 Deep。只读，问完即止 |
+| Orchestrator (main session) | Standard (Deep for complex arch). Owns scope, decisions, verification, and evidence end-to-end |
+| Domain Coder | Standard (Deep for core/high-risk). Implements feature + tests only; disjoint file scopes when parallel |
+| Verification (main session) | Run tests, linters, `.guardrails/verify.sh`, and normal playbook flows **directly in the main session** (never spawn a subagent just to run tests/`verify.sh`). Truncate and start `artifacts/verify-output.log` with `HEAD <git rev-parse HEAD> clean\|dirty` for the current run (preventing multi-run bloat), append each command's output via `2>&1 \| tee -a artifacts/verify-output.log`, and inspect tail + `artifacts/verify-report.json`. Never fake E2E with in-memory mocks |
+| Independent Reviewer | Deep. Follow "Review Delegation" below and `slop-audit.md` |
+| Targeted Researcher | Light (Deep if complex). Read-only; stop once answered |
 
-## 派活给便宜模型
-只派能单独切出、需要上下文少的小活（跑测试、查一个文件、搜一个名字），只给这一小段上下文，要求交回简短结论（如「文件:行号 + 结论」）；长输出写进 `artifacts/` 下的文件（轻度套餐没有门禁时写到系统临时目录），只回传路径。主模型直接用结论，最多再精确看一两处；需要主模型重读子代理读过的东西的活不派，主模型自己做。并行写入先划分互斥范围。
+## Cheap-Model Delegation
+Delegate only self-contained, low-context read tasks (searching a symbol, checking one file, prompt smoke). Give minimal context and request compact output (`path:line + finding`); write long output to `artifacts/` (or OS temp dir under Light) and return only the path. Skip delegation if the main model would have to re-read the same files anyway. Parallel writers must own disjoint files.
 
-## 审稿怎么派
-- 每次新建全新只读子代理：不继承主会话上下文、不续接旧子代理，只给读取与只读命令；审什么、怎么判、最多几轮，一律按 `slop-audit.md`。
-- 优先选与编码不同家族的模型；做不到时换不同能力档位并标明降级，严格档与高危改动提示用户换另一个工具复审。
-- 交付时披露真实审稿模型与推理档位（未公开字段记未知），不造无 Schema 的自证文件。
+## Review Delegation
+- **Initial review**: Spawn a fresh read-only reviewer (no inherited conversation context, read + read-only commands only); scope, criteria, and max 2 rounds follow `slop-audit.md`.
+- **Round-2 re-review (after fixing `BLOCK`s)**: May continue/message the same read-only reviewer with the incremental `git diff <prev_sha>..HEAD`, updated `artifacts/verify-output.log`, and updated `artifacts/verify-report.json` to save re-reading unchanged context (or spawn fresh if client lacks continuation).
+- Prefer a different model family from the coder; if unavailable, use a different tier and disclose degradation (under Strict or high-risk changes, suggest cross-tool review).
+- Disclose actual reviewer model and reasoning tier in delivery (`unknown` if hidden); never fabricate schema-less self-certification files.

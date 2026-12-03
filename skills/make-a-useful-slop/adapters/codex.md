@@ -1,7 +1,7 @@
 # Codex Adapter
 
-Codex 客户端的专属做法，与 `profiles/{standard,strict}.md` 配合。Model Tier、角色分工、派活给便宜模型与审稿怎么派见 `procedures/team.md`（派子代理、做构建验证或审稿前读）。
+Client-specific rules for Codex paired with `profiles/{standard,strict}.md`. Read `procedures/team.md` before delegating subagents, verifying, or reviewing (Model Tier, cheap-model delegation, and review protocol).
 
-- **Model Tier**：按客户端当前提供的模型及推理档位匹配，不写死版本号。
-- **提问**：定档（`onboarding.md`）与「请你决定的问题」用编号文本选项（如 `1（推荐）/ 2 / 3`），用户回数字即可。
-- **子代理**：用原生子代理；没有内置审稿代理，应审时新建全新只读 Deep 子代理；取回结果后结束临时子代理。引用审稿结果时指向本次会话里对应子代理的回复。
+- **Model Tier**: Match host models and reasoning effort dynamically; never hardcode version numbers.
+- **Questions**: Use numbered text options (e.g., `1 (Recommended) / 2 / 3`) for onboarding (`onboarding.md`) and Decisions so the user can reply with a number.
+- **Subagents & Review**: Run build/test verification directly in the main session (do not spawn a subagent just for tests/`verify.sh`). Codex has no bundled reviewer agent: spawn a fresh read-only Deep subagent for initial review (mention `slop-audit` in prompt). For round-2 re-review after fixing `BLOCK`s, you may message/continue the same reviewer with incremental `git diff <prev_sha>..HEAD` and updated `artifacts/` evidence; close temporary subagents once finished. Cite the reviewer's native reply from this session.

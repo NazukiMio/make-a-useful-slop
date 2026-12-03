@@ -16,11 +16,11 @@ usage() {
 Usage:
   scripts/install-skill.sh --sync
   scripts/install-skill.sh --check-sync
-  scripts/install-skill.sh --target <antigravity|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom> [options]
+  scripts/install-skill.sh --target <antigravity|antigravity-official|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom> [options]
 
 Options:
   --dest <path>           Install path (required for custom, claude-plugin and codex-plugin)
-  --adapter <name>        Adapter to bundle: gemini|claude|codex|none (default per target)
+  --adapter <name>        Adapter to bundle: gemini|gemini-official|claude|codex|none (default per target)
   --upgrade               Update a managed local marketplace (claude-plugin and codex-plugin only)
   --uninstall             Remove what --target installed (refuses folders that are not MAUS installs)
   --markdown-only         Omit resources/ scripts and configs (for no-script harnesses)
@@ -63,11 +63,17 @@ PY
 }
 
 write_plugin_json() {
-  cat >"$1/plugin.json" <<'EOF'
+  local dest=$1 name=${2:-make-a-useful-slop} desc
+  if [ "$name" = "make-a-useful-slop-official" ]; then
+    desc="Product critique, scope control, evidence-first review, and on-demand security gates (Official Edition, built-in subagents only; aliases: maus-o / make-a-useful-slop-official)."
+  else
+    desc="Product critique, scope control, evidence-first review, and on-demand security gates (Subagent Edition; aliases: maus / make-a-useful-slop)."
+  fi
+  cat >"$dest/plugin.json" <<EOF
 {
-  "name": "make-a-useful-slop",
-  "displayName": "MakeAUsefulSlop",
-  "description": "Product critique, scope control, evidence-first review, and on-demand security gates for AI coding agents.",
+  "name": "$name",
+  "displayName": "$name",
+  "description": "$desc",
   "repository": "https://github.com/NazukiMio/make-a-useful-slop",
   "suggestedPrompts": [
     "Plan and cut fake requirements with 5-part product critique before writing code.",
@@ -76,7 +82,43 @@ write_plugin_json() {
   ]
 }
 EOF
-  stamp_version "$1/plugin.json"
+  stamp_version "$dest/plugin.json"
+}
+
+write_alias_skill() {
+  local dest_dir=$1 alias_name=$2 target_name=$3
+  mkdir -p "$dest_dir"
+  cat >"$dest_dir/SKILL.md" <<EOF
+---
+name: $alias_name
+description: Short alias for $target_name — invoke $target_name for planning, coding, reviewing, or gating under MakeAUsefulSlop.
+---
+Immediately read and follow \`../$target_name/SKILL.md\` in this plugin directory for the user's request.
+EOF
+}
+
+rebrand_official_skill() {
+  python3 - "$1/SKILL.md" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+text = text.replace('name: make-a-useful-slop\n', 'name: make-a-useful-slop-official\n', 1)
+text = text.replace('(short alias: maus)', '(short alias: maus-o)', 1)
+path.write_text(text, encoding='utf-8')
+PY
+}
+
+write_official_hooks_json() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+from pathlib import Path
+
+src = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+renamed = {k.replace('maus-', 'maus-official-', 1): v for k, v in src.items()}
+Path(sys.argv[2]).write_text(json.dumps(renamed, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+PY
 }
 
 copy_filtered_skill() {
@@ -126,6 +168,7 @@ package_codex_plugin() (
   cp -R "$source_dir/hooks" "$plugin_dir/hooks"
   cp "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
+  write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
   python3 "$source_dir/package_marketplace.py" publish "$dest" "$UPGRADE" "$stage"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Codex marketplace source -> %s\n' "$dest"
@@ -165,6 +208,7 @@ package_claude_plugin() (
     "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
+  write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
   python3 "$source_dir/package.py" publish "$dest" "$UPGRADE" "$stage"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Claude marketplace source -> %s\n' "$dest"
@@ -186,6 +230,8 @@ replaceable_dest() {
   [ -z "$listing" ] && return 0
   if [ "$target" = "antigravity" ]; then
     grep -qs '"name": "make-a-useful-slop"' "$dest/plugin.json"
+  elif [ "$target" = "antigravity-official" ]; then
+    grep -qs '"name": "make-a-useful-slop-official"' "$dest/plugin.json"
   else
     grep -qs '^name: make-a-useful-slop$' "$dest/SKILL.md"
   fi
@@ -212,6 +258,7 @@ target_dest() {
   local dest
   case "$1" in
     antigravity) dest="${2:-${HOME}/.gemini/config/plugins/make-a-useful-slop}" ;;
+    antigravity-official) dest="${2:-${HOME}/.gemini/config/plugins/make-a-useful-slop-official}" ;;
     antigravity-skill) dest="${2:-${HOME}/.gemini/config/skills/make-a-useful-slop}" ;;
     claude) dest="${2:-${HOME}/.claude/skills/make-a-useful-slop}" ;;
     codex) dest="${2:-${HOME}/.codex/skills/make-a-useful-slop}" ;;
@@ -219,7 +266,7 @@ target_dest() {
       [ -n "$2" ] || die "--dest is required when --target custom"
       dest=$2
       ;;
-    *) die "Unknown target '$1' (expected antigravity|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom)" ;;
+    *) die "Unknown target '$1' (expected antigravity|antigravity-official|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom)" ;;
   esac
   while [ "${#dest}" -gt 1 ] && [ "${dest%/}" != "$dest" ]; do dest=${dest%/}; done
   printf '%s' "$dest"
@@ -278,14 +325,15 @@ install_one() {
   dest=$(target_dest "$target" "$dest_override")
   case "$target" in
     antigravity | antigravity-skill) adapter="${adapter_override:-gemini}" ;;
+    antigravity-official) adapter="${adapter_override:-gemini-official}" ;;
     claude) adapter="${adapter_override:-claude}" ;;
     codex) adapter="${adapter_override:-codex}" ;;
     *) adapter="${adapter_override:-none}" ;;
   esac
 
   case "$adapter" in
-    gemini | claude | codex | none) ;;
-    *) die "Unknown adapter '$adapter' (expected gemini|claude|codex|none)" ;;
+    gemini | gemini-official | claude | codex | none) ;;
+    *) die "Unknown adapter '$adapter' (expected gemini|gemini-official|claude|codex|none)" ;;
   esac
 
   if [ "$md_only" != "true" ]; then
@@ -295,7 +343,7 @@ install_one() {
   replaceable_dest "$dest" "$target" ||
     die "$dest exists and is not a MakeAUsefulSlop install (or is a git checkout / the source repo); refusing to replace it. Pick an empty or new destination, or move that folder away first."
 
-  if [ "$target" = "antigravity" ] && [ -e "${HOME}/.gemini/config/skills/make-a-useful-slop" ]; then
+  if { [ "$target" = "antigravity" ] || [ "$target" = "antigravity-official" ]; } && [ -e "${HOME}/.gemini/config/skills/make-a-useful-slop" ]; then
     printf '[install-skill] WARNING: loose skill exists at %s/.gemini/config/skills/make-a-useful-slop and may shadow UI plugin toggle.\n' "$HOME" >&2
   fi
 
@@ -315,7 +363,7 @@ install_one() {
   trap 'rm -rf "${stage:-}"' RETURN
 
   if [ "$target" = "antigravity" ]; then
-    write_plugin_json "$stage"
+    write_plugin_json "$stage" make-a-useful-slop
     if [ "$md_only" != "true" ]; then
       local agy_src="$REPO/scripts/antigravity-plugin"
       cp "$agy_src/hooks.json" "$stage/hooks.json"
@@ -331,6 +379,25 @@ install_one() {
     else
       copy_filtered_skill "$stage/skills/make-a-useful-slop" "$adapter" "$md_only"
     fi
+    write_alias_skill "$stage/skills/maus" maus make-a-useful-slop
+  elif [ "$target" = "antigravity-official" ]; then
+    write_plugin_json "$stage" make-a-useful-slop-official
+    if [ "$md_only" != "true" ]; then
+      local agy_src="$REPO/scripts/antigravity-plugin"
+      write_official_hooks_json "$agy_src/hooks.json" "$stage/hooks.json"
+      mkdir -p "$stage/hooks"
+      cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
+      cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
+      cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
+    fi
+    if [ "$link_mode" = "true" ]; then
+      mkdir -p "$stage/skills"
+      ln -s "$SKILL_SRC" "$stage/skills/make-a-useful-slop-official"
+    else
+      copy_filtered_skill "$stage/skills/make-a-useful-slop-official" "$adapter" "$md_only"
+      rebrand_official_skill "$stage/skills/make-a-useful-slop-official"
+    fi
+    write_alias_skill "$stage/skills/maus-o" maus-o make-a-useful-slop-official
   else
     if [ "$link_mode" = "true" ]; then
       rm -rf "$stage"

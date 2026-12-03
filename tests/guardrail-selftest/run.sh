@@ -1071,6 +1071,21 @@ OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
 if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'SKILL.md: 6 lines, limit 5' && printf '%s' "$OUT" | grep -q 'sub.md: 16 characters, limit 10'; then
   pass "prompt-check counts lines like wc -l and characters (not bytes) like wc -m"
 else fail "prompt-check counting (rc=$RC)" "$OUT"; fi
+printf 'Use this skill when building or reviewing repositories carefully.\n' >"$R/skills/a/en.md"
+printf '%s\n' "这是一段用来测试中日韩字符估算令牌数的中文提示词内容。" >"$R/skills/a/zh.md"
+printf 'limit skills/a/en.md - - 10\nlimit skills/a/zh.md - - 20\n' >"$R/.guardrails/prompt-budget"
+OUT=$(cd "$R" && python3 -I -B "$PC" --stats 2>&1); RC=$?
+if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'en.md: ~[0-9]\+ tokens, limit 10' \
+  && printf '%s' "$OUT" | grep -q 'zh.md: ~[0-9]\+ tokens, limit 20' \
+  && printf '%s' "$OUT" | grep -q 'en.md: 1 lines, .* ~[0-9]\+ tokens'; then
+  pass "prompt-check enforces optional 3rd token cap and reports --stats"
+else fail "prompt-check token cap (rc=$RC)" "$OUT"; fi
+printf 'limit skills/a/en.md - - 30\nlimit skills/a/zh.md - - 25\n' >"$R/.guardrails/prompt-budget"
+OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
+if [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'en.md:' && printf '%s' "$OUT" | grep -q 'zh.md: ~'; then
+  pass "prompt-check token estimator weights CJK higher than ASCII prose of fewer chars"
+else fail "prompt-check CJK vs ASCII weighting (rc=$RC)" "$OUT"; fi
+rm -f "$R/skills/a/en.md" "$R/skills/a/zh.md"
 mkdir -p "$R/ai"
 printf 'Project rules\n' >"$R/ai/main.md"
 ln -s main.md "$R/ai/link.md"
@@ -1086,7 +1101,7 @@ if [ "$S_RC" = 1 ] && [ "$S_OUT" = "$F_OUT" ] && [ "$F_RC" = 1 ] && printf '%s' 
 else fail "prompt-check staged/full mismatch (staged rc=$S_RC, full rc=$F_RC)" "$S_OUT ---- $F_OUT"; fi
 (cd "$R" && git rm -rq --cached ai && rm -rf ai)
 BADCFG=""
-for cfg in 'limit skills/*.md 3' 'limit skills/*.md x -' 'deny ../x.md foo' 'need ./a.md foo' 'deny a.md (' 'cap a.md 3 3' 'deny a.md'; do
+for cfg in 'limit skills/*.md 3' 'limit skills/*.md 3 10 20 30' 'limit skills/*.md x -' 'limit skills/*.md - - bad' 'deny ../x.md foo' 'need ./a.md foo' 'deny a.md (' 'cap a.md 3 3' 'deny a.md'; do
   printf '%s\n' "$cfg" >"$R/.guardrails/prompt-budget"
   OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
   { [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'line 1'; } || BADCFG="$BADCFG [$cfg rc=$RC]"
@@ -1135,6 +1150,133 @@ if have jq; then
   else fail "prompt module verify (rc=$RC lint_exit=$(jq -r .lint_exit "$JSON" 2>/dev/null))" "$OUT"; fi
 else skip "prompt module verify" "jq missing"; fi
 
+echo "== 7k linter version-lag exceptions (.guardrails/linter-exceptions)"
+if $HAVE_GL; then
+  new_repo lex-validate standard
+  printf '# app\n' >"$R/README.md"
+  BAD_LEX=""
+  for bad_line in \
+    "golangci-lint" \
+    "golangci-lint reason=" \
+    "golangci-lint reason=   " \
+    "* reason=skip all" \
+    "mypy* reason=wildcard" \
+    "mypy until_tool=1.* reason=wildcard ver" \
+    "mypy until_tool=notaver reason=bad ver" \
+    "gitleaks reason=never allow" \
+    "tsc reason=never allow" \
+    "pytest reason=never allow" \
+    "comment-guard reason=never allow" \
+    "prompt-check reason=never allow" \
+    "all reason=never allow" \
+    $'mypy reason=one\nmypy reason=two'; do
+    printf '%s\n' "$bad_line" >"$R/.guardrails/linter-exceptions"
+    gate
+    if [ "$RC" -eq 0 ] || ! printf '%s' "$OUT" | grep -q 'Invalid .guardrails/linter-exceptions'; then
+      BAD_LEX="$BAD_LEX [$bad_line rc=$RC]"
+    fi
+  done
+  if [ -z "$BAD_LEX" ]; then
+    pass "linter-exceptions rejects empty reason, wildcards, non-whitelisted tools, bad versions, and duplicates"
+  else
+    fail "linter-exceptions validation" "$BAD_LEX"
+  fi
+  printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.guardrails/linter-exceptions"
+  git -C "$R" add .guardrails/linter-exceptions README.md
+  printf 'ruff reason=unstaged edit\n' >"$R/.guardrails/linter-exceptions"
+  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  expect_block "linter-exceptions partial staging blocked at commit-gate" "Partially staged"
+  git -C "$R" checkout -- .guardrails/linter-exceptions 2>/dev/null || printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.guardrails/linter-exceptions"
+  gcommit "add valid linter-exceptions"
+  expect_ok "valid .guardrails/linter-exceptions commits cleanly"
+
+  if $HAVE_PY && have jq; then
+    setup_py lex-py standard
+    printf 'def untyped(x):\n    return x\n' >"$R/app/u.py"
+    gate
+    expect_block "mypy failure prints .guardrails/linter-exceptions guidance" "linter-exceptions"
+    printf 'mypy reason=mypy lags behind new Python version\n' >"$R/.guardrails/linter-exceptions"
+    gate
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: mypy'; then
+      pass "mypy exception passes with active warning while ruff + check_plain_py fallback runs"
+    else fail "mypy exception commit-gate (rc=$RC)" "$OUT"; fi
+    gcommit "commit with mypy exception"
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: mypy' \
+      && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .schema_version "$JSON")" = "0.5" ]; then
+      pass "verify.sh honors mypy exception, prints active warning, and keeps schema 0.5"
+    else fail "verify.sh mypy exception (rc=$RC)" "$OUT"; fi
+
+    printf 'def bad(x):\n    try:\n        return int(x)\n    except Exception:\n        return 0\n' >"$R/app/sw.py"
+    gate
+    expect_block "mypy exception still blocks swallowed error via ruff/fallback" "BLE001"
+    rm -f "$R/app/sw.py"
+
+    printf 'ruff until_tool=999.0.0 reason=ruff lags behind new Python syntax\n' >"$R/.guardrails/linter-exceptions"
+    printf 'import os\n\nX: int = 1\n' >"$R/app/u.py"
+    gate
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: ruff'; then
+      pass "ruff exception with future until_tool skips ruff while mypy + syntax/swallow fallback runs"
+    else fail "ruff exception future until_tool (rc=$RC)" "$OUT"; fi
+
+    printf 'def sw(x: str) -> int:\n    try:\n        return int(x)\n    except Exception:\n        return 0\n' >"$R/app/sw2.py"
+    gate
+    expect_block "ruff exception still catches swallowed error via check_plain_py fallback" "error is swallowed"
+    rm -f "$R/app/sw2.py"
+
+    printf 'ruff until_tool=0.0.1 reason=old lag already fixed\n' >"$R/.guardrails/linter-exceptions"
+    gate
+    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q "Linter exception for 'ruff' expired"; then
+      pass "ruff exception auto-expires when installed version >= until_tool and runs ruff normally"
+    else fail "ruff until_tool expiry (rc=$RC)" "$OUT"; fi
+    git -C "$R" reset -q --hard HEAD && git -C "$R" clean -fdq
+
+    # Sealed repo: manifest tracks linter-exceptions and reseal.sh seals it
+    setup_py lex-sealed strict
+    gcommit "base"
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    expect_ok "lex-sealed initial reseal passes"
+    printf 'mypy reason=temp python version lag\n' >"$R/.guardrails/linter-exceptions"
+    gcommit "unsealed exception"
+    expect_block "sealed repo blocks unsealed .guardrails/linter-exceptions" "incomplete"
+    git -C "$R" reset -q
+    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && grep -q 'linter-exceptions' "$R/.guardrails/manifest.sha256"; then
+      pass "reseal.sh seals .guardrails/linter-exceptions into manifest.sha256 and verify.sh passes"
+    else fail "reseal linter-exceptions (rc=$RC verify=$VRC)" "$OUT $VOUT"; fi
+  else skip "Python linter-exceptions flow" "needs ruff, mypy, jq"; fi
+
+  if $HAVE_GO && have jq; then
+    setup_go lex-go standard
+    printf 'golangci-lint until_tool=999.0.0 reason=golangci-lint lags behind Go 1.26\n' >"$R/.guardrails/linter-exceptions"
+    gcommit "go with golangci-lint exception"
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: golangci-lint'; then
+      pass "Go golangci-lint exception runs go vet + go test fallback at commit-gate"
+    else fail "Go golangci-lint exception commit (rc=$RC)" "$OUT"; fi
+    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: golangci-lint' \
+      && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
+      pass "Go golangci-lint exception passes verify.sh with go vet + go test"
+    else fail "Go golangci-lint exception verify (rc=$RC)" "$OUT"; fi
+  else skip "Go linter-exceptions flow" "needs go, golangci-lint, jq"; fi
+
+  if have jq; then
+    new_repo lex-js standard
+    printf 'export default [];\n' >"$R/eslint.config.mjs"
+    printf 'eslint reason=eslint lags behind JS syntax\n' >"$R/.guardrails/linter-exceptions"
+    printf 'const x = 1;\nconsole.log(x);\n' >"$R/app.js"
+    gcommit "plain js with eslint exception"
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: eslint'; then
+      pass "JS eslint exception runs node --check + swallow_hits fallback"
+    else fail "JS eslint exception (rc=$RC)" "$OUT"; fi
+    printf 'try { run(); } catch (e) {}\n' >"$R/bad.js"
+    gate
+    expect_block "JS eslint exception still blocks swallowed catch via swallow_hits" "error is swallowed"
+  else skip "JS eslint exception flow" "needs jq"; fi
+else skip "linter-exceptions tests" "needs gitleaks"; fi
+
 R="$SANDBOX/pkg-parse"
 printf 'preset=medium\r\nmodules= delivery ,\treview\r\n' >"$R/.guardrails/profile"
 got=$(cd "$R" && "$PARSE_SH" -c 'source .guardrails/lib.sh; read_profile && read_modules')
@@ -1181,7 +1323,7 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/.guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
 if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
@@ -1259,14 +1401,36 @@ if [ "$RC" -eq 0 ] \
   && [ -f "$AGY_DIR/hooks.json" ] \
   && [ -f "$AGY_DIR/agents/maus-reviewer.md" ] \
   && [ -f "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini.md" ] \
+  && [ -f "$AGY_DIR/skills/maus/SKILL.md" ] \
+  && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini-official.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/claude.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/codex.md" ] \
   && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/.guardrails" >/dev/null; then
-  pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent"
-  OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" 2>&1); RC=$?
+  pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent + maus alias"
+  OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" subagent 2>&1); RC=$?
   expect_ok "Antigravity hooks enforce guardrails and on-request delivery checks"
 else
   fail "installer --target antigravity" "$OUT"
+fi
+
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity-official 2>&1)
+RC=$?
+AGY_OFF_DIR="$SANDBOX_HOME/.gemini/config/plugins/make-a-useful-slop-official"
+if [ "$RC" -eq 0 ] \
+  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop-official" and d["displayName"] == "make-a-useful-slop-official" and d["version"] == open(sys.argv[2]).read().strip() and len(d["suggestedPrompts"]) == 3' "$AGY_OFF_DIR/plugin.json" "$REPO/.guardrails/VERSION" \
+  && [ -f "$AGY_OFF_DIR/hooks.json" ] \
+  && [ ! -e "$AGY_OFF_DIR/agents" ] \
+  && [ -f "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/gemini-official.md" ] \
+  && [ -f "$AGY_OFF_DIR/skills/maus-o/SKILL.md" ] \
+  && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/gemini.md" ] \
+  && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/claude.md" ] \
+  && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/codex.md" ] \
+  && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_OFF_DIR/skills/make-a-useful-slop-official/resources/.guardrails" >/dev/null; then
+  pass "installer --target antigravity-official isolates gemini-official adapter + no agents/ + maus-o alias + coexists with antigravity"
+  OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_OFF_DIR" "$SANDBOX" official 2>&1); RC=$?
+  expect_ok "Antigravity Official Edition hooks, aliases, and built-in/swarm review detection pass"
+else
+  fail "installer --target antigravity-official" "$OUT"
 fi
 HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity --dest "$SANDBOX/agy-legacy" >/dev/null 2>&1
 printf 'enforce\n' > "$SANDBOX/agy-legacy/hooks/handoff-mode.txt"
@@ -1357,14 +1521,15 @@ printf 'from b import y\n' >"$SC_FIXTURE/a/x.py"
 printf 'from a import x\n' >"$SC_FIXTURE/b/y.py"
 SC_BAD=""
 for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/make-a-useful-slop" \
-  "$CLAUDE_MARKET/make-a-useful-slop/skills/make-a-useful-slop" "$AGY_DIR/skills/make-a-useful-slop"; do
+  "$CLAUDE_MARKET/make-a-useful-slop/skills/make-a-useful-slop" "$AGY_DIR/skills/make-a-useful-slop" \
+  "$AGY_OFF_DIR/skills/make-a-useful-slop-official"; do
   v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])' 2>&1)
   [ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
   python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`：b' "$RP_FIXTURE/artifacts/review-pack.md" \
     || SC_BAD="$SC_BAD $d=review_pack"
   rm -rf "$RP_FIXTURE/artifacts"
 done
-LEAK=$(for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET" "$CLAUDE_MARKET" "$AGY_DIR" "$MD_DEST"; do
+LEAK=$(for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET" "$CLAUDE_MARKET" "$AGY_DIR" "$AGY_OFF_DIR" "$MD_DEST"; do
   [ -d "$d" ] || echo "missing install dir: $d"
   find "$d" \( -path '*/docs/*' -o -name AGENTS.md -o -name CLAUDE.md \) -print
   grep -rl -e 'HUMAN-ONLY' -e 'docs/research' -e 'docs/audit' "$d"
@@ -1407,6 +1572,8 @@ if [ "$RC" -eq 0 ] && [ ! -e "$MD_DEST" ] && [ "$RC2" -eq 0 ] && printf '%s' "$O
 else fail "uninstall custom (rc=$RC/$RC2)" "$OUT $OUT2"; fi
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude --uninstall 2>&1); RC=$?
 if [ "$RC" -eq 0 ] && [ ! -e "$SANDBOX_HOME/.claude/skills/make-a-useful-slop" ]; then pass "uninstall --target claude removes the default skill folder"; else fail "uninstall --target claude" "$OUT"; fi
+OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity-official --uninstall 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ ! -e "$AGY_OFF_DIR" ] && [ -d "$AGY_DIR" ]; then pass "uninstall --target antigravity-official removes only the official plugin"; else fail "uninstall --target antigravity-official" "$OUT"; fi
 
 CLAUDE_GONE="$SANDBOX/claude-market-uninstall"
 HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude-plugin --dest "$CLAUDE_GONE" >/dev/null 2>&1
@@ -1529,7 +1696,7 @@ fi
 
 
 ADAPTER_OK=true
-for a in gemini claude codex; do
+for a in gemini gemini-official claude codex; do
   af="$SKILL_ROOT/adapters/$a.md"
   grep -Fq 'Model Tier' "$af" || ADAPTER_OK=false
   if grep -Eqi 'gpt[- ]?[0-9]|(gemini|claude)[ -]+[0-9]|claude-(opus|sonnet|haiku|fable)|(opus|sonnet|haiku|fable)[ -]*[0-9]' "$af"; then
@@ -1537,6 +1704,7 @@ for a in gemini claude codex; do
   fi
 done
 if grep -Eqi 'codex|claude' "$SKILL_ROOT/adapters/gemini.md" \
+  || grep -Eqi 'codex|claude' "$SKILL_ROOT/adapters/gemini-official.md" \
   || grep -Eqi 'codex|gemini|swarm|AGENTS\.md|GEMINI\.md' "$SKILL_ROOT/adapters/claude.md" \
   || grep -Eqi 'gemini|claude|swarm|GEMINI\.md|CLAUDE\.md' "$SKILL_ROOT/adapters/codex.md"; then
   ADAPTER_OK=false

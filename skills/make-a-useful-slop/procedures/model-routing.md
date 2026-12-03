@@ -1,22 +1,22 @@
 # model-routing
 
-仅在用户主动要求配置模型路由（或主动说明自己用自配 API、自定义中转）时执行，为当前项目配置临时模型路由；平时绝不主动发问卷，未配置时按 `team.md` 的 Model Tier 分派并在交付时如实披露。
+Run ONLY when the user explicitly asks to configure model routing (or states they use custom APIs/relays). **Never proactively send this questionnaire**; when unconfigured, route by `team.md` Model Tier and disclose actual models on delivery.
 
-## 触发与 4 题短问卷
-若存在 `artifacts/model-routing.md` 则直接读取复用（表里没标级别的接口一律按「未审核」处理，只补问第 2 题的级别），否则向用户发以下 4 题并等待答复：
-1. **多模型切换能力**：当前客户端/子代理是否支持按角色指定不同模型？（支持切换 / 仅单一模型端点）
-2. **三档映射与成本强度**：请提供拟分配给 `Light`（构建/测试/检索）、`Standard`（常规编码）、`Deep`（架构/高危/独立审稿）的模型名称及大致相对成本或强弱备注（单模型则三档填同一名称），并给每个接口标一级：官方直连 / 审核过的第三方 / 未审核。
-3. **预算策略**：省钱优先（尽量卸载 `Light`/`Standard`）、质量优先（核心与审稿直上 `Deep`），还是固定单模型？
-4. **跨家族独立审稿**：是否具备不同模型家族的第二端点用于独立审稿？（有则指定；无则按降级规则披露，高危/`strict` 提示用户复审）
+## Trigger & 4-Question Survey
+If `artifacts/model-routing.md` exists, reuse it directly (treat unlabeled endpoints as `unreviewed` and ask only Q2's trust tier). Otherwise ask these 4 questions and wait:
+1. **Multi-model switching**: Can the client/subagents select different models per role? (Switchable / single endpoint only)
+2. **Tier mapping & trust level**: Provide model names and relative cost/strength for `Light` (search/smoke), `Standard` (coding), `Deep` (arch/high-risk/independent review), plus a trust tier per endpoint: `official-direct` / `vetted-third-party` / `unreviewed`.
+3. **Budget strategy**: Cost-first (offload `Light`/`Standard`), quality-first (`Deep` for core & review), or single fixed model?
+4. **Cross-family independent review**: Is a second model family available for independent review? (Specify if yes; else disclose degradation and advise cross-tool review on high-risk/`strict`.)
 
-## 按敏感度选接口（白名单，按这一步可能碰到的文件判断）
-- 严格套餐下所有步骤，以及任何套餐里碰到密钥、`.env*`、基础设施配置（CI、部署、容器）、鉴权、资金、`high_risk_paths` 的步骤：只用官方直连（优先于下面两条）。
-- 普通业务代码：官方直连或审核过的第三方。
-- 公开文档、开源依赖：不限，便宜优先；派给未审核接口的活只贴所需内容，不给它读仓库的工具。
-- 该用的那一级没有可用接口时，主模型自己做，并在交付时说明一句；不为此打断用户。
-- 主会话本身走的接口也按上面分级：它不够级、而这一步又要碰第一条里的文件时，本次会话先问用户一次再继续（用户同意后同一会话不再问）。
+## Sensitivity Whitelist (evaluated by files touched in the current step)
+- Strict package (all steps) and any step touching secrets, `.env*`, infra configs (CI/deploy/containers), auth, money, or `high_risk_paths`: **`official-direct` only** (overrides rules below).
+- Ordinary business code: `official-direct` or `vetted-third-party`.
+- Public docs / open-source deps: any tier, cheapest first; for `unreviewed` endpoints, paste only needed snippets and grant no repo-read tools.
+- If no eligible endpoint exists for a step, main model handles it and notes this in delivery (do not interrupt user).
+- Apply the same tier rule to the main session itself: if below required tier for a sensitive step, ask user once per session before continuing.
 
-## 落盘与安全铁律
-1. 将确认后的临时路由表（含每个接口的级别）写入 `artifacts/model-routing.md`（该目录已在 `.gitignore` 中且不计入工作区脏状态，跨项目天然隔离）。
-2. **严禁**在 `artifacts/model-routing.md` 中记录 API Key、Bearer Token、私密中转完整凭证 URL 或任何敏感凭据。
-3. **严禁**修改 `.guardrails/profile` 或把个人临时路由提交到 Git；后续同项目委派子代理按该表路由并在交付时如实披露实际模型与降级情况。
+## Persistence & Security Rules
+1. Save confirmed routing table (with trust tiers) to `artifacts/model-routing.md` (gitignored, does not dirty worktree, isolated per repo).
+2. **NEVER** store API keys, bearer tokens, private relay URLs with credentials, or any secrets in `artifacts/model-routing.md`.
+3. **NEVER** edit `.guardrails/profile` or commit personal routing to Git; route subsequent subagents in this repo per table and disclose actual models + degradations in delivery.

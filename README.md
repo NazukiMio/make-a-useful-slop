@@ -1,6 +1,6 @@
 # MakeAUsefulSlop v0.7.1
 
-English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [For maintainers](docs/maintainer/README.md)
+English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Real-world case (zh)](docs/showcase/valisememo-one-prompt-frontend.zh-CN.md) · [For maintainers](docs/maintainer/README.md)
 
 > **Can't run commands?** Hand this folder to your AI tool (Claude Code, Codex, …) and say: "Install MakeAUsefulSlop for yourself by following INSTALL.md". It installs itself and tells you what to click next.
 

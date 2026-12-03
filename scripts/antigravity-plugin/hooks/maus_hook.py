@@ -25,7 +25,11 @@ read_profile_details = _core.read_profile_details
 _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 
-GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/.guardrails'
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+_OFFICIAL_SKILL = PLUGIN_ROOT / 'skills/make-a-useful-slop-official'
+SKILL_NAME = 'make-a-useful-slop-official' if _OFFICIAL_SKILL.is_dir() else 'make-a-useful-slop'
+SKILL_ALIAS = 'maus-o' if SKILL_NAME == 'make-a-useful-slop-official' else 'maus'
+GUARDRAILS = PLUGIN_ROOT / 'skills' / SKILL_NAME / 'resources/.guardrails'
 
 
 def resolve_cwd(event):
@@ -148,7 +152,7 @@ def handle_session_start(cwd):
         msg = _core.language_line() + warning
     else:
         msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
-        msg += " Load skill 'make-a-useful-slop' for planning, coding, or review."
+        msg += f" Load skill '{SKILL_NAME}' (alias: '{SKILL_ALIAS}') for planning, coding, or review."
         msg += _core.report_context()
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}
 

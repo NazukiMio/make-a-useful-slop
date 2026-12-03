@@ -1,18 +1,18 @@
 # verify-forge
 
-为持续迭代项目写一份随时能从零重跑的验证剧本 `docs/spec/verify-playbook.md`：既守住核心体验不跑偏、不变成只有界面没有功能的软件，也让构建验证方跑完机械路径后，把破坏性测试留给审稿人。
+Create a repeatable from-scratch verification playbook at `docs/spec/verify-playbook.md` for iterative repos: guards core UX against dead stubs and lets main-session verification finish normal flows so the reviewer focuses on destructive edge cases.
 
-## 一、生成剧本（<=120 行）
-1. **先读仓再提问**：检查启动脚本、入口、端口、CLI/Web 参数与数据初始化方式；仓内已有时不打扰用户。
-2. **写入 `docs/spec/verify-playbook.md` 四段**：
-   - **核心体验与功能数量上限（<=8 行）**：1 句话核心体验、明确不许越过的红线，以及**一级概念 / 顶层导航页面 / 外部重依赖 / 只有界面没有功能的占位菜单（必须为 0）的上限**；**不限制核心数据的新增、修改、删除、撤销这些正常操作**，免得为了压数量把基本功能砍掉。
-   - **启动与清理**：一键起停命令（含临时端口/临时数据目录隔离与清理命令）。
-   - **主流程、不看说明直接用、用了一段时间之后**：
-     1. **不看说明直接用（有 UI 的用真实视口）**：不带参数直接打开，确认 10 秒内第一屏就能做核心操作、没有只有界面没有功能的假入口、输错数据时给出人话修改指引；
-     2. **能改错、能撤销 + 用了一段时间之后**：实际跑一遍编辑纠错、删除/撤销、到期顺延/状态恢复，以及停服重启后数据还在；
-     3. **`[KEEP]` 边界路径**：其余已同意核心功能的正常与关键边界步骤。
-   - **证据采集约定**：保留退出码、HTTP/CLI 输出与关键视口截图/坐标；缺真实环境须写明受限项。
-3. **从零自测一次**：按剧本从干净临时环境跑通并清理现场。可选宿主本地指针（<=15 行）只指路径不复制步骤。
+## 1. Generate Playbook (<=120 lines)
+1. **Inspect before asking**: Check launch scripts, entry points, ports, CLI/Web flags, and data init; never ask if already clear from the repo.
+2. **Write 4 sections into `docs/spec/verify-playbook.md`**:
+   - **Core experience & feature caps (<=8 lines)**: 1-sentence core experience, non-negotiable guardrails, and caps on **top-level concepts / top nav pages / heavy external deps / dead UI stubs (must be 0)**. **Never cap basic CRUD (create, edit, delete, undo)** on core data.
+   - **Start & cleanup**: One-line start/stop commands with isolated temp ports/data dirs and cleanup.
+   - **Main flow, zero-doc first use, sustained use**:
+     1. **Zero-doc first use (real viewport for UI)**: Launch with defaults; confirm core action works above the fold within 10s, zero dead stubs, and plain actionable error guidance on bad input;
+     2. **Edit & undo + sustained use**: Exercise edit-correction, delete/undo, rollover/state-recovery, and persistence across restart;
+     3. **`[KEEP]` boundary flows**: Normal and critical edge steps for remaining agreed core features.
+   - **Evidence capture**: Record exit codes, HTTP/CLI output, and viewport screenshots/coordinates; explicitly note any unavailable environment.
+3. **Self-test from scratch**: Run the playbook once in a clean temp environment and clean up. Optional host-local pointer (<=15 lines) links to the playbook path without duplicating steps.
 
-## 二、同步维护
-每当新增功能、按「首版跑通后」的建议改进体验、调整公开入口或更新验收样例时，同一任务内同步刷新 `docs/spec/verify-playbook.md`。
+## 2. Keep in Sync
+Update `docs/spec/verify-playbook.md` in the same task whenever adding features, applying "After First Working Version" UX fixes, changing entry points, or updating acceptance examples.

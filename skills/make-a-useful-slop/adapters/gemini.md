@@ -1,10 +1,9 @@
-# Gemini Adapter
+# Gemini / Antigravity Adapter (Subagent Edition)
 
-Gemini / Antigravity 客户端的专属做法，与 `profiles/{standard,strict}.md` 配合。Model Tier、角色分工、派活给便宜模型与审稿怎么派见 `procedures/team.md`（派子代理、做构建验证或审稿前读）。
+Client-specific rules for Gemini / Antigravity paired with `profiles/{standard,strict}.md`. Read `procedures/team.md` before delegating subagents, verifying, or reviewing (Model Tier, cheap-model delegation, and review protocol).
 
-- **Model Tier 与配额池**：用客户端实时模型列表与配额状态（如 `quota_remaining` / `quota_resets`）识别物理配额池，同池变体不能互称跨池；Light 档严禁选同池的低代弱模型。优先隔离主工作池（编排/构建/巡检）、开发池（编码）与备用池（高危与审稿）；池不足时可合并普通分工并披露降级。遇 `[quota]` 先用 `swarm{action:"model"}` 切到满足池隔离的同档或更高档。
-- **进度**：多步任务用 `update_steps` / `update_focus` 同步；标准档局部小修由主会话直接完成，不额外编排。
-- **提问**：定档（`onboarding.md`）与「请你决定的问题」用 `ask_question` / `Artifact(RequestFeedback=true)` 选择题，推荐项在前；首版跑通可用 `generative_ui` 预览。
-- **真实视口**：UI/Web 项目在「首版跑通后」与「接手已有项目时」调浏览器子代理，在真实视口检查第一屏与不看说明直接用的体验。
-- **审稿与并发**：常规改动派内置只读 `maus-reviewer`；多模块、严格档或高危改动用 `run_workflow`（`parallel` + JSON Schema 强制输出 `verdict`/`reviewed_sha`/`findings`），并引用原生审稿回复。多作者并行写先给拆分方案、经用户同意再启 `swarm`（有初始提交用 `workspace:"share"`，单作者/0 提交/只读与验证用 `inherit`）。
-- **少打扰**：只在范围极度发散或用户明确问工作流时提一句 `/grill-me` / `/goal`，平时由 AI 自己推进。
+- **Model Tier & Quota Pools**: Inspect live model list and quota (`quota_remaining`/`quota_resets`) to identify physical quota pools; same-pool variants are not cross-pool, and never pick a weaker same-pool model for Light. Separate orchestrator, coder, and backup (high-risk/review) pools when available; disclose degradation if pools merge. On `[quota]`, switch via `swarm{action:"model"}` to an eligible same/higher-tier pool.
+- **Progress & Local Fixes**: Sync multi-step work with `update_steps`/`update_focus`. Keep 1–3 file local fixes and all build/test/`verify.sh` verification directly in the main session (zero extra orchestration).
+- **Questions & Visual Proof**: Use `ask_question` / `Artifact(RequestFeedback=true)` with recommended option first for `onboarding.md` and Decisions; use `generative_ui` for first-run previews when helpful. For UI/Web repos, run a browser subagent at "After First Working Version" and "Existing Project" to verify real-viewport first-screen usability.
+- **Default `/swarm` & Review**: Use `/swarm` (`swarm` tool) by default for multi-module work, parallel authors (with disjoint scopes; `workspace:"share"` once an initial commit exists, `inherit` for single-author/0-commit/read-only), or multi-role reviews. For single-module independent review, invoke bundled read-only `maus-reviewer` fresh (round-2 re-review after fixing `BLOCK`s may continue/message the same reviewer with incremental `git diff <prev_sha>..HEAD` and updated `artifacts/` evidence). For multi-module, Strict, or high-risk reviews, use `run_workflow` (`parallel` + JSON Schema enforcing `verdict`/`reviewed_sha`/`findings`) or `/swarm` reviewers (including `slop-audit` in brief) and cite native replies.
+- **Low Noise**: Suggest `/grill-me` or `/goal` only when scope diverges sharply or the user asks about workflows.

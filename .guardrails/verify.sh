@@ -169,6 +169,15 @@ done
 LINT_EXIT=0
 TEST_EXIT=0
 lint() { "$@" || LINT_EXIT=1; }
+lint_tool() {
+  local tool=$1
+  shift
+  "$@" || {
+    linter_fail_hint "$tool"
+    LINT_EXIT=1
+  }
+}
+validate_linter_exceptions || LINT_EXIT=1
 unit() {
   local runner=$1 rc=0
   shift
@@ -188,14 +197,25 @@ unit() {
 }
 
 if [ "${#GO_FILES[@]}" -gt 0 ]; then
-  has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
-  if [ -f go.mod ] && [ -n "$has_cfg" ] && command -v golangci-lint >/dev/null 2>&1 && command -v go >/dev/null 2>&1; then
-    lint golangci-lint run ./...
-    unit 'go test' go test ./...
+  if linter_exception_active golangci-lint; then
+    if [ -f go.mod ] && command -v go >/dev/null 2>&1; then
+      lint go vet ./...
+      unit 'go test' go test ./...
+    else
+      echo "[verify] Go present (golangci-lint exempted) but go.mod or go missing." >&2
+      echo '[verify] go test: command not run.' >&2
+      LINT_EXIT=1
+    fi
   else
-    echo "[verify] Go present but go.mod, .golangci.*, go, or golangci-lint missing." >&2
-    echo '[verify] go test: command not run.' >&2
-    LINT_EXIT=1
+    has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
+    if [ -f go.mod ] && [ -n "$has_cfg" ] && command -v golangci-lint >/dev/null 2>&1 && command -v go >/dev/null 2>&1; then
+      lint_tool golangci-lint golangci-lint run ./...
+      unit 'go test' go test ./...
+    else
+      echo "[verify] Go present but go.mod, .golangci.*, go, or golangci-lint missing." >&2
+      echo '[verify] go test: command not run.' >&2
+      LINT_EXIT=1
+    fi
   fi
 fi
 if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS"; then
@@ -203,8 +223,20 @@ if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PR
   echo '[verify] pytest: command not run (no pyproject.toml).' >&2
 elif [ "${#PY_FILES[@]}" -gt 0 ]; then
   if [ -f pyproject.toml ]; then
-    lint run_py ruff check "${PY_FILES[@]}"
-    lint run_py mypy --strict "${PY_FILES[@]}"
+    py_fallback=0
+    if linter_exception_active ruff; then
+      py_fallback=1
+    else
+      lint_tool ruff run_py ruff check "${PY_FILES[@]}"
+    fi
+    if linter_exception_active mypy; then
+      py_fallback=1
+    else
+      lint_tool mypy run_py mypy --strict "${PY_FILES[@]}"
+    fi
+    if [ "$py_fallback" -eq 1 ]; then
+      lint check_plain_py --quiet "${PY_FILES[@]}"
+    fi
     if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
       unit pytest run_py pytest -q
     else
@@ -219,14 +251,30 @@ fi
 if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
   check_plain_js "${TS_FILES[@]}" || LINT_EXIT=1
 elif [ "${#TS_FILES[@]}" -gt 0 ]; then
-  has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-  if [ -f tsconfig.json ] && [ -n "$has_cfg" ]; then
-    lint run_js tsc typescript --noEmit
-    lint run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}"
-    if has_files '*.test.*' '*.spec.*'; then
-      unit 'bun test' bun test
+  if [ -f tsconfig.json ]; then
+    if linter_exception_active eslint; then
+      lint run_js tsc typescript --noEmit
+      lint swallow_hits "${TS_FILES[@]}"
+      if has_files '*.test.*' '*.spec.*'; then
+        unit 'bun test' bun test
+      else
+        echo '[verify] bun test: command not run (no test files found).' >&2
+      fi
     else
-      echo '[verify] bun test: command not run (no test files found).' >&2
+      has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
+      if [ -n "$has_cfg" ]; then
+        lint run_js tsc typescript --noEmit
+        lint_tool eslint run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}"
+        if has_files '*.test.*' '*.spec.*'; then
+          unit 'bun test' bun test
+        else
+          echo '[verify] bun test: command not run (no test files found).' >&2
+        fi
+      else
+        echo "[verify] TS present but tsconfig.json or eslint.config.* missing." >&2
+        echo '[verify] bun test: command not run.' >&2
+        LINT_EXIT=1
+      fi
     fi
   else
     echo "[verify] TS present but tsconfig.json or eslint.config.* missing." >&2

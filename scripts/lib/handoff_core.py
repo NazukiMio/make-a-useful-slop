@@ -236,7 +236,7 @@ def auto_due(repo, registration, final_text):
     return claims and code_changed(repo, registration.get('start'))
 
 
-FEATURE_LINES = 80
+FEATURE_LINES = 150
 REVIEW_MARKERS = ('maus-reviewer', 'slop-audit')
 REVIEW_BOUNCE = ('MakeAUsefulSlop：本轮交付了新功能（新增了代码文件或改动较大），但没看到独立审稿。项目订了独立审稿：'
                  '请先按 slop-audit.md 派只读审稿子代理审完再交付；如果这个功能之前已经审过，说明审稿依据后结束即可。')
@@ -272,7 +272,7 @@ def subagent_calls(record):
             'agent' in str(payload.get('name', '')).casefold():
         calls.append(payload.get('arguments') or payload.get('input'))
     for call in record.get('tool_calls') or []:
-        if isinstance(call, dict) and re.search(r'agent|workflow', str(call.get('name', '')), re.IGNORECASE):
+        if isinstance(call, dict) and re.search(r'agent|workflow|swarm', str(call.get('name', '')), re.IGNORECASE):
             calls.append(call.get('args') or call.get('arguments'))
     return calls
 
