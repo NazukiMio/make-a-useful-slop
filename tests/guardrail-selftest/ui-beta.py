@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -527,5 +528,112 @@ assert res.returncode == 0, res.stderr
 multi_html = multi_out.read_text(encoding='utf-8')
 assert 'sandbox=""' in multi_html and 'Draft One' in multi_html and 'Draft Two' in multi_html
 assert 'http://' not in multi_html.lower() and 'https://' not in multi_html.lower()
+
+
+# 8. Frontend Last-Mile Toolkit (ui_brief.py + design-tools.json)
+brief_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_brief.py'
+catalog_file = repo / 'templates' / 'ui-presets' / 'design-tools.json'
+
+# (a) Catalog schema, 6 categories, 3-round taste tournament, zero vendor leakage
+catalog_raw = catalog_file.read_text(encoding='utf-8')
+assert not re.search(r'(?i)\b(?:claude|codex|gemini|swarm)\b|gpt[- ]?[0-9]|\.(?:claude|gemini|codex)/', catalog_raw), 'vendor leak in design-tools.json'
+res = run([sys.executable, '-I', '-B', str(brief_tool), 'catalog', '--catalog', str(catalog_file)], cwd=repo)
+assert res.returncode == 0, res.stderr
+cat_data = json.loads(res.stdout)
+assert cat_data['schema'] == 'ui-design-tools-1'
+assert set(cat_data['reference_sources'].keys()) == {'workbench', 'ledger', 'reading', 'landing', 'portfolio', 'experimental'}
+assert len(cat_data['taste_tournament']) == 3
+
+# (b) Probe detects connected host MCPs and recommends <= 2 missing tools without duplication
+probe_repo = init_gate_repo('brief-probe', 'preset=medium\nmodules=delivery,ui\n')
+res = run(
+    [
+        sys.executable, '-I', '-B', str(brief_tool),
+        'probe', '--category', 'workbench', '--host-mcps', 'figma,shadcn',
+        '--repo', str(probe_repo), '--catalog', str(catalog_file),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+probe_ok = json.loads(res.stdout)
+det_ids = {t['id'] for t in probe_ok['detected_tools']}
+rec_ids = {t['id'] for t in probe_ok['recommended_tools']}
+assert {'figma-mcp', 'shadcn-mcp'} <= det_ids, det_ids
+assert not (det_ids & rec_ids), (det_ids, rec_ids)
+assert len(probe_ok['recommended_tools']) <= 2
+assert all(t.get('requires_confirmation') is True for t in probe_ok['recommended_tools'])
+assert 'recommended_sources' in probe_ok['reference_guide'] and len(probe_ok['taste_tournament']) == 3
+
+# (c) Probe with empty host MCPs recommends <= 2 category-fit tools with pricing and install_hint
+res = run(
+    [
+        sys.executable, '-I', '-B', str(brief_tool),
+        'probe', '--category', 'landing', '--repo', str(probe_repo), '--catalog', str(catalog_file),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+probe_empty = json.loads(res.stdout)
+assert 1 <= len(probe_empty['recommended_tools']) <= 2
+assert all(t.get('pricing') and t.get('install_hint') and t.get('requires_confirmation') is True for t in probe_empty['recommended_tools'])
+
+# (d) Init scaffolds docs/design/{brief.md,references/,assets/}, matches personal store, and notes >10 drafts
+res = run(
+    [
+        sys.executable, '-I', '-B', str(brief_tool),
+        'init', '--repo', str(probe_repo), '--title', 'Ops Console',
+        '--category', 'workbench', '--surface', 'desktop-wide', '--mode', 'standard',
+        '--styles', 'utilitarian-grid,swiss-bench', '--draft-count', '12',
+        '--refs', 'https://example.org/ref', '--anti-refs', 'purple-glow-kpi-cards',
+        '--host-mcps', 'figma', '--store', str(taste_store), '--catalog', str(catalog_file),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+init_out = json.loads(res.stdout)
+brief_md = probe_repo / 'docs' / 'design' / 'brief.md'
+assert brief_md.is_file()
+assert (probe_repo / 'docs' / 'design' / 'references').is_dir()
+assert (probe_repo / 'docs' / 'design' / 'assets').is_dir()
+assert 'swiss-bench' in init_out['personal_packs']
+assert init_out['diminishing_returns_note'], 'expected diminishing returns note above 10 drafts'
+brief_text = brief_md.read_text(encoding='utf-8')
+assert 'medium (delivery,ui)' in brief_text and 'purple-glow-kpi-cards' in brief_text and 'swiss-bench' in brief_text
+
+# (e) Re-running init without --force refuses to overwrite; --force succeeds
+sentinel = brief_text + '\n<!-- keep -->\n'
+brief_md.write_text(sentinel, encoding='utf-8')
+res = run(
+    [sys.executable, '-I', '-B', str(brief_tool), 'init', '--repo', str(probe_repo), '--catalog', str(catalog_file)],
+    cwd=repo,
+)
+assert res.returncode != 0
+assert brief_md.read_text(encoding='utf-8') == sentinel
+res = run(
+    [sys.executable, '-I', '-B', str(brief_tool), 'init', '--repo', str(probe_repo), '--catalog', str(catalog_file), '--force'],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+
+# (f) validate-brief passes on generated brief and fails on missing section or TODO
+res = run([sys.executable, '-I', '-B', str(brief_tool), 'validate-brief', str(brief_md)], cwd=repo)
+assert res.returncode == 0 and json.loads(res.stdout)['valid'] is True, res.stdout
+bad_todo = sandbox / 'bad-todo-brief.md'
+bad_todo.write_text(brief_md.read_text(encoding='utf-8') + '\n- TODO: fill later\n', encoding='utf-8')
+res = run([sys.executable, '-I', '-B', str(brief_tool), 'validate-brief', str(bad_todo)], cwd=repo)
+assert res.returncode != 0
+bad_missing = sandbox / 'bad-missing-brief.md'
+bad_missing.write_text('# Brief\n## Project & Package\n- ok\n', encoding='utf-8')
+res = run([sys.executable, '-I', '-B', str(brief_tool), 'validate-brief', str(bad_missing)], cwd=repo)
+assert res.returncode != 0
+
+# (g) Installed-package smoke test (needs synced resources/templates/ui-presets/design-tools.json)
+sync_res = run(['bash', str(repo / 'scripts' / 'install-skill.sh'), '--sync'], cwd=repo)
+assert sync_res.returncode == 0, sync_res.stderr
+installed_dest = sandbox / 'brief-install'
+inst_res = run(['bash', str(repo / 'scripts' / 'install-skill.sh'), '--target', 'custom', '--dest', str(installed_dest)], cwd=repo)
+assert inst_res.returncode == 0, inst_res.stderr
+res = run([sys.executable, '-I', '-B', str(installed_dest / 'tools' / 'ui_brief.py'), 'probe', '--category', 'workbench', '--repo', str(probe_repo)], cwd=repo)
+assert res.returncode == 0 and json.loads(res.stdout)['category'] == 'workbench', res.stderr
 
 print('ui-beta: all cases passed')

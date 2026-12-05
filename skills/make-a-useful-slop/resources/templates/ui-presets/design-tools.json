@@ -1,0 +1,227 @@
+{
+  "schema": "ui-design-tools-1",
+  "tools": [
+    {
+      "id": "penpot-mcp",
+      "name": "Penpot Official MCP",
+      "role": "canvas_open",
+      "pricing": "open-source-free",
+      "license": "MPL-2.0",
+      "categories": ["workbench", "ledger", "reading", "landing", "portfolio"],
+      "capabilities": ["read-tokens", "write-canvas", "self-host"],
+      "probe_bins": ["penpot"],
+      "probe_mcp_keywords": ["penpot"],
+      "probe_repo_globs": [],
+      "best_for": "Open-source web-native design canvas where AI and humans can both edit layouts and read exact SVG/CSS tokens",
+      "pitfall": "Needs a running Penpot workspace and plugin bridge; skip for tiny one-file tools",
+      "install_hint": "Connect the official Penpot MCP server and workspace plugin (free self-host or web workspace)",
+      "official_url": "https://penpot.app"
+    },
+    {
+      "id": "pencil-mcp",
+      "name": "Pencil.dev (.pen) MCP",
+      "role": "canvas_ide",
+      "pricing": "free-tier-and-open-ecosystem",
+      "categories": ["workbench", "ledger", "landing", "portfolio"],
+      "capabilities": ["ide-canvas", "git-native-pen", "read-write-canvas"],
+      "probe_bins": ["pencil", "pen"],
+      "probe_mcp_keywords": ["pencil", "openpencil"],
+      "probe_repo_globs": ["*.pen", "docs/design/*.pen"],
+      "best_for": "Keeping editable vector .pen design files inside your git repository alongside source code",
+      "pitfall": "Smaller community template library than established UI-kit galleries",
+      "install_hint": "Install the Pencil editor extension / CLI and enable its local MCP server",
+      "official_url": "https://pencil.dev"
+    },
+    {
+      "id": "stitch-mcp",
+      "name": "Stitch MCP",
+      "role": "canvas_ai",
+      "pricing": "free-capped",
+      "categories": ["landing", "portfolio", "workbench", "reading"],
+      "capabilities": ["ai-screen-gen", "extract-design-md", "fetch-html-image"],
+      "probe_bins": ["stitch-mcp"],
+      "probe_mcp_keywords": ["stitch"],
+      "probe_repo_globs": [],
+      "best_for": "Fast multi-screen visual exploration, Design DNA extraction, and HTML/image reference export",
+      "pitfall": "Subject to daily/monthly cloud generation quotas and account auth; always validate contrast locally",
+      "install_hint": "npx -y stitch-mcp (requires cloud project login)",
+      "official_url": "https://stitch.withgoogle.com"
+    },
+    {
+      "id": "shadcn-mcp",
+      "name": "shadcn/ui Official MCP",
+      "role": "components_open",
+      "pricing": "open-source-free",
+      "license": "MIT",
+      "categories": ["workbench", "ledger", "reading", "landing"],
+      "capabilities": ["accessible-primitives", "component-registry", "install-blocks"],
+      "probe_bins": ["shadcn"],
+      "probe_mcp_keywords": ["shadcn"],
+      "probe_repo_globs": ["components.json"],
+      "best_for": "Replacing flimsy hand-rolled dialogs, tables, selects, and popovers with accessible open-source primitives",
+      "pitfall": "Covers UI components rather than brand photography or full-page art direction",
+      "install_hint": "npx shadcn@latest mcp",
+      "official_url": "https://ui.shadcn.com"
+    },
+    {
+      "id": "figma-mcp",
+      "name": "Figma Official MCP",
+      "role": "design_reader",
+      "pricing": "freemium-quota-or-paid-seat",
+      "categories": ["workbench", "ledger", "landing", "portfolio", "reading"],
+      "capabilities": ["read-exact-tokens", "read-layers", "code-connect", "community-kits"],
+      "probe_bins": [],
+      "probe_mcp_keywords": ["figma"],
+      "probe_repo_globs": [],
+      "best_for": "Reading existing Figma files, paid seats, or free Figma Community UI kits directly into code tokens",
+      "pitfall": "Free Starter plans have strict MCP call caps; never ask the agent to redraw screenshots into Figma only to read them back",
+      "install_hint": "Connect the official Figma MCP server and sign in with your Figma account",
+      "official_url": "https://www.figma.com"
+    },
+    {
+      "id": "canva-mcp",
+      "name": "Canva Official MCP",
+      "role": "brand_assets",
+      "pricing": "freemium-or-paid",
+      "categories": ["landing", "portfolio", "experimental"],
+      "capabilities": ["brand-graphics", "covers", "marketing-assets"],
+      "probe_bins": [],
+      "probe_mcp_keywords": ["canva"],
+      "probe_repo_globs": [],
+      "best_for": "Generating and resizing hero graphics, social covers, and editorial visual assets that CSS alone cannot paint",
+      "pitfall": "Suited for marketing/brand assets rather than dense application tables or settings panels",
+      "install_hint": "Connect the official Canva plugin or MCP connector and sign in",
+      "official_url": "https://www.canva.com"
+    },
+    {
+      "id": "21st-magic-mcp",
+      "name": "21st.dev Magic MCP",
+      "role": "components_blocks",
+      "pricing": "freemium-quota",
+      "categories": ["landing", "portfolio", "experimental"],
+      "capabilities": ["styled-blocks", "micro-interactions"],
+      "probe_bins": [],
+      "probe_mcp_keywords": ["21st", "magic"],
+      "probe_repo_globs": [],
+      "best_for": "Pulling expressive hero sections and motion blocks for showcases or marketing pages",
+      "pitfall": "Requires quota/key beyond starter limits; prune excess motion and decorative blocks on workbenches",
+      "install_hint": "Connect the official 21st.dev Magic MCP server",
+      "official_url": "https://21st.dev"
+    }
+  ],
+  "reference_sources": {
+    "workbench": {
+      "recommended_sources": [
+        "Mobbin / SaaSFrame / Screenlane (real shipped app settings, tables, and sidebars)",
+        "Figma Community free SaaS / Admin UI Kits (read via Figma MCP)",
+        "Component Gallery & open-source desktop tool stylesheets"
+      ],
+      "search_keywords": ["settings panel", "workspace sidebar", "data table filters", "empty state"],
+      "pitfall_warning": "Avoid Dribbble 4:3 concept dashboard shots with fake short numbers and blurred blobs; use Dribbble only for color mood or small card texture.",
+      "recommended_tools": ["shadcn-mcp", "penpot-mcp", "figma-mcp"]
+    },
+    "ledger": {
+      "recommended_sources": [
+        "Shipped personal finance, invoicing, and subscription manager screens (Mobbin / SaaSFrame)",
+        "Editorial & Swiss ledger print/web specimen layouts",
+        "Figma Community free finance/ledger UI kits"
+      ],
+      "search_keywords": ["billing ledger", "expense list", "tabular numerals", "invoice detail"],
+      "pitfall_warning": "Avoid multi-chart command-center concept shots that bury actual line items below the fold on mobile 390px.",
+      "recommended_tools": ["shadcn-mcp", "figma-mcp", "penpot-mcp"]
+    },
+    "reading": {
+      "recommended_sources": [
+        "Digital editorial publications and open-source documentation themes",
+        "Minimal reading apps, calm note-taking workspaces, and type foundries",
+        "Type-scale specimen galleries with 60-72ch measure discipline"
+      ],
+      "search_keywords": ["editorial reader", "documentation layout", "longform typography", "calm notes"],
+      "pitfall_warning": "Avoid chrome-heavy SaaS dashboards; protect measure, line-height, and calm contrast above decorative sidebars.",
+      "recommended_tools": ["penpot-mcp", "stitch-mcp", "shadcn-mcp"]
+    },
+    "landing": {
+      "recommended_sources": [
+        "Awwwards / Godly.website / Minimal.gallery (live shipped marketing sites)",
+        "Figma Community free SaaS landing kits",
+        "Open-source Tailwind/CSS showcase templates (re-themed to project domain)"
+      ],
+      "search_keywords": ["product launch landing", "pricing tier clarity", "editorial hero", "customer proof"],
+      "pitfall_warning": "Strip proprietary logos, illustrations, and buzzword copy; extract layout rhythm, color 60-30-10 balance, and contrast only.",
+      "recommended_tools": ["stitch-mcp", "canva-mcp", "21st-magic-mcp"]
+    },
+    "portfolio": {
+      "recommended_sources": [
+        "Minimal.gallery / Siteinspire / Godly.website",
+        "Architectural studio & industrial design archive sites",
+        "Typography-first case study layouts"
+      ],
+      "search_keywords": ["case study index", "editorial portfolio", "grid archive", "asymmetric showcase"],
+      "pitfall_warning": "Keep case-study navigation clear and fast; reject scroll-jacking or illegible ultra-thin hero text.",
+      "recommended_tools": ["stitch-mcp", "canva-mcp", "pencil-mcp"]
+    },
+    "experimental": {
+      "recommended_sources": [
+        "Awwwards / FWA / indie hardware & creative-coding archives",
+        "Print zines, Brutalist poster layouts, and hardware instrument manuals",
+        "Custom CSS/SVG interactive studies"
+      ],
+      "search_keywords": ["interactive specimen", "kinetic typography", "hardware interface", "editorial zine"],
+      "pitfall_warning": "Preserve keyboard access, prefers-reduced-motion fallbacks, and >= 4.5:1 text contrast despite bold expression.",
+      "recommended_tools": ["stitch-mcp", "21st-magic-mcp", "canva-mcp"]
+    }
+  },
+  "taste_tournament": [
+    {
+      "round": 1,
+      "dimension": "density",
+      "prompt": "First-screen information density: tight tool efficiency or airy breathing room?",
+      "option_a": {
+        "id": "tight-efficiency",
+        "label": "Tight Efficiency",
+        "hint": "Compact rows, fast scanning, minimal vertical scrolling",
+        "preset_cues": ["utilitarian-grid"]
+      },
+      "option_b": {
+        "id": "airy-whitespace",
+        "label": "Airy Whitespace",
+        "hint": "Generous margins, fewer simultaneous blocks, calmer reading",
+        "preset_cues": ["editorial-paper", "warm-studio"]
+      }
+    },
+    {
+      "round": 2,
+      "dimension": "surface",
+      "prompt": "Surface boundaries: crisp flat hairlines or soft layered cards?",
+      "option_a": {
+        "id": "flat-hairline",
+        "label": "Flat & Hairline Borders",
+        "hint": "1px dividers, paper or console ink clarity, near-zero drop shadows",
+        "preset_cues": ["editorial-paper", "utilitarian-grid", "kinetic-poster"]
+      },
+      "option_b": {
+        "id": "layered-cards",
+        "label": "Soft Layered Surfaces",
+        "hint": "Subtle elevation shifts and warm container separation",
+        "preset_cues": ["warm-studio"]
+      }
+    },
+    {
+      "round": 3,
+      "dimension": "character",
+      "prompt": "Overall tone: calm everyday tool or bold focal personality?",
+      "option_a": {
+        "id": "calm-tool",
+        "label": "Calm Reliable Tool (Standard)",
+        "hint": "Predictable hierarchy, low surprise, effortless repeat work",
+        "mode_cue": "standard"
+      },
+      "option_b": {
+        "id": "bold-anchor",
+        "label": "Expressive Focal Anchor (Creative)",
+        "hint": "Strong asymmetric accent or graphic hero while keeping legibility",
+        "mode_cue": "creative"
+      }
+    }
+  ]
+}
