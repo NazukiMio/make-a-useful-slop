@@ -42,7 +42,8 @@ r_on = init_gate_repo('ui-on', 'preset=medium\nmodules=delivery,ui\n')
     encoding='utf-8',
 )
 (r_on / 'index.html').write_text(
-    '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<!DOCTYPE html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<title>Clean UI</title>'
     '<style>:root{--ui-accent:#1d4ed8;} .btn{color:var(--ui-accent);}</style></head>'
     '<body><button class="btn">OK</button></body></html>\n',
     encoding='utf-8',
@@ -61,7 +62,7 @@ subprocess.run(['git', 'reset', '-q', 'HEAD', '--', 'card.css'], cwd=r_on, check
 
 # Inject user-scalable=no
 (r_on / 'bad-zoom.html').write_text(
-    '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, user-scalable=no"></head><body></body></html>\n',
+    '<!DOCTYPE html><html lang="en"><head><title>Zoom</title><meta name="viewport" content="width=device-width, user-scalable=no"></head><body></body></html>\n',
     encoding='utf-8',
 )
 subprocess.run(['git', 'add', 'bad-zoom.html'], cwd=r_on, check=True)
@@ -232,5 +233,66 @@ for arch in ('archetype-single-column-ledger', 'archetype-compact-workbench',
              'archetype-spotlight-cards', 'archetype-asymmetric-poster'):
     assert arch in board_html, arch
 assert 'data-preset="my-paper"' in board_html
+
+
+# 6. Beta v3: WCAG contrast, static a11y checks, font-family cap, and runtime scaffold
+ui_check_bin = repo / '.guardrails' / 'ui-check.py'
+runtime_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_runtime_check.py'
+
+# All built-in presets pass WCAG token-contrast
+res = run([sys.executable, '-I', '-B', str(ui_check_bin), '--target', 'templates/ui-presets'], cwd=repo)
+assert res.returncode == 0, res.stderr
+
+# Low contrast token block is rejected
+(r_on / 'low-contrast.css').write_text(':root { --ui-bg: #999999; --ui-text: #888888; }\n', encoding='utf-8')
+subprocess.run(['git', 'add', 'low-contrast.css'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'low contrast'], cwd=r_on)
+assert res.returncode != 0 and '[token-contrast]' in res.stderr, res.stderr
+subprocess.run(['git', 'reset', '-q', 'HEAD', '--', 'low-contrast.css'], cwd=r_on, check=True)
+(r_on / 'low-contrast.css').unlink()
+
+# Missing alt, unlabeled icon button, missing html lang/title, >2 font families
+(r_on / 'bad-a11y.html').write_text(
+    '<!DOCTYPE html><html><body><img src="a.png"><button><svg></svg></button></body></html>\n',
+    encoding='utf-8',
+)
+subprocess.run(['git', 'add', 'bad-a11y.html'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'bad a11y'], cwd=r_on)
+assert res.returncode != 0, res.stderr
+for tag in ('[a11y-doc-meta]', '[a11y-img-alt]', '[a11y-icon-button]'):
+    assert tag in res.stderr, (tag, res.stderr)
+subprocess.run(['git', 'reset', '-q', 'HEAD', '--', 'bad-a11y.html'], cwd=r_on, check=True)
+(r_on / 'bad-a11y.html').unlink()
+
+(r_on / 'too-many-fonts.css').write_text(
+    '.a{font-family:Arial;}.b{font-family:Georgia;}.c{font-family:Courier;}\n',
+    encoding='utf-8',
+)
+subprocess.run(['git', 'add', 'too-many-fonts.css'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'many fonts'], cwd=r_on)
+assert res.returncode != 0 and '[font-family-cap]' in res.stderr, res.stderr
+subprocess.run(['git', 'reset', '-q', 'HEAD', '--', 'too-many-fonts.css'], cwd=r_on, check=True)
+(r_on / 'too-many-fonts.css').unlink()
+
+# Runtime scaffold writes valid JSON without false-passing when browser is unavailable/missing
+rt_dir = sandbox / 'rt-site'
+rt_dir.mkdir()
+(rt_dir / 'index.html').write_text('<!DOCTYPE html><html lang="en"><head><title>RT</title></head><body>Hi</body></html>\n', encoding='utf-8')
+rt_json = sandbox / 'rt-verify.json'
+res = run(
+    [
+        sys.executable, '-I', '-B', str(runtime_tool),
+        '--dir', str(rt_dir),
+        '--shots-dir', str(sandbox / 'rt-shots'),
+        '--json', str(rt_json),
+        '--allow-missing-browser',
+        '--timeout', '5',
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+rt_data = json.loads(rt_json.read_text(encoding='utf-8'))
+assert rt_data['schema'] == 'ui-verify-1'
+assert rt_data['runtime_status'] in {'passed', 'skipped_missing_browser', 'skipped_browser_unavailable'}, rt_data
 
 print('ui-beta: all cases passed')

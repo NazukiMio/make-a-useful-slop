@@ -27,6 +27,21 @@ TW_ARBITRARY_RE = re.compile(
 VIEWPORT_NO_ZOOM_RE = re.compile(r'<meta[^>]*name=["\']viewport["\'][^>]*content=["\'][^"\']*(?:user-scalable\s*=\s*no|maximum-scale\s*=\s*1(?:\.0+)?(?:\D|$))', re.IGNORECASE)
 MOTION_DECL_RE = re.compile(r'(?:@keyframes\b|\b(?:transition|animation)\s*:\s*(?!none\b))', re.IGNORECASE)
 
+THEME_BLOCK_RE = re.compile(r'(:root|\[data-theme\s*=\s*["\']?dark["\']?\])\s*\{([^}]*)\}', re.IGNORECASE | re.DOTALL)
+HEX_VAR_RE = re.compile(r'(--ui-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)\b')
+IMG_TAG_RE = re.compile(r'<img\b([^>]*)>', re.IGNORECASE | re.DOTALL)
+BUTTON_RE = re.compile(r'<button\b([^>]*)>(.*?)</button>', re.IGNORECASE | re.DOTALL)
+HTML_TAG_RE = re.compile(r'<html\b([^>]*)>', re.IGNORECASE | re.DOTALL)
+TITLE_TAG_RE = re.compile(r'<title\b[^>]*>(.*?)</title>', re.IGNORECASE | re.DOTALL)
+FONT_FAMILY_RE = re.compile(r'\bfont-family\s*:\s*([^;}{]+)', re.IGNORECASE)
+
+CONTRAST_PAIRS = (
+    ('--ui-text', '--ui-bg', 4.5),
+    ('--ui-text', '--ui-surface', 4.5),
+    ('--ui-accent-contrast', '--ui-accent', 4.5),
+    ('--ui-text-muted', '--ui-bg', 3.0),
+)
+
 REQUIRED_PACK_SECTIONS = (
     ('Aesthetic Dials', re.compile(r'^#{1,6}\s+.*\baesthetic\s+dials\b', re.IGNORECASE)),
     ('Preset / Reference Anchor', re.compile(r'^#{1,6}\s+.*\b(preset|reference)\b', re.IGNORECASE)),
@@ -34,6 +49,44 @@ REQUIRED_PACK_SECTIONS = (
     ('Anti-Slop List', re.compile(r'^#{1,6}\s+.*\banti-slop\b', re.IGNORECASE)),
     ('Controlled Tension', re.compile(r'^#{1,6}\s+.*\bcontrolled\s+tension\b', re.IGNORECASE)),
 )
+
+
+def parse_hex_rgb(hex_str):
+    h = hex_str.lstrip('#')
+    if len(h) == 3:
+        h = ''.join(c * 2 for c in h)
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def relative_luminance(rgb):
+    def chan(c):
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (chan(x) for x in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(hex1, hex2):
+    l1 = relative_luminance(parse_hex_rgb(hex1))
+    l2 = relative_luminance(parse_hex_rgb(hex2))
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_token_contrast(text, rel_path, rules):
+    findings = []
+    for m in THEME_BLOCK_RE.finditer(text):
+        selector = m.group(1).lower()
+        theme = 'dark' if 'dark' in selector else 'light'
+        block_line = text[:m.start()].count('\n') + 1
+        vars_map = dict(HEX_VAR_RE.findall(m.group(2)))
+        for fg_var, bg_var, min_ratio in CONTRAST_PAIRS:
+            if fg_var in vars_map and bg_var in vars_map:
+                ratio = contrast_ratio(vars_map[fg_var], vars_map[bg_var])
+                if ratio < min_ratio:
+                    msg = f'{theme} theme {fg_var} ({vars_map[fg_var]}) vs {bg_var} ({vars_map[bg_var]}) contrast {ratio:.2f}:1 < {min_ratio:.1f}:1'
+                    if not is_suppressed(rel_path, block_line, msg, rules):
+                        findings.append({'file': rel_path, 'line': block_line, 'rule': 'token-contrast', 'message': msg})
+    return findings
 
 
 def is_skipped_path(rel_posix, explicit_target):
@@ -122,6 +175,43 @@ def validate_pack(pack_path, rel_label):
     return findings
 
 
+def check_markup_a11y(text, ext, rel_path, rules):
+    findings = []
+    if ext in {'.html', '.htm'}:
+        html_match = HTML_TAG_RE.search(text)
+        if html_match:
+            ln = text[:html_match.start()].count('\n') + 1
+            if not re.search(r'\blang\s*=', html_match.group(1), re.IGNORECASE):
+                if not is_suppressed(rel_path, ln, html_match.group(0), rules):
+                    findings.append({'file': rel_path, 'line': ln, 'rule': 'a11y-doc-meta', 'message': 'HTML document missing lang attribute on <html>'})
+            title_m = TITLE_TAG_RE.search(text)
+            if not title_m or not title_m.group(1).strip():
+                if not is_suppressed(rel_path, ln, '<title>', rules):
+                    findings.append({'file': rel_path, 'line': ln, 'rule': 'a11y-doc-meta', 'message': 'HTML document missing non-empty <title>'})
+
+    for m in IMG_TAG_RE.finditer(text):
+        attrs = m.group(1)
+        if not re.search(r'\balt\s*=', attrs, re.IGNORECASE):
+            ln = text[:m.start()].count('\n') + 1
+            if not is_suppressed(rel_path, ln, m.group(0), rules):
+                findings.append({'file': rel_path, 'line': ln, 'rule': 'a11y-img-alt', 'message': '<img> element missing alt attribute'})
+
+    for m in BUTTON_RE.finditer(text):
+        attrs, inner = m.group(1), m.group(2)
+        if re.search(r'\b(?:aria-label|aria-labelledby|title)\s*=', attrs, re.IGNORECASE):
+            continue
+        if '{' in inner:
+            continue
+        plain = re.sub(r'<svg\b.*?</svg>', '', inner, flags=re.IGNORECASE | re.DOTALL)
+        plain = re.sub(r'<[^>]+>', '', plain)
+        plain = re.sub(r'&[A-Za-z0-9#]+;', '', plain).strip()
+        if not plain or (len(plain) == 1 and not plain.isalnum()):
+            ln = text[:m.start()].count('\n') + 1
+            if not is_suppressed(rel_path, ln, m.group(0), rules):
+                findings.append({'file': rel_path, 'line': ln, 'rule': 'a11y-icon-button', 'message': 'Icon/symbol-only <button> missing aria-label or title'})
+    return findings
+
+
 def scan_file(root, rel_path, rules):
     path = root / rel_path
     text = path.read_text(encoding='utf-8', errors='replace')
@@ -138,14 +228,17 @@ def scan_file(root, rel_path, rules):
                     'file': rel_path, 'line': idx, 'rule': 'no-zoom-disable',
                     'message': 'Viewport meta disables user zoom (user-scalable=no or maximum-scale=1)',
                 })
+        findings.extend(check_markup_a11y(text, ext, rel_path, rules))
 
     has_style_block = ext in STYLE_EXTS or '<style' in text.lower()
-    if has_style_block and MOTION_DECL_RE.search(text) and 'prefers-reduced-motion' not in text:
-        if not is_suppressed(rel_path, 1, text, rules):
-            findings.append({
-                'file': rel_path, 'line': 1, 'rule': 'reduced-motion',
-                'message': 'Transitions/animations found without @media (prefers-reduced-motion: reduce) fallback',
-            })
+    if has_style_block:
+        findings.extend(check_token_contrast(text, rel_path, rules))
+        if MOTION_DECL_RE.search(text) and 'prefers-reduced-motion' not in text:
+            if not is_suppressed(rel_path, 1, text, rules):
+                findings.append({
+                    'file': rel_path, 'line': 1, 'rule': 'reduced-motion',
+                    'message': 'Transitions/animations found without @media (prefers-reduced-motion: reduce) fallback',
+                })
 
     if token_file:
         return findings
@@ -154,6 +247,7 @@ def scan_file(root, rel_path, rules):
     exempt_depth = 0
     in_script = False
     in_comment = False
+    font_families = set()
 
     for idx, line in enumerate(lines, 1):
         stripped = line.strip()
@@ -166,7 +260,6 @@ def scan_file(root, rel_path, rules):
             if in_script:
                 if '</script>' in lower:
                     in_script = False
-                # Check Tailwind arbitrary utility literals even inside templates/scripts
                 if TW_ARBITRARY_RE.search(line) and not is_suppressed(rel_path, idx, line, rules):
                     findings.append({
                         'file': rel_path, 'line': idx, 'rule': 'raw-color',
@@ -192,7 +285,6 @@ def scan_file(root, rel_path, rules):
                 in_exempt_block = True
                 exempt_depth = depth_delta
                 continue
-            # Single-line :root{...} / [data-theme=...]{...}; strip custom props and keep checking rest of line
             line = INLINE_PROP_RE.sub('', line)
         elif in_exempt_block:
             exempt_depth += line.count('{') - line.count('}')
@@ -214,6 +306,11 @@ def scan_file(root, rel_path, rules):
         if is_suppressed(rel_path, idx, line, rules):
             continue
 
+        for ff_match in FONT_FAMILY_RE.finditer(line):
+            val = ff_match.group(1).strip().rstrip(';').lower()
+            if val and 'var(' not in val and val not in {'inherit', 'initial', 'unset'}:
+                font_families.add(val)
+
         check_line = INLINE_PROP_RE.sub('', line)
         hex_match = RAW_HEX_RE.search(check_line)
         if hex_match:
@@ -230,6 +327,12 @@ def scan_file(root, rel_path, rules):
                 'file': rel_path, 'line': idx, 'rule': 'raw-color',
                 'message': f'Hardcoded color function {func_match.group(0)} outside token definitions (use var(--...))',
             })
+
+    if len(font_families) > 2:
+        findings.append({
+            'file': rel_path, 'line': 1, 'rule': 'font-family-cap',
+            'message': f'Found {len(font_families)} distinct hardcoded font-family declarations (cap <= 2; use var(--ui-font-*))',
+        })
 
     return findings
 
