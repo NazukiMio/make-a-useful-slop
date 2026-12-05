@@ -4,6 +4,7 @@ artifacts/
 __pycache__/
 node_modules/
 .DS_Store
+/.claude/
 # Original Conversation
 docs/archive/source/梦开始的地方.md
 docs/research/Jev-Engineering-for-Coding-Agents.pdf
