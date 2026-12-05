@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MAUS Studio</title>
+  <style>/* __MAUS_INLINE_CSS__ */</style>
+</head>
+<body>
+  <div id="studio-root" class="studio-shell">
+    <header class="studio-header">
+      <div class="brand-group">
+        <div class="brand-title-row">
+          <h1 class="brand-title" id="studio-title">MAUS Studio</h1>
+          <span class="version-pill" id="studio-version">0.8.0-beta</span>
+        </div>
+        <p class="brand-subtitle">个人前端品味、沟通偏好与项目规则面板</p>
+      </div>
+      <div class="header-actions">
+        <span class="status-pill" id="save-status" role="status" aria-live="polite">已同步</span>
+        <button type="button" class="btn btn-quiet hidden" id="standalone-theme-btn" aria-label="切换预览明暗主题">切换明暗</button>
+      </div>
+    </header>
+
+    <nav class="tab-bar" role="tablist" aria-label="MAUS 配置分区">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="taste">风格与品味</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="prefs">通用偏好</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="project">当前项目</button>
+    </nav>
+
+    <div id="alert-banner" class="alert-banner hidden" role="alert"></div>
+
+    <main class="studio-main">
+      <section id="panel-taste" class="tab-panel active" role="tabpanel"></section>
+      <section id="panel-prefs" class="tab-panel hidden" role="tabpanel"></section>
+      <section id="panel-project" class="tab-panel hidden" role="tabpanel"></section>
+    </main>
+  </div>
+  <script type="module">/* __MAUS_INLINE_JS__ */</script>
+</body>
+</html>

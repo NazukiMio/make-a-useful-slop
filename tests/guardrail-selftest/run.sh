@@ -1442,6 +1442,9 @@ else
   fail "installer handoff-mode removal" "$OUT"
 fi
 
+OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/mcp-studio.py" "$AGY_DIR" "$AGY_OFF_DIR" "$SANDBOX" "$REPO" 2>&1); RC=$?
+expect_ok "Antigravity MAUS Studio MCP App packaging, stdio tools, bundle security, and sealed lock pass"
+
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude 2>&1)
 RC=$?
 CLAUDE_DIR="$SANDBOX_HOME/.claude/skills/make-a-useful-slop"

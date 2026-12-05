@@ -1,0 +1,202 @@
+"""Self-test for packaged MAUS Studio MCP App server & bundled studio.html."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+agy_dir = Path(sys.argv[1])
+agy_off_dir = Path(sys.argv[2])
+sandbox = Path(sys.argv[3])
+repo_root = Path(sys.argv[4])
+
+for pdir, expected_title in ((agy_dir, 'MAUS Studio'), (agy_off_dir, 'MAUS Studio (Official)')):
+    mcp_cfg_file = pdir / 'mcp_config.json'
+    assert mcp_cfg_file.is_file(), f'missing {mcp_cfg_file}'
+    cfg = json.loads(mcp_cfg_file.read_text(encoding='utf-8'))
+    studio = cfg['mcpServers']['studio']
+    assert studio['command'] == 'python3'
+    assert '${PLUGIN_ROOT}/mcp/maus_mcp_server.py' in studio['args']
+    assert expected_title in studio['args'], (pdir, studio['args'])
+    assert (pdir / 'mcp' / 'maus_mcp_server.py').is_file()
+    html_file = pdir / 'mcp' / 'studio.html'
+    assert html_file.is_file()
+    html_text = html_file.read_text(encoding='utf-8')
+    assert len(html_text.encode('utf-8')) < 1024 * 1024, 'studio.html exceeds 1 MiB'
+    assert 'ui/initialize' in html_text
+    assert not re.search(r'<link\b|<script\s+src\s*=', html_text, re.IGNORECASE)
+    assert not re.search(r'url\(\s*["\']?https?://', html_text)
+    assert 'fetch(' not in html_text
+
+xdg_home = sandbox / 'mcp-xdg'
+xdg_home.mkdir(parents=True, exist_ok=True)
+env = {**os.environ, 'XDG_CONFIG_HOME': str(xdg_home)}
+
+reqs = [
+    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}},
+    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+    {'jsonrpc': '2.0', 'id': 2, 'method': 'ping'},
+    {'jsonrpc': '2.0', 'id': 3, 'method': 'resources/list'},
+    {'jsonrpc': '2.0', 'id': 4, 'method': 'resources/read', 'params': {'uri': 'ui://maus/studio.html'}},
+    {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/list'},
+    {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+]
+
+proc = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=env,
+    check=True,
+)
+lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+assert [r['id'] for r in lines] == [1, 2, 3, 4, 5, 6], f'notification should not emit response: {lines}'
+
+init_res = lines[0]['result']
+assert init_res['protocolVersion'] == '2025-06-18'
+assert 'tools' in init_res['capabilities'] and 'resources' in init_res['capabilities']
+
+res_list = lines[2]['result']['resources']
+assert res_list[0]['uri'] == 'ui://maus/studio.html'
+assert res_list[0]['mimeType'] == 'text/html;profile=mcp-app'
+
+res_read = lines[3]['result']['contents'][0]
+assert res_read['mimeType'] == 'text/html;profile=mcp-app' and len(res_read['text']) > 5000
+
+tools = {t['name']: t for t in lines[4]['result']['tools']}
+open_meta = tools['open_maus_studio']['_meta']
+assert open_meta['ui']['resourceUri'] == 'ui://maus/studio.html'
+eps = open_meta['com.google.antigravity/ui']['entrypoints']
+assert {(e['type'], e['title']) for e in eps} == {('aux_pane', 'MAUS Studio'), ('global', 'MAUS Studio')}
+
+for app_tool in (
+    'app_get_state', 'app_save_taste_profile', 'app_save_prefs',
+    'app_import_pack_bundle', 'app_export_pack_bundle',
+    'app_delete_personal_pack', 'app_toggle_project_module',
+):
+    assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
+
+open_sc = lines[5]['result']['structuredContent']
+assert len(open_sc['packs']) == 4
+assert open_sc['prefs']['report'] == 'plain'
+assert open_sc['taste_profile']['schema'] == 'ui-taste-1'
+
+# Prepare two test workspaces: unsealed medium vs sealed heavy
+ws_med = sandbox / 'mcp-ws-medium'
+(ws_med / '.guardrails').mkdir(parents=True)
+(ws_med / '.guardrails' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_med / 'docs' / 'spec').mkdir(parents=True)
+(ws_med / 'docs' / 'spec' / '03-frontend-pack.md').write_text('# Pack\n## Aesthetic Dials & Memorability\nQuiet ledger\n', encoding='utf-8')
+
+ws_heavy = sandbox / 'mcp-ws-heavy'
+(ws_heavy / '.guardrails').mkdir(parents=True)
+(ws_heavy / '.guardrails' / 'profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n', encoding='utf-8')
+(ws_heavy / '.guardrails' / 'manifest.sha256').write_text('deadbeef  .guardrails/profile\n', encoding='utf-8')
+
+prefs_file = xdg_home / 'make-a-useful-slop' / 'prefs.json'
+prefs_file.parent.mkdir(parents=True, exist_ok=True)
+prefs_file.write_text(json.dumps({'report': 'plain', 'lang': 'en', 'lang_auto': True}), encoding='utf-8')
+
+valid_bundle = json.dumps({
+    'schema': 'ui-pack-bundle-1',
+    'manifest': {
+        'id': 'clean-ink',
+        'name': 'Clean Ink',
+        'mode': 'standard',
+        'layout_archetype': 'single-column-ledger',
+        'plain_summary': 'Crisp minimal ledger',
+        'anti_slop': ['No gradients'],
+    },
+    'theme_css': ':root { --ui-bg: #ffffff; --ui-surface: #fafafa; --ui-text: #111111; --ui-accent: #1d4ed8; --ui-accent-contrast: #ffffff; --ui-text-muted: #555555; }\n',
+})
+
+bad_xss_bundle = json.dumps({
+    'schema': 'ui-pack-bundle-1',
+    'manifest': {'id': 'evil-pack', 'name': 'Evil'},
+    'theme_css': ':root { --ui-bg: #fff; } </style><script>alert(1)</script>',
+})
+
+bad_url_bundle = json.dumps({
+    'schema': 'ui-pack-bundle-1',
+    'manifest': {'id': 'url-pack', 'name': 'Remote'},
+    'theme_css': ':root { --bg: url(https://evil.example/a.png); }',
+})
+
+bad_slug_bundle = json.dumps({
+    'schema': 'ui-pack-bundle-1',
+    'manifest': {'id': '../escape', 'name': 'Escape'},
+    'theme_css': ':root { --ui-bg: #fff; }',
+})
+
+round2 = [
+    {'jsonrpc': '2.0', 'id': 10, 'method': 'tools/call', 'params': {'name': 'app_save_taste_profile', 'arguments': {
+        'default_mode': 'creative', 'whitespace_pref': 'airy', 'copy_voice': 'Direct prose only',
+        'liked_traits': ['wide margins', 'wide margins'], 'disliked_traits': ['promo slogans'],
+    }}},
+    {'jsonrpc': '2.0', 'id': 11, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {
+        'report': 'balanced', 'ask': 'thorough', 'lang': 'zh', 'interruption': 'never',
+    }}},
+    {'jsonrpc': '2.0', 'id': 12, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {
+        'report': 'balanced', 'ask': 'thorough', 'lang': 'zh',
+    }}},
+    {'jsonrpc': '2.0', 'id': 13, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': valid_bundle}}},
+    {'jsonrpc': '2.0', 'id': 14, 'method': 'tools/call', 'params': {'name': 'app_export_pack_bundle', 'arguments': {'pack_id': 'clean-ink', 'source': 'personal'}}},
+    {'jsonrpc': '2.0', 'id': 15, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_xss_bundle}}},
+    {'jsonrpc': '2.0', 'id': 16, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_url_bundle}}},
+    {'jsonrpc': '2.0', 'id': 17, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_slug_bundle}}},
+    {'jsonrpc': '2.0', 'id': 18, 'method': 'tools/call', 'params': {'name': 'app_delete_personal_pack', 'arguments': {'pack_id': 'editorial-paper'}}},
+    {'jsonrpc': '2.0', 'id': 19, 'method': 'tools/call', 'params': {'name': 'app_delete_personal_pack', 'arguments': {'pack_id': 'clean-ink'}}},
+    {'jsonrpc': '2.0', 'id': 20, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_med), 'module': 'ui', 'enabled': True}}},
+    {'jsonrpc': '2.0', 'id': 21, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_med), 'module': 'security:full', 'enabled': True}}},
+    {'jsonrpc': '2.0', 'id': 22, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_heavy), 'module': 'ui', 'enabled': True}}},
+]
+
+proc2 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in round2) + '\n',
+    text=True,
+    capture_output=True,
+    env=env,
+    check=True,
+)
+by_id = {}
+for raw_obj in (json.loads(l) for l in proc2.stdout.splitlines() if l.strip()):
+    assert 'result' in raw_obj, raw_obj
+    by_id[raw_obj['id']] = raw_obj['result']
+
+# Taste save
+tp = by_id[10]['structuredContent']['state']['taste_profile']
+assert tp['default_mode'] == 'creative' and tp['whitespace_pref'] == 'airy'
+assert tp['liked_traits'] == ['wide margins']
+
+# Interruption rejection + valid prefs update clearing lang_auto
+assert by_id[11].get('isError') is True
+assert by_id[12].get('isError') is not True
+saved_prefs = json.loads(prefs_file.read_text(encoding='utf-8'))
+assert saved_prefs['report'] == 'balanced' and saved_prefs['ask'] == 'thorough' and saved_prefs['lang'] == 'zh'
+assert 'lang_auto' not in saved_prefs and 'interruption' not in saved_prefs
+
+# Import / Export / Reject unsafe / Delete personal only
+assert by_id[13]['structuredContent']['ok'] is True
+exp_bundle = json.loads(by_id[14]['structuredContent']['bundle_json'])
+assert exp_bundle['schema'] == 'ui-pack-bundle-1' and exp_bundle['manifest']['id'] == 'clean-ink'
+assert by_id[15].get('isError') is True
+assert by_id[16].get('isError') is True
+assert by_id[17].get('isError') is True
+assert by_id[18].get('isError') is True  # cannot delete built-in
+assert by_id[19]['structuredContent']['ok'] is True
+assert not (xdg_home / 'make-a-useful-slop' / 'ui-taste' / 'packs' / 'clean-ink').exists()
+
+# Project toggles: medium allowed, sealed heavy refused
+assert by_id[20].get('isError') is not True
+assert 'ui' in by_id[20]['structuredContent']['state']['project']['modules']
+assert by_id[21].get('isError') is not True
+med_profile = (ws_med / '.guardrails' / 'profile').read_text(encoding='utf-8')
+assert 'ui' in med_profile and 'security:full' in med_profile and 'security:light' not in med_profile
+assert by_id[22].get('isError') is True and by_id[22]['structuredContent'].get('sealed') is True
+assert 'ui' not in (ws_heavy / '.guardrails' / 'profile').read_text(encoding='utf-8')
+
+print('mcp-studio selftest passed')

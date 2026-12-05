@@ -121,6 +121,21 @@ Path(sys.argv[2]).write_text(json.dumps(renamed, indent=2, ensure_ascii=False) +
 PY
 }
 
+write_official_mcp_config() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+from pathlib import Path
+
+src = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+studio = src.get('mcpServers', {}).get('studio', {})
+args = studio.get('args', [])
+for i, item in enumerate(args):
+    if item == 'MAUS Studio':
+        args[i] = 'MAUS Studio (Official)'
+Path(sys.argv[2]).write_text(json.dumps(src, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+PY
+}
+
 copy_filtered_skill() {
   local dest_skill=$1 adapter=$2 md_only=$3
   mkdir -p "$dest_skill"
@@ -372,6 +387,9 @@ install_one() {
       cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
       cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
       cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
+      cp "$agy_src/mcp_config.json" "$stage/mcp_config.json"
+      mkdir -p "$stage/mcp"
+      cp "$agy_src/mcp/maus_mcp_server.py" "$agy_src/mcp/studio.html" "$stage/mcp/"
     fi
     if [ "$link_mode" = "true" ]; then
       mkdir -p "$stage/skills"
@@ -389,6 +407,9 @@ install_one() {
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
       cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
       cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
+      write_official_mcp_config "$agy_src/mcp_config.json" "$stage/mcp_config.json"
+      mkdir -p "$stage/mcp"
+      cp "$agy_src/mcp/maus_mcp_server.py" "$agy_src/mcp/studio.html" "$stage/mcp/"
     fi
     if [ "$link_mode" = "true" ]; then
       mkdir -p "$stage/skills"
