@@ -345,4 +345,93 @@ res = run(
 )
 assert res.returncode != 0, 'bundle with external URL must be rejected'
 
+# 8. Regression checks for independent review fixes
+# (a) verify.sh with .guardrails/ui-runtime.sh preserves screenshots and skipped_missing_browser status
+if shutil.which('jq'):
+    rt_hook = r_on / '.guardrails' / 'ui-runtime.sh'
+    rt_hook.write_text(
+        '#!/usr/bin/env bash\n'
+        'mkdir -p artifacts/ui-shots\n'
+        'printf "x" > artifacts/ui-shots/desktop-1440.png\n'
+        'cat > artifacts/ui-verify.json <<\'EOF\'\n'
+        '{"schema":"ui-verify-1","runtime_status":"skipped_missing_browser","runtime_exit":0,'
+        '"runtime_notes":"sim skip","screenshots":["artifacts/ui-shots/desktop-1440.png"]}\n'
+        'EOF\n',
+        encoding='utf-8',
+    )
+    rt_hook.chmod(0o755)
+    subprocess.run(['git', 'add', '.guardrails/ui-runtime.sh'], cwd=r_on, check=True)
+    subprocess.run(['git', 'commit', '-qm', 'add ui-runtime hook'], cwd=r_on, check=True)
+    res = run(['bash', '.guardrails/verify.sh'], cwd=r_on)
+    assert res.returncode == 0, res.stdout + res.stderr
+    rt_merged = json.loads((r_on / 'artifacts' / 'ui-verify.json').read_text(encoding='utf-8'))
+    assert rt_merged['runtime_status'] == 'skipped_missing_browser', rt_merged
+    assert rt_merged.get('screenshots') == ['artifacts/ui-shots/desktop-1440.png'], rt_merged
+    subprocess.run(['git', 'rm', '-qf', '.guardrails/ui-runtime.sh'], cwd=r_on, check=True)
+    subprocess.run(['git', 'commit', '-qm', 'remove ui-runtime hook'], cwd=r_on, check=True)
+
+# (b) JSX arrow handlers, url(#fade), and CSS comments in ui-check.py
+jsx_dir = sandbox / 'jsx-edge'
+jsx_dir.mkdir()
+(jsx_dir / 'App.tsx').write_text(
+    'export function App() {\n'
+    '  return (\n'
+    '    <div>\n'
+    '      <img src="a.png" onClick={() => openModal()} alt="Preview" />\n'
+    '      <button type="button" onClick={() => save()} aria-label="Save"><svg /></button>\n'
+    '    </div>\n'
+    '  );\n'
+    '}\n',
+    encoding='utf-8',
+)
+(jsx_dir / 'ok.css').write_text(
+    '/* transition: opacity 200ms; */\n'
+    '.icon { background: url(#fade); }\n',
+    encoding='utf-8',
+)
+res = run([sys.executable, '-I', '-B', str(ui_check_bin), '--target', 'jsx-edge', '--root', str(sandbox)], cwd=repo)
+assert res.returncode == 0, res.stderr
+
+(jsx_dir / 'BadBtn.tsx').write_text(
+    'export const BadBtn = () => <button onClick={() => save()}><svg /></button>;\n',
+    encoding='utf-8',
+)
+res = run([sys.executable, '-I', '-B', str(ui_check_bin), '--target', 'jsx-edge', '--root', str(sandbox)], cwd=repo)
+assert res.returncode != 0 and '[a11y-icon-button]' in res.stderr, res.stderr
+
+# (c) </style> breakout and css_file path traversal blocked in ui_taste.py / ui_artboard.py
+xss_css_bundle = sandbox / 'xss-style.bundle.json'
+xss_css_bundle.write_text(
+    json.dumps({
+        'schema': 'ui-pack-bundle-1',
+        'manifest': {'id': 'xss-pack', 'name': 'XSS'},
+        'theme_css': ':root { --a: 1; } </style><script>alert(1)</script><style>',
+    }),
+    encoding='utf-8',
+)
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(import_store), 'import-bundle', '--file', str(xss_css_bundle)],
+    cwd=repo,
+)
+assert res.returncode != 0, '</style> breakout must be rejected in bundle'
+
+trav_root = sandbox / 'trav-extra'
+trav_pack = trav_root / 'packs' / 'evil'
+trav_pack.mkdir(parents=True)
+(trav_root / 'secret.css').write_text(':root { --secret: #123456; }\n', encoding='utf-8')
+(trav_pack / 'manifest.json').write_text(
+    json.dumps({'id': 'evil', 'name': 'Evil', 'css_file': '../../secret.css'}),
+    encoding='utf-8',
+)
+res = run(
+    [
+        sys.executable, '-I', '-B', str(artboard_tool),
+        '--presets-dir', str(presets_dir),
+        '--extra-presets-dir', str(trav_root),
+        '--out', str(sandbox / 'trav-board.html'),
+    ],
+    cwd=repo,
+)
+assert res.returncode != 0, 'css_file traversal outside pack dir must be rejected'
+
 print('ui-beta: all cases passed')

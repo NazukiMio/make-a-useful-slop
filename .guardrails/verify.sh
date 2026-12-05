@@ -331,20 +331,27 @@ if has_module ui "$PROFILE_MODULES"; then
   UI_RT_EXIT=0
   UI_RT_NOTES=""
   if [ -x .guardrails/ui-runtime.sh ]; then
+    rm -f artifacts/ui-verify.json
     if unit 'ui-runtime' bash .guardrails/ui-runtime.sh; then
       UI_RT_STATUS="passed"
     else
       UI_RT_STATUS="failed"
       UI_RT_EXIT=1
     fi
-  elif ! command -v playwright >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v google-chrome >/dev/null 2>&1; then
+  elif ! command -v playwright >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v google-chrome >/dev/null 2>&1 \
+    && [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && [ ! -x "/Applications/Chromium.app/Contents/MacOS/Chromium" ]; then
     UI_RT_STATUS="skipped_missing_browser"
     UI_RT_NOTES="Playwright/Chromium not installed; static UI checks ran only."
     echo "[verify] ui runtime: skipped (Playwright/Chromium missing); static UI checks ran." >&2
   fi
   if [ -f .guardrails/ui-check.py ]; then
-    lint python3 -I -B .guardrails/ui-check.py --json artifacts/ui-verify.json \
-      --runtime-status "$UI_RT_STATUS" --runtime-exit "$UI_RT_EXIT" --runtime-notes "$UI_RT_NOTES"
+    if [ -x .guardrails/ui-runtime.sh ] && [ -f artifacts/ui-verify.json ]; then
+      lint python3 -I -B .guardrails/ui-check.py --json artifacts/ui-verify.json \
+        --runtime-status "$UI_RT_STATUS" --runtime-exit "$UI_RT_EXIT" --runtime-notes "$UI_RT_NOTES" --preserve-runtime
+    else
+      lint python3 -I -B .guardrails/ui-check.py --json artifacts/ui-verify.json \
+        --runtime-status "$UI_RT_STATUS" --runtime-exit "$UI_RT_EXIT" --runtime-notes "$UI_RT_NOTES"
+    fi
   else
     echo "[verify] Module 'ui' is on but .guardrails/ui-check.py is missing." >&2
     LINT_EXIT=1

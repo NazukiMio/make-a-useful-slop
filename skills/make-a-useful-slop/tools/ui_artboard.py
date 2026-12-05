@@ -17,6 +17,7 @@ OPTION_LETTERS = ('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H')
 ROOT_RE = re.compile(r'(?<![\w-]):root\s*\{')
 DARK_RE = re.compile(r'\[data-theme=["\']dark["\']\]\s*\{')
 EXTERNAL_URL_RE = re.compile(r'https?://', re.IGNORECASE)
+UNSAFE_CSS_RE = re.compile(r'</\s*style\b|<\s*script\b', re.IGNORECASE)
 
 
 def default_presets_dir():
@@ -79,6 +80,8 @@ def scope_preset_css(css_text, preset_id):
     safe_id = re.sub(r'[^a-zA-Z0-9_-]', '', preset_id)
     if EXTERNAL_URL_RE.search(css_text):
         raise ValueError(f'Preset {preset_id} contains disallowed external URL')
+    if UNSAFE_CSS_RE.search(css_text):
+        raise ValueError(f'Preset {preset_id} contains disallowed HTML tag breakout')
     scoped = ROOT_RE.sub(f'.preset-scope[data-preset="{safe_id}"] {{', css_text)
     scoped = DARK_RE.sub(f'[data-theme="dark"] .preset-scope[data-preset="{safe_id}"] {{', scoped)
     return scoped
@@ -234,10 +237,10 @@ def build_artboard_html(presets_dir, spec, extra_dir=None):
     scoped_css_blocks = []
     slice_blocks = []
     for idx, preset in enumerate(presets):
-        base_dir = Path(preset.get('_dir') or presets_dir)
-        css_path = base_dir / preset['css_file']
-        if not css_path.is_file():
-            raise FileNotFoundError(f'Missing preset CSS: {css_path}')
+        base_dir = Path(preset.get('_dir') or presets_dir).resolve()
+        css_path = (base_dir / preset['css_file']).resolve()
+        if base_dir not in css_path.parents or not css_path.is_file():
+            raise ValueError(f'Invalid or escaping preset CSS path: {preset.get("css_file")}')
         scoped_css_blocks.append(scope_preset_css(css_path.read_text(encoding='utf-8'), preset['id']))
         slice_blocks.append(render_slice(OPTION_LETTERS[idx], preset, spec))
 

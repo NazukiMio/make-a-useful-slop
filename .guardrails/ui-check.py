@@ -20,6 +20,8 @@ BLOCK_EXEMPT_OPEN_RE = re.compile(r'(?:^|<style[^>]*>)\s*(?::root|\[data-theme\s
 SVG_LINE_RE = re.compile(r'(?:<svg\b|<path\b|<circle\b|<rect\b|<polygon\b|<polyline\b|<line\b|\bfill=|\bstroke=|\bstop-color=)', re.IGNORECASE)
 NEUTRAL_RGBA_RE = re.compile(r'rgba\(\s*(?:0|255)\s*,\s*(?:0|255)\s*,\s*(?:0|255)\s*,\s*[0-9.]+\s*\)', re.IGNORECASE)
 RAW_HEX_RE = re.compile(r'(?:[:(,]\s*|style=["\'][^"\']*)(#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b)')
+URL_FRAG_RE = re.compile(r'url\s*\([^)]*\)', re.IGNORECASE)
+CSS_COMMENT_RE = re.compile(r'/\*.*?\*/', re.DOTALL)
 RAW_FUNC_COLOR_RE = re.compile(r'\b(?:rgba?|hsla?|oklch)\s*\([^)]+\)', re.IGNORECASE)
 TW_ARBITRARY_RE = re.compile(
     r'\b(?:bg|text|border|ring|fill|stroke|from|via|to|w|h|min-w|max-w|p|px|py|pt|pb|pl|pr|m|mx|my|gap|rounded|shadow)-\[[^\]]+\]'
@@ -29,8 +31,6 @@ MOTION_DECL_RE = re.compile(r'(?:@keyframes\b|\b(?:transition|animation)\s*:\s*(
 
 THEME_BLOCK_RE = re.compile(r'(:root|\[data-theme\s*=\s*["\']?dark["\']?\])\s*\{([^}]*)\}', re.IGNORECASE | re.DOTALL)
 HEX_VAR_RE = re.compile(r'(--ui-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)\b')
-IMG_TAG_RE = re.compile(r'<img\b([^>]*)>', re.IGNORECASE | re.DOTALL)
-BUTTON_RE = re.compile(r'<button\b([^>]*)>(.*?)</button>', re.IGNORECASE | re.DOTALL)
 HTML_TAG_RE = re.compile(r'<html\b([^>]*)>', re.IGNORECASE | re.DOTALL)
 TITLE_TAG_RE = re.compile(r'<title\b[^>]*>(.*?)</title>', re.IGNORECASE | re.DOTALL)
 FONT_FAMILY_RE = re.compile(r'\bfont-family\s*:\s*([^;}{]+)', re.IGNORECASE)
@@ -175,6 +175,42 @@ def validate_pack(pack_path, rel_label):
     return findings
 
 
+def iter_open_tags(text, tag_name):
+    """Yield (start_idx, end_idx, attrs_text) for <tag ...> respecting quotes and balanced {braces}."""
+    pattern = re.compile(rf'<{tag_name}\b', re.IGNORECASE)
+    n = len(text)
+    pos = 0
+    while True:
+        m = pattern.search(text, pos)
+        if not m:
+            break
+        i = m.end()
+        quote = None
+        brace_depth = 0
+        while i < n:
+            ch = text[i]
+            if quote:
+                if ch == '\\' and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+            else:
+                if ch in ('"', "'", '`'):
+                    quote = ch
+                elif ch == '{':
+                    brace_depth += 1
+                elif ch == '}' and brace_depth > 0:
+                    brace_depth -= 1
+                elif ch == '>' and brace_depth == 0:
+                    yield m.start(), i + 1, text[m.end():i]
+                    pos = i + 1
+                    break
+            i += 1
+        else:
+            break
+
+
 def check_markup_a11y(text, ext, rel_path, rules):
     findings = []
     if ext in {'.html', '.htm'}:
@@ -189,15 +225,20 @@ def check_markup_a11y(text, ext, rel_path, rules):
                 if not is_suppressed(rel_path, ln, '<title>', rules):
                     findings.append({'file': rel_path, 'line': ln, 'rule': 'a11y-doc-meta', 'message': 'HTML document missing non-empty <title>'})
 
-    for m in IMG_TAG_RE.finditer(text):
-        attrs = m.group(1)
+    for start, end, attrs in iter_open_tags(text, 'img'):
         if not re.search(r'\balt\s*=', attrs, re.IGNORECASE):
-            ln = text[:m.start()].count('\n') + 1
-            if not is_suppressed(rel_path, ln, m.group(0), rules):
+            ln = text[:start].count('\n') + 1
+            if not is_suppressed(rel_path, ln, text[start:end], rules):
                 findings.append({'file': rel_path, 'line': ln, 'rule': 'a11y-img-alt', 'message': '<img> element missing alt attribute'})
 
-    for m in BUTTON_RE.finditer(text):
-        attrs, inner = m.group(1), m.group(2)
+    close_btn_re = re.compile(r'</button\s*>', re.IGNORECASE)
+    for start, end, attrs in iter_open_tags(text, 'button'):
+        if attrs.rstrip().endswith('/'):
+            continue
+        cm = close_btn_re.search(text, end)
+        if not cm:
+            continue
+        inner = text[end:cm.start()]
         if re.search(r'\b(?:aria-label|aria-labelledby|title)\s*=', attrs, re.IGNORECASE):
             continue
         if '{' in inner:
@@ -206,8 +247,8 @@ def check_markup_a11y(text, ext, rel_path, rules):
         plain = re.sub(r'<[^>]+>', '', plain)
         plain = re.sub(r'&[A-Za-z0-9#]+;', '', plain).strip()
         if not plain or (len(plain) == 1 and not plain.isalnum()):
-            ln = text[:m.start()].count('\n') + 1
-            if not is_suppressed(rel_path, ln, m.group(0), rules):
+            ln = text[:start].count('\n') + 1
+            if not is_suppressed(rel_path, ln, text[start:cm.end()], rules):
                 findings.append({'file': rel_path, 'line': ln, 'rule': 'a11y-icon-button', 'message': 'Icon/symbol-only <button> missing aria-label or title'})
     return findings
 
@@ -233,7 +274,8 @@ def scan_file(root, rel_path, rules):
     has_style_block = ext in STYLE_EXTS or '<style' in text.lower()
     if has_style_block:
         findings.extend(check_token_contrast(text, rel_path, rules))
-        if MOTION_DECL_RE.search(text) and 'prefers-reduced-motion' not in text:
+        no_comments = CSS_COMMENT_RE.sub('', text)
+        if MOTION_DECL_RE.search(no_comments) and 'prefers-reduced-motion' not in no_comments:
             if not is_suppressed(rel_path, 1, text, rules):
                 findings.append({
                     'file': rel_path, 'line': 1, 'rule': 'reduced-motion',
@@ -311,7 +353,7 @@ def scan_file(root, rel_path, rules):
             if val and 'var(' not in val and val not in {'inherit', 'initial', 'unset'}:
                 font_families.add(val)
 
-        check_line = INLINE_PROP_RE.sub('', line)
+        check_line = URL_FRAG_RE.sub('', INLINE_PROP_RE.sub('', line))
         hex_match = RAW_HEX_RE.search(check_line)
         if hex_match:
             findings.append({
@@ -347,6 +389,7 @@ def main(argv=None):
     parser.add_argument('--runtime-status', default='not_run', help='Runtime browser check status for JSON report')
     parser.add_argument('--runtime-exit', type=int, default=0, help='Runtime exit code for JSON report')
     parser.add_argument('--runtime-notes', default='', help='Runtime notes for JSON report')
+    parser.add_argument('--preserve-runtime', action='store_true', help='Preserve existing runtime fields/screenshots in --json file')
     args = parser.parse_args(argv)
 
     root = Path(args.root).resolve()
@@ -383,15 +426,31 @@ def main(argv=None):
     if args.json:
         out_path = Path(args.json) if Path(args.json).is_absolute() else (root / args.json)
         out_path.parent.mkdir(parents=True, exist_ok=True)
+        existing = {}
+        if args.preserve_runtime and out_path.is_file():
+            try:
+                existing = json.loads(out_path.read_text(encoding='utf-8'))
+            except (OSError, json.JSONDecodeError):
+                existing = {}
+        rt_status = existing.get('runtime_status', args.runtime_status) if args.preserve_runtime else args.runtime_status
+        rt_exit = existing.get('runtime_exit', args.runtime_exit) if args.preserve_runtime else args.runtime_exit
+        rt_notes = existing.get('runtime_notes', args.runtime_notes) if args.preserve_runtime else args.runtime_notes
+        if args.preserve_runtime and args.runtime_exit != 0:
+            if rt_exit == 0:
+                rt_exit = args.runtime_exit
+            if rt_status == 'passed':
+                rt_status = args.runtime_status
         payload = {
             'schema': 'ui-verify-1',
             'files_scanned': len(files),
             'static_pass': static_pass,
             'static_findings': findings,
-            'runtime_status': args.runtime_status,
-            'runtime_exit': args.runtime_exit,
-            'runtime_notes': args.runtime_notes,
+            'runtime_status': rt_status,
+            'runtime_exit': rt_exit,
+            'runtime_notes': rt_notes,
         }
+        if 'screenshots' in existing:
+            payload['screenshots'] = existing['screenshots']
         out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
     if findings:

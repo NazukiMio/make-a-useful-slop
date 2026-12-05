@@ -12,6 +12,7 @@ from pathlib import Path
 
 SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,39}$')
 EXTERNAL_URL_RE = re.compile(r'https?://', re.IGNORECASE)
+UNSAFE_CSS_RE = re.compile(r'</\s*style\b|<\s*script\b', re.IGNORECASE)
 THEME_BLOCK_RE = re.compile(r'(:root|\[data-theme\s*=\s*["\']?dark["\']?\])\s*\{([^}]*)\}', re.IGNORECASE | re.DOTALL)
 PROP_RE = re.compile(r'(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);')
 HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$')
@@ -173,6 +174,8 @@ def write_saved_pack(store, pack_id, name, mode, archetype, css_text, pack_md_pa
         raise ValueError(f'Invalid pack id "{pack_id}". Use lowercase a-z, 0-9, and hyphens (max 40 chars).')
     if EXTERNAL_URL_RE.search(css_text):
         raise ValueError('Refusing CSS with external http/https URLs.')
+    if UNSAFE_CSS_RE.search(css_text):
+        raise ValueError('Refusing CSS containing </style> or <script> tags.')
     pack_dir = store / 'packs' / pack_id
     pack_dir.mkdir(parents=True, exist_ok=True)
     (pack_dir / 'theme.css').write_text(css_text, encoding='utf-8')
@@ -226,7 +229,7 @@ def cmd_extract(store, args):
             target = dark_vars if 'dark' in m.group(1).lower() else light_vars
             for k, v in PROP_RE.findall(m.group(2)):
                 val = v.strip()
-                if not EXTERNAL_URL_RE.search(val):
+                if not EXTERNAL_URL_RE.search(val) and not UNSAFE_CSS_RE.search(val):
                     target[k.strip()] = val
 
     if not light_vars and not dark_vars:
@@ -320,6 +323,9 @@ def cmd_import_bundle(store, args):
         return 1
     if EXTERNAL_URL_RE.search(theme_css) or EXTERNAL_URL_RE.search(json.dumps(manifest, ensure_ascii=False)):
         print('[ui-taste] Refusing bundle containing external http/https URLs.', file=sys.stderr)
+        return 1
+    if UNSAFE_CSS_RE.search(theme_css):
+        print('[ui-taste] Refusing bundle containing </style> or <script> tags in CSS.', file=sys.stderr)
         return 1
 
     pack_dir = store / 'packs' / pack_id
