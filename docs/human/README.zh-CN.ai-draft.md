@@ -1,6 +1,6 @@
 <!-- 此文档用于 AI 交付 README 中文版的改动，禁止直接编辑 README.zh-CN.md 请交付到当前文档供用户参考 -->
 
-# MakeAUsefulSlop v0.7.1
+# MakeAUsefulSlop v0.8.0-beta
 
 [English](../../README.md) · **中文版 README** · [中文快速上手](../../START.zh-CN.md) · [实战效果复盘](../showcase/valisememo-one-prompt-frontend.zh-CN.md) · [维护者文档](../maintainer/README.md)
 

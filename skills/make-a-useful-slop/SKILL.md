@@ -1,8 +1,8 @@
 ---
 name: make-a-useful-slop
-description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.7.1 (short alias: maus) — product critique, scope control, evidence-first review, and on-demand security.
+description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.8.0-beta (short alias: maus) — product critique, scope control, evidence-first review, and on-demand security.
 ---
-# MakeAUsefulSlop v0.7.1
+# MakeAUsefulSlop v0.8.0-beta
 
 Packages: Light (`light`, no `.guardrails/profile`, recorded in `docs/spec/decisions.md`, runs `procedures/lite.md`), Standard (`medium`/`standard`), Strict (`heavy`/`strict`). Always call them Light / Standard / Strict (translated into the user's language) when speaking to the user. First read `.guardrails/profile` (`preset=medium|heavy`, optional `modules=`, `high_risk_paths=`; absent `modules=` uses preset defaults), `docs/spec/decisions.md`, and user `prefs.json`. If profile is missing/invalid or report tier is unset, run `procedures/onboarding.md` (for read-only audits, proceed with recommended package and ask in Decisions; read-only reviewers/subagents never run onboarding).
 
