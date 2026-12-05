@@ -1,0 +1,137 @@
+{
+  "presets": [
+    {
+      "id": "editorial-paper",
+      "mode": "standard",
+      "layout_archetype": "single-column-ledger",
+      "name": "Editorial Paper",
+      "plain_summary": "Narrow single-column editorial ledger with wide margins, warm paper tone, and restrained vermilion focal cues.",
+      "color_rationale": "Warm unbleached paper reduces glare for reading-heavy workflows while vermilion signals decisive actions.",
+      "whitespace_budget": {
+        "max_first_screen_zones": 2,
+        "mobile_first_screen_rule": "Single compact summary line or 2x2 cap; primary records must appear on the first 390px screen.",
+        "must_fold": [
+          "Secondary filter chips or archive toggles behind a compact toggle/drawer",
+          "Test/debug switches tucked into a quiet corner menu",
+          "Verbose item metadata revealed on expand or detail view"
+        ]
+      },
+      "copy_voice": "Direct ledger prose: state facts, numbers, and concrete actions; ban poetic taglines and filler adjectives.",
+      "craft_limits": {
+        "max_font_families": 2,
+        "motion_ms_range": [80, 200]
+      },
+      "dials": {
+        "density": 4,
+        "variance": 7,
+        "motion": 2
+      },
+      "anti_slop": [
+        "No 4-box KPI + 50/50 split dashboard clones",
+        "No purple-blue SaaS gradients or glassmorphism",
+        "No rounded-pill badge clutter"
+      ],
+      "tension_hint": "Narrow centered ledger column with wide breathing margins and a serif masthead.",
+      "css_file": "editorial-paper.css"
+    },
+    {
+      "id": "utilitarian-grid",
+      "mode": "standard",
+      "layout_archetype": "compact-workbench",
+      "name": "Utilitarian Grid",
+      "plain_summary": "Narrow left index/filter rail paired with a clean wide tabular workbench for fast scanning.",
+      "color_rationale": "Neutral cool-gray framing keeps dense metrics scannable while high-contrast cobalt isolates primary controls.",
+      "whitespace_budget": {
+        "max_first_screen_zones": 2,
+        "mobile_first_screen_rule": "Collapse filter rail into a single top search/filter bar so records start above the fold.",
+        "must_fold": [
+          "Bulk tools and import/reset controls inside a secondary menu",
+          "Full edit forms inside a slide-over drawer or modal"
+        ]
+      },
+      "copy_voice": "Crisp instrument labels: short noun-verb buttons and exact field errors with zero cheerleading.",
+      "craft_limits": {
+        "max_font_families": 2,
+        "motion_ms_range": [60, 160]
+      },
+      "dials": {
+        "density": 8,
+        "variance": 3,
+        "motion": 1
+      },
+      "anti_slop": [
+        "No decorative hero illustrations or greeting banners",
+        "No oversized padding around dense metrics",
+        "No generic shadow blobs"
+      ],
+      "tension_hint": "Oversized tabular-numeral readout in the workbench header while keeping controls razor-sharp.",
+      "css_file": "utilitarian-grid.css"
+    },
+    {
+      "id": "warm-studio",
+      "mode": "standard",
+      "layout_archetype": "spotlight-cards",
+      "name": "Warm Studio",
+      "plain_summary": "Generous whitespace focal canvas with one spotlight summary strip and uncrowded action cards.",
+      "color_rationale": "Soft warm surfaces and espresso ink create approachable clarity without falling back to cold default gray.",
+      "whitespace_budget": {
+        "max_first_screen_zones": 2,
+        "mobile_first_screen_rule": "Keep spotlight summary under 180px tall so the first primary item sits visibly above the fold.",
+        "must_fold": [
+          "Secondary analytics and historical logs behind a tab switch",
+          "Testing or sample-data toggles in a subtle footer/corner popover"
+        ]
+      },
+      "copy_voice": "Calm everyday speech: plain labels and friendly direct guidance without exclamation-heavy hype.",
+      "craft_limits": {
+        "max_font_families": 2,
+        "motion_ms_range": [120, 240]
+      },
+      "dials": {
+        "density": 5,
+        "variance": 5,
+        "motion": 4
+      },
+      "anti_slop": [
+        "No cold default slate-gray backgrounds",
+        "No 3-column generic icon-card filler",
+        "No crowded multi-panel walls"
+      ],
+      "tension_hint": "One warm terracotta spotlight band above generous whitespace and a clean single focal list.",
+      "css_file": "warm-studio.css"
+    },
+    {
+      "id": "kinetic-poster",
+      "mode": "creative",
+      "layout_archetype": "asymmetric-poster",
+      "name": "Kinetic Poster",
+      "plain_summary": "Poster-scale masthead, irregular metric collage, asymmetric 58/42 split, and one live domain graphic.",
+      "color_rationale": "Stark bone/ink polarity pairs with electric accent cues to give domain data memorable editorial punch without blurring legibility.",
+      "whitespace_budget": {
+        "max_first_screen_zones": 3,
+        "mobile_first_screen_rule": "Compact 2x2 or inline header strip on 390px so core records stay visible on screen 1.",
+        "must_fold": [
+          "Secondary log/history view behind a view tab",
+          "Sample-data/reset switches hidden inside a small corner utility"
+        ]
+      },
+      "copy_voice": "Sharp editorial punch: crisp headline + concrete domain numbers; zero corporate buzzwords.",
+      "craft_limits": {
+        "max_font_families": 2,
+        "motion_ms_range": [100, 220]
+      },
+      "dials": {
+        "density": 5,
+        "variance": 9,
+        "motion": 5
+      },
+      "anti_slop": [
+        "No uniform symmetric 4-KPI + 2-column grids",
+        "No soft gray SaaS dashboards",
+        "No decorative fake charts disconnected from real data"
+      ],
+      "tension_hint": "60/40 experimental layout: poster masthead, staggered ledger, and one live data-driven domain graphic.",
+      "css_file": "kinetic-poster.css"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+:root {
+  --ui-bg: #f7f3eb;
+  --ui-surface: #fffdf8;
+  --ui-surface-muted: #efe8da;
+  --ui-border: #d5cbb8;
+  --ui-text: #1c1917;
+  --ui-text-muted: #57534e;
+  --ui-accent: #9f2d20;
+  --ui-accent-contrast: #fffdf8;
+  --ui-danger: #b91c1c;
+  --ui-font-display: Georgia, "Times New Roman", "Noto Serif SC", serif;
+  --ui-font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ui-radius: 4px;
+  --ui-shadow: 0 1px 0 rgba(28, 25, 23, 0.08);
+  --ui-motion-ms: 120ms;
+}
+
+[data-theme="dark"] {
+  --ui-bg: #171513;
+  --ui-surface: #201d1a;
+  --ui-surface-muted: #2a2621;
+  --ui-border: #3d362f;
+  --ui-text: #f3ede2;
+  --ui-text-muted: #b8afa2;
+  --ui-accent: #e06d58;
+  --ui-accent-contrast: #171513;
+  --ui-danger: #f87171;
+  --ui-font-display: Georgia, "Times New Roman", "Noto Serif SC", serif;
+  --ui-font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ui-radius: 4px;
+  --ui-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  --ui-motion-ms: 120ms;
+}

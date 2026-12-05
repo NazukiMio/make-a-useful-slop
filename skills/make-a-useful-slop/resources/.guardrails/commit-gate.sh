@@ -60,7 +60,7 @@ if [ -f "$MANIFEST_FILE" ]; then
   elif [ "$rc" -ne 0 ]; then
     die ".guardrails/profile checksum mismatch against .guardrails/manifest.sha256 (downgrade/tamper blocked). If the profile change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
   fi
-  MISSING_CORE=$(manifest_missing_core)
+  MISSING_CORE=$(manifest_missing_core "$(read_modules --staged)")
   if [ -n "$MISSING_CORE" ]; then
     die ".guardrails/manifest.sha256 is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Re-seal: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
   fi
@@ -95,6 +95,13 @@ if has_module prompt "$(read_modules --staged)"; then
   git cat-file -e :.guardrails/prompt-budget 2>/dev/null || [ -f .guardrails/prompt-budget ] ||
     die "Module 'prompt' is on but .guardrails/prompt-budget is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 1)."
   python3 -I -B .guardrails/prompt-check.py --staged || exit 1
+fi
+
+# Step 2c: static UI style & accessibility guardrails (module ui)
+if has_module ui "$(read_modules --staged)"; then
+  command -v python3 >/dev/null 2>&1 || die "Missing python3."
+  [ -f .guardrails/ui-check.py ] || die "Module 'ui' is on but .guardrails/ui-check.py is missing."
+  python3 -I -B .guardrails/ui-check.py --staged || exit 1
 fi
 
 # Step 3: partition staged files

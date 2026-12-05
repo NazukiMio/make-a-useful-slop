@@ -1,0 +1,222 @@
+import base64
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+repo = Path(sys.argv[1]).resolve()
+sandbox = Path(sys.argv[2]).resolve() / 'ui-beta'
+if sandbox.exists():
+    shutil.rmtree(sandbox)
+sandbox.mkdir(parents=True, exist_ok=True)
+
+guardrails_src = repo / '.guardrails'
+audit_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_audit_board.py'
+
+
+def run(cmd, cwd):
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+
+
+def init_gate_repo(name, profile_text):
+    r = sandbox / name
+    r.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['git', 'init', '-q'], cwd=r, check=True)
+    subprocess.run(['git', 'config', 'user.email', 't@t.local'], cwd=r, check=True)
+    subprocess.run(['git', 'config', 'user.name', 'Test'], cwd=r, check=True)
+    subprocess.run(['git', 'config', 'commit.gpgsign', 'false'], cwd=r, check=True)
+    shutil.copytree(guardrails_src, r / '.guardrails')
+    (r / '.guardrails' / 'profile').write_text(profile_text, encoding='utf-8')
+    (r / '.gitignore').write_text('artifacts/\n', encoding='utf-8')
+    subprocess.run(['git', 'config', '--local', 'core.hooksPath', '.guardrails'], cwd=r, check=True)
+    return r
+
+
+# 1. `ui` enabled: commit-gate blocks raw-color, no-zoom-disable, missing reduced-motion, and accepts clean code
+r_on = init_gate_repo('ui-on', 'preset=medium\nmodules=delivery,ui\n')
+(r_on / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
+(r_on / 'docs' / 'spec' / '03-frontend-pack.md').write_text(
+    '# Pack\n## Aesthetic Dials\n- 4/5/2\n## Preset Anchor\n- editorial-paper\n'
+    '## Token Boundaries\n- var(--ui-accent)\n## Anti-Slop List\n- none\n## Controlled Tension\n- hero\n',
+    encoding='utf-8',
+)
+(r_on / 'index.html').write_text(
+    '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<style>:root{--ui-accent:#1d4ed8;} .btn{color:var(--ui-accent);}</style></head>'
+    '<body><button class="btn">OK</button></body></html>\n',
+    encoding='utf-8',
+)
+subprocess.run(['git', 'add', '-A'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'clean ui'], cwd=r_on)
+assert res.returncode == 0, res.stderr
+
+# Inject raw hex color in component CSS
+(r_on / 'card.css').write_text('.card { color: #ff00aa; }\n', encoding='utf-8')
+subprocess.run(['git', 'add', 'card.css'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'raw hex'], cwd=r_on)
+assert res.returncode != 0 and '[raw-color]' in res.stderr, (res.returncode, res.stderr)
+subprocess.run(['git', 'reset', '-q', 'HEAD', '--', 'card.css'], cwd=r_on, check=True)
+(r_on / 'card.css').unlink()
+
+# Inject user-scalable=no
+(r_on / 'bad-zoom.html').write_text(
+    '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, user-scalable=no"></head><body></body></html>\n',
+    encoding='utf-8',
+)
+subprocess.run(['git', 'add', 'bad-zoom.html'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'bad zoom'], cwd=r_on)
+assert res.returncode != 0 and '[no-zoom-disable]' in res.stderr, (res.returncode, res.stderr)
+subprocess.run(['git', 'reset', '-q', 'HEAD', '--', 'bad-zoom.html'], cwd=r_on, check=True)
+(r_on / 'bad-zoom.html').unlink()
+
+# Inject transition without prefers-reduced-motion
+(r_on / 'anim.css').write_text('.box { transition: opacity 160ms ease; }\n', encoding='utf-8')
+subprocess.run(['git', 'add', 'anim.css'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'missing reduced motion'], cwd=r_on)
+assert res.returncode != 0 and '[reduced-motion]' in res.stderr, (res.returncode, res.stderr)
+
+# Fix anim.css with prefers-reduced-motion -> commits cleanly
+(r_on / 'anim.css').write_text(
+    '.box { transition: opacity 160ms ease; }\n'
+    '@media (prefers-reduced-motion: reduce) { .box { transition: none; } }\n',
+    encoding='utf-8',
+)
+subprocess.run(['git', 'add', 'anim.css'], cwd=r_on, check=True)
+res = run(['git', 'commit', '-qm', 'fixed reduced motion'], cwd=r_on)
+assert res.returncode == 0, res.stderr
+
+
+# 2. verify.sh writes ui-verify.json and preserves verify-report.json schema 0.5
+if shutil.which('jq'):
+    res = run(['bash', '.guardrails/verify.sh'], cwd=r_on)
+    assert res.returncode == 0, res.stdout + res.stderr
+    ui_json = json.loads((r_on / 'artifacts' / 'ui-verify.json').read_text(encoding='utf-8'))
+    rep_json = json.loads((r_on / 'artifacts' / 'verify-report.json').read_text(encoding='utf-8'))
+    assert ui_json['schema'] == 'ui-verify-1' and ui_json['static_pass'] is True, ui_json
+    assert rep_json['schema_version'] == '0.5' and rep_json['overall_pass'] is True, rep_json
+
+
+# 3. `ui` disabled: raw-color HTML commits without blocking (strict module isolation)
+r_off = init_gate_repo('ui-off', 'preset=medium\nmodules=delivery\n')
+(r_off / 'index.html').write_text(
+    '<!DOCTYPE html><html><body><div style="color:#ff00aa">hi</div></body></html>\n',
+    encoding='utf-8',
+)
+subprocess.run(['git', 'add', '-A'], cwd=r_off, check=True)
+res = run(['git', 'commit', '-qm', 'ui off passes'], cwd=r_off)
+assert res.returncode == 0, res.stderr
+
+
+# 4. ui_audit_board.py embeds base64 screenshots, escapes XSS, zero external URLs
+shots = sandbox / 'shots'
+shots.mkdir()
+# 1x1 transparent PNG
+png_1x1 = base64.b64decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+)
+(shots / 'desktop-1440.png').write_bytes(png_1x1)
+notes_file = sandbox / 'notes.json'
+notes_file.write_text(
+    json.dumps([{'title': '<script>alert(1)</script>', 'severity': 'style', 'detail': 'Drift sample'}]),
+    encoding='utf-8',
+)
+audit_out = sandbox / 'audit-board.html'
+res = run(
+    [
+        sys.executable, '-I', '-B', str(audit_tool),
+        '--pack', str(r_on / 'docs' / 'spec' / '03-frontend-pack.md'),
+        '--screenshots', str(shots),
+        '--notes', str(notes_file),
+        '--out', str(audit_out),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+audit_html = audit_out.read_text(encoding='utf-8')
+assert 'data:image/png;base64,' in audit_html
+assert '<script>alert(1)</script>' not in audit_html
+assert '&lt;script&gt;alert(1)&lt;/script&gt;' in audit_html
+assert 'http://' not in audit_html.lower() and 'https://' not in audit_html.lower()
+
+
+# 5. Beta v2: structural presets, distinct artboard archetypes, and ui_taste.py personal library
+artboard_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_artboard.py'
+taste_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_taste.py'
+presets_dir = repo / 'templates' / 'ui-presets'
+
+manifest = json.loads((presets_dir / 'manifest.json').read_text(encoding='utf-8'))
+for p in manifest['presets']:
+    assert p.get('layout_archetype'), p
+    assert isinstance(p.get('whitespace_budget'), dict) and p['whitespace_budget'].get('must_fold'), p
+    assert p.get('copy_voice'), p
+
+taste_store = sandbox / 'taste-store'
+res = run([sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'show'], cwd=repo)
+assert res.returncode == 0, res.stderr
+empty_taste = json.loads(res.stdout)
+assert empty_taste['profile']['schema'] == 'ui-taste-1' and empty_taste['packs'] == []
+
+res = run(
+    [
+        sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'update',
+        '--default-mode', 'creative', '--whitespace', 'airy',
+        '--like', 'Wide paper margins', '--like', 'Wide paper margins',
+        '--dislike', 'Four equal KPI boxes',
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+updated_profile = json.loads(res.stdout)
+assert updated_profile['default_mode'] == 'creative'
+assert updated_profile['whitespace_pref'] == 'airy'
+assert updated_profile['liked_traits'] == ['Wide paper margins']
+assert updated_profile['disliked_traits'] == ['Four equal KPI boxes']
+
+bad_save = run(
+    [
+        sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-pack',
+        '--id', '../evil', '--css', str(presets_dir / 'editorial-paper.css'),
+    ],
+    cwd=repo,
+)
+assert bad_save.returncode != 0, 'path traversal slug must be rejected'
+
+good_save = run(
+    [
+        sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-pack',
+        '--id', 'my-paper', '--name', 'My Paper', '--pack', str(r_on / 'docs' / 'spec' / '03-frontend-pack.md'),
+        '--css', str(presets_dir / 'editorial-paper.css'), '--mode', 'standard', '--archetype', 'single-column-ledger',
+    ],
+    cwd=repo,
+)
+assert good_save.returncode == 0, good_save.stderr
+
+merged = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'list-packs', '--builtin-dir', str(presets_dir)],
+    cwd=repo,
+)
+assert merged.returncode == 0, merged.stderr
+merged_packs = json.loads(merged.stdout)['packs']
+assert any(p.get('source') == 'builtin' for p in merged_packs)
+assert any(p.get('source') == 'personal' and p['id'] == 'my-paper' for p in merged_packs)
+
+v2_board = sandbox / 'v2-artboard.html'
+res = run(
+    [
+        sys.executable, '-I', '-B', str(artboard_tool),
+        '--presets-dir', str(presets_dir),
+        '--extra-presets-dir', str(taste_store),
+        '--out', str(v2_board),
+        '--title', 'SubCut',
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+board_html = v2_board.read_text(encoding='utf-8')
+for arch in ('archetype-single-column-ledger', 'archetype-compact-workbench',
+             'archetype-spotlight-cards', 'archetype-asymmetric-poster'):
+    assert arch in board_html, arch
+assert 'data-preset="my-paper"' in board_html
+
+print('ui-beta: all cases passed')

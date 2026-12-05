@@ -1508,6 +1508,10 @@ OUT=$(python3 "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/
 expect_ok "structure check: design/code verdicts, Python/JS/Go cycles, aliases, drift, coverage, table errors, 500 files under 2s"
 OUT=$(python3 "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$SANDBOX" 2>&1); RC=$?
 expect_ok "review pack: deterministic, functions and untested code listed, base from report, stale evidence flagged, clear errors"
+OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/ui-phase1.py" "$REPO" "$SANDBOX" 2>&1); RC=$?
+expect_ok "ui phase 1: optional ui profile, dual-mode presets, XSS-safe offline artboard, 03-frontend-pack validator"
+OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/ui-beta.py" "$REPO" "$SANDBOX" 2>&1); RC=$?
+expect_ok "ui beta: static ui-check gate, module isolation, schema 0.5 compatibility, offline audit board"
 RP_FIXTURE="$SANDBOX/review-pack-installed"
 mkdir -p "$RP_FIXTURE"
 git -C "$RP_FIXTURE" init -q
@@ -1527,6 +1531,10 @@ for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/mak
   [ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
   python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`：b' "$RP_FIXTURE/artifacts/review-pack.md" \
     || SC_BAD="$SC_BAD $d=review_pack"
+  [ -f "$d/resources/templates/ui-presets/manifest.json" ] && python3 "$d/tools/ui_artboard.py" --list-presets >/dev/null 2>&1 \
+    && python3 "$d/tools/ui_audit_board.py" --out "$SANDBOX/audit-smoke.html" >/dev/null 2>&1 \
+    && python3 "$d/tools/ui_taste.py" --store "$SANDBOX/taste-smoke" show >/dev/null 2>&1 \
+    || SC_BAD="$SC_BAD $d=ui_tools"
   rm -rf "$RP_FIXTURE/artifacts"
 done
 LEAK=$(for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET" "$CLAUDE_MARKET" "$AGY_DIR" "$AGY_OFF_DIR" "$MD_DEST"; do

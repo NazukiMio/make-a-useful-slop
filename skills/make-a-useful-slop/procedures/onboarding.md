@@ -12,7 +12,7 @@ Set project package before coding and user report tier before the first report. 
    - **Light**: web toys, single-file scripts -> `lite.md`, no gates; may add critique or light security only (recommend Standard for anything else).
    - **Standard** (default recommendation; daily tools & iterative products): `preset=medium` = `delivery`, `critique:brief`, `review`, `security:light`; add `critique:full` for long-lived products.
    - **Strict** (auth/money/privacy/core libs): `preset=heavy` = Standard + `critique:full`, `structure`, `security:full`, sealed gates; mention 1–2 extra approvals upfront (sealing, installing `gitleaks`).
-   - If the repo holds AI-facing text (`SKILL.md`, `prompts/`, persistent AI instruction files), recommend adding `prompt` on Standard/Strict ("caps size and adds checks when editing AI prompts"); on approval, follow `prompt-check.md` section 1.
+   - On Standard/Strict, recommend optional modules when matching files appear: `prompt` for AI-facing text (`SKILL.md`, `prompts/`, persistent AI instruction files -> `prompt-check.md` section 1); `ui` for web frontend files (HTML/CSS/JSX/TSX/Vue/Svelte/Astro -> `frontend.md`).
    - Dependencies: `structure` requires `critique`; `security:full` requires `review`. Auto-add/drop dependents and notify in 1 sentence. If a sensitive repo omits `security:full`, remind once and record outcome in `decisions.md`.
 2. **Report tier**: Show the 3 examples below **rendered naturally in the user's language**, noting they are sample phrasing (not their project), and recommend `plain`:
    - `plain`: "Once you delete a record, it's gone forever—one misclick wipes last month's bill and you have to retype it. Suggest adding an Undo button—add it?"
