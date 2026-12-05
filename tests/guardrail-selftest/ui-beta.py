@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -635,5 +636,44 @@ inst_res = run(['bash', str(repo / 'scripts' / 'install-skill.sh'), '--target', 
 assert inst_res.returncode == 0, inst_res.stderr
 res = run([sys.executable, '-I', '-B', str(installed_dest / 'tools' / 'ui_brief.py'), 'probe', '--category', 'workbench', '--repo', str(probe_repo)], cwd=repo)
 assert res.returncode == 0 and json.loads(res.stdout)['category'] == 'workbench', res.stderr
+
+# (h) Regression checks: symlink escape blocked, malformed personal manifest skipped, default XDG store resolved
+sym_repo = init_gate_repo('brief-symlink', 'preset=medium\nmodules=delivery,ui\n')
+outside_new = sandbox / 'outside-new.txt'
+outside_existing = sandbox / 'outside-existing.txt'
+outside_existing.write_text('KEEP_ME', encoding='utf-8')
+(sym_repo / 'docs' / 'design').mkdir(parents=True)
+(sym_repo / 'docs' / 'design' / 'brief.md').symlink_to(outside_new)
+res = run([sys.executable, '-I', '-B', str(brief_tool), 'init', '--repo', str(sym_repo), '--catalog', str(catalog_file)], cwd=repo)
+assert res.returncode != 0 and not outside_new.exists(), 'dangling symlink write outside repo must be blocked'
+(sym_repo / 'docs' / 'design' / 'brief.md').unlink()
+(sym_repo / 'docs' / 'design' / 'brief.md').symlink_to(outside_existing)
+res = run([sys.executable, '-I', '-B', str(brief_tool), 'init', '--repo', str(sym_repo), '--catalog', str(catalog_file), '--force'], cwd=repo)
+assert res.returncode != 0 and outside_existing.read_text(encoding='utf-8') == 'KEEP_ME', 'symlink overwrite outside repo must be blocked'
+
+xdg_cfg = sandbox / 'xdg-cfg'
+xdg_packs = xdg_cfg / 'make-a-useful-slop' / 'ui-taste' / 'packs'
+(xdg_packs / 'null-tags').mkdir(parents=True)
+(xdg_packs / 'null-tags' / 'manifest.json').write_text('{"id":"null-tags","tags":null}', encoding='utf-8')
+(xdg_packs / 'list-root').mkdir(parents=True)
+(xdg_packs / 'list-root' / 'manifest.json').write_text('[]', encoding='utf-8')
+(xdg_packs / 'valid-wb').mkdir(parents=True)
+(xdg_packs / 'valid-wb' / 'manifest.json').write_text(
+    '{"id":"valid-wb","name":"Valid Workbench","tags":{"category":["workbench"]}}',
+    encoding='utf-8',
+)
+xdg_repo = init_gate_repo('brief-xdg', 'preset=medium\nmodules=delivery,ui\n')
+env_xdg = dict(os.environ, XDG_CONFIG_HOME=str(xdg_cfg))
+res = subprocess.run(
+    [sys.executable, '-I', '-B', str(brief_tool), 'init', '--repo', str(xdg_repo), '--category', 'workbench', '--catalog', str(catalog_file)],
+    cwd=repo,
+    env=env_xdg,
+    capture_output=True,
+    text=True,
+    check=False,
+)
+assert res.returncode == 0, res.stderr
+xdg_out = json.loads(res.stdout)
+assert xdg_out['personal_packs'] == ['valid-wb'] and 'null-tags' not in xdg_out['personal_packs'], xdg_out
 
 print('ui-beta: all cases passed')

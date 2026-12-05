@@ -92,13 +92,31 @@ def check_artifacts_ignored(repo_path):
     return False
 
 
+def is_safe_repo_target(repo_path, target_path):
+    """Ensure target_path and every relative ancestor stay symlink-free inside repo_path."""
+    try:
+        rel = target_path.relative_to(repo_path)
+    except ValueError:
+        return False
+    cur = repo_path
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return False
+    try:
+        target_path.resolve().relative_to(repo_path.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def match_repo_glob(repo_path, pattern):
     """Safely check a relative repo glob without walking outside repo_path."""
     if not pattern or Path(pattern).is_absolute() or '..' in Path(pattern).parts:
         return False
     try:
         for match in repo_path.glob(pattern):
-            if match.exists():
+            if is_safe_repo_target(repo_path, match) and match.exists():
                 return True
     except OSError:
         return False
@@ -181,20 +199,29 @@ def load_matching_personal_packs(store_dir, category):
         return []
     matches = []
     try:
-        for d in sorted(packs_dir.iterdir()):
-            mf = d / 'manifest.json'
-            if not (d.is_dir() and mf.is_file()):
-                continue
-            item = json.loads(mf.read_text(encoding='utf-8'))
-            cats = item.get('tags', {}).get('category', [])
-            if not cats or category in cats:
-                matches.append({
-                    'id': item.get('id', d.name),
-                    'name': item.get('name', d.name),
-                    'has_dossier': (d / 'DESIGN.md').is_file() and (d / 'specimen.html').is_file(),
-                })
-    except (OSError, ValueError, TypeError):
+        entries = sorted(packs_dir.iterdir())
+    except OSError:
         return []
+    for d in entries:
+        mf = d / 'manifest.json'
+        if not (d.is_dir() and mf.is_file()):
+            continue
+        try:
+            item = json.loads(mf.read_text(encoding='utf-8'))
+        except (OSError, ValueError, TypeError):
+            continue
+        if not isinstance(item, dict):
+            continue
+        raw_tags = item.get('tags')
+        tags = raw_tags if isinstance(raw_tags, dict) else {}
+        raw_cats = tags.get('category')
+        cats = raw_cats if isinstance(raw_cats, list) else []
+        if category in cats:
+            matches.append({
+                'id': item.get('id', d.name),
+                'name': item.get('name', d.name),
+                'has_dossier': (d / 'DESIGN.md').is_file() and (d / 'specimen.html').is_file(),
+            })
     return matches
 
 
@@ -259,20 +286,28 @@ def cmd_init(args):
     refs_dir = design_dir / 'references'
     assets_dir = design_dir / 'assets'
     brief_path = design_dir / 'brief.md'
-    if brief_path.exists() and not args.force:
+    for target in (design_dir, refs_dir, assets_dir, brief_path):
+        if not is_safe_repo_target(repo_path, target):
+            print(f'[ui-brief] Refusing symlink or path escaping repo: {target}', file=sys.stderr)
+            return 1
+    if (brief_path.exists() or brief_path.is_symlink()) and not args.force:
         print(f'[ui-brief] Brief already exists: {brief_path} (pass --force to overwrite)', file=sys.stderr)
         return 1
 
     design_dir.mkdir(parents=True, exist_ok=True)
     refs_dir.mkdir(parents=True, exist_ok=True)
     assets_dir.mkdir(parents=True, exist_ok=True)
+    if not is_safe_repo_target(repo_path, brief_path):
+        print(f'[ui-brief] Refusing symlink or path escaping repo: {brief_path}', file=sys.stderr)
+        return 1
 
     package_label = (args.package or '').strip() or probe_res['workspace_status']['profile_summary'] or 'standard (ui)'
     title = (args.title or '').strip() or repo_path.name
     styles = split_csv(args.styles)
     refs = split_csv(args.refs)
     anti_refs = split_csv(args.anti_refs)
-    personal_packs = load_matching_personal_packs(args.store, args.category) if args.store else []
+    store_dir = Path(args.store) if args.store else default_store_dir()
+    personal_packs = load_matching_personal_packs(store_dir, args.category)
 
     diminishing_note = ''
     if args.draft_count > 10:
