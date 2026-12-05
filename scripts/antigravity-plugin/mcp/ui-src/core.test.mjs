@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { createStandaloneAdapter } from './adapters/standalone.js';
+import { createKitRegistry, REQUIRED_VIEWS } from './core/kit-contract.js';
+import { createStudioStore } from './core/store.js';
+import {
+  isSafeColor,
+  isSafeHttpsUrl,
+  parseSpecimenSlides,
+  sanitizeDraftCount,
+  validateCustomTool,
+  validateHabit,
+} from './core/validators.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+function collectJsFiles(dirPath) {
+  const out = [];
+  for (const name of readdirSync(dirPath)) {
+    const full = join(dirPath, name);
+    if (statSync(full).isDirectory()) {
+      out.push(...collectJsFiles(full));
+    } else if (name.endsWith('.js')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+test('MIT Independence Axiom: strict unidirectional layer boundaries', () => {
+  for (const file of collectJsFiles(resolve(here, 'core'))) {
+    const src = readFileSync(file, 'utf8');
+    assert.ok(!/\b(document|window|navigator)\b/.test(src), `core must not touch DOM globals: ${file}`);
+    assert.ok(!/adapters\/|kits\/|@modelcontextprotocol/.test(src), `core must not import adapters/kits: ${file}`);
+  }
+  for (const file of collectJsFiles(resolve(here, 'adapters'))) {
+    const src = readFileSync(file, 'utf8');
+    assert.ok(!/\bdocument\./.test(src), `adapters must not render DOM: ${file}`);
+    assert.ok(!/kits\/|core\//.test(src), `adapters must not import kits or core: ${file}`);
+  }
+  for (const file of collectJsFiles(resolve(here, 'kits'))) {
+    const src = readFileSync(file, 'utf8');
+    assert.ok(!/adapters\/|@modelcontextprotocol/.test(src), `kits must not import adapters or MCP SDK: ${file}`);
+  }
+});
+
+test('validators enforce colors, URLs, habits, custom tools, and multi-slide specimens', () => {
+  assert.equal(isSafeColor('#d9381e'), true);
+  assert.equal(isSafeColor('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpsUrl('https://penpot.app'), true);
+  assert.equal(isSafeHttpsUrl('http://insecure.example'), false);
+  assert.equal(sanitizeDraftCount(99), 30);
+
+  assert.equal(validateHabit({ id: 'bad/id', trigger: 'ui', rule: 'x' }) !== '', true);
+  assert.equal(validateHabit({ id: 'no-slop', trigger: 'ui', rule: 'No glowing cards' }), '');
+
+  assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', api_key: '123' }) !== '', true);
+  assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', official_url: 'http://x' }) !== '', true);
+  assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', official_url: 'https://example.org' }), '');
+
+  const multi = parseSpecimenSlides('<section data-slide="workbench">A</section><section data-slide="mobile">B</section>');
+  assert.equal(multi.mode, 'multi');
+  assert.ok(multi.slides.workbench && multi.slides.mobile);
+  assert.equal(parseSpecimenSlides('<div>Legacy</div>').mode, 'legacy');
+});
+
+test('kit contract enforces all 6 views and mount signature', () => {
+  assert.deepEqual(REQUIRED_VIEWS, ['welcome', 'styles', 'styleDetail', 'interaction', 'tools', 'project']);
+  const reg = createKitRegistry();
+  assert.throws(() => reg.registerKit({ id: 'broken' }));
+  reg.registerKit({
+    id: 'custom-kit',
+    name: 'Custom Kit',
+    renderView: () => null,
+    mount: () => () => {},
+  });
+  assert.equal(reg.listKits().length, 1);
+});
+
+test('store handles routing, 4-slide stepping, optimistic rollback, sealed lock, and >10 note', async () => {
+  const adapter = createStandaloneAdapter();
+  const initial = await adapter.connect();
+  const store = createStudioStore(adapter);
+  await store.actions.init(initial);
+
+  assert.equal(store.getState().route, 'welcome');
+  store.actions.navigate('styleDetail', 'kinetic-poster');
+  assert.equal(store.getState().slideIndex, 0);
+  store.actions.stepSlide(1);
+  assert.equal(store.getState().slideIndex, 1);
+  store.actions.stepSlide(-2);
+  assert.equal(store.getState().slideIndex, 3);
+
+  store.actions.setDraftCount(12);
+  assert.ok(store.getState().diminishingReturnsNote.includes('12'));
+
+  const badHabit = await store.actions.saveHabits([{ id: 'BAD', trigger: 'report', rule: 'test' }]);
+  assert.equal(badHabit.ok, false);
+
+  // Optimistic rollback on adapter error
+  const failAdapter = {
+    ...adapter,
+    savePrefs: async () => {
+      throw new Error('disk read-only');
+    },
+  };
+  const failStore = createStudioStore(failAdapter);
+  await failStore.actions.init(initial);
+  const res = await failStore.actions.savePrefs({ report: 'technical' });
+  assert.equal(res.ok, false);
+  assert.equal(failStore.getState().data.prefs.report, 'plain');
+
+  // Sealed lock refuses module mutation
+  const sealedInit = JSON.parse(JSON.stringify(initial));
+  sealedInit.project.sealed = true;
+  sealedInit.project.editable = false;
+  const sealedStore = createStudioStore(adapter);
+  await sealedStore.actions.init(sealedInit);
+  const toggleRes = await sealedStore.actions.toggleProjectModule('ui', false);
+  assert.equal(toggleRes.ok, false);
+  assert.ok(sealedStore.getState().errorMessage.includes('只读'));
+});

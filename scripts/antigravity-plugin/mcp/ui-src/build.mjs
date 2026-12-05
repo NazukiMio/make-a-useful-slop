@@ -7,7 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const outHtml = resolve(here, '..', 'studio.html');
 
 const result = await esbuild.build({
-  entryPoints: [resolve(here, 'app.js')],
+  entryPoints: [resolve(here, 'main.js')],
   bundle: true,
   write: false,
   format: 'esm',
@@ -18,7 +18,7 @@ const result = await esbuild.build({
 });
 
 const jsBundle = result.outputFiles[0].text;
-const cssRaw = readFileSync(resolve(here, 'styles.css'), 'utf8');
+const cssRaw = readFileSync(resolve(here, 'kits', 'kinetic-bento', 'styles.css'), 'utf8');
 const cssResult = await esbuild.transform(cssRaw, { loader: 'css', minify: true });
 
 if (/<\/\s*style\b/i.test(cssResult.code) || /<\/\s*script\b/i.test(jsBundle)) {

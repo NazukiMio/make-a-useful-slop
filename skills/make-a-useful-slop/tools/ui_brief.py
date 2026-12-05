@@ -41,6 +41,32 @@ def default_store_dir():
     return Path(cfg_home) / 'make-a-useful-slop' / 'ui-taste'
 
 
+def default_custom_tools_path():
+    cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(cfg_home) / 'make-a-useful-slop' / 'custom-tools.json'
+
+
+def load_custom_tools(custom_path=None):
+    path = Path(custom_path) if custom_path else default_custom_tools_path()
+    if not path.is_file() or path.is_symlink():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict) or data.get('schema') != 'maus-custom-tools-1':
+        return []
+    raw_tools = data.get('tools')
+    if not isinstance(raw_tools, list):
+        return []
+    out = []
+    for item in raw_tools:
+        if not isinstance(item, dict) or not item.get('id'):
+            continue
+        out.append(item)
+    return out
+
+
 def load_catalog(catalog_path=None):
     path = Path(catalog_path) if catalog_path else default_catalog_path()
     if not path.is_file():
@@ -123,7 +149,7 @@ def match_repo_glob(repo_path, pattern):
     return False
 
 
-def run_probe(catalog, category, host_mcps_csv='', repo_dir='.'):
+def run_probe(catalog, category, host_mcps_csv='', repo_dir='.', custom_tools_path=None):
     if category not in VALID_CATEGORIES:
         raise ValueError(f'Invalid category "{category}". Choose from: {", ".join(VALID_CATEGORIES)}')
     repo_path = Path(repo_dir).resolve()
@@ -148,6 +174,32 @@ def run_probe(catalog, category, host_mcps_csv='', repo_dir='.'):
             entry['detected_via'] = via
             detected.append(entry)
             detected_ids.add(tool['id'])
+
+    custom_tools = []
+    for ctool in load_custom_tools(custom_tools_path):
+        via = []
+        mcp_kws = [str(kw).lower() for kw in ctool.get('probe_mcp_keywords', []) if isinstance(kw, str)]
+        if host_tokens and any(kw in tok for tok in host_tokens for kw in mcp_kws):
+            via.append('host-mcp')
+        for bin_name in ctool.get('probe_bins', []):
+            if isinstance(bin_name, str) and bin_name and shutil.which(bin_name):
+                via.append(f'cli-bin:{bin_name}')
+        entry = {
+            'id': str(ctool.get('id', '')),
+            'name': str(ctool.get('name', ctool.get('id', ''))),
+            'category': str(ctool.get('category', 'other')),
+            'pricing': str(ctool.get('pricing', 'custom')),
+            'capabilities': ctool.get('capabilities', []) if isinstance(ctool.get('capabilities'), list) else [],
+            'quick_prompts': ctool.get('quick_prompts', []) if isinstance(ctool.get('quick_prompts'), list) else [],
+            'onboarding_hint': str(ctool.get('onboarding_hint', '')),
+            'official_url': str(ctool.get('official_url', '')),
+            'source': 'custom',
+            'detected_via': via,
+        }
+        custom_tools.append(entry)
+        if via and entry['id'] not in detected_ids:
+            detected.append(entry)
+            detected_ids.add(entry['id'])
 
     ref_guide = catalog.get('reference_sources', {}).get(category, {})
     tool_by_id = {t['id']: t for t in catalog.get('tools', [])}
@@ -181,6 +233,7 @@ def run_probe(catalog, category, host_mcps_csv='', repo_dir='.'):
         'category': category,
         'detected_tools': detected,
         'recommended_tools': recommended,
+        'custom_tools': custom_tools,
         'reference_guide': ref_guide,
         'taste_tournament': catalog.get('taste_tournament', []),
         'runtime_bins': {
@@ -251,7 +304,13 @@ def cmd_catalog(args):
 def cmd_probe(args):
     try:
         catalog = load_catalog(args.catalog)
-        result = run_probe(catalog, args.category, host_mcps_csv=args.host_mcps or '', repo_dir=args.repo)
+        result = run_probe(
+            catalog,
+            args.category,
+            host_mcps_csv=args.host_mcps or '',
+            repo_dir=args.repo,
+            custom_tools_path=args.custom_tools,
+        )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f'[ui-brief] {exc}', file=sys.stderr)
         return 1
@@ -277,7 +336,13 @@ def cmd_init(args):
 
     try:
         catalog = load_catalog(args.catalog)
-        probe_res = run_probe(catalog, args.category, host_mcps_csv=args.host_mcps or '', repo_dir=str(repo_path))
+        probe_res = run_probe(
+            catalog,
+            args.category,
+            host_mcps_csv=args.host_mcps or '',
+            repo_dir=str(repo_path),
+            custom_tools_path=args.custom_tools,
+        )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f'[ui-brief] {exc}', file=sys.stderr)
         return 1
@@ -443,6 +508,7 @@ def build_parser():
     p_probe.add_argument('--host-mcps', default='', help='Comma-separated active MCP server names from host.')
     p_probe.add_argument('--repo', default='.')
     p_probe.add_argument('--catalog', default=None)
+    p_probe.add_argument('--custom-tools', default=None)
 
     p_init = sub.add_parser('init', help='Create docs/design/{brief.md,references/,assets/} kickoff scaffold.')
     p_init.add_argument('--repo', required=True)
@@ -458,6 +524,7 @@ def build_parser():
     p_init.add_argument('--host-mcps', default='')
     p_init.add_argument('--store', default='')
     p_init.add_argument('--catalog', default=None)
+    p_init.add_argument('--custom-tools', default=None)
     p_init.add_argument('--force', action='store_true')
 
     p_val = sub.add_parser('validate-brief', help='Validate a docs/design/brief.md kickoff brief.')

@@ -1,0 +1,303 @@
+const SAMPLE_DOSSIER_SPECIMEN = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f6f4ec;color:#141413}
+.card{border:2px solid #141413;background:#fff;padding:12px}
+.tag{display:inline-block;padding:2px 6px;border:1px solid #141413;font-size:12px;margin-right:6px}
+.btn{background:#d9381e;color:#fffdf7;border:0;padding:8px 12px;font-weight:700}
+</style></head><body>
+<section data-slide="workbench"><div class="card"><strong>工作台表单切面</strong><p>清晰边界、零花哨渐变、紧凑表行。</p><button class="btn" type="button">保存规则</button></div></section>
+<section data-slide="showcase"><div class="card"><span class="tag">60/40 张力</span><h3>醒目数字 + 印刷黑线</h3><p>保留克制阅读基线，只在主锚点释放视觉张力。</p></div></section>
+<section data-slide="mobile"><div class="card"><strong>390px 窄侧栏切面</strong><p>优先展示状态与主动作，折叠导入导出抽屉。</p></div></section>
+</body></html>`;
+
+export function createStandaloneAdapter() {
+  const fixture = {
+    version: '0.8.0-beta',
+    title: 'MAUS Studio (独立预览)',
+    prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, updated_at: '2026-12-05' },
+    taste_profile: {
+      schema: 'ui-taste-1',
+      default_mode: 'creative',
+      whitespace_pref: 'balanced',
+      studio_skin: 'editorial',
+      liked_traits: ['暖纸底配黑墨线', '390px 首屏不拥挤'],
+      disliked_traits: ['四宫格假数据', '马卡龙渐变聊天风'],
+      copy_voice: '大白话交代事实和原因，不讲空洞口号',
+      updated_at: '2026-12-05',
+    },
+    habits: {
+      schema: 'maus-habits-1',
+      habits: [
+        {
+          id: 'require-real-verify',
+          trigger: 'report',
+          rule: '没附实机截图或真实命令输出，不准汇报完成',
+          user_phrase_hint: '我说「你真的跑过了吗」时立刻先补验证',
+          action: 'auto_precheck_rework',
+          enabled: true,
+          source: 'captured_from_rejection',
+        },
+        {
+          id: 'ban-scifi-copy',
+          trigger: 'ui',
+          rule: 'UI 标题与标签禁用「脉冲轨/矩阵/生态」等 AI 自造词',
+          user_phrase_hint: '我说「文案像AI写的」时重写成日常人话',
+          action: 'auto_precheck_rework',
+          enabled: true,
+          source: 'manual',
+        },
+      ],
+      updated_at: '2026-12-05',
+    },
+    custom_tools: {
+      schema: 'maus-custom-tools-1',
+      tools: [
+        {
+          id: 'valise-memo',
+          name: 'ValiseMemo',
+          category: 'memory',
+          pricing: 'self-hosted',
+          probe_mcp_keywords: ['valise'],
+          probe_bins: [],
+          capabilities: ['long-term-memory', 'cross-session-recall'],
+          quick_prompts: ['把本次打回教训同步记入长期记忆'],
+          onboarding_hint: '接入你的个人记忆 MCP 后，跨会话偏好交由 ValiseMemo 长期检索',
+          official_url: 'https://github.com',
+          detected_via: ['custom-config'],
+        },
+      ],
+      updated_at: '2026-12-05',
+    },
+    design_tools: [
+      {
+        id: 'figma-mcp',
+        name: 'Figma Official MCP',
+        role: 'design_reader',
+        pricing: 'freemium-quota-or-paid-seat',
+        categories: ['workbench', 'ledger', 'landing', 'portfolio', 'reading'],
+        capabilities: ['read-exact-tokens', 'read-layers', 'code-connect', 'community-kits'],
+        best_for: '直读现有 Figma 文件或社区免费 UI Kit 的精准 Token 与图层结构',
+        pitfall: '不要把截图强行画进 Figma 再读回代码',
+        install_hint: '在插件市场启用官方 Figma 插件并登录账号',
+        official_url: 'https://www.figma.com',
+        detected_via: ['host-mcp'],
+      },
+      {
+        id: 'penpot-mcp',
+        name: 'Penpot Official MCP',
+        role: 'canvas_open',
+        pricing: 'open-source-free',
+        license: 'MPL-2.0',
+        categories: ['workbench', 'ledger', 'reading', 'landing', 'portfolio'],
+        capabilities: ['read-tokens', 'write-canvas', 'self-host'],
+        best_for: '100% 开源免费的 Web 画板，人与 AI 可双向协同读写布局',
+        pitfall: '需先连接一个 Penpot 工作区实例',
+        install_hint: '连接官方 Penpot MCP 服务并挂载工作区插件',
+        official_url: 'https://penpot.app',
+        detected_via: [],
+      },
+      {
+        id: 'shadcn-mcp',
+        name: 'shadcn/ui Official MCP',
+        role: 'components_open',
+        pricing: 'open-source-free',
+        license: 'MIT',
+        categories: ['workbench', 'ledger', 'reading', 'landing'],
+        capabilities: ['accessible-primitives', 'component-registry', 'install-blocks'],
+        best_for: '用成熟无障碍开源原语替代脆弱的手搓弹窗与表单',
+        pitfall: '零框架纯 HTML 单文件项目可跳过',
+        install_hint: 'npx shadcn@latest mcp',
+        official_url: 'https://ui.shadcn.com',
+        detected_via: [],
+      },
+    ],
+    packs: [
+      {
+        id: 'kinetic-poster',
+        name: 'Kinetic Poster',
+        mode: 'creative',
+        source: 'builtin',
+        layout_archetype: 'asymmetric-poster',
+        plain_summary: '未漂白纸底配锐利印刷黑墨与高对比强调色，0px 直角高辨识度。',
+        color_rationale: '暖纸与炭黑让规则和数字极易扫读，朱红/青柠精准锁住主动作。',
+        copy_voice: '直白交代事实和动作，禁空洞形容词。',
+        tags: { category: ['landing', 'workbench'], surface: ['desktop-wide', 'side-pane-390'], vibe: ['expressive'] },
+        not_for: ['温柔治愈系长篇阅读'],
+        anti_slop: ['禁止四宫格平均分配 KPI', '禁止磨砂渐变卡片'],
+        dials: { density: 5, variance: 9, motion: 5 },
+        contrast_ok: true,
+        contrast_issues: [],
+        has_design: true,
+        has_specimen: true,
+        tokens: {
+          light: { '--ui-bg': '#f6f4ec', '--ui-surface': '#ffffff', '--ui-surface-muted': '#ebe6d7', '--ui-border': '#141413', '--ui-text': '#141413', '--ui-text-muted': '#4b4942', '--ui-accent': '#d9381e', '--ui-accent-contrast': '#fffdf7', '--ui-radius': '0px' },
+          dark: { '--ui-bg': '#111110', '--ui-surface': '#1b1b18', '--ui-surface-muted': '#262520', '--ui-border': '#e8e3d3', '--ui-text': '#f6f4ec', '--ui-text-muted': '#beb8a6', '--ui-accent': '#c8f135', '--ui-accent-contrast': '#111110', '--ui-radius': '0px' },
+        },
+      },
+      {
+        id: 'editorial-paper',
+        name: 'Editorial Paper',
+        mode: 'standard',
+        source: 'builtin',
+        layout_archetype: 'single-column-ledger',
+        plain_summary: '偏纸张阅读感的单栏记录页，宽边距配克制朱红重点。',
+        color_rationale: '暖米纸底减少长看刺眼，朱红留给核心确认按钮。',
+        copy_voice: '直白交代数字与动作，不用口号。',
+        tags: { category: ['ledger', 'reading'], surface: ['desktop-wide', 'side-pane-390'], vibe: ['editorial'] },
+        not_for: ['多栏监控墙', '夸张促销着陆页'],
+        anti_slop: ['禁止 4 格堆砌', '禁止紫蓝渐变'],
+        dials: { density: 4, variance: 7, motion: 2 },
+        contrast_ok: true,
+        contrast_issues: [],
+        has_design: false,
+        has_specimen: false,
+        tokens: {
+          light: { '--ui-bg': '#f7f3eb', '--ui-surface': '#fffdf8', '--ui-surface-muted': '#efe8da', '--ui-border': '#d5cbb8', '--ui-text': '#1c1917', '--ui-text-muted': '#57534e', '--ui-accent': '#9f2d20', '--ui-accent-contrast': '#fffdf8', '--ui-radius': '4px' },
+          dark: { '--ui-bg': '#171513', '--ui-surface': '#201d1a', '--ui-surface-muted': '#2a2621', '--ui-border': '#3d362f', '--ui-text': '#f3ede2', '--ui-text-muted': '#beb8a6', '--ui-accent': '#e06d58', '--ui-accent-contrast': '#171513', '--ui-radius': '4px' },
+        },
+      },
+      {
+        id: 'utilitarian-grid',
+        name: 'Utilitarian Grid',
+        mode: 'standard',
+        source: 'builtin',
+        layout_archetype: 'compact-workbench',
+        plain_summary: '左索引条 + 宽表格工作台，为快速扫读与高频操作设计。',
+        color_rationale: '冷灰底稳定衬托表格行，高对比钴蓝标出关键按钮。',
+        copy_voice: '短动词按钮与精确报错。',
+        tags: { category: ['workbench', 'ledger'], surface: ['desktop-wide', 'side-pane-390'], vibe: ['precision'] },
+        not_for: ['长篇叙事文章', '纯品牌情绪展示'],
+        anti_slop: ['禁止巨型欢迎横幅'],
+        dials: { density: 8, variance: 3, motion: 1 },
+        contrast_ok: true,
+        contrast_issues: [],
+        has_design: false,
+        has_specimen: false,
+        tokens: {
+          light: { '--ui-bg': '#f1f3f5', '--ui-surface': '#ffffff', '--ui-surface-muted': '#e5e9ef', '--ui-border': '#b8c2ce', '--ui-text': '#111827', '--ui-text-muted': '#4b5563', '--ui-accent': '#1d4ed8', '--ui-accent-contrast': '#ffffff', '--ui-radius': '2px' },
+          dark: { '--ui-bg': '#0f1318', '--ui-surface': '#161b22', '--ui-surface-muted': '#1f2630', '--ui-border': '#303947', '--ui-text': '#e6edf3', '--ui-text-muted': '#9ca3af', '--ui-accent': '#60a5fa', '--ui-accent-contrast': '#0f1318', '--ui-radius': '2px' },
+        },
+      },
+      {
+        id: 'studio-bento-sample',
+        name: 'Studio Bento Sample',
+        mode: 'creative',
+        source: 'personal',
+        layout_archetype: 'functional-bento',
+        plain_summary: '功能型 Bento 入口搭配 Editorial 与 Workbench 子页的个人提取样本。',
+        color_rationale: '继承暖纸与墨线材料语言，主次通过字号落差和细边框区分。',
+        copy_voice: '事实与操作直出，少修饰词。',
+        tags: { category: ['workbench'], surface: ['desktop-wide', 'side-pane-390'], vibe: ['bento', 'editorial'] },
+        not_for: ['纯全屏视觉大片'],
+        anti_slop: ['禁止空洞 4 宫格假数字'],
+        dials: { density: 6, variance: 7, motion: 4 },
+        contrast_ok: true,
+        contrast_issues: [],
+        has_design: true,
+        has_specimen: true,
+        tokens: {
+          light: { '--ui-bg': '#f6f4ec', '--ui-surface': '#ffffff', '--ui-surface-muted': '#ebe6d7', '--ui-border': '#141413', '--ui-text': '#141413', '--ui-text-muted': '#4b4942', '--ui-accent': '#d9381e', '--ui-accent-contrast': '#fffdf7', '--ui-radius': '0px' },
+          dark: { '--ui-bg': '#111110', '--ui-surface': '#1b1b18', '--ui-surface-muted': '#262520', '--ui-border': '#e8e3d3', '--ui-text': '#f6f4ec', '--ui-text-muted': '#beb8a6', '--ui-accent': '#c8f135', '--ui-accent-contrast': '#111110', '--ui-radius': '0px' },
+        },
+      },
+    ],
+    project: {
+      loaded: true,
+      workspace_path: '/workspace/MakeAUsefulSlop',
+      profile_exists: true,
+      package_label: '标准',
+      preset: 'medium',
+      modules: ['delivery', 'review', 'security:light', 'ui', 'prompt'],
+      high_risk_paths: '',
+      sealed: false,
+      seal_reason: '',
+      editable: true,
+      frontend_pack: {
+        present: true,
+        path: 'docs/spec/03-frontend-pack.md',
+        sections: {
+          'Aesthetic Dials & Memorability': 'Creative mode · kinetic-poster ink-and-paper across 4 archetypes',
+        },
+      },
+      design_brief: {
+        present: true,
+        path: 'docs/design/brief.md',
+        title: 'Design Kickoff Brief — MAUS Studio',
+        sections: {
+          'Project & Package': 'MAUS Studio — harness-embedded centralized control center',
+        },
+      },
+    },
+  };
+
+  function clone() {
+    return JSON.parse(JSON.stringify(fixture));
+  }
+
+  return {
+    isStandalone: true,
+    async connect() {
+      return clone();
+    },
+    async getState(workspacePath = '') {
+      if (workspacePath && workspacePath !== fixture.project.workspace_path) {
+        fixture.project.workspace_path = workspacePath;
+      }
+      return { ok: true, state: clone() };
+    },
+    async savePrefs(payload) {
+      fixture.prefs = { ...fixture.prefs, ...payload, updated_at: '2026-12-05' };
+      return { ok: true, state: clone() };
+    },
+    async saveTasteProfile(payload) {
+      fixture.taste_profile = { ...fixture.taste_profile, ...payload, updated_at: '2026-12-05' };
+      return { ok: true, state: clone() };
+    },
+    async saveHabits(habits) {
+      fixture.habits = { schema: 'maus-habits-1', habits, updated_at: '2026-12-05' };
+      return { ok: true, state: clone() };
+    },
+    async saveCustomTools(tools) {
+      fixture.custom_tools = { schema: 'maus-custom-tools-1', tools, updated_at: '2026-12-05' };
+      return { ok: true, state: clone() };
+    },
+    async toggleProjectModule(_ws, mod, enabled) {
+      const mods = fixture.project.modules;
+      if (enabled) {
+        const prefix = mod.split(':', 1)[0];
+        fixture.project.modules = mods.filter((m) => m.split(':', 1)[0] !== prefix);
+        if (mod === 'security:full' && !fixture.project.modules.includes('review')) {
+          fixture.project.modules.push('review');
+        }
+        fixture.project.modules.push(mod);
+      } else {
+        fixture.project.modules = mods.filter((m) => m !== mod);
+      }
+      return { ok: true, state: clone() };
+    },
+    async getPackDetail(packId) {
+      if (packId === 'studio-bento-sample' || packId === 'kinetic-poster') {
+        return {
+          ok: true,
+          pack_id: packId,
+          design_md: '## Category Fit\nworkbench / side-pane-390\n## Spatial & Grid Ratios\nFunctional Bento hub + 780px Editorial prefs + compact Workbench rows\n## Signature Anchors\nWarm paper #f6f4ec + ink border #141413 + 0px corners',
+          specimen_html: SAMPLE_DOSSIER_SPECIMEN,
+        };
+      }
+      return { ok: true, pack_id: packId, design_md: '', specimen_html: '' };
+    },
+    async exportPackBundle(packId) {
+      const p = fixture.packs.find((x) => x.id === packId);
+      return { ok: true, bundle_json: JSON.stringify({ schema: 'ui-pack-bundle-1', manifest: p || { id: packId } }, null, 2) };
+    },
+    async importPackBundle(bundleJson) {
+      const parsed = JSON.parse(bundleJson);
+      const id = parsed?.manifest?.id || 'imported-pack';
+      fixture.packs.push({ ...parsed.manifest, id, source: 'personal', contrast_ok: true, contrast_issues: [] });
+      return { ok: true, state: clone() };
+    },
+    async deletePersonalPack(packId) {
+      fixture.packs = fixture.packs.filter((p) => !(p.id === packId && p.source === 'personal'));
+      return { ok: true, state: clone() };
+    },
+  };
+}

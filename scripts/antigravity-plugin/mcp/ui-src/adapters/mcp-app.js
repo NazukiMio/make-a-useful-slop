@@ -1,0 +1,64 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+} from '@modelcontextprotocol/ext-apps/app-with-deps';
+
+export function createMcpAdapter({ onHostTheme } = {}) {
+  const app = new App({ name: 'MAUS Studio', version: '0.8.0-beta' });
+  let initialStructured = null;
+
+  app.ontoolresult = (result) => {
+    if (result?.structuredContent && typeof result.structuredContent === 'object') {
+      initialStructured = result.structuredContent;
+    }
+  };
+
+  app.onhostcontextchanged = (ctx) => {
+    if (ctx?.theme) {
+      applyDocumentTheme(ctx.theme);
+      if (onHostTheme) onHostTheme(ctx.theme);
+    }
+    if (ctx?.styles?.variables) {
+      applyHostStyleVariables(ctx.styles.variables);
+    }
+  };
+
+  async function callTool(name, args = {}) {
+    const res = await app.callServerTool({ name, arguments: args });
+    const sc = res?.structuredContent;
+    if (res?.isError) {
+      throw new Error(sc?.error || res?.content?.[0]?.text || `工具调用失败: ${name}`);
+    }
+    return sc || {};
+  }
+
+  return {
+    isStandalone: false,
+    async connect() {
+      await app.connect();
+      const ctx = app.getHostContext();
+      if (ctx?.theme) {
+        applyDocumentTheme(ctx.theme);
+        if (onHostTheme) onHostTheme(ctx.theme);
+      }
+      if (ctx?.styles?.variables) {
+        applyHostStyleVariables(ctx.styles.variables);
+      }
+      return initialStructured;
+    },
+    getState: (workspacePath = '') => callTool('app_get_state', workspacePath ? { workspace_path: workspacePath } : {}),
+    savePrefs: (payload) => callTool('app_save_prefs', payload),
+    saveTasteProfile: (payload) => callTool('app_save_taste_profile', payload),
+    saveHabits: (habits, workspacePath = '') => callTool('app_save_habits', { habits, workspace_path: workspacePath }),
+    saveCustomTools: (tools, workspacePath = '') => callTool('app_save_custom_tools', { tools, workspace_path: workspacePath }),
+    importPackBundle: (bundleJson, workspacePath = '') =>
+      callTool('app_import_pack_bundle', { bundle_json: bundleJson, workspace_path: workspacePath }),
+    exportPackBundle: (packId, source) => callTool('app_export_pack_bundle', { pack_id: packId, source }),
+    getPackDetail: (packId, source) => callTool('app_get_pack_detail', { pack_id: packId, source }),
+    deletePersonalPack: (packId, workspacePath = '') =>
+      callTool('app_delete_personal_pack', { pack_id: packId, workspace_path: workspacePath }),
+    toggleProjectModule: (workspacePath, moduleName, enabled) =>
+      callTool('app_toggle_project_module', { workspace_path: workspacePath, module: moduleName, enabled }),
+  };
+}

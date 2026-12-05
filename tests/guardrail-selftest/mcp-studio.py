@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -74,6 +75,7 @@ assert {(e['type'], e['title']) for e in eps} == {('aux_pane', 'MAUS Studio'), (
 
 for app_tool in (
     'app_get_state', 'app_save_taste_profile', 'app_save_prefs',
+    'app_save_habits', 'app_save_custom_tools',
     'app_import_pack_bundle', 'app_export_pack_bundle',
     'app_delete_personal_pack', 'app_toggle_project_module',
 ):
@@ -84,6 +86,9 @@ assert len(open_sc['packs']) == 4
 assert open_sc['prefs']['report'] == 'plain'
 assert open_sc['taste_profile']['schema'] == 'ui-taste-1'
 assert open_sc['taste_profile']['studio_skin'] == 'editorial'
+assert open_sc['habits']['schema'] == 'maus-habits-1'
+assert open_sc['custom_tools']['schema'] == 'maus-custom-tools-1'
+assert len(open_sc['design_tools']) >= 5
 assert all(isinstance(p.get('tags'), dict) and isinstance(p.get('not_for'), list) for p in open_sc['packs'])
 
 # Prepare two test workspaces: unsealed medium vs sealed heavy vs broken-symlink manifest
@@ -92,6 +97,8 @@ ws_med = sandbox / 'mcp-ws-medium'
 (ws_med / '.guardrails' / 'profile').write_text('preset=medium\n', encoding='utf-8')
 (ws_med / 'docs' / 'spec').mkdir(parents=True)
 (ws_med / 'docs' / 'spec' / '03-frontend-pack.md').write_text('# Pack\n## Aesthetic Dials & Memorability\nQuiet ledger\n', encoding='utf-8')
+(ws_med / 'docs' / 'design').mkdir(parents=True)
+(ws_med / 'docs' / 'design' / 'brief.md').write_text('# Design Kickoff Brief — Demo\n## Project & Package\n- MAUS\n', encoding='utf-8')
 
 ws_heavy = sandbox / 'mcp-ws-heavy'
 (ws_heavy / '.guardrails').mkdir(parents=True)
@@ -172,6 +179,11 @@ round2 = [
     {'jsonrpc': '2.0', 'id': 21, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_med), 'module': 'security:full', 'enabled': True}}},
     {'jsonrpc': '2.0', 'id': 22, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_heavy), 'module': 'ui', 'enabled': True}}},
     {'jsonrpc': '2.0', 'id': 25, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_sym), 'module': 'ui', 'enabled': True}}},
+    {'jsonrpc': '2.0', 'id': 26, 'method': 'tools/call', 'params': {'name': 'app_save_habits', 'arguments': {'workspace_path': str(ws_med), 'habits': [{'id': 'no-raw-done', 'trigger': 'report', 'rule': 'Attach real command log before reporting done', 'user_phrase_hint': 'Did you actually run it?', 'action': 'auto_precheck_rework', 'enabled': True, 'source': 'manual'}]}}},
+    {'jsonrpc': '2.0', 'id': 27, 'method': 'tools/call', 'params': {'name': 'app_save_habits', 'arguments': {'habits': [{'id': 'bad-habit', 'trigger': 'report', 'rule': 'x', 'interruption': 'never'}]}}},
+    {'jsonrpc': '2.0', 'id': 28, 'method': 'tools/call', 'params': {'name': 'app_save_custom_tools', 'arguments': {'workspace_path': str(ws_med), 'tools': [{'id': 'valise-memo', 'name': 'ValiseMemo', 'category': 'memory', 'pricing': 'self-hosted', 'probe_mcp_keywords': ['valise'], 'probe_bins': [], 'capabilities': ['long-term-memory'], 'quick_prompts': ['Sync lesson'], 'onboarding_hint': 'Connect ValiseMemo MCP', 'official_url': 'https://example.org'}]}}},
+    {'jsonrpc': '2.0', 'id': 29, 'method': 'tools/call', 'params': {'name': 'app_save_custom_tools', 'arguments': {'tools': [{'id': 'leaky-tool', 'name': 'Leak', 'category': 'other', 'api_key': 'secret123'}]}}},
+    {'jsonrpc': '2.0', 'id': 30, 'method': 'tools/call', 'params': {'name': 'app_save_custom_tools', 'arguments': {'tools': [{'id': 'http-tool', 'name': 'BadURL', 'category': 'other', 'official_url': 'http://insecure.example'}]}}},
 ]
 
 proc2 = subprocess.run(
@@ -224,5 +236,23 @@ assert 'ui' in med_profile and 'security:full' in med_profile and 'security:ligh
 assert by_id[22].get('isError') is True and by_id[22]['structuredContent'].get('sealed') is True
 assert 'ui' not in (ws_heavy / '.guardrails' / 'profile').read_text(encoding='utf-8')
 assert by_id[25].get('isError') is True and by_id[25]['structuredContent'].get('sealed') is True
+
+# Habits, custom tools & design_brief
+assert by_id[26].get('isError') is not True
+habits_file = xdg_home / 'make-a-useful-slop' / 'habits.json'
+assert habits_file.is_file() and json.loads(habits_file.read_text(encoding='utf-8'))['habits'][0]['id'] == 'no-raw-done'
+assert by_id[26]['structuredContent']['state']['project']['design_brief']['present'] is True
+assert by_id[27].get('isError') is True  # forbidden interruption key rejected
+
+assert by_id[28].get('isError') is not True
+custom_file = xdg_home / 'make-a-useful-slop' / 'custom-tools.json'
+assert custom_file.is_file() and json.loads(custom_file.read_text(encoding='utf-8'))['tools'][0]['id'] == 'valise-memo'
+assert by_id[29].get('isError') is True  # secret-like key rejected
+assert by_id[30].get('isError') is True  # http:// URL rejected
+
+node_bin = shutil.which('node')
+if node_bin:
+    core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'
+    subprocess.run([node_bin, '--test', str(core_test)], check=True)
 
 print('mcp-studio selftest passed')

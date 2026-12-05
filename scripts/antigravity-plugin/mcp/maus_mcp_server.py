@@ -13,6 +13,13 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 SUPPORTED_TOOLS = ('ui', 'prompt', 'security:light', 'security:full')
+HABIT_TRIGGERS = frozenset({'report', 'ui', 'code', 'scope'})
+HABIT_SOURCES = frozenset({'manual', 'captured_from_rejection'})
+CUSTOM_TOOL_CATEGORIES = frozenset({'design', 'memory', 'docs', 'testing', 'other'})
+SECRET_LIKE_KEYS = frozenset({
+    'api_key', 'apikey', 'token', 'secret', 'password',
+    'authorization', 'cookie', 'access_token', 'private_key',
+})
 FORBIDDEN_PREF_KEYS = frozenset({
     'interruption',
     'interrupt',
@@ -97,6 +104,16 @@ def _resolve_version():
 def _default_prefs_path():
     cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
     return Path(cfg_home) / 'make-a-useful-slop' / 'prefs.json'
+
+
+def _default_habits_path():
+    cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(cfg_home) / 'make-a-useful-slop' / 'habits.json'
+
+
+def _default_custom_tools_path():
+    cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(cfg_home) / 'make-a-useful-slop' / 'custom-tools.json'
 
 
 def _atomic_write_text(path, text):
@@ -250,6 +267,255 @@ def _summarize_frontend_pack(repo_root):
     return {'present': True, 'path': str(pack_path), 'sections': sections}
 
 
+def _summarize_design_brief(repo_root):
+    brief_path = repo_root / 'docs' / 'design' / 'brief.md'
+    if not brief_path.is_file() or brief_path.is_symlink():
+        return {'present': False, 'path': str(brief_path), 'title': '', 'sections': {}}
+    title = ''
+    sections = {}
+    current = ''
+    for raw in brief_path.read_text(encoding='utf-8', errors='replace').splitlines():
+        line = raw.strip()
+        if line.startswith('# ') and not title:
+            title = line[2:].strip()[:120]
+            continue
+        if line.startswith('##'):
+            current = line.lstrip('# ').strip()
+            continue
+        if current and line and current not in sections:
+            sections[current] = line.lstrip('-*0123456789. ').strip()[:180]
+    return {'present': True, 'path': str(brief_path), 'title': title, 'sections': sections}
+
+
+def _read_habits(habits_path):
+    base = {'schema': 'maus-habits-1', 'habits': [], 'updated_at': ''}
+    if not habits_path.is_file() or habits_path.is_symlink():
+        return base
+    try:
+        data = json.loads(habits_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return base
+    if not isinstance(data, dict):
+        return base
+    valid, _err = _validate_habits_list(data.get('habits', []))
+    if valid is None:
+        return base
+    out = dict(base)
+    out['habits'] = valid
+    if isinstance(data.get('updated_at'), str):
+        out['updated_at'] = data['updated_at']
+    return out
+
+
+def _validate_habits_list(raw_habits):
+    if not isinstance(raw_habits, list):
+        return None, 'habits 必须是数组。'
+    if len(raw_habits) > 40:
+        return None, '打回底线规则最多保存 40 条。'
+    cleaned = []
+    seen_ids = set()
+    for item in raw_habits:
+        if not isinstance(item, dict):
+            return None, '每条打回规则必须是对象。'
+        bad_keys = [k for k in item if k in FORBIDDEN_PREF_KEYS]
+        if bad_keys:
+            return None, f'禁止在打回习惯中持久化会话中断字段: {", ".join(sorted(bad_keys))}'
+        hid = str(item.get('id', '')).strip()
+        if not UI_TASTE.SLUG_RE.fullmatch(hid):
+            return None, f'非法的习惯规则 ID "{hid}"（仅允许小写字母、数字和连字符）。'
+        if hid in seen_ids:
+            return None, f'重复的习惯规则 ID "{hid}"。'
+        seen_ids.add(hid)
+        trigger = str(item.get('trigger', '')).strip()
+        if trigger not in HABIT_TRIGGERS:
+            return None, f'无效的触发阶段 "{trigger}"（允许 report/ui/code/scope）。'
+        rule = item.get('rule')
+        if not isinstance(rule, str) or not rule.strip():
+            return None, f'规则 "{hid}" 缺少具体规则说明。'
+        rule_clean = re.sub(r'[\r\n\t]+', ' ', rule).strip()[:240]
+        hint = item.get('user_phrase_hint', '')
+        if not isinstance(hint, str):
+            return None, f'规则 "{hid}" 的口癖提示必须是字符串。'
+        hint_clean = re.sub(r'[\r\n\t]+', ' ', hint).strip()[:160]
+        action = str(item.get('action', 'auto_precheck_rework')).strip()
+        if action != 'auto_precheck_rework':
+            return None, f'规则 "{hid}" 只支持 action=auto_precheck_rework。'
+        enabled = item.get('enabled', True)
+        if not isinstance(enabled, bool):
+            return None, f'规则 "{hid}" 的 enabled 必须是布尔值。'
+        source = str(item.get('source', 'manual')).strip()
+        if source not in HABIT_SOURCES:
+            return None, f'规则 "{hid}" 的 source 无效。'
+        cleaned.append({
+            'id': hid,
+            'trigger': trigger,
+            'rule': rule_clean,
+            'user_phrase_hint': hint_clean,
+            'action': action,
+            'enabled': enabled,
+            'source': source,
+        })
+    return cleaned, ''
+
+
+def _clean_str_list(raw, max_items=12, max_len=200):
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        return None
+    out = []
+    seen = set()
+    for val in raw:
+        if not isinstance(val, str):
+            return None
+        clean = re.sub(r'[\r\n\t]+', ' ', val).strip()[:max_len]
+        if clean and clean not in seen:
+            seen.add(clean)
+            out.append(clean)
+        if len(out) >= max_items:
+            break
+    return out
+
+
+def _validate_custom_tools_list(raw_tools):
+    if not isinstance(raw_tools, list):
+        return None, 'tools 必须是数组。'
+    if len(raw_tools) > 40:
+        return None, '自定义工具最多保存 40 项。'
+    cleaned = []
+    seen_ids = set()
+    for item in raw_tools:
+        if not isinstance(item, dict):
+            return None, '每个自定义工具必须是对象。'
+        bad_secret_keys = [k for k in item if str(k).lower() in SECRET_LIKE_KEYS]
+        if bad_secret_keys:
+            return None, f'禁止在自定义工具配置中保存密钥或凭据字段: {", ".join(sorted(bad_secret_keys))}'
+        tid = str(item.get('id', '')).strip()
+        if not UI_TASTE.SLUG_RE.fullmatch(tid):
+            return None, f'非法的工具 ID "{tid}"（仅允许小写字母、数字和连字符）。'
+        if tid in seen_ids:
+            return None, f'重复的工具 ID "{tid}"。'
+        seen_ids.add(tid)
+        tname = item.get('name')
+        if not isinstance(tname, str) or not tname.strip():
+            return None, f'工具 "{tid}" 缺少名称。'
+        name_clean = re.sub(r'[\r\n\t]+', ' ', tname).strip()[:80]
+        cat = str(item.get('category', 'other')).strip()
+        if cat not in CUSTOM_TOOL_CATEGORIES:
+            return None, f'工具 "{tid}" 分类 "{cat}" 无效。'
+        pricing = str(item.get('pricing', 'custom')).strip()[:40] or 'custom'
+        mcp_kws = _clean_str_list(item.get('probe_mcp_keywords', []), max_items=10, max_len=60)
+        bins = _clean_str_list(item.get('probe_bins', []), max_items=8, max_len=60)
+        caps = _clean_str_list(item.get('capabilities', []), max_items=12, max_len=80)
+        prompts = _clean_str_list(item.get('quick_prompts', []), max_items=6, max_len=200)
+        if any(v is None for v in (mcp_kws, bins, caps, prompts)):
+            return None, f'工具 "{tid}" 的关键词/命令行/能力/快捷指令列表必须为字符串数组。'
+        hint = item.get('onboarding_hint', '')
+        if not isinstance(hint, str):
+            return None, f'工具 "{tid}" 的接入说明必须是字符串。'
+        hint_clean = re.sub(r'[\r\n\t]+', ' ', hint).strip()[:240]
+        url = item.get('official_url', '')
+        if not isinstance(url, str):
+            return None, f'工具 "{tid}" 的官方链接必须是字符串。'
+        url_clean = url.strip()[:240]
+        if url_clean and not re.fullmatch(r'https://[^\s<>"\']+', url_clean, re.IGNORECASE):
+            return None, f'工具 "{tid}" 的 official_url 仅允许 https:// 链接或留空。'
+        detected_via = [f'cli-bin:{b}' for b in bins if b and shutil.which(b)]
+        cleaned.append({
+            'id': tid,
+            'name': name_clean,
+            'category': cat,
+            'pricing': pricing,
+            'probe_mcp_keywords': mcp_kws,
+            'probe_bins': bins,
+            'capabilities': caps,
+            'quick_prompts': prompts,
+            'onboarding_hint': hint_clean,
+            'official_url': url_clean,
+            'detected_via': detected_via,
+        })
+    return cleaned, ''
+
+
+def _read_custom_tools(custom_path):
+    base = {'schema': 'maus-custom-tools-1', 'tools': [], 'updated_at': ''}
+    if not custom_path.is_file() or custom_path.is_symlink():
+        return base
+    try:
+        data = json.loads(custom_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return base
+    if not isinstance(data, dict):
+        return base
+    valid, _err = _validate_custom_tools_list(data.get('tools', []))
+    if valid is None:
+        return base
+    out = dict(base)
+    out['tools'] = valid
+    if isinstance(data.get('updated_at'), str):
+        out['updated_at'] = data['updated_at']
+    return out
+
+
+def _is_safe_repo_match(ws, match):
+    try:
+        rel = match.relative_to(ws)
+    except ValueError:
+        return False
+    cur = ws
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return False
+    try:
+        match.resolve().relative_to(ws.resolve())
+    except (OSError, ValueError):
+        return False
+    return match.exists()
+
+
+def _load_design_tools_catalog(builtin_dir, workspace_path=''):
+    if not builtin_dir:
+        return []
+    cat_path = builtin_dir / 'design-tools.json'
+    if not cat_path.is_file():
+        return []
+    try:
+        data = json.loads(cat_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return []
+    raw_tools = data.get('tools')
+    if not isinstance(raw_tools, list):
+        return []
+    ws = None
+    if workspace_path and isinstance(workspace_path, str):
+        cand = Path(workspace_path).expanduser().resolve()
+        if cand.is_dir():
+            ws = cand
+    out = []
+    for t in raw_tools:
+        if not isinstance(t, dict) or not t.get('id'):
+            continue
+        via = []
+        for b in t.get('probe_bins', []):
+            if b and shutil.which(str(b)):
+                via.append(f'cli-bin:{b}')
+        if ws is not None:
+            for pat in t.get('probe_repo_globs', []):
+                if not pat or Path(str(pat)).is_absolute() or '..' in Path(str(pat)).parts:
+                    continue
+                try:
+                    if any(_is_safe_repo_match(ws, m) for m in ws.glob(str(pat))):
+                        via.append(f'repo-file:{pat}')
+                except OSError:
+                    continue
+        item = {k: t[k] for k in ('id', 'name', 'role', 'pricing', 'license', 'categories',
+                                   'capabilities', 'best_for', 'pitfall', 'install_hint', 'official_url') if k in t}
+        item['detected_via'] = via
+        out.append(item)
+    return out
+
+
 def _read_project_state(workspace_path):
     if not workspace_path or not isinstance(workspace_path, str):
         return {
@@ -264,6 +530,7 @@ def _read_project_state(workspace_path):
             'seal_reason': '',
             'editable': False,
             'frontend_pack': {'present': False, 'path': '', 'sections': {}},
+            'design_brief': {'present': False, 'path': '', 'title': '', 'sections': {}},
         }
     ws = Path(workspace_path).expanduser().resolve()
     if not ws.is_dir():
@@ -280,11 +547,13 @@ def _read_project_state(workspace_path):
             'seal_reason': '',
             'editable': False,
             'frontend_pack': {'present': False, 'path': '', 'sections': {}},
+            'design_brief': {'present': False, 'path': '', 'title': '', 'sections': {}},
         }
     profile_path = ws / '.guardrails' / 'profile'
     manifest_path = ws / '.guardrails' / 'manifest.sha256'
     manifest_exists = manifest_path.exists() or manifest_path.is_symlink()
     frontend_pack = _summarize_frontend_pack(ws)
+    design_brief = _summarize_design_brief(ws)
     if not profile_path.is_file() or profile_path.is_symlink():
         return {
             'loaded': True,
@@ -298,6 +567,7 @@ def _read_project_state(workspace_path):
             'seal_reason': '检测到安全防篡改清单' if manifest_exists else '',
             'editable': False,
             'frontend_pack': frontend_pack,
+            'design_brief': design_brief,
         }
     preset, modules, high_risk_paths, _ = _parse_profile_file(profile_path)
     sealed = preset in ('heavy', 'strict') or bool(high_risk_paths) or manifest_exists
@@ -321,6 +591,7 @@ def _read_project_state(workspace_path):
         'seal_reason': ' / '.join(reasons),
         'editable': (not sealed) and (preset in ('medium', 'standard')),
         'frontend_pack': frontend_pack,
+        'design_brief': design_brief,
     }
 
 
@@ -345,6 +616,10 @@ class MausStudioServer:
         self.title = args.title
         self.store_dir = Path(args.store).expanduser().resolve() if args.store else UI_TASTE.default_store_dir()
         self.prefs_path = Path(args.prefs).expanduser().resolve() if args.prefs else _default_prefs_path()
+        self.habits_path = Path(args.habits).expanduser().resolve() if args.habits else _default_habits_path()
+        self.custom_tools_path = (
+            Path(args.custom_tools).expanduser().resolve() if args.custom_tools else _default_custom_tools_path()
+        )
         self.builtin_dir = _resolve_builtin_dir(args.builtin_dir)
         self.html_override = Path(args.html).expanduser().resolve() if args.html else None
         self.version = _resolve_version()
@@ -367,6 +642,9 @@ class MausStudioServer:
             'title': self.title,
             'prefs': _read_prefs(self.prefs_path),
             'taste_profile': taste_profile,
+            'habits': _read_habits(self.habits_path),
+            'custom_tools': _read_custom_tools(self.custom_tools_path),
+            'design_tools': _load_design_tools_catalog(self.builtin_dir, workspace_path),
             'packs': _collect_packs(self.store_dir, self.builtin_dir),
             'project': _read_project_state(workspace_path),
         }
@@ -438,6 +716,34 @@ class MausStudioServer:
                         'workspace_path': {'type': 'string'},
                     },
                     'additionalProperties': True,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_save_habits',
+                'description': 'Save explicit user rejection & pre-check habits (habits.json, maus-habits-1).',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'habits': {'type': 'array', 'items': {'type': 'object'}},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['habits'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_save_custom_tools',
+                'description': 'Save user custom plug-in tool descriptors (custom-tools.json, maus-custom-tools-1).',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'tools': {'type': 'array', 'items': {'type': 'object'}},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['tools'],
+                    'additionalProperties': False,
                 },
                 '_meta': app_only,
             },
@@ -607,6 +913,30 @@ class MausStudioServer:
             raw_existing['updated_at'] = datetime.date.today().isoformat()
             _atomic_write_text(self.prefs_path, json.dumps(raw_existing, ensure_ascii=False, indent=2) + '\n')
             return self._ok('通用偏好已保存。', {'ok': True, 'state': self.build_state(ws)})
+
+        if name == 'app_save_habits':
+            cleaned, err = _validate_habits_list(args.get('habits'))
+            if cleaned is None:
+                return self._err(err)
+            payload = {
+                'schema': 'maus-habits-1',
+                'habits': cleaned,
+                'updated_at': datetime.date.today().isoformat(),
+            }
+            _atomic_write_text(self.habits_path, json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
+            return self._ok(f'已保存 {len(cleaned)} 条打回底线规则。', {'ok': True, 'state': self.build_state(ws)})
+
+        if name == 'app_save_custom_tools':
+            cleaned, err = _validate_custom_tools_list(args.get('tools'))
+            if cleaned is None:
+                return self._err(err)
+            payload = {
+                'schema': 'maus-custom-tools-1',
+                'tools': cleaned,
+                'updated_at': datetime.date.today().isoformat(),
+            }
+            _atomic_write_text(self.custom_tools_path, json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
+            return self._ok(f'已保存 {len(cleaned)} 项自定义工具配置。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_import_pack_bundle':
             raw_json = args.get('bundle_json', '')
@@ -893,6 +1223,8 @@ def main(argv=None):
     parser.add_argument('--title', default='MAUS Studio', help='Display title for UI entrypoints')
     parser.add_argument('--store', default=None, help='Override ui-taste directory')
     parser.add_argument('--prefs', default=None, help='Override prefs.json path')
+    parser.add_argument('--habits', default=None, help='Override habits.json path')
+    parser.add_argument('--custom-tools', default=None, help='Override custom-tools.json path')
     parser.add_argument('--builtin-dir', default=None, help='Override built-in ui-presets directory')
     parser.add_argument('--html', default=None, help='Override path to bundled studio.html')
     args = parser.parse_args(argv)

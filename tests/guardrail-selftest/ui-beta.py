@@ -676,4 +676,37 @@ assert res.returncode == 0, res.stderr
 xdg_out = json.loads(res.stdout)
 assert xdg_out['personal_packs'] == ['valid-wb'] and 'null-tags' not in xdg_out['personal_packs'], xdg_out
 
+# (i) Probe merges optional custom-tools.json cleanly without inflating official recommendations
+custom_tools_path = sandbox / 'custom-tools.json'
+custom_tools_path.write_text(
+    json.dumps({
+        'schema': 'maus-custom-tools-1',
+        'tools': [{
+            'id': 'valise-memo',
+            'name': 'ValiseMemo',
+            'category': 'memory',
+            'pricing': 'self-hosted',
+            'probe_mcp_keywords': ['valise'],
+            'probe_bins': [],
+            'capabilities': ['long-term-memory'],
+            'quick_prompts': ['Sync lesson'],
+            'onboarding_hint': 'Personal memory tool',
+            'official_url': 'https://example.org',
+        }],
+    }),
+    encoding='utf-8',
+)
+res = run(
+    [
+        sys.executable, '-I', '-B', str(brief_tool),
+        'probe', '--category', 'workbench', '--host-mcps', 'valise',
+        '--repo', str(probe_repo), '--catalog', str(catalog_file), '--custom-tools', str(custom_tools_path),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+probe_custom = json.loads(res.stdout)
+assert any(t['id'] == 'valise-memo' and 'host-mcp' in t['detected_via'] for t in probe_custom['detected_tools'])
+assert len(probe_custom['custom_tools']) == 1 and len(probe_custom['recommended_tools']) <= 2
+
 print('ui-beta: all cases passed')
