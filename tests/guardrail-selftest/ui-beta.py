@@ -453,8 +453,11 @@ dossier_src.mkdir()
     encoding='utf-8',
 )
 (dossier_src / 'specimen.html').write_text(
-    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Spec</title></head>'
-    '<body style="background:#f1f3f5;color:#111827;"><h1>Specimen</h1></body></html>\n',
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<title>Spec</title></head>'
+    '<body style="background:#f1f3f5;color:#111827;"><h1>Specimen</h1>'
+    '<input type="text" readonly="true" value="font-check"></body></html>\n',
     encoding='utf-8',
 )
 res = run(
@@ -462,7 +465,7 @@ res = run(
         sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-dossier',
         '--id', 'swiss-bench', '--name', 'Swiss Bench', '--mode', 'standard', '--archetype', 'compact-workbench',
         '--category', 'workbench', '--surface', 'desktop-wide,side-pane-390', '--vibe', 'precision',
-        '--not-for', 'Storytelling blogs', '--source-ref', 'https://linear.app',
+        '--not-for', 'Storytelling blogs', '--source-ref', 'https://linear.app/?content=1&font=sans',
         '--design', str(dossier_src / 'DESIGN.md'), '--css', str(dossier_src / 'theme.css'),
         '--specimen', str(dossier_src / 'specimen.html'),
     ],

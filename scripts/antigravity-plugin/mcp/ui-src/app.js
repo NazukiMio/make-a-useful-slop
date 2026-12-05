@@ -267,6 +267,7 @@ async function callServer(toolName, args = {}) {
   setStatus('保存中…', 'saving');
   if (isStandalone) {
     if (toolName === 'app_get_pack_detail') {
+      setStatus('独立预览', 'idle');
       return {
         ok: true,
         pack_id: args.pack_id,
@@ -679,8 +680,10 @@ function renderCompassSvg(packs) {
     g.appendChild(mk('circle', { cx, cy, r: 16, fill: 'transparent' }));
     g.appendChild(mk('circle', { cx, cy, r: sel ? 7 : 5, fill: sel ? 'var(--accent)' : 'var(--surface)', stroke: 'var(--text-primary)', 'stroke-width': sel ? 2 : 1.5 }));
     const shortName = p.name.length > 16 ? `${p.name.slice(0, 15)}…` : p.name;
+    const anchor = cx > 215 ? 'end' : (cx < 65 ? 'start' : 'middle');
+    const lblX = cx > 215 ? cx + 8 : (cx < 65 ? cx - 8 : cx);
     const lbl = mk('text', {
-      x: cx, y: cy + labelDy, 'text-anchor': 'middle', 'font-size': 8.5,
+      x: lblX, y: cy + labelDy, 'text-anchor': anchor, 'font-size': 8.5,
       'font-weight': sel ? 800 : 600, fill: 'currentColor', 'pointer-events': 'none',
     });
     lbl.textContent = `${String(idx + 1).padStart(2, '0')} ${shortName}`;

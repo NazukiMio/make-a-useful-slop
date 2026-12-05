@@ -740,6 +740,20 @@ body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; backgro
     }}
     document.getElementById('annotModal').classList.add('hidden'); saveStore();
   }});
+  window.addEventListener('pointermove', function (ev) {{
+    if (!drag) return;
+    drag.cx = Math.max(0, Math.min(drag.r.width, ev.clientX - drag.r.left));
+    drag.cy = Math.max(0, Math.min(drag.r.height, ev.clientY - drag.r.top));
+    drag.mq.style.left = Math.min(drag.sx, drag.cx) + 'px'; drag.mq.style.top = Math.min(drag.sy, drag.cy) + 'px';
+    drag.mq.style.width = Math.abs(drag.cx - drag.sx) + 'px'; drag.mq.style.height = Math.abs(drag.cy - drag.sy) + 'px';
+  }});
+  window.addEventListener('pointerup', function () {{
+    if (!drag) return;
+    var layer = drag.layer, r = drag.r, sx = drag.sx, sy = drag.sy, cx = drag.cx, cy = drag.cy; drag.mq.remove(); drag = null;
+    var l = Math.min(sx, cx), t = Math.min(sy, cy), w = Math.abs(cx - sx), h = Math.abs(cy - sy);
+    if (w < 14 || h < 14) {{ w = Math.min(r.width * 0.4, 150); h = Math.min(r.height * 0.24, 72); l = Math.max(4, Math.min(r.width - w - 4, cx - w / 2)); t = Math.max(4, Math.min(r.height - h - 4, cy - h / 2)); }}
+    openNew({{ draft: layer.dataset.layer, x: Math.round((l / r.width) * 100), y: Math.round((t / r.height) * 100), w: Math.max(6, Math.round((w / r.width) * 100)), h: Math.max(6, Math.round((h / r.height) * 100)) }});
+  }});
   document.querySelectorAll('.annot-layer').forEach(function (layer) {{
     layer.addEventListener('pointerdown', function (ev) {{
       if (!annotMode || ev.target !== layer) return;
@@ -747,20 +761,6 @@ body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; backgro
       var sx = Math.max(0, Math.min(r.width, ev.clientX - r.left)), sy = Math.max(0, Math.min(r.height, ev.clientY - r.top));
       var mq = el('div', {{ class: 'annot-marquee', style: 'left:' + sx + 'px;top:' + sy + 'px;width:0;height:0;' }});
       layer.appendChild(mq); drag = {{ layer: layer, r: r, sx: sx, sy: sy, cx: sx, cy: sy, mq: mq }};
-    }});
-    layer.addEventListener('pointermove', function (ev) {{
-      if (!drag || drag.layer !== layer) return;
-      drag.cx = Math.max(0, Math.min(drag.r.width, ev.clientX - drag.r.left));
-      drag.cy = Math.max(0, Math.min(drag.r.height, ev.clientY - drag.r.top));
-      drag.mq.style.left = Math.min(drag.sx, drag.cx) + 'px'; drag.mq.style.top = Math.min(drag.sy, drag.cy) + 'px';
-      drag.mq.style.width = Math.abs(drag.cx - drag.sx) + 'px'; drag.mq.style.height = Math.abs(drag.cy - drag.sy) + 'px';
-    }});
-    layer.addEventListener('pointerup', function () {{
-      if (!drag || drag.layer !== layer) return;
-      var r = drag.r, sx = drag.sx, sy = drag.sy, cx = drag.cx, cy = drag.cy; drag.mq.remove(); drag = null;
-      var l = Math.min(sx, cx), t = Math.min(sy, cy), w = Math.abs(cx - sx), h = Math.abs(cy - sy);
-      if (w < 14 || h < 14) {{ w = Math.min(r.width * 0.4, 150); h = Math.min(r.height * 0.24, 72); l = Math.max(4, Math.min(r.width - w - 4, cx - w / 2)); t = Math.max(4, Math.min(r.height - h - 4, cy - h / 2)); }}
-      openNew({{ draft: layer.dataset.layer, x: Math.round((l / r.width) * 100), y: Math.round((t / r.height) * 100), w: Math.max(6, Math.round((w / r.width) * 100)), h: Math.max(6, Math.round((h / r.height) * 100)) }});
     }});
   }});
   function renderList() {{

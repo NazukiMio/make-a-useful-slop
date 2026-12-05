@@ -626,9 +626,10 @@ class MausStudioServer:
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
                 return self._err(f'风格包 ID "{pack_id}" 不合法，仅允许小写字母、数字和连字符。')
             manifest_no_ref = {k: v for k, v in manifest.items() if k != 'source_ref'}
-            if UI_TASTE.EXTERNAL_URL_RE.search(theme_css) or UI_TASTE.EXTERNAL_URL_RE.search(json.dumps(manifest_no_ref, ensure_ascii=False)):
+            manifest_no_ref_str = json.dumps(manifest_no_ref, ensure_ascii=False)
+            if UI_TASTE.EXTERNAL_URL_RE.search(theme_css) or UI_TASTE.EXTERNAL_URL_RE.search(manifest_no_ref_str):
                 return self._err('拒绝导入包含外部 http/https 链接的风格包。')
-            if UI_TASTE.UNSAFE_CSS_RE.search(theme_css) or UI_TASTE.UNSAFE_SPECIMEN_RE.search(json.dumps(manifest, ensure_ascii=False)):
+            if UI_TASTE.UNSAFE_CSS_RE.search(theme_css) or UI_TASTE.UNSAFE_SPECIMEN_RE.search(manifest_no_ref_str):
                 return self._err('拒绝导入包含 </style> 或 <script> 标签的内容。')
             design_md = bundle.get('design_md')
             specimen_html = bundle.get('specimen_html')

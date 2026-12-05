@@ -19,7 +19,7 @@ HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$')
 SKIP_DIRS = {'node_modules', 'artifacts', 'dist', 'build', '.git'}
 STUDIO_SKINS = ('editorial', 'workbench', 'atelier')
 UNSAFE_SPECIMEN_RE = re.compile(
-    r'<\s*(?:script|iframe|object|embed)\b|on[a-z]+\s*=|javascript\s*:',
+    r'<\s*(?:script|iframe|object|embed)\b|(?<![A-Za-z0-9_-])on[a-z]+\s*=|javascript\s*:',
     re.IGNORECASE,
 )
 DESIGN_REQUIRED_SECTIONS = (
@@ -395,7 +395,7 @@ def cmd_import_bundle(store, args):
     if EXTERNAL_URL_RE.search(theme_css) or EXTERNAL_URL_RE.search(json.dumps(manifest_no_ref, ensure_ascii=False)):
         print('[ui-taste] Refusing bundle containing external http/https URLs.', file=sys.stderr)
         return 1
-    if UNSAFE_SPECIMEN_RE.search(json.dumps(manifest, ensure_ascii=False)):
+    if UNSAFE_SPECIMEN_RE.search(json.dumps(manifest_no_ref, ensure_ascii=False)):
         print('[ui-taste] Refusing unsafe script/event markup inside manifest.', file=sys.stderr)
         return 1
     if UNSAFE_CSS_RE.search(theme_css):

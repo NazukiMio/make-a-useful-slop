@@ -116,11 +116,11 @@ valid_bundle = json.dumps({
         'layout_archetype': 'single-column-ledger',
         'plain_summary': 'Crisp minimal ledger',
         'anti_slop': ['No gradients'],
-        'source_ref': 'https://bear.app',
+        'source_ref': 'https://bear.app/?content=1&font=serif',
     },
     'theme_css': ':root { --ui-bg: #ffffff; --ui-surface: #fafafa; --ui-text: #111111; --ui-accent: #1d4ed8; --ui-accent-contrast: #ffffff; --ui-text-muted: #555555; }\n',
     'design_md': '## Category Fit\nledger\n## Spatial & Grid Ratios\nsingle column\n',
-    'specimen_html': '<!DOCTYPE html><html><body><div>Clean Ink Specimen</div></body></html>\n',
+    'specimen_html': '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div>Clean Ink Specimen</div></body></html>\n',
 })
 
 bad_specimen_bundle = json.dumps({
