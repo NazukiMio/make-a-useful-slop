@@ -14,6 +14,7 @@ In your first conversation the agent asks at most two setup questions: which pac
 | Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
 | Structure check | Shows which features get tangled with each other (a hint, never forced) | — | can add | ✓ |
 | Prompt check | For projects whose product is text for AI (skills, prompts): length limits per file that the commit gate enforces, raised only with your OK, plus an extra review and a quick scenario test when those files change. Suggested when the agent finds such files | — | can add | can add |
+| Frontend check | Picks a visual style and layout boundaries before coding, blocks unapproved colors, low contrast, and basic accessibility gaps on commit, and checks screens on delivery. Suggested when web files appear | — | can add | can add |
 | Security check | Light: a 5-point self-check when login, permissions, money or personal data is touched. Full: a separate security review | — | light | full |
 | Tamper protection | Locks the gate settings; changing them needs your OK | — | — | ✓ |
 
