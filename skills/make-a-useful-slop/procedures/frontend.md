@@ -7,7 +7,7 @@ Check local personal taste first via `python3 <skill-dir>/tools/ui_taste.py show
 - **Personal taste / saved packs**: Offer saved style packs or personal likes/dislikes as a one-click starting baseline; user may always override for this task only.
 - **Built-in structural packs**: Read `<skill-dir>/resources/templates/ui-presets/manifest.json` (fallback: `$MAKEAUSEFULSLOP_HOME/templates/ui-presets/manifest.json`), which pairs each `layout_archetype` with whitespace/folding limits, `copy_voice`, and theme CSS. Load ONLY the chosen `.css` file.
 - **Reference screenshots or intuition interview**: Extract grid density, whitespace ratio, 60-30-10 color balance, and voice from 1–2 screenshots; or silently check 6 axes (page type, layout archetype, whitespace/folding, color rationale, typography, copy voice) and ask only 2–3 plain contrast choices.
-- **Order vs. Surprise mode**: Confirm **Standard mode** (orderly layout archetype) or **Creative mode** (bolder asymmetric layout + live domain graphic motif while preserving contrast, hit targets, and mobile screen-1 visibility).
+- **Order vs. Surprise mode**: Pick by product category first—default to **Standard mode** (orderly restraint) for daily tools, ledgers, forms, and admin consoles; recommend **Creative mode** (bolder asymmetric layout + live domain graphic) only for showcases, landing pages, portfolios, or explicit user requests, while preserving contrast, hit targets, and mobile screen-1 visibility.
 
 ## 2. Pre-Code Artboard (`artifacts/artboard.html`)
 - Read `docs/spec/01-scope.md` for real domain context; **do not write app UI source files before direction is confirmed**.

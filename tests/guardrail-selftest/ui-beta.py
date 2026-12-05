@@ -121,6 +121,16 @@ notes_file.write_text(
     json.dumps([{'title': '<script>alert(1)</script>', 'severity': 'style', 'detail': 'Drift sample'}]),
     encoding='utf-8',
 )
+copy_file = sandbox / 'copy-audit.json'
+copy_file.write_text(
+    json.dumps([{
+        'location': 'chart-title',
+        'original': '<b>30天扣费脉冲轨</b>',
+        'suggested': '未来 30 天扣费',
+        'reason': 'Coined sci-fi label',
+    }]),
+    encoding='utf-8',
+)
 audit_out = sandbox / 'audit-board.html'
 res = run(
     [
@@ -128,6 +138,7 @@ res = run(
         '--pack', str(r_on / 'docs' / 'spec' / '03-frontend-pack.md'),
         '--screenshots', str(shots),
         '--notes', str(notes_file),
+        '--copy-audit', str(copy_file),
         '--out', str(audit_out),
     ],
     cwd=repo,
@@ -137,6 +148,9 @@ audit_html = audit_out.read_text(encoding='utf-8')
 assert 'data:image/png;base64,' in audit_html
 assert '<script>alert(1)</script>' not in audit_html
 assert '&lt;script&gt;alert(1)&lt;/script&gt;' in audit_html
+assert '<b>30天扣费脉冲轨</b>' not in audit_html
+assert '&lt;b&gt;30天扣费脉冲轨&lt;/b&gt;' in audit_html
+assert '未来 30 天扣费' in audit_html
 assert 'http://' not in audit_html.lower() and 'https://' not in audit_html.lower()
 
 

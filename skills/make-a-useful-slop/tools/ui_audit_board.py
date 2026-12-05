@@ -43,7 +43,7 @@ def encode_screenshots(shots_dir):
     return encoded
 
 
-def build_audit_html(pack_text, verify_data, screenshots, notes):
+def build_audit_html(pack_text, verify_data, screenshots, notes, copy_audit=None):
     pack_block = esc(pack_text.strip() if pack_text else 'No 03-frontend-pack.md provided.')
 
     if verify_data:
@@ -87,6 +87,24 @@ def build_audit_html(pack_text, verify_data, screenshots, notes):
         )
     else:
         shots_html = '<p class="muted">No screenshots attached.</p>'
+
+    if copy_audit:
+        copy_rows = ''.join(
+            f'<tr>'
+            f'<td><code>{esc(c.get("location", ""))}</code></td>'
+            f'<td><del>{esc(c.get("original", ""))}</del></td>'
+            f'<td><strong>{esc(c.get("suggested", ""))}</strong></td>'
+            f'<td>{esc(c.get("reason", ""))}</td>'
+            f'</tr>'
+            for c in copy_audit
+        )
+        copy_html = (
+            '<table class="copy-table"><thead><tr>'
+            '<th>Where</th><th>Current UI Copy</th><th>Plain Rewrite</th><th>Why</th>'
+            f'</tr></thead><tbody>{copy_rows}</tbody></table>'
+        )
+    else:
+        copy_html = '<p class="muted">No copy audit entries attached.</p>'
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -174,6 +192,20 @@ body {{
 }}
 .shot-card figcaption {{ font-size: 12px; font-weight: 600; margin-bottom: 6px; }}
 .shot-card img {{ display: block; width: 100%; height: auto; border-radius: 4px; }}
+.copy-table {{
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 12px;
+}}
+.copy-table th, .copy-table td {{
+  border: 1px solid #e4e4e7;
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}}
+.copy-table th {{ background: #f8f7f4; }}
+.copy-table del {{ color: #991b1b; }}
 .muted {{ color: #71717a; font-size: 13px; }}
 .decision-bar {{
   max-width: 1400px;
@@ -202,8 +234,10 @@ body {{
     <pre class="pack-pre">{pack_block}</pre>
   </section>
   <section class="panel">
-    <h2>2. Review Notes &amp; Viewport Captures</h2>
+    <h2>2. Review Notes, Copy Audit &amp; Viewport Captures</h2>
     <ul class="note-list">{notes_html}</ul>
+    <h2 style="margin-top:16px;">Interface Copy Audit (De-AI)</h2>
+    {copy_html}
     <div class="shots-grid">{shots_html}</div>
   </section>
 </main>
@@ -223,6 +257,7 @@ def main(argv=None):
     parser.add_argument('--verify-json', default=None, help='Path to artifacts/ui-verify.json')
     parser.add_argument('--screenshots', default=None, help='Directory containing .png/.jpg/.webp screenshots')
     parser.add_argument('--notes', default=None, help='JSON file with [{"title", "severity", "detail"}] entries')
+    parser.add_argument('--copy-audit', default=None, help='JSON file with [{"location", "original", "suggested", "reason"}] entries')
     parser.add_argument('--out', default='artifacts/audit-board.html', help='Output HTML path')
     args = parser.parse_args(argv)
 
@@ -240,8 +275,14 @@ def main(argv=None):
         if isinstance(raw_notes, list):
             notes = raw_notes
 
+    copy_audit = []
+    if args.copy_audit and Path(args.copy_audit).is_file():
+        raw_copy = json.loads(Path(args.copy_audit).read_text(encoding='utf-8'))
+        if isinstance(raw_copy, list):
+            copy_audit = raw_copy
+
     screenshots = encode_screenshots(args.screenshots)
-    out_html = build_audit_html(pack_text, verify_data, screenshots, notes)
+    out_html = build_audit_html(pack_text, verify_data, screenshots, notes, copy_audit=copy_audit)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
