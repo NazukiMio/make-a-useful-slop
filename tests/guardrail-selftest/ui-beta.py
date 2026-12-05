@@ -295,4 +295,54 @@ rt_data = json.loads(rt_json.read_text(encoding='utf-8'))
 assert rt_data['schema'] == 'ui-verify-1'
 assert rt_data['runtime_status'] in {'passed', 'skipped_missing_browser', 'skipped_browser_unavailable'}, rt_data
 
+
+# 7. Beta v3: ui_taste.py project extraction & portable bundle import/export
+ext_proj = sandbox / 'extract-proj'
+ext_proj.mkdir()
+(ext_proj / 'styles.css').write_text(
+    ':root { --ui-bg: #f7f3eb; --ui-surface: #fffdf8; --ui-text: #1c1917; --ui-accent: #9f2d20; --ui-accent-contrast: #fffdf8; }\n'
+    '[data-theme="dark"] { --ui-bg: #171513; --ui-surface: #201d1a; --ui-text: #f3ede2; --ui-accent: #e06d58; --ui-accent-contrast: #171513; }\n',
+    encoding='utf-8',
+)
+res = run(
+    [
+        sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'extract',
+        '--from-dir', str(ext_proj), '--id', 'extracted-paper', '--name', 'Extracted Paper', '--save',
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+ext_res = json.loads(res.stdout)
+assert ext_res['saved'] is True and ext_res['contrast_ok'] is True, ext_res
+
+bundle_path = sandbox / 'extracted-paper.bundle.json'
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'export-bundle', '--id', 'extracted-paper', '--out', str(bundle_path)],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+
+import_store = sandbox / 'taste-import'
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(import_store), 'import-bundle', '--file', str(bundle_path)],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+assert (import_store / 'packs' / 'extracted-paper' / 'theme.css').is_file()
+
+bad_bundle = sandbox / 'bad-url.bundle.json'
+bad_bundle.write_text(
+    json.dumps({
+        'schema': 'ui-pack-bundle-1',
+        'manifest': {'id': 'bad-pack', 'name': 'Bad'},
+        'theme_css': ':root { --bg: url(https://evil.example/x.png); }',
+    }),
+    encoding='utf-8',
+)
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(import_store), 'import-bundle', '--file', str(bad_bundle)],
+    cwd=repo,
+)
+assert res.returncode != 0, 'bundle with external URL must be rejected'
+
 print('ui-beta: all cases passed')

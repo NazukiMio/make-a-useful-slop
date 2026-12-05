@@ -11,6 +11,17 @@ import sys
 from pathlib import Path
 
 SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,39}$')
+EXTERNAL_URL_RE = re.compile(r'https?://', re.IGNORECASE)
+THEME_BLOCK_RE = re.compile(r'(:root|\[data-theme\s*=\s*["\']?dark["\']?\])\s*\{([^}]*)\}', re.IGNORECASE | re.DOTALL)
+PROP_RE = re.compile(r'(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);')
+HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$')
+SKIP_DIRS = {'node_modules', 'artifacts', 'dist', 'build', '.git'}
+CONTRAST_PAIRS = (
+    ('--ui-text', '--ui-bg', 4.5),
+    ('--ui-text', '--ui-surface', 4.5),
+    ('--ui-accent-contrast', '--ui-accent', 4.5),
+    ('--ui-text-muted', '--ui-bg', 3.0),
+)
 
 
 def default_store_dir():
@@ -73,6 +84,38 @@ def dedup_extend(existing, additions):
     return merged
 
 
+def parse_hex_rgb(hex_str):
+    h = hex_str.lstrip('#')
+    if len(h) == 3:
+        h = ''.join(c * 2 for c in h)
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def contrast_ratio(hex1, hex2):
+    def lum(rgb):
+        def chan(c):
+            return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        r, g, b = (chan(x) for x in rgb)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    l1, l2 = lum(parse_hex_rgb(hex1)), lum(parse_hex_rgb(hex2))
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_theme_contrast(light_vars, dark_vars):
+    issues = []
+    for theme_name, vmap in (('light', light_vars), ('dark', dark_vars)):
+        if not vmap:
+            continue
+        for fg, bg, min_r in CONTRAST_PAIRS:
+            c1, c2 = vmap.get(fg, '').strip(), vmap.get(bg, '').strip()
+            if HEX_COLOR_RE.fullmatch(c1) and HEX_COLOR_RE.fullmatch(c2):
+                ratio = contrast_ratio(c1, c2)
+                if ratio < min_r:
+                    issues.append(f'{theme_name} {fg} ({c1}) vs {bg} ({c2}): {ratio:.2f}:1 < {min_r:.1f}:1')
+    return issues
+
+
 def cmd_show(store):
     profile = load_profile(store)
     packs = list_personal_packs(store)
@@ -125,33 +168,168 @@ def extract_pack_bullets(pack_path):
     return info
 
 
-def cmd_save_pack(store, args):
-    if not SLUG_RE.fullmatch(args.id):
-        print(f'[ui-taste] Invalid pack id "{args.id}". Use lowercase a-z, 0-9, and hyphens (max 40 chars).', file=sys.stderr)
-        return 1
-    css_src = Path(args.css)
-    if not css_src.is_file():
-        print(f'[ui-taste] CSS file not found: {css_src}', file=sys.stderr)
-        return 1
-
-    pack_dir = store / 'packs' / args.id
+def write_saved_pack(store, pack_id, name, mode, archetype, css_text, pack_md_path=None):
+    if not SLUG_RE.fullmatch(pack_id):
+        raise ValueError(f'Invalid pack id "{pack_id}". Use lowercase a-z, 0-9, and hyphens (max 40 chars).')
+    if EXTERNAL_URL_RE.search(css_text):
+        raise ValueError('Refusing CSS with external http/https URLs.')
+    pack_dir = store / 'packs' / pack_id
     pack_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(css_src, pack_dir / 'theme.css')
-
-    extracted = extract_pack_bullets(args.pack)
+    (pack_dir / 'theme.css').write_text(css_text, encoding='utf-8')
+    extracted = extract_pack_bullets(pack_md_path)
     manifest = {
-        'id': args.id,
-        'name': args.name or args.id,
-        'mode': args.mode,
-        'layout_archetype': args.archetype,
-        'plain_summary': extracted['plain_summary'] or f'Saved personal {args.mode} pack ({args.archetype}).',
+        'id': pack_id,
+        'name': name or pack_id,
+        'mode': mode,
+        'layout_archetype': archetype,
+        'plain_summary': extracted['plain_summary'] or f'Saved personal {mode} pack ({archetype}).',
         'copy_voice': extracted['copy_voice'] or 'Direct and plain domain prose.',
         'anti_slop': extracted['anti_slop'],
         'css_file': 'theme.css',
         'saved_at': datetime.date.today().isoformat(),
     }
     (pack_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return manifest
+
+
+def cmd_save_pack(store, args):
+    css_src = Path(args.css)
+    if not css_src.is_file():
+        print(f'[ui-taste] CSS file not found: {css_src}', file=sys.stderr)
+        return 1
+    try:
+        manifest = write_saved_pack(
+            store, args.id, args.name, args.mode, args.archetype,
+            css_src.read_text(encoding='utf-8'), pack_md_path=args.pack,
+        )
+    except ValueError as exc:
+        print(f'[ui-taste] {exc}', file=sys.stderr)
+        return 1
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_extract(store, args):
+    proj = Path(args.from_dir).resolve()
+    if not proj.is_dir():
+        print(f'[ui-taste] Directory not found: {proj}', file=sys.stderr)
+        return 1
+    light_vars = {}
+    dark_vars = {}
+    for p in sorted(proj.rglob('*')):
+        if not p.is_file() or p.suffix.lower() not in {'.css', '.html', '.htm'}:
+            continue
+        if any(part in SKIP_DIRS for part in p.relative_to(proj).parts):
+            continue
+        text = p.read_text(encoding='utf-8', errors='replace')
+        for m in THEME_BLOCK_RE.finditer(text):
+            target = dark_vars if 'dark' in m.group(1).lower() else light_vars
+            for k, v in PROP_RE.findall(m.group(2)):
+                val = v.strip()
+                if not EXTERNAL_URL_RE.search(val):
+                    target[k.strip()] = val
+
+    if not light_vars and not dark_vars:
+        print(f'[ui-taste] No :root or [data-theme="dark"] CSS custom properties found under {proj}', file=sys.stderr)
+        return 1
+
+    blocks = []
+    if light_vars:
+        lines = '\n'.join(f'  {k}: {v};' for k, v in light_vars.items())
+        blocks.append(f':root {{\n{lines}\n}}')
+    if dark_vars:
+        lines = '\n'.join(f'  {k}: {v};' for k, v in dark_vars.items())
+        blocks.append(f'[data-theme="dark"] {{\n{lines}\n}}')
+    theme_css = '\n\n'.join(blocks) + '\n'
+
+    contrast_issues = check_theme_contrast(light_vars, dark_vars)
+    pack_md = None
+    for cand in (proj / '03-frontend-pack.md', proj / 'docs' / 'spec' / '03-frontend-pack.md'):
+        if cand.is_file():
+            pack_md = cand
+            break
+
+    result = {
+        'id': args.id,
+        'light_var_count': len(light_vars),
+        'dark_var_count': len(dark_vars),
+        'contrast_ok': len(contrast_issues) == 0,
+        'contrast_issues': contrast_issues,
+        'saved': False,
+    }
+    if args.save:
+        try:
+            manifest = write_saved_pack(
+                store, args.id, args.name, args.mode, args.archetype, theme_css, pack_md_path=pack_md,
+            )
+            result['saved'] = True
+            result['manifest'] = manifest
+        except ValueError as exc:
+            print(f'[ui-taste] {exc}', file=sys.stderr)
+            return 1
+    else:
+        result['theme_css'] = theme_css
+
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_export_bundle(store, args):
+    if not SLUG_RE.fullmatch(args.id):
+        print(f'[ui-taste] Invalid pack id "{args.id}".', file=sys.stderr)
+        return 1
+    pack_dir = store / 'packs' / args.id
+    mf = pack_dir / 'manifest.json'
+    cf = pack_dir / 'theme.css'
+    if not mf.is_file() or not cf.is_file():
+        print(f'[ui-taste] Pack "{args.id}" not found in {store}', file=sys.stderr)
+        return 1
+    bundle = {
+        'schema': 'ui-pack-bundle-1',
+        'manifest': json.loads(mf.read_text(encoding='utf-8')),
+        'theme_css': cf.read_text(encoding='utf-8'),
+    }
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print(str(out_path))
+    return 0
+
+
+def cmd_import_bundle(store, args):
+    src = Path(args.file)
+    if not src.is_file():
+        print(f'[ui-taste] Bundle file not found: {src}', file=sys.stderr)
+        return 1
+    try:
+        bundle = json.loads(src.read_text(encoding='utf-8'))
+    except json.JSONDecodeError as exc:
+        print(f'[ui-taste] Invalid JSON bundle: {exc}', file=sys.stderr)
+        return 1
+    if not isinstance(bundle, dict) or bundle.get('schema') != 'ui-pack-bundle-1':
+        print('[ui-taste] Invalid bundle schema (expected ui-pack-bundle-1).', file=sys.stderr)
+        return 1
+    manifest = bundle.get('manifest')
+    theme_css = bundle.get('theme_css')
+    if not isinstance(manifest, dict) or not isinstance(theme_css, str):
+        print('[ui-taste] Bundle missing manifest object or theme_css string.', file=sys.stderr)
+        return 1
+    pack_id = str(manifest.get('id', ''))
+    if not SLUG_RE.fullmatch(pack_id):
+        print(f'[ui-taste] Invalid pack id "{pack_id}" in bundle.', file=sys.stderr)
+        return 1
+    if EXTERNAL_URL_RE.search(theme_css) or EXTERNAL_URL_RE.search(json.dumps(manifest, ensure_ascii=False)):
+        print('[ui-taste] Refusing bundle containing external http/https URLs.', file=sys.stderr)
+        return 1
+
+    pack_dir = store / 'packs' / pack_id
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    clean_manifest = dict(manifest)
+    clean_manifest['css_file'] = 'theme.css'
+    clean_manifest['imported_at'] = datetime.date.today().isoformat()
+    (pack_dir / 'theme.css').write_text(theme_css, encoding='utf-8')
+    (pack_dir / 'manifest.json').write_text(json.dumps(clean_manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print(json.dumps(clean_manifest, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -192,6 +370,21 @@ def main(argv=None):
     p_save.add_argument('--mode', choices=('standard', 'creative'), default='standard')
     p_save.add_argument('--archetype', default='single-column-ledger')
 
+    p_ext = sub.add_parser('extract', help='Extract CSS theme tokens & contrast health from an existing project')
+    p_ext.add_argument('--from-dir', required=True, help='Project directory containing .css/.html files')
+    p_ext.add_argument('--id', required=True, help='Target slug identifier')
+    p_ext.add_argument('--name', default='', help='Display name')
+    p_ext.add_argument('--mode', choices=('standard', 'creative'), default='standard')
+    p_ext.add_argument('--archetype', default='single-column-ledger')
+    p_ext.add_argument('--save', action='store_true', help='Persist extracted pack into personal store')
+
+    p_exp = sub.add_parser('export-bundle', help='Export a personal pack as a portable single-file JSON bundle')
+    p_exp.add_argument('--id', required=True)
+    p_exp.add_argument('--out', required=True)
+
+    p_imp = sub.add_parser('import-bundle', help='Import a portable JSON style-pack bundle safely')
+    p_imp.add_argument('--file', required=True)
+
     p_list = sub.add_parser('list-packs', help='List built-in and personal style packs')
     p_list.add_argument('--builtin-dir', default=None, help='Override built-in ui-presets directory')
 
@@ -204,6 +397,12 @@ def main(argv=None):
         return cmd_update(store, args)
     if args.cmd == 'save-pack':
         return cmd_save_pack(store, args)
+    if args.cmd == 'extract':
+        return cmd_extract(store, args)
+    if args.cmd == 'export-bundle':
+        return cmd_export_bundle(store, args)
+    if args.cmd == 'import-bundle':
+        return cmd_import_bundle(store, args)
     if args.cmd == 'list-packs':
         return cmd_list_packs(store, args.builtin_dir)
     return 2
