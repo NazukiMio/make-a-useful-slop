@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-studio-skin="editorial">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -14,18 +14,23 @@
           <h1 class="brand-title" id="studio-title">MAUS Studio</h1>
           <span class="version-pill" id="studio-version">0.8.0-beta</span>
         </div>
-        <p class="brand-subtitle">个人前端品味、沟通偏好与项目规则面板</p>
+        <p class="brand-subtitle">按产品品类挑风格，沉淀可复用的设计档案</p>
       </div>
       <div class="header-actions">
+        <div class="skin-switch" role="group" aria-label="Studio 界面基本主题">
+          <button type="button" class="skin-btn active" data-skin="editorial">校样</button>
+          <button type="button" class="skin-btn" data-skin="workbench">工作台</button>
+          <button type="button" class="skin-btn" data-skin="atelier">罗盘</button>
+        </div>
         <span class="status-pill" id="save-status" role="status" aria-live="polite">已同步</span>
-        <button type="button" class="btn btn-quiet hidden" id="standalone-theme-btn" aria-label="切换预览明暗主题">切换明暗</button>
+        <button type="button" class="btn btn-quiet hidden" id="standalone-theme-btn" aria-label="切换预览明暗主题">明/暗</button>
       </div>
     </header>
 
     <nav class="tab-bar" role="tablist" aria-label="MAUS 配置分区">
-      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="taste">风格与品味</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="prefs">通用偏好</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="project">当前项目</button>
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="taste">01 风格档案库</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="prefs">02 沟通偏好</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="project">03 当前项目</button>
     </nav>
 
     <div id="alert-banner" class="alert-banner hidden" role="alert"></div>

@@ -83,8 +83,10 @@ open_sc = lines[5]['result']['structuredContent']
 assert len(open_sc['packs']) == 4
 assert open_sc['prefs']['report'] == 'plain'
 assert open_sc['taste_profile']['schema'] == 'ui-taste-1'
+assert open_sc['taste_profile']['studio_skin'] == 'editorial'
+assert all(isinstance(p.get('tags'), dict) and isinstance(p.get('not_for'), list) for p in open_sc['packs'])
 
-# Prepare two test workspaces: unsealed medium vs sealed heavy
+# Prepare two test workspaces: unsealed medium vs sealed heavy vs broken-symlink manifest
 ws_med = sandbox / 'mcp-ws-medium'
 (ws_med / '.guardrails').mkdir(parents=True)
 (ws_med / '.guardrails' / 'profile').write_text('preset=medium\n', encoding='utf-8')
@@ -95,6 +97,11 @@ ws_heavy = sandbox / 'mcp-ws-heavy'
 (ws_heavy / '.guardrails').mkdir(parents=True)
 (ws_heavy / '.guardrails' / 'profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n', encoding='utf-8')
 (ws_heavy / '.guardrails' / 'manifest.sha256').write_text('deadbeef  .guardrails/profile\n', encoding='utf-8')
+
+ws_sym = sandbox / 'mcp-ws-symlink'
+(ws_sym / '.guardrails').mkdir(parents=True)
+(ws_sym / '.guardrails' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+os.symlink('/nonexistent/target/manifest.sha256', ws_sym / '.guardrails' / 'manifest.sha256')
 
 prefs_file = xdg_home / 'make-a-useful-slop' / 'prefs.json'
 prefs_file.parent.mkdir(parents=True, exist_ok=True)
@@ -109,8 +116,18 @@ valid_bundle = json.dumps({
         'layout_archetype': 'single-column-ledger',
         'plain_summary': 'Crisp minimal ledger',
         'anti_slop': ['No gradients'],
+        'source_ref': 'https://bear.app',
     },
     'theme_css': ':root { --ui-bg: #ffffff; --ui-surface: #fafafa; --ui-text: #111111; --ui-accent: #1d4ed8; --ui-accent-contrast: #ffffff; --ui-text-muted: #555555; }\n',
+    'design_md': '## Category Fit\nledger\n## Spatial & Grid Ratios\nsingle column\n',
+    'specimen_html': '<!DOCTYPE html><html><body><div>Clean Ink Specimen</div></body></html>\n',
+})
+
+bad_specimen_bundle = json.dumps({
+    'schema': 'ui-pack-bundle-1',
+    'manifest': {'id': 'evil-spec', 'name': 'Evil Spec'},
+    'theme_css': ':root { --ui-bg: #fff; }',
+    'specimen_html': '<img src=x onerror="alert(1)">',
 })
 
 bad_xss_bundle = json.dumps({
@@ -133,7 +150,7 @@ bad_slug_bundle = json.dumps({
 
 round2 = [
     {'jsonrpc': '2.0', 'id': 10, 'method': 'tools/call', 'params': {'name': 'app_save_taste_profile', 'arguments': {
-        'default_mode': 'creative', 'whitespace_pref': 'airy', 'copy_voice': 'Direct prose only',
+        'default_mode': 'creative', 'whitespace_pref': 'airy', 'studio_skin': 'workbench', 'copy_voice': 'Direct prose only',
         'liked_traits': ['wide margins', 'wide margins'], 'disliked_traits': ['promo slogans'],
     }}},
     {'jsonrpc': '2.0', 'id': 11, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {
@@ -144,6 +161,8 @@ round2 = [
     }}},
     {'jsonrpc': '2.0', 'id': 13, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': valid_bundle}}},
     {'jsonrpc': '2.0', 'id': 14, 'method': 'tools/call', 'params': {'name': 'app_export_pack_bundle', 'arguments': {'pack_id': 'clean-ink', 'source': 'personal'}}},
+    {'jsonrpc': '2.0', 'id': 23, 'method': 'tools/call', 'params': {'name': 'app_get_pack_detail', 'arguments': {'pack_id': 'clean-ink', 'source': 'personal'}}},
+    {'jsonrpc': '2.0', 'id': 24, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_specimen_bundle}}},
     {'jsonrpc': '2.0', 'id': 15, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_xss_bundle}}},
     {'jsonrpc': '2.0', 'id': 16, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_url_bundle}}},
     {'jsonrpc': '2.0', 'id': 17, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_slug_bundle}}},
@@ -152,6 +171,7 @@ round2 = [
     {'jsonrpc': '2.0', 'id': 20, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_med), 'module': 'ui', 'enabled': True}}},
     {'jsonrpc': '2.0', 'id': 21, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_med), 'module': 'security:full', 'enabled': True}}},
     {'jsonrpc': '2.0', 'id': 22, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_heavy), 'module': 'ui', 'enabled': True}}},
+    {'jsonrpc': '2.0', 'id': 25, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_sym), 'module': 'ui', 'enabled': True}}},
 ]
 
 proc2 = subprocess.run(
@@ -169,7 +189,7 @@ for raw_obj in (json.loads(l) for l in proc2.stdout.splitlines() if l.strip()):
 
 # Taste save
 tp = by_id[10]['structuredContent']['state']['taste_profile']
-assert tp['default_mode'] == 'creative' and tp['whitespace_pref'] == 'airy'
+assert tp['default_mode'] == 'creative' and tp['whitespace_pref'] == 'airy' and tp['studio_skin'] == 'workbench'
 assert tp['liked_traits'] == ['wide margins']
 
 # Interruption rejection + valid prefs update clearing lang_auto
@@ -179,10 +199,15 @@ saved_prefs = json.loads(prefs_file.read_text(encoding='utf-8'))
 assert saved_prefs['report'] == 'balanced' and saved_prefs['ask'] == 'thorough' and saved_prefs['lang'] == 'zh'
 assert 'lang_auto' not in saved_prefs and 'interruption' not in saved_prefs
 
-# Import / Export / Reject unsafe / Delete personal only
+# Import / Export / Detail / Reject unsafe / Delete personal only
 assert by_id[13]['structuredContent']['ok'] is True
 exp_bundle = json.loads(by_id[14]['structuredContent']['bundle_json'])
 assert exp_bundle['schema'] == 'ui-pack-bundle-1' and exp_bundle['manifest']['id'] == 'clean-ink'
+assert 'DESIGN.md' in str(exp_bundle.get('design_md')) or 'Category Fit' in str(exp_bundle.get('design_md'))
+assert 'Clean Ink Specimen' in str(exp_bundle.get('specimen_html'))
+detail_sc = by_id[23]['structuredContent']
+assert detail_sc['ok'] is True and 'Clean Ink Specimen' in detail_sc['specimen_html']
+assert by_id[24].get('isError') is True  # unsafe specimen_html rejected
 assert by_id[15].get('isError') is True
 assert by_id[16].get('isError') is True
 assert by_id[17].get('isError') is True
@@ -190,7 +215,7 @@ assert by_id[18].get('isError') is True  # cannot delete built-in
 assert by_id[19]['structuredContent']['ok'] is True
 assert not (xdg_home / 'make-a-useful-slop' / 'ui-taste' / 'packs' / 'clean-ink').exists()
 
-# Project toggles: medium allowed, sealed heavy refused
+# Project toggles: medium allowed, sealed heavy & symlink manifest refused
 assert by_id[20].get('isError') is not True
 assert 'ui' in by_id[20]['structuredContent']['state']['project']['modules']
 assert by_id[21].get('isError') is not True
@@ -198,5 +223,6 @@ med_profile = (ws_med / '.guardrails' / 'profile').read_text(encoding='utf-8')
 assert 'ui' in med_profile and 'security:full' in med_profile and 'security:light' not in med_profile
 assert by_id[22].get('isError') is True and by_id[22]['structuredContent'].get('sealed') is True
 assert 'ui' not in (ws_heavy / '.guardrails' / 'profile').read_text(encoding='utf-8')
+assert by_id[25].get('isError') is True and by_id[25]['structuredContent'].get('sealed') is True
 
 print('mcp-studio selftest passed')

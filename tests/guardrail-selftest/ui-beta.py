@@ -434,4 +434,95 @@ res = run(
 )
 assert res.returncode != 0, 'css_file traversal outside pack dir must be rejected'
 
+# 9. Style Dossier save/validate, tag filtering, specimen security, and --drafts-dir assembly
+dossier_src = sandbox / 'dossier-src'
+dossier_src.mkdir()
+(dossier_src / 'DESIGN.md').write_text(
+    '# Workbench Dossier\n'
+    '## Category Fit\nworkbench / side-pane-390\n'
+    '## Spatial & Grid Ratios\n240px rail + fluid right grid\n'
+    '## Typography Scale\n20px display / 14px body / 12px meta\n'
+    '## Color Area & Surface\n60% neutral slate, 30% white card, 10% cobalt\n'
+    '## Component Grammar\n2px sharp buttons; ban rounded gray card nesting\n'
+    '## Signature Anchors\nSticky calibration rail + live contrast readout\n',
+    encoding='utf-8',
+)
+(dossier_src / 'theme.css').write_text(
+    ':root { --ui-bg: #f1f3f5; --ui-surface: #ffffff; --ui-text: #111827; --ui-accent: #1648b8; --ui-accent-contrast: #ffffff; --ui-text-muted: #4b5563; }\n'
+    '[data-theme="dark"] { --ui-bg: #0f1318; --ui-surface: #161b22; --ui-text: #e6edf3; --ui-accent: #5ea0ff; --ui-accent-contrast: #0f1318; --ui-text-muted: #9aa6b4; }\n',
+    encoding='utf-8',
+)
+(dossier_src / 'specimen.html').write_text(
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Spec</title></head>'
+    '<body style="background:#f1f3f5;color:#111827;"><h1>Specimen</h1></body></html>\n',
+    encoding='utf-8',
+)
+res = run(
+    [
+        sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-dossier',
+        '--id', 'swiss-bench', '--name', 'Swiss Bench', '--mode', 'standard', '--archetype', 'compact-workbench',
+        '--category', 'workbench', '--surface', 'desktop-wide,side-pane-390', '--vibe', 'precision',
+        '--not-for', 'Storytelling blogs', '--source-ref', 'https://linear.app',
+        '--design', str(dossier_src / 'DESIGN.md'), '--css', str(dossier_src / 'theme.css'),
+        '--specimen', str(dossier_src / 'specimen.html'),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+
+res = run([sys.executable, '-I', '-B', str(taste_tool), 'validate-dossier', str(taste_store / 'packs' / 'swiss-bench')], cwd=repo)
+assert res.returncode == 0 and json.loads(res.stdout)['valid'] is True, res.stdout
+
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'list-packs', '--builtin-dir', str(presets_dir), '--category', 'workbench'],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+wb_ids = {p['id'] for p in json.loads(res.stdout)['packs']}
+assert 'utilitarian-grid' in wb_ids and 'swiss-bench' in wb_ids and 'kinetic-poster' not in wb_ids, wb_ids
+
+dossier_bundle = sandbox / 'swiss-bench.bundle.json'
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'export-bundle', '--id', 'swiss-bench', '--out', str(dossier_bundle)],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(import_store), 'import-bundle', '--file', str(dossier_bundle)],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+assert (import_store / 'packs' / 'swiss-bench' / 'DESIGN.md').is_file()
+assert (import_store / 'packs' / 'swiss-bench' / 'specimen.html').is_file()
+
+unsafe_spec_bundle = sandbox / 'unsafe-spec.bundle.json'
+unsafe_spec_bundle.write_text(
+    json.dumps({
+        'schema': 'ui-pack-bundle-1',
+        'manifest': {'id': 'bad-spec', 'name': 'Bad Spec'},
+        'theme_css': ':root { --ui-bg: #fff; }',
+        'specimen_html': '<div onclick="alert(1)">bad</div>',
+    }),
+    encoding='utf-8',
+)
+res = run(
+    [sys.executable, '-I', '-B', str(taste_tool), '--store', str(import_store), 'import-bundle', '--file', str(unsafe_spec_bundle)],
+    cwd=repo,
+)
+assert res.returncode != 0, 'unsafe specimen_html must be rejected'
+
+drafts_dir = sandbox / 'isolated-drafts'
+drafts_dir.mkdir()
+(drafts_dir / '01-editorial.html').write_text('<!DOCTYPE html><html><body><h1>Draft One</h1></body></html>', encoding='utf-8')
+(drafts_dir / '02-workbench.html').write_text('<!DOCTYPE html><html><body><h1>Draft Two</h1></body></html>', encoding='utf-8')
+multi_out = sandbox / 'multi-artboard.html'
+res = run(
+    [sys.executable, '-I', '-B', str(artboard_tool), '--drafts-dir', str(drafts_dir), '--out', str(multi_out), '--title', 'Compare 2'],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+multi_html = multi_out.read_text(encoding='utf-8')
+assert 'sandbox=""' in multi_html and 'Draft One' in multi_html and 'Draft Two' in multi_html
+assert 'http://' not in multi_html.lower() and 'https://' not in multi_html.lower()
+
 print('ui-beta: all cases passed')

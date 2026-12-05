@@ -531,6 +531,278 @@ body {{
 """
 
 
+def build_drafts_board_html(drafts_dir, title='', domain=''):
+    """Assemble isolated HTML drafts into an interactive multi-draft annotation canvas."""
+    root = Path(drafts_dir).resolve()
+    if not root.is_dir():
+        raise FileNotFoundError(f'Drafts directory not found: {root}')
+    draft_files = []
+    for cand in sorted(root.iterdir()):
+        resolved = cand.resolve()
+        if resolved.parent != root or not resolved.is_file() or cand.suffix.lower() not in {'.html', '.htm'}:
+            continue
+        draft_files.append(resolved)
+    draft_files = draft_files[:12]
+    if not draft_files:
+        raise ValueError(f'No .html draft files found in {root}')
+
+    draft_meta = []
+    slots_html = []
+    for idx, df in enumerate(draft_files, start=1):
+        raw_html = df.read_text(encoding='utf-8')
+        if EXTERNAL_URL_RE.search(raw_html):
+            raise ValueError(f'Draft {df.name} contains external http/https URLs')
+        stem = df.stem.replace('-', ' ').replace('_', ' ').strip() or f'Draft {idx}'
+        label = f'#{idx} {stem}'
+        draft_meta.append({'id': str(idx), 'label': label, 'file': df.name})
+        slots_html.append(
+            f'<section class="draft-slot" data-draft="{idx}">'
+            f'<div class="slot-head"><h2>{esc(label)}</h2>'
+            f'<span class="slot-file">{esc(df.name)}</span></div>'
+            f'<div class="viewport-frame" data-frame="{idx}">'
+            f'<iframe class="draft-frame" sandbox="" title="{esc(label)}" srcdoc="{esc(raw_html)}"></iframe>'
+            f'<div class="annot-layer" data-layer="{idx}" data-label="{esc(label)}"></div>'
+            f'</div></section>'
+        )
+
+    page_title = esc(title or 'Multi-Draft Review Board')
+    page_domain = esc(domain or 'Compare isolated drafts, box areas you like or want blended, and export one brief.')
+    draft_meta_json = json.dumps(draft_meta, ensure_ascii=False).replace('</', '<\\/')
+    view_buttons = ''.join(
+        f'<button type="button" class="ctrl-btn" data-view="{d["id"]}">#{esc(d["id"])}</button>'
+        for d in draft_meta
+    )
+    blend_options = ''.join(
+        f'<option value="{esc(d["id"])}">{esc(d["label"])}</option>'
+        for d in draft_meta
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{page_title} — Draft Comparison &amp; Annotation</title>
+<style>
+:root {{
+  --bg: #eceae4; --bar: #161618; --bar-surf: #252529; --bar-bd: #3b3b42;
+  --fg: #18181b; --muted: #52525b; --card: #ffffff; --bd: #d4d4d8; --acc: #d9481e;
+}}
+[data-theme="dark"] {{
+  --bg: #0e0f12; --fg: #f4f4f5; --muted: #a1a1aa; --card: #18191d; --bd: #2e3038;
+}}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; font-size: 14px; }}
+.studio-bar {{ position: sticky; top: 0; z-index: 40; background: var(--bar); color: #f4f4f6; border-bottom: 1px solid var(--bar-bd); padding: 10px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }}
+.bar-title strong {{ display: block; font-size: 14px; }}
+.bar-title span {{ font-size: 12px; color: #a1a1aa; }}
+.bar-controls {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
+.ctrl-group {{ display: inline-flex; flex-wrap: wrap; background: var(--bar-surf); border: 1px solid var(--bar-bd); border-radius: 6px; padding: 2px; gap: 2px; }}
+.ctrl-btn {{ border: 0; background: transparent; color: #b4b4bd; padding: 5px 9px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; }}
+.ctrl-btn.active {{ background: #ffffff; color: #111827; }}
+.ctrl-btn.is-annot.active {{ background: var(--acc); color: #ffffff; }}
+.stage {{ max-width: 1440px; margin: 0 auto; padding: 16px; }}
+.stage-grid {{ display: grid; grid-template-columns: 1fr; gap: 18px; }}
+@media (min-width: 1080px) {{ .stage-grid.is-all {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+.stage-grid.is-narrow {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; }}
+.stage-grid.is-narrow .draft-slot {{ width: 390px; max-width: 100%; }}
+.draft-slot {{ min-width: 0; display: flex; flex-direction: column; gap: 6px; }}
+.draft-slot.is-hidden {{ display: none; }}
+.slot-head {{ display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }}
+.slot-head h2 {{ margin: 0; font-size: 13px; }}
+.slot-file {{ font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }}
+.viewport-frame {{ position: relative; width: 100%; height: 520px; border: 1px solid var(--bd); border-radius: 6px; background: var(--card); overflow: hidden; }}
+.draft-frame {{ width: 100%; height: 100%; border: 0; display: block; }}
+.annot-layer {{ position: absolute; inset: 0; z-index: 10; pointer-events: none; }}
+body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; background: rgba(217, 72, 30, 0.04); }}
+.annot-marquee {{ position: absolute; border: 2px dashed var(--acc); background: rgba(217, 72, 30, 0.14); pointer-events: none; }}
+.annot-box {{ position: absolute; border: 2px solid var(--acc); background: rgba(217, 72, 30, 0.12); pointer-events: auto; cursor: pointer; }}
+.annot-box[data-intent="like"] {{ border-color: #16a34a; background: rgba(22, 163, 74, 0.12); }}
+.annot-box[data-intent="meh"] {{ border-color: #d97706; background: rgba(217, 119, 6, 0.12); }}
+.annot-box[data-intent="blend"] {{ border-color: #7c3aed; background: rgba(124, 58, 237, 0.12); }}
+.annot-pin {{ position: absolute; top: -11px; left: -2px; padding: 1px 6px; border-radius: 3px; background: var(--acc); color: #fff; font-size: 10px; font-weight: 700; white-space: nowrap; }}
+.annot-box[data-intent="like"] .annot-pin {{ background: #15803d; }}
+.annot-box[data-intent="meh"] .annot-pin {{ background: #b45309; }}
+.annot-box[data-intent="blend"] .annot-pin {{ background: #6d28d9; }}
+.modal-bg {{ position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; }}
+.hidden {{ display: none !important; }}
+.modal-card {{ width: min(540px, 100%); max-height: 88vh; overflow-y: auto; background: #1c1d21; color: #f4f4f6; border: 1px solid #3f3f46; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }}
+.intent-row {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }}
+.i-btn {{ border: 1px solid #3f3f46; background: #27272d; color: #d4d4d8; padding: 6px; border-radius: 4px; font-size: 12px; cursor: pointer; }}
+.i-btn.active {{ background: #ffffff; color: #111827; font-weight: 700; }}
+.dark-in {{ width: 100%; padding: 8px; background: #111216; color: #f4f4f6; border: 1px solid #3f3f46; border-radius: 4px; }}
+.m-acts {{ display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }}
+.m-btn {{ border: 1px solid #3f3f46; background: #27272d; color: #f4f4f6; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }}
+.m-btn.prim {{ background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; }}
+@media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }} }}
+</style>
+</head>
+<body>
+<header class="studio-bar">
+  <div class="bar-title"><strong>{page_title}</strong><span>{page_domain}</span></div>
+  <div class="bar-controls">
+    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-view="all">全部</button>{view_buttons}</div>
+    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-theme="light">浅色</button><button type="button" class="ctrl-btn" data-theme="dark">深色</button></div>
+    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-width="global">宽屏</button><button type="button" class="ctrl-btn" data-width="narrow">390px</button></div>
+    <div class="ctrl-group"><button type="button" class="ctrl-btn is-annot" id="toggleAnnot">圈选批注模式</button><button type="button" class="ctrl-btn" id="openList">批注清单 (0)</button></div>
+  </div>
+</header>
+<main class="stage"><div id="stageGrid" class="stage-grid is-all">{''.join(slots_html)}</div></main>
+<div id="annotModal" class="modal-bg hidden"><div class="modal-card">
+  <h3 id="modalTitle" style="margin:0;font-size:15px;">新增批注</h3>
+  <div id="modalMeta" style="font-family:monospace;font-size:11px;color:#a1a1aa;"></div>
+  <div class="intent-row">
+    <button type="button" class="i-btn active" data-intent="like">喜欢</button>
+    <button type="button" class="i-btn" data-intent="tweak">调整</button>
+    <button type="button" class="i-btn" data-intent="blend">跨稿融合</button>
+    <button type="button" class="i-btn" data-intent="meh">一般</button>
+  </div>
+  <div id="blendWrap" class="hidden"><select id="blendSelect" class="dark-in">{blend_options}</select></div>
+  <input id="noteIn" type="text" class="dark-in" placeholder="输入说明（如：把这里留白改宽 / 与某稿布局融合）">
+  <div class="m-acts">
+    <button type="button" class="m-btn hidden" id="delBtn" style="margin-right:auto;color:#fca5a5;">删除</button>
+    <button type="button" class="m-btn" id="cancelBtn">取消</button>
+    <button type="button" class="m-btn prim" id="saveBtn">保存</button>
+  </div>
+</div></div>
+<div id="listModal" class="modal-bg hidden"><div class="modal-card">
+  <div style="display:flex;justify-content:space-between;align-items:center;"><strong id="listTitle">批注清单</strong><button type="button" class="m-btn" id="closeListBtn">关闭</button></div>
+  <div id="listItems" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+  <textarea id="exportBox" class="dark-in" style="min-height:110px;font-family:monospace;font-size:11px;" readonly></textarea>
+  <div class="m-acts"><button type="button" class="m-btn" id="clearAllBtn" style="margin-right:auto;">清空</button><button type="button" class="m-btn prim" id="copyBtn">复制 Markdown</button></div>
+</div></div>
+<script>
+(function () {{
+  var DRAFTS = {draft_meta_json};
+  var LABELS = {{ like: '喜欢', tweak: '调整', blend: '跨稿融合', meh: '一般' }};
+  var KEY = 'maus_drafts_annotations_v1';
+  var annots = [];
+  try {{ annots = JSON.parse(sessionStorage.getItem(KEY) || '[]'); if (!Array.isArray(annots)) annots = []; }} catch (e) {{ annots = []; }}
+  var annotMode = false, pending = null, editId = null, drag = null, selIntent = 'like';
+  function el(t, attrs, txt) {{
+    var n = document.createElement(t);
+    if (attrs) Object.keys(attrs).forEach(function (k) {{ n.setAttribute(k, attrs[k]); }});
+    if (txt) n.textContent = txt;
+    return n;
+  }}
+  function draftName(id) {{ var f = DRAFTS.find(function (d) {{ return d.id === id; }}); return f ? f.label : ('#' + id); }}
+  function saveStore() {{
+    try {{ sessionStorage.setItem(KEY, JSON.stringify(annots)); }} catch (e) {{}}
+    document.getElementById('openList').textContent = '批注清单 (' + annots.length + ')';
+    renderBoxes();
+  }}
+  function renderBoxes() {{
+    document.querySelectorAll('.annot-layer').forEach(function (layer) {{
+      var did = layer.dataset.layer;
+      layer.replaceChildren();
+      annots.filter(function (a) {{ return a.draft === did; }}).forEach(function (a) {{
+        var box = el('div', {{ class: 'annot-box', 'data-intent': a.intent, style: 'left:' + a.x + '%;top:' + a.y + '%;width:' + a.w + '%;height:' + a.h + '%;' }});
+        box.appendChild(el('span', {{ class: 'annot-pin' }}, '#' + a.seq + ' ' + LABELS[a.intent]));
+        box.addEventListener('click', function (ev) {{ ev.stopPropagation(); openEdit(a.id); }});
+        layer.appendChild(box);
+      }});
+    }});
+  }}
+  function setIntent(v) {{
+    selIntent = v;
+    document.querySelectorAll('.i-btn').forEach(function (b) {{ b.classList.toggle('active', b.dataset.intent === v); }});
+    document.getElementById('blendWrap').classList.toggle('hidden', v !== 'blend');
+  }}
+  function openNew(p) {{
+    editId = null; pending = p;
+    document.getElementById('modalTitle').textContent = '新增批注 · ' + draftName(p.draft);
+    document.getElementById('modalMeta').textContent = '位置 x=' + p.x + '%, y=' + p.y + '%, ' + p.w + '%x' + p.h + '%';
+    setIntent('like'); document.getElementById('noteIn').value = '';
+    document.getElementById('delBtn').classList.add('hidden');
+    document.getElementById('annotModal').classList.remove('hidden');
+  }}
+  function openEdit(id) {{
+    var f = annots.find(function (a) {{ return a.id === id; }}); if (!f) return;
+    editId = id; pending = null;
+    document.getElementById('modalTitle').textContent = '编辑批注 #' + f.seq + ' · ' + draftName(f.draft);
+    document.getElementById('modalMeta').textContent = '位置 x=' + f.x + '%, y=' + f.y + '%, ' + f.w + '%x' + f.h + '%';
+    setIntent(f.intent); if (f.blendTarget) document.getElementById('blendSelect').value = f.blendTarget;
+    document.getElementById('noteIn').value = f.note || '';
+    document.getElementById('delBtn').classList.remove('hidden');
+    document.getElementById('annotModal').classList.remove('hidden');
+  }}
+  document.querySelectorAll('.i-btn').forEach(function (b) {{ b.addEventListener('click', function () {{ setIntent(b.dataset.intent); }}); }});
+  document.getElementById('cancelBtn').addEventListener('click', function () {{ document.getElementById('annotModal').classList.add('hidden'); }});
+  document.getElementById('delBtn').addEventListener('click', function () {{ annots = annots.filter(function (a) {{ return a.id !== editId; }}); document.getElementById('annotModal').classList.add('hidden'); saveStore(); }});
+  document.getElementById('saveBtn').addEventListener('click', function () {{
+    var tgt = selIntent === 'blend' ? document.getElementById('blendSelect').value : '';
+    var note = document.getElementById('noteIn').value.trim();
+    if (editId) {{
+      annots = annots.map(function (a) {{ return a.id === editId ? Object.assign({{}}, a, {{ intent: selIntent, blendTarget: tgt, note: note }}) : a; }});
+    }} else if (pending) {{
+      var seq = annots.reduce(function (m, x) {{ return Math.max(m, x.seq); }}, 0) + 1;
+      annots.push(Object.assign({{ id: 'a-' + Date.now() + '-' + seq, seq: seq, intent: selIntent, blendTarget: tgt, note: note }}, pending));
+    }}
+    document.getElementById('annotModal').classList.add('hidden'); saveStore();
+  }});
+  document.querySelectorAll('.annot-layer').forEach(function (layer) {{
+    layer.addEventListener('pointerdown', function (ev) {{
+      if (!annotMode || ev.target !== layer) return;
+      var r = layer.getBoundingClientRect();
+      var sx = Math.max(0, Math.min(r.width, ev.clientX - r.left)), sy = Math.max(0, Math.min(r.height, ev.clientY - r.top));
+      var mq = el('div', {{ class: 'annot-marquee', style: 'left:' + sx + 'px;top:' + sy + 'px;width:0;height:0;' }});
+      layer.appendChild(mq); drag = {{ layer: layer, r: r, sx: sx, sy: sy, cx: sx, cy: sy, mq: mq }};
+    }});
+    layer.addEventListener('pointermove', function (ev) {{
+      if (!drag || drag.layer !== layer) return;
+      drag.cx = Math.max(0, Math.min(drag.r.width, ev.clientX - drag.r.left));
+      drag.cy = Math.max(0, Math.min(drag.r.height, ev.clientY - drag.r.top));
+      drag.mq.style.left = Math.min(drag.sx, drag.cx) + 'px'; drag.mq.style.top = Math.min(drag.sy, drag.cy) + 'px';
+      drag.mq.style.width = Math.abs(drag.cx - drag.sx) + 'px'; drag.mq.style.height = Math.abs(drag.cy - drag.sy) + 'px';
+    }});
+    layer.addEventListener('pointerup', function () {{
+      if (!drag || drag.layer !== layer) return;
+      var r = drag.r, sx = drag.sx, sy = drag.sy, cx = drag.cx, cy = drag.cy; drag.mq.remove(); drag = null;
+      var l = Math.min(sx, cx), t = Math.min(sy, cy), w = Math.abs(cx - sx), h = Math.abs(cy - sy);
+      if (w < 14 || h < 14) {{ w = Math.min(r.width * 0.4, 150); h = Math.min(r.height * 0.24, 72); l = Math.max(4, Math.min(r.width - w - 4, cx - w / 2)); t = Math.max(4, Math.min(r.height - h - 4, cy - h / 2)); }}
+      openNew({{ draft: layer.dataset.layer, x: Math.round((l / r.width) * 100), y: Math.round((t / r.height) * 100), w: Math.max(6, Math.round((w / r.width) * 100)), h: Math.max(6, Math.round((h / r.height) * 100)) }});
+    }});
+  }});
+  function renderList() {{
+    var list = document.getElementById('listItems'); list.replaceChildren();
+    document.getElementById('listTitle').textContent = '批注清单 (' + annots.length + ')';
+    var lines = ['### 初稿圈选批注与融合修改单', ''];
+    annots.forEach(function (a) {{
+      var bt = a.blendTarget ? (' -> 融合对象：' + draftName(a.blendTarget)) : '';
+      list.appendChild(el('div', {{ style: 'border:1px solid #3f3f46;padding:6px 8px;border-radius:4px;' }}, '#' + a.seq + ' ' + draftName(a.draft) + ' | ' + LABELS[a.intent] + bt + ' | ' + (a.note || '无说明')));
+      lines.push('- **[#' + a.seq + ' · ' + draftName(a.draft) + ']** (x=' + a.x + '%, y=' + a.y + '%, ' + a.w + '%x' + a.h + '%) | **' + LABELS[a.intent] + '**' + bt + ' | ' + (a.note || '无补充说明'));
+    }});
+    document.getElementById('exportBox').value = annots.length ? lines.join('\\n') : '暂无批注。';
+  }}
+  document.getElementById('toggleAnnot').addEventListener('click', function () {{ annotMode = !annotMode; this.classList.toggle('active', annotMode); document.body.classList.toggle('annot-mode', annotMode); }});
+  document.getElementById('openList').addEventListener('click', function () {{ renderList(); document.getElementById('listModal').classList.remove('hidden'); }});
+  document.getElementById('closeListBtn').addEventListener('click', function () {{ document.getElementById('listModal').classList.add('hidden'); }});
+  document.getElementById('clearAllBtn').addEventListener('click', function () {{ annots = []; saveStore(); renderList(); }});
+  document.getElementById('copyBtn').addEventListener('click', function () {{ var b = document.getElementById('exportBox'); b.select(); try {{ navigator.clipboard.writeText(b.value); }} catch (e) {{}} }});
+  document.querySelectorAll('[data-view]').forEach(function (btn) {{ btn.addEventListener('click', function () {{
+    var v = btn.dataset.view;
+    document.querySelectorAll('[data-view]').forEach(function (x) {{ x.classList.toggle('active', x === btn); }});
+    document.getElementById('stageGrid').classList.toggle('is-all', v === 'all');
+    document.querySelectorAll('.draft-slot').forEach(function (s) {{ s.classList.toggle('is-hidden', v !== 'all' && s.dataset.draft !== v); }});
+  }}); }});
+  document.querySelectorAll('[data-theme]').forEach(function (btn) {{ btn.addEventListener('click', function () {{
+    var t = btn.dataset.theme;
+    document.querySelectorAll('[data-theme]').forEach(function (x) {{ x.classList.toggle('active', x === btn); }});
+    document.documentElement.setAttribute('data-theme', t);
+  }}); }});
+  document.querySelectorAll('[data-width]').forEach(function (btn) {{ btn.addEventListener('click', function () {{
+    var w = btn.dataset.width;
+    document.querySelectorAll('[data-width]').forEach(function (x) {{ x.classList.toggle('active', x === btn); }});
+    document.getElementById('stageGrid').classList.toggle('is-narrow', w === 'narrow');
+  }}); }});
+  saveStore();
+}})();
+</script>
+</body>
+</html>
+"""
+
+
 def validate_pack(pack_path):
     """Validate docs/spec/03-frontend-pack.md line cap and required sections."""
     path = Path(pack_path)
@@ -555,6 +827,7 @@ def main(argv=None):
     parser.add_argument('--extra-presets-dir', default=None, help='Optional personal taste/packs directory')
     parser.add_argument('--list-presets', action='store_true', help='Print available preset metadata as JSON')
     parser.add_argument('--out', default=None, help='Output path for self-contained artboard HTML')
+    parser.add_argument('--drafts-dir', default=None, help='Assemble multiple isolated HTML drafts into an annotation board')
     parser.add_argument('--title', default='', help='Project title for artboard preview')
     parser.add_argument('--domain', default='', help='One-line domain summary for artboard preview')
     parser.add_argument('--spec', default=None, help='Optional JSON file overriding sample slice labels')
@@ -579,6 +852,14 @@ def main(argv=None):
             for p in load_extra_presets(args.extra_presets_dir):
                 clean.append({k: v for k, v in p.items() if k != '_dir'})
         print(json.dumps({'presets': clean}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.out and args.drafts_dir:
+        rendered = build_drafts_board_html(args.drafts_dir, title=args.title, domain=args.domain)
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding='utf-8')
+        print(str(out_path))
         return 0
 
     if args.out:

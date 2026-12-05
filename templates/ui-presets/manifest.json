@@ -32,6 +32,12 @@
         "No rounded-pill badge clutter"
       ],
       "tension_hint": "Narrow centered ledger column with wide breathing margins and a serif masthead.",
+      "tags": {
+        "category": ["ledger", "reading"],
+        "surface": ["desktop-wide", "side-pane-390", "mobile"],
+        "vibe": ["editorial", "quiet-paper", "restrained"]
+      },
+      "not_for": ["Heavy multi-panel analytics dashboards", "High-hype promotional landing pages"],
       "css_file": "editorial-paper.css"
     },
     {
@@ -65,6 +71,12 @@
         "No generic shadow blobs"
       ],
       "tension_hint": "Oversized tabular-numeral readout in the workbench header while keeping controls razor-sharp.",
+      "tags": {
+        "category": ["workbench", "ledger"],
+        "surface": ["desktop-wide", "side-pane-390", "mobile"],
+        "vibe": ["precision", "dense", "instrument"]
+      },
+      "not_for": ["Long-form narrative essays", "Expressive brand showcases"],
       "css_file": "utilitarian-grid.css"
     },
     {
@@ -98,6 +110,12 @@
         "No crowded multi-panel walls"
       ],
       "tension_hint": "One warm terracotta spotlight band above generous whitespace and a clean single focal list.",
+      "tags": {
+        "category": ["ledger", "workbench"],
+        "surface": ["desktop-wide", "side-pane-390", "mobile"],
+        "vibe": ["warm", "airy", "approachable"]
+      },
+      "not_for": ["Dense terminal-style telemetry tables", "Brutalist sharp-edge portfolios"],
       "css_file": "warm-studio.css"
     },
     {
@@ -131,6 +149,12 @@
         "No decorative fake charts disconnected from real data"
       ],
       "tension_hint": "60/40 experimental layout: poster masthead, staggered ledger, and one live data-driven domain graphic.",
+      "tags": {
+        "category": ["landing", "portfolio", "experimental"],
+        "surface": ["desktop-wide", "mobile"],
+        "vibe": ["expressive", "high-contrast", "asymmetric"]
+      },
+      "not_for": ["Daily accounting ledgers", "Compact settings forms or narrow side-panes without simplification"],
       "css_file": "kinetic-poster.css"
     }
   ]

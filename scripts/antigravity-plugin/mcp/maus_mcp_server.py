@@ -26,7 +26,8 @@ LANG_RE = re.compile(r'^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{2,8})?$')
 PACK_META_KEYS = (
     'id', 'name', 'mode', 'layout_archetype', 'plain_summary',
     'color_rationale', 'copy_voice', 'anti_slop', 'tension_hint',
-    'whitespace_budget', 'dials', 'craft_limits', 'css_file',
+    'whitespace_budget', 'dials', 'craft_limits', 'tags', 'not_for',
+    'source_ref', 'css_file', 'design_file', 'specimen_file',
     'saved_at', 'imported_at',
 )
 
@@ -152,6 +153,8 @@ def _enrich_pack(item, base_dir, source):
     pack['name'] = str(pack.get('name') or pack['id'])
     pack['mode'] = pack.get('mode') if pack.get('mode') in ('standard', 'creative') else 'standard'
     pack['source'] = source
+    pack['tags'] = pack.get('tags') if isinstance(pack.get('tags'), dict) else {}
+    pack['not_for'] = pack.get('not_for') if isinstance(pack.get('not_for'), list) else []
     pack['tokens'] = {'light': {}, 'dark': {}}
     pack['contrast_ok'] = True
     pack['contrast_issues'] = []
@@ -166,6 +169,13 @@ def _enrich_pack(item, base_dir, source):
         pack['tokens'] = {'light': light_vars, 'dark': dark_vars}
         pack['contrast_ok'] = len(issues) == 0
         pack['contrast_issues'] = issues
+
+    design_rel = str(pack.get('design_file') or 'DESIGN.md')
+    specimen_rel = str(pack.get('specimen_file') or 'specimen.html')
+    design_path = (base_resolved / design_rel).resolve()
+    specimen_path = (base_resolved / specimen_rel).resolve()
+    pack['has_design'] = (base_resolved in design_path.parents and design_path.is_file())
+    pack['has_specimen'] = (base_resolved in specimen_path.parents and specimen_path.is_file())
     return pack
 
 
@@ -272,7 +282,8 @@ def _read_project_state(workspace_path):
             'frontend_pack': {'present': False, 'path': '', 'sections': {}},
         }
     profile_path = ws / '.guardrails' / 'profile'
-    manifest_exists = (ws / '.guardrails' / 'manifest.sha256').is_file()
+    manifest_path = ws / '.guardrails' / 'manifest.sha256'
+    manifest_exists = manifest_path.exists() or manifest_path.is_symlink()
     frontend_pack = _summarize_frontend_pack(ws)
     if not profile_path.is_file() or profile_path.is_symlink():
         return {
@@ -405,6 +416,7 @@ class MausStudioServer:
                     'properties': {
                         'default_mode': {'type': 'string', 'enum': ['standard', 'creative']},
                         'whitespace_pref': {'type': 'string', 'enum': ['airy', 'balanced', 'dense']},
+                        'studio_skin': {'type': 'string', 'enum': ['editorial', 'workbench', 'atelier']},
                         'copy_voice': {'type': 'string'},
                         'liked_traits': {'type': 'array', 'items': {'type': 'string'}},
                         'disliked_traits': {'type': 'array', 'items': {'type': 'string'}},
@@ -446,6 +458,20 @@ class MausStudioServer:
             {
                 'name': 'app_export_pack_bundle',
                 'description': 'Export a built-in or personal pack as a ui-pack-bundle-1 JSON string.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'pack_id': {'type': 'string'},
+                        'source': {'type': 'string', 'enum': ['personal', 'builtin']},
+                    },
+                    'required': ['pack_id'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_get_pack_detail',
+                'description': 'Fetch extracted DESIGN.md and sanitized specimen.html for a dossier.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
@@ -529,13 +555,15 @@ class MausStudioServer:
                 profile = UI_TASTE.empty_profile()
             mode = args.get('default_mode', profile['default_mode'])
             whitespace = args.get('whitespace_pref', profile['whitespace_pref'])
-            if mode not in ('standard', 'creative') or whitespace not in ('airy', 'balanced', 'dense'):
-                return self._err('无效的默认模式或留白偏好。')
+            skin = args.get('studio_skin', profile.get('studio_skin', 'editorial'))
+            if mode not in ('standard', 'creative') or whitespace not in ('airy', 'balanced', 'dense') or skin not in UI_TASTE.STUDIO_SKINS:
+                return self._err('无效的默认模式、留白偏好或工作室主题。')
             voice = args.get('copy_voice', profile.get('copy_voice', ''))
             if not isinstance(voice, str):
                 return self._err('文案语气必须是字符串。')
             profile['default_mode'] = mode
             profile['whitespace_pref'] = whitespace
+            profile['studio_skin'] = skin
             profile['copy_voice'] = re.sub(r'[\r\n]+', ' ', voice).strip()[:300]
             if 'liked_traits' in args:
                 profile['liked_traits'] = _clean_traits(args['liked_traits'])
@@ -597,11 +625,19 @@ class MausStudioServer:
             pack_id = str(manifest.get('id', ''))
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
                 return self._err(f'风格包 ID "{pack_id}" 不合法，仅允许小写字母、数字和连字符。')
-            manifest_str = json.dumps(manifest, ensure_ascii=False)
-            if UI_TASTE.EXTERNAL_URL_RE.search(theme_css) or UI_TASTE.EXTERNAL_URL_RE.search(manifest_str):
+            manifest_no_ref = {k: v for k, v in manifest.items() if k != 'source_ref'}
+            if UI_TASTE.EXTERNAL_URL_RE.search(theme_css) or UI_TASTE.EXTERNAL_URL_RE.search(json.dumps(manifest_no_ref, ensure_ascii=False)):
                 return self._err('拒绝导入包含外部 http/https 链接的风格包。')
-            if UI_TASTE.UNSAFE_CSS_RE.search(theme_css) or UI_TASTE.UNSAFE_CSS_RE.search(manifest_str):
+            if UI_TASTE.UNSAFE_CSS_RE.search(theme_css) or UI_TASTE.UNSAFE_SPECIMEN_RE.search(json.dumps(manifest, ensure_ascii=False)):
                 return self._err('拒绝导入包含 </style> 或 <script> 标签的内容。')
+            design_md = bundle.get('design_md')
+            specimen_html = bundle.get('specimen_html')
+            if specimen_html is not None:
+                if not isinstance(specimen_html, str):
+                    return self._err('specimen_html 必须是字符串。')
+                spec_errs = UI_TASTE.validate_specimen_html(specimen_html)
+                if spec_errs:
+                    return self._err(f'拒绝不安全的标本页面: {"; ".join(spec_errs)}')
             packs_root = (self.store_dir / 'packs').resolve()
             pack_dir = (packs_root / pack_id).resolve()
             if pack_dir.parent != packs_root:
@@ -612,6 +648,12 @@ class MausStudioServer:
             clean_manifest['imported_at'] = datetime.date.today().isoformat()
             pack_dir.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(pack_dir / 'theme.css', theme_css)
+            if isinstance(design_md, str) and design_md.strip():
+                _atomic_write_text(pack_dir / 'DESIGN.md', design_md)
+                clean_manifest['design_file'] = 'DESIGN.md'
+            if isinstance(specimen_html, str) and specimen_html.strip():
+                _atomic_write_text(pack_dir / 'specimen.html', specimen_html)
+                clean_manifest['specimen_file'] = 'specimen.html'
             _atomic_write_text(pack_dir / 'manifest.json', json.dumps(clean_manifest, ensure_ascii=False, indent=2) + '\n')
             light_vars, dark_vars = _extract_css_tokens(theme_css)
             contrast_issues = UI_TASTE.check_theme_contrast(light_vars, dark_vars)
@@ -635,6 +677,27 @@ class MausStudioServer:
                     'pack_id': pack_id,
                     'bundle': bundle_obj,
                     'bundle_json': json.dumps(bundle_obj, ensure_ascii=False, indent=2),
+                },
+            )
+
+        if name == 'app_get_pack_detail':
+            pack_id = str(args.get('pack_id', ''))
+            if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
+                return self._err(f'非法的风格包 ID "{pack_id}"。')
+            source = args.get('source', '')
+            bundle_obj = self._find_pack_bundle(pack_id, source)
+            if bundle_obj is None:
+                return self._err(f'未找到风格包 "{pack_id}"。')
+            spec_html = bundle_obj.get('specimen_html', '')
+            if spec_html and UI_TASTE.validate_specimen_html(spec_html):
+                spec_html = ''
+            return self._ok(
+                f'已加载 {pack_id} 档案详情。',
+                {
+                    'ok': True,
+                    'pack_id': pack_id,
+                    'design_md': bundle_obj.get('design_md', ''),
+                    'specimen_html': spec_html,
                 },
             )
 
@@ -663,7 +726,8 @@ class MausStudioServer:
             if not profile_path.is_file() or profile_path.is_symlink():
                 return self._err('该项目缺少可编辑的 .guardrails/profile，请先在对话中初始化。')
             preset, modules, high_risk_paths, _ = _parse_profile_file(profile_path)
-            manifest_exists = (repo / '.guardrails' / 'manifest.sha256').is_file()
+            manifest_path = repo / '.guardrails' / 'manifest.sha256'
+            manifest_exists = manifest_path.exists() or manifest_path.is_symlink()
             if preset in ('heavy', 'strict') or bool(high_risk_paths) or manifest_exists:
                 return self._err(
                     '该项目已启用严格防篡改锁定（存在密封清单、高风险路径或严格档），面板只读，不可直接修改模块。',
@@ -698,11 +762,18 @@ class MausStudioServer:
                 manifest = json.loads((pdir / 'manifest.json').read_text(encoding='utf-8'))
                 manifest['id'] = pack_id
                 manifest['css_file'] = 'theme.css'
-                return {
+                bundle = {
                     'schema': 'ui-pack-bundle-1',
                     'manifest': manifest,
                     'theme_css': (pdir / 'theme.css').read_text(encoding='utf-8'),
                 }
+                df = (pdir / str(manifest.get('design_file') or 'DESIGN.md')).resolve()
+                sf = (pdir / str(manifest.get('specimen_file') or 'specimen.html')).resolve()
+                if df.parent == pdir and df.is_file():
+                    bundle['design_md'] = df.read_text(encoding='utf-8')
+                if sf.parent == pdir and sf.is_file():
+                    bundle['specimen_html'] = sf.read_text(encoding='utf-8')
+                return bundle
         if preferred_source != 'personal' and self.builtin_dir and (self.builtin_dir / 'manifest.json').is_file():
             data = json.loads((self.builtin_dir / 'manifest.json').read_text(encoding='utf-8'))
             for item in data.get('presets', []):

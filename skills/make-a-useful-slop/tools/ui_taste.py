@@ -17,6 +17,19 @@ THEME_BLOCK_RE = re.compile(r'(:root|\[data-theme\s*=\s*["\']?dark["\']?\])\s*\{
 PROP_RE = re.compile(r'(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);')
 HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$')
 SKIP_DIRS = {'node_modules', 'artifacts', 'dist', 'build', '.git'}
+STUDIO_SKINS = ('editorial', 'workbench', 'atelier')
+UNSAFE_SPECIMEN_RE = re.compile(
+    r'<\s*(?:script|iframe|object|embed)\b|on[a-z]+\s*=|javascript\s*:',
+    re.IGNORECASE,
+)
+DESIGN_REQUIRED_SECTIONS = (
+    ('Category Fit', re.compile(r'^#{1,6}\s+.*\bcategory\b', re.IGNORECASE)),
+    ('Spatial & Grid Ratios', re.compile(r'^#{1,6}\s+.*\b(?:spatial|grid)\b', re.IGNORECASE)),
+    ('Typography Scale', re.compile(r'^#{1,6}\s+.*\b(?:typography|type)\b', re.IGNORECASE)),
+    ('Color Area & Surface', re.compile(r'^#{1,6}\s+.*\bcolor\b', re.IGNORECASE)),
+    ('Component Grammar', re.compile(r'^#{1,6}\s+.*\bcomponent\b', re.IGNORECASE)),
+    ('Signature Anchors', re.compile(r'^#{1,6}\s+.*\b(?:signature|anchor)\b', re.IGNORECASE)),
+)
 CONTRAST_PAIRS = (
     ('--ui-text', '--ui-bg', 4.5),
     ('--ui-text', '--ui-surface', 4.5),
@@ -43,6 +56,7 @@ def empty_profile():
         'schema': 'ui-taste-1',
         'default_mode': 'standard',
         'whitespace_pref': 'balanced',
+        'studio_skin': 'editorial',
         'liked_traits': [],
         'disliked_traits': [],
         'copy_voice': '',
@@ -57,6 +71,8 @@ def load_profile(store):
     data = json.loads(pf.read_text(encoding='utf-8'))
     base = empty_profile()
     base.update({k: v for k, v in data.items() if k in base})
+    if base.get('studio_skin') not in STUDIO_SKINS:
+        base['studio_skin'] = 'editorial'
     return base
 
 
@@ -70,6 +86,8 @@ def list_personal_packs(store):
         if d.is_dir() and mf.is_file():
             item = json.loads(mf.read_text(encoding='utf-8'))
             item['source'] = 'personal'
+            item['has_design'] = (d / 'DESIGN.md').is_file()
+            item['has_specimen'] = (d / 'specimen.html').is_file()
             out.append(item)
     return out
 
@@ -103,6 +121,50 @@ def contrast_ratio(hex1, hex2):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def parse_csv_tags(raw_values):
+    out, seen = [], set()
+    for raw in raw_values or ():
+        for part in str(raw).split(','):
+            clean = part.strip()
+            if clean and clean not in seen:
+                seen.add(clean)
+                out.append(clean)
+    return out
+
+
+def extract_css_blocks(css_text):
+    light_vars, dark_vars = {}, {}
+    for match in THEME_BLOCK_RE.finditer(css_text):
+        target = dark_vars if 'dark' in match.group(1).lower() else light_vars
+        for k, v in PROP_RE.findall(match.group(2)):
+            val = v.strip()
+            if not EXTERNAL_URL_RE.search(val) and not UNSAFE_CSS_RE.search(val):
+                target[k.strip()] = val
+    return light_vars, dark_vars
+
+
+def validate_design_md(md_text):
+    if not isinstance(md_text, str) or not md_text.strip():
+        return ['DESIGN.md is empty']
+    lines = md_text.splitlines()
+    errors = []
+    for label, pattern in DESIGN_REQUIRED_SECTIONS:
+        if not any(pattern.search(line) for line in lines):
+            errors.append(f'DESIGN.md missing section heading matching "{label}"')
+    return errors
+
+
+def validate_specimen_html(html_text):
+    if not isinstance(html_text, str) or not html_text.strip():
+        return ['specimen.html is empty']
+    errors = []
+    if EXTERNAL_URL_RE.search(html_text):
+        errors.append('specimen.html contains external http/https URLs')
+    if UNSAFE_SPECIMEN_RE.search(html_text):
+        errors.append('specimen.html contains disallowed script, inline event handler, iframe, or javascript: URI')
+    return errors
+
+
 def check_theme_contrast(light_vars, dark_vars):
     issues = []
     for theme_name, vmap in (('light', light_vars), ('dark', dark_vars)):
@@ -130,6 +192,8 @@ def cmd_update(store, args):
         profile['default_mode'] = args.default_mode
     if args.whitespace:
         profile['whitespace_pref'] = args.whitespace
+    if getattr(args, 'studio_skin', None):
+        profile['studio_skin'] = args.studio_skin
     if args.voice is not None:
         profile['copy_voice'] = args.voice.strip()
     if args.like:
@@ -292,6 +356,12 @@ def cmd_export_bundle(store, args):
         'manifest': json.loads(mf.read_text(encoding='utf-8')),
         'theme_css': cf.read_text(encoding='utf-8'),
     }
+    df = pack_dir / 'DESIGN.md'
+    sf = pack_dir / 'specimen.html'
+    if df.is_file():
+        bundle['design_md'] = df.read_text(encoding='utf-8')
+    if sf.is_file():
+        bundle['specimen_html'] = sf.read_text(encoding='utf-8')
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -321,12 +391,23 @@ def cmd_import_bundle(store, args):
     if not SLUG_RE.fullmatch(pack_id):
         print(f'[ui-taste] Invalid pack id "{pack_id}" in bundle.', file=sys.stderr)
         return 1
-    if EXTERNAL_URL_RE.search(theme_css) or EXTERNAL_URL_RE.search(json.dumps(manifest, ensure_ascii=False)):
+    manifest_no_ref = {k: v for k, v in manifest.items() if k != 'source_ref'}
+    if EXTERNAL_URL_RE.search(theme_css) or EXTERNAL_URL_RE.search(json.dumps(manifest_no_ref, ensure_ascii=False)):
         print('[ui-taste] Refusing bundle containing external http/https URLs.', file=sys.stderr)
+        return 1
+    if UNSAFE_SPECIMEN_RE.search(json.dumps(manifest, ensure_ascii=False)):
+        print('[ui-taste] Refusing unsafe script/event markup inside manifest.', file=sys.stderr)
         return 1
     if UNSAFE_CSS_RE.search(theme_css):
         print('[ui-taste] Refusing bundle containing </style> or <script> tags in CSS.', file=sys.stderr)
         return 1
+    design_md = bundle.get('design_md')
+    specimen_html = bundle.get('specimen_html')
+    if specimen_html is not None:
+        spec_errs = validate_specimen_html(specimen_html)
+        if spec_errs:
+            print(f'[ui-taste] Refusing unsafe specimen_html: {"; ".join(spec_errs)}', file=sys.stderr)
+            return 1
 
     pack_dir = store / 'packs' / pack_id
     pack_dir.mkdir(parents=True, exist_ok=True)
@@ -334,12 +415,134 @@ def cmd_import_bundle(store, args):
     clean_manifest['css_file'] = 'theme.css'
     clean_manifest['imported_at'] = datetime.date.today().isoformat()
     (pack_dir / 'theme.css').write_text(theme_css, encoding='utf-8')
+    if isinstance(design_md, str) and design_md.strip():
+        (pack_dir / 'DESIGN.md').write_text(design_md, encoding='utf-8')
+        clean_manifest['design_file'] = 'DESIGN.md'
+    if isinstance(specimen_html, str) and specimen_html.strip():
+        (pack_dir / 'specimen.html').write_text(specimen_html, encoding='utf-8')
+        clean_manifest['specimen_file'] = 'specimen.html'
     (pack_dir / 'manifest.json').write_text(json.dumps(clean_manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(clean_manifest, ensure_ascii=False, indent=2))
     return 0
 
 
-def cmd_list_packs(store, builtin_dir):
+def cmd_save_dossier(store, args):
+    if not SLUG_RE.fullmatch(args.id):
+        print(f'[ui-taste] Invalid pack id "{args.id}". Use lowercase a-z, 0-9, and hyphens.', file=sys.stderr)
+        return 1
+    for label, pstr in (('DESIGN.md', args.design), ('theme.css', args.css), ('specimen.html', args.specimen)):
+        if not Path(pstr).is_file():
+            print(f'[ui-taste] {label} not found: {pstr}', file=sys.stderr)
+            return 1
+    design_text = Path(args.design).read_text(encoding='utf-8')
+    css_text = Path(args.css).read_text(encoding='utf-8')
+    specimen_text = Path(args.specimen).read_text(encoding='utf-8')
+
+    errors = validate_design_md(design_text) + validate_specimen_html(specimen_text)
+    if EXTERNAL_URL_RE.search(css_text):
+        errors.append('theme.css contains external http/https URLs')
+    if UNSAFE_CSS_RE.search(css_text):
+        errors.append('theme.css contains </style> or <script> tags')
+    light_vars, dark_vars = extract_css_blocks(css_text)
+    contrast_issues = check_theme_contrast(light_vars, dark_vars)
+    if not light_vars and not dark_vars:
+        errors.append('theme.css has no :root or [data-theme="dark"] custom properties')
+    errors.extend(contrast_issues)
+    if errors:
+        for err in errors:
+            print(f'[ui-taste] {err}', file=sys.stderr)
+        return 1
+
+    pack_dir = store / 'packs' / args.id
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    (pack_dir / 'DESIGN.md').write_text(design_text, encoding='utf-8')
+    (pack_dir / 'theme.css').write_text(css_text, encoding='utf-8')
+    (pack_dir / 'specimen.html').write_text(specimen_text, encoding='utf-8')
+
+    manifest = {
+        'id': args.id,
+        'name': args.name or args.id,
+        'mode': args.mode,
+        'layout_archetype': args.archetype,
+        'plain_summary': args.summary or f'Extracted {args.mode} dossier ({args.archetype}).',
+        'copy_voice': args.voice or 'Direct and concrete domain prose.',
+        'anti_slop': [],
+        'tags': {
+            'category': parse_csv_tags(args.category),
+            'surface': parse_csv_tags(args.surface),
+            'vibe': parse_csv_tags(args.vibe),
+        },
+        'not_for': parse_csv_tags(args.not_for),
+        'source_ref': args.source_ref or '',
+        'css_file': 'theme.css',
+        'design_file': 'DESIGN.md',
+        'specimen_file': 'specimen.html',
+        'saved_at': datetime.date.today().isoformat(),
+    }
+    (pack_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_validate_dossier(args):
+    pdir = Path(args.pack_dir).resolve()
+    errors = []
+    pack_id = ''
+    contrast_issues = []
+    if not pdir.is_dir():
+        errors.append(f'Dossier directory not found: {pdir}')
+    else:
+        mf = pdir / 'manifest.json'
+        df = pdir / 'DESIGN.md'
+        cf = pdir / 'theme.css'
+        sf = pdir / 'specimen.html'
+        if not mf.is_file():
+            errors.append('Missing manifest.json')
+        else:
+            try:
+                mdata = json.loads(mf.read_text(encoding='utf-8'))
+                pack_id = str(mdata.get('id', ''))
+                if not SLUG_RE.fullmatch(pack_id):
+                    errors.append(f'Invalid pack id "{pack_id}" in manifest.json')
+            except (OSError, json.JSONDecodeError) as exc:
+                errors.append(f'Invalid manifest.json: {exc}')
+        if not df.is_file():
+            errors.append('Missing DESIGN.md')
+        else:
+            errors.extend(validate_design_md(df.read_text(encoding='utf-8')))
+        if not cf.is_file():
+            errors.append('Missing theme.css')
+        else:
+            css_text = cf.read_text(encoding='utf-8')
+            if EXTERNAL_URL_RE.search(css_text):
+                errors.append('theme.css contains external http/https URLs')
+            if UNSAFE_CSS_RE.search(css_text):
+                errors.append('theme.css contains </style> or <script> tags')
+            lv, dv = extract_css_blocks(css_text)
+            contrast_issues = check_theme_contrast(lv, dv)
+            errors.extend(contrast_issues)
+        if not sf.is_file():
+            errors.append('Missing specimen.html')
+        else:
+            errors.extend(validate_specimen_html(sf.read_text(encoding='utf-8')))
+
+    result = {
+        'valid': len(errors) == 0,
+        'pack_id': pack_id,
+        'contrast_issues': contrast_issues,
+        'errors': errors,
+    }
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result['valid'] else 1
+
+
+def _matches_tags(pack, category='', surface='', vibe=''):
+    tags = pack.get('tags') or {}
+    checks = ((category, 'category'), (surface, 'surface'), (vibe, 'vibe'))
+    return all(val in (tags.get(key) or []) for val, key in checks if val)
+
+
+def cmd_list_packs(store, builtin_dir, category='', surface='', vibe=''):
     out = []
     bdir = Path(builtin_dir) if builtin_dir else default_builtin_dir()
     mf = bdir / 'manifest.json'
@@ -348,9 +551,12 @@ def cmd_list_packs(store, builtin_dir):
         for p in data.get('presets', []):
             item = dict(p)
             item['source'] = 'builtin'
+            item.setdefault('has_design', False)
+            item.setdefault('has_specimen', False)
             out.append(item)
     out.extend(list_personal_packs(store))
-    print(json.dumps({'packs': out}, ensure_ascii=False, indent=2))
+    filtered = [p for p in out if _matches_tags(p, category=category, surface=surface, vibe=vibe)]
+    print(json.dumps({'packs': filtered}, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -364,6 +570,7 @@ def main(argv=None):
     p_upd = sub.add_parser('update', help='Update personal UI taste traits')
     p_upd.add_argument('--default-mode', choices=('standard', 'creative'), default=None)
     p_upd.add_argument('--whitespace', choices=('airy', 'balanced', 'dense'), default=None)
+    p_upd.add_argument('--studio-skin', choices=STUDIO_SKINS, default=None)
     p_upd.add_argument('--voice', default=None)
     p_upd.add_argument('--like', action='append', default=[])
     p_upd.add_argument('--dislike', action='append', default=[])
@@ -391,8 +598,30 @@ def main(argv=None):
     p_imp = sub.add_parser('import-bundle', help='Import a portable JSON style-pack bundle safely')
     p_imp.add_argument('--file', required=True)
 
+    p_dos = sub.add_parser('save-dossier', help='Save a validated 4-piece style dossier into personal packs')
+    p_dos.add_argument('--id', required=True)
+    p_dos.add_argument('--name', default='')
+    p_dos.add_argument('--mode', choices=('standard', 'creative'), default='standard')
+    p_dos.add_argument('--archetype', default='compact-workbench')
+    p_dos.add_argument('--summary', default='')
+    p_dos.add_argument('--voice', default='')
+    p_dos.add_argument('--source-ref', default='')
+    p_dos.add_argument('--category', action='append', default=[])
+    p_dos.add_argument('--surface', action='append', default=[])
+    p_dos.add_argument('--vibe', action='append', default=[])
+    p_dos.add_argument('--not-for', action='append', default=[])
+    p_dos.add_argument('--design', required=True, help='Path to DESIGN.md')
+    p_dos.add_argument('--css', required=True, help='Path to theme.css')
+    p_dos.add_argument('--specimen', required=True, help='Path to specimen.html')
+
+    p_vd = sub.add_parser('validate-dossier', help='Validate an extracted 4-piece style dossier directory')
+    p_vd.add_argument('pack_dir', help='Path to dossier directory')
+
     p_list = sub.add_parser('list-packs', help='List built-in and personal style packs')
     p_list.add_argument('--builtin-dir', default=None, help='Override built-in ui-presets directory')
+    p_list.add_argument('--category', default='', help='Filter packs by category tag')
+    p_list.add_argument('--surface', default='', help='Filter packs by surface tag')
+    p_list.add_argument('--vibe', default='', help='Filter packs by vibe tag')
 
     args = parser.parse_args(argv)
     store = Path(args.store) if args.store else default_store_dir()
@@ -409,8 +638,12 @@ def main(argv=None):
         return cmd_export_bundle(store, args)
     if args.cmd == 'import-bundle':
         return cmd_import_bundle(store, args)
+    if args.cmd == 'save-dossier':
+        return cmd_save_dossier(store, args)
+    if args.cmd == 'validate-dossier':
+        return cmd_validate_dossier(args)
     if args.cmd == 'list-packs':
-        return cmd_list_packs(store, args.builtin_dir)
+        return cmd_list_packs(store, args.builtin_dir, category=args.category, surface=args.surface, vibe=args.vibe)
     return 2
 
 
