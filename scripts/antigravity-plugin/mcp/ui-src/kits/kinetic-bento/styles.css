@@ -660,14 +660,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
   width: 100%;
   min-height: 300px;
   border: 2px solid var(--ui-border);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .specimen-frame-390 {
   width: 100%;
   max-width: 390px;
   min-height: 320px;
   border: 2px solid var(--ui-border);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .mock-workbench, .mock-hero-card, .mock-side-card {
   border: 1.5px solid;

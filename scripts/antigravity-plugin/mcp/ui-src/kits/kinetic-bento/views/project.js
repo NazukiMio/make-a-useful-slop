@@ -40,9 +40,10 @@ export function renderProjectView(state, actions) {
       (wsInputEl = el('input', {
         type: 'text',
         className: 'input-field',
-        value: project.workspace_path || '',
+        value: state.uiDrafts?.workspacePath || project.workspace_path || '',
         placeholder: '输入项目根目录路径，例如 /Users/you/repo',
         'aria-label': '项目工作区路径',
+        onInput: (e) => actions.setUiDraft('workspacePath', e.target.value),
       })),
       el('button', { type: 'button', className: 'btn btn-ink', onClick: () => actions.refreshWorkspace(wsInputEl.value) }, '加载 / 刷新'),
     ),

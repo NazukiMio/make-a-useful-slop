@@ -88,15 +88,38 @@ export function renderStyleDetailView(state, actions) {
         '导出 JSON',
       ),
       pack.source === 'personal'
-        ? el(
-            'button',
-            {
-              type: 'button',
-              className: 'btn btn-danger',
-              onClick: () => actions.deletePersonalPack(pack.id),
-            },
-            '删除个人档案',
-          )
+        ? (state.confirmDeletePackId === pack.id
+            ? el(
+                'div',
+                { className: 'btn-row' },
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-danger',
+                    onClick: () => actions.deletePersonalPack(pack.id),
+                  },
+                  '确认永久删除',
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-outline',
+                    onClick: () => actions.setConfirmDeletePack(''),
+                  },
+                  '取消',
+                ),
+              )
+            : el(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-danger',
+                  onClick: () => actions.setConfirmDeletePack(pack.id),
+                },
+                '删除个人档案',
+              ))
         : null,
     ),
   );

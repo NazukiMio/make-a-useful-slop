@@ -25,6 +25,17 @@ const CUSTOM_TOOL_TEMPLATE = `{
 export function renderToolsView(state, actions) {
   const { design_tools: designTools = [], custom_tools: customDoc } = state.data;
   const customTools = customDoc?.tools || [];
+  const toolDraft = state.uiDrafts?.customToolForm || {
+    editingId: '',
+    id: '',
+    name: '',
+    category: 'memory',
+    pricing: 'custom',
+    mcpKeywords: '',
+    officialUrl: '',
+    quickPrompt: '',
+    onboardingHint: '',
+  };
 
   const connectedBuiltins = designTools.filter((t) => (t.detected_via || []).length > 0);
   const catalogPending = designTools.filter((t) => (t.detected_via || []).length === 0);
@@ -62,6 +73,17 @@ export function renderToolsView(state, actions) {
           },
           '复制快捷指令',
         ),
+        isCustom
+          ? el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-outline',
+                onClick: () => actions.editCustomToolIntoForm(tool),
+              },
+              '编辑',
+            )
+          : null,
         isCustom
           ? el(
               'button',
@@ -146,25 +168,115 @@ export function renderToolsView(state, actions) {
   const customSlotSection = el(
     'section',
     { className: 'panel-box tools-section' },
-    el('div', { className: 'block-head' }, el('h2', { className: 'section-heading' }, '3. 自定义工具插件槽 (custom-tools.json)'), el('span', { className: 'badge' }, '开放标准 · 零密钥')),
-    el('p', { className: 'help-note' }, '未进官方清单的工具（例如个人记忆库 ValiseMemo、私有 Penpot、Storybook 文档等）可按下方结构注册；所有探测与快捷动作会自动联动。为防泄漏，严禁填写入密钥/Token。'),
+    el(
+      'div',
+      { className: 'block-head' },
+      el('h2', { className: 'section-heading' }, toolDraft.editingId ? `3. 编辑自定义工具：${toolDraft.editingId}` : '3. 自定义工具插件槽 (custom-tools.json)'),
+      el('span', { className: 'badge' }, '开放标准 · 零密钥'),
+    ),
+    el('p', { className: 'help-note' }, '未进官方清单的工具（例如个人记忆库 ValiseMemo、私有 Penpot、Storybook 文档等）可按下方结构注册；所有探测与快捷动作会自动联动。为防泄漏，严禁填写密钥/Token。'),
     el(
       'div',
       { className: 'form-grid-2' },
-      el('label', { className: 'field-label' }, el('span', {}, '工具名称'), (cNameEl = el('input', { type: 'text', className: 'input-field', placeholder: '例如：ValiseMemo' }))),
-      el('label', { className: 'field-label' }, el('span', {}, '唯一 ID（小写字母与连字符）'), (cIdEl = el('input', { type: 'text', className: 'input-field', placeholder: '例如：valise-memo' }))),
+      el(
+        'label',
+        { className: 'field-label' },
+        el('span', {}, '工具名称'),
+        (cNameEl = el('input', {
+          type: 'text',
+          className: 'input-field',
+          value: toolDraft.name,
+          placeholder: '例如：ValiseMemo',
+          onInput: (e) => actions.setUiDraft('customToolForm', { name: e.target.value }),
+        })),
+      ),
+      el(
+        'label',
+        { className: 'field-label' },
+        el('span', {}, '唯一 ID（小写字母与连字符）'),
+        (cIdEl = el('input', {
+          type: 'text',
+          className: 'input-field',
+          value: toolDraft.id,
+          placeholder: '例如：valise-memo',
+          onInput: (e) => actions.setUiDraft('customToolForm', { id: e.target.value }),
+        })),
+      ),
       el(
         'label',
         { className: 'field-label' },
         el('span', {}, '工具分类'),
-        (cCatEl = el('select', { className: 'input-field' }, ...CUSTOM_TOOL_CATEGORIES.map((c) => el('option', { value: c }, `${TOOL_CATEGORY_LABELS[c]} (${c})`)))),
+        (cCatEl = el(
+          'select',
+          {
+            className: 'input-field',
+            value: toolDraft.category,
+            onChange: (e) => actions.setUiDraft('customToolForm', { category: e.target.value }),
+          },
+          ...CUSTOM_TOOL_CATEGORIES.map((c) => el('option', { value: c, selected: toolDraft.category === c }, `${TOOL_CATEGORY_LABELS[c]} (${c})`)),
+        )),
       ),
-      el('label', { className: 'field-label' }, el('span', {}, '费用 / 许可标注'), (cPricingEl = el('input', { type: 'text', className: 'input-field', value: 'custom', placeholder: 'open-source / free / paid' }))),
-      el('label', { className: 'field-label' }, el('span', {}, 'MCP 探测关键词（逗号分隔）'), (cKwEl = el('input', { type: 'text', className: 'input-field', placeholder: '例如：valise, memo' }))),
-      el('label', { className: 'field-label' }, el('span', {}, '官方网址（可选 https://）'), (cUrlEl = el('input', { type: 'url', className: 'input-field', placeholder: 'https://...' }))),
+      el(
+        'label',
+        { className: 'field-label' },
+        el('span', {}, '费用 / 许可标注'),
+        (cPricingEl = el('input', {
+          type: 'text',
+          className: 'input-field',
+          value: toolDraft.pricing,
+          placeholder: 'open-source / free / paid',
+          onInput: (e) => actions.setUiDraft('customToolForm', { pricing: e.target.value }),
+        })),
+      ),
+      el(
+        'label',
+        { className: 'field-label' },
+        el('span', {}, 'MCP 探测关键词（逗号分隔）'),
+        (cKwEl = el('input', {
+          type: 'text',
+          className: 'input-field',
+          value: toolDraft.mcpKeywords,
+          placeholder: '例如：valise, memo',
+          onInput: (e) => actions.setUiDraft('customToolForm', { mcpKeywords: e.target.value }),
+        })),
+      ),
+      el(
+        'label',
+        { className: 'field-label' },
+        el('span', {}, '官方网址（可选 https://）'),
+        (cUrlEl = el('input', {
+          type: 'url',
+          className: 'input-field',
+          value: toolDraft.officialUrl,
+          placeholder: 'https://...',
+          onInput: (e) => actions.setUiDraft('customToolForm', { officialUrl: e.target.value }),
+        })),
+      ),
     ),
-    el('label', { className: 'field-label' }, el('span', {}, '常用快捷指令（点击即可复制给助手）'), (cPromptEl = el('input', { type: 'text', className: 'input-field', placeholder: '例如：用此工具同步本次设计偏好' }))),
-    el('label', { className: 'field-label' }, el('span', {}, '一句话接入说明'), (cHintEl = el('input', { type: 'text', className: 'input-field', placeholder: '例如：连上对应 MCP 后自动启用' }))),
+    el(
+      'label',
+      { className: 'field-label' },
+      el('span', {}, '常用快捷指令（点击即可复制给助手）'),
+      (cPromptEl = el('input', {
+        type: 'text',
+        className: 'input-field',
+        value: toolDraft.quickPrompt,
+        placeholder: '例如：用此工具同步本次设计偏好',
+        onInput: (e) => actions.setUiDraft('customToolForm', { quickPrompt: e.target.value }),
+      })),
+    ),
+    el(
+      'label',
+      { className: 'field-label' },
+      el('span', {}, '一句话接入说明'),
+      (cHintEl = el('input', {
+        type: 'text',
+        className: 'input-field',
+        value: toolDraft.onboardingHint,
+        placeholder: '例如：连上对应 MCP 后自动启用',
+        onInput: (e) => actions.setUiDraft('customToolForm', { onboardingHint: e.target.value }),
+      })),
+    ),
     el(
       'div',
       { className: 'btn-row' },
@@ -175,7 +287,10 @@ export function renderToolsView(state, actions) {
           className: 'btn btn-ink',
           onClick: () => {
             const nameVal = cNameEl.value.trim();
-            if (!nameVal) return;
+            if (!nameVal) {
+              actions.reportValidationError('请先填写「工具名称」再提交。');
+              return;
+            }
             const idVal = slugifyInput(cIdEl.value.trim() || nameVal, 'custom-tool');
             const kws = cKwEl.value.split(',').map((s) => s.trim()).filter(Boolean);
             const prompt = cPromptEl.value.trim();
@@ -191,12 +306,25 @@ export function renderToolsView(state, actions) {
               onboarding_hint: cHintEl.value.trim(),
               official_url: cUrlEl.value.trim(),
             };
-            const next = [...customTools.filter((x) => x.id !== idVal), entry];
-            actions.saveCustomTools(next);
+            const baseList = toolDraft.editingId && toolDraft.editingId !== idVal
+              ? customTools.filter((x) => x.id !== toolDraft.editingId && x.id !== idVal)
+              : customTools.filter((x) => x.id !== idVal);
+            actions.saveCustomTools([...baseList, entry], { resetForm: true });
           },
         },
-        '插入到自定义工具槽',
+        toolDraft.editingId ? '保存修改' : '插入到自定义工具槽',
       ),
+      toolDraft.editingId
+        ? el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-outline',
+              onClick: () => actions.editCustomToolIntoForm(null),
+            },
+            '取消编辑',
+          )
+        : null,
       el(
         'button',
         {

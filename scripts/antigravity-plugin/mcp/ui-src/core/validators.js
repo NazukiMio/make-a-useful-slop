@@ -4,6 +4,16 @@ export const HTTPS_URL_RE = /^https:\/\/[^\s<>"']+$/i;
 
 export const HABIT_TRIGGERS = ['report', 'ui', 'code', 'scope'];
 export const CUSTOM_TOOL_CATEGORIES = ['design', 'memory', 'docs', 'testing', 'other'];
+export const FORBIDDEN_PREF_KEYS = new Set([
+  'interruption',
+  'interrupt',
+  'interrupt_mode',
+  'cadence',
+  'sleep_mode',
+  'unattended',
+  'quiet_mode',
+]);
+
 export const FORBIDDEN_SECRET_KEYS = new Set([
   'api_key',
   'apikey',
@@ -34,6 +44,11 @@ export function sanitizeDraftCount(raw) {
 export function validateHabit(item) {
   if (!item || typeof item !== 'object') {
     return '习惯规则必须是对象。';
+  }
+  for (const key of Object.keys(item)) {
+    if (FORBIDDEN_PREF_KEYS.has(key.toLowerCase())) {
+      return `禁止在打回习惯中持久化会话中断字段 "${key}"。`;
+    }
   }
   const id = String(item.id || '').trim();
   if (!SLUG_RE.test(id)) {

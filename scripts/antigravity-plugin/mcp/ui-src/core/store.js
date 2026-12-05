@@ -73,7 +73,76 @@ export function createStudioStore(adapter) {
     },
     packDetails: {},
     lastExportBundleJson: '',
+    confirmDeletePackId: '',
+    openDrawers: {
+      bundleDrawer: false,
+      habitsJsonDrawer: false,
+    },
+    uiDrafts: {
+      prefs: null,
+      taste: null,
+      habitForm: { editingId: '', trigger: 'report', rule: '', user_phrase_hint: '' },
+      habitsJson: '',
+      bundleImport: '',
+      customToolForm: {
+        editingId: '',
+        id: '',
+        name: '',
+        category: 'memory',
+        pricing: 'custom',
+        mcpKeywords: '',
+        officialUrl: '',
+        quickPrompt: '',
+        onboardingHint: '',
+      },
+      workspacePath: '',
+    },
   };
+
+  function emptyHabitForm() {
+    return { editingId: '', trigger: 'report', rule: '', user_phrase_hint: '' };
+  }
+
+  function emptyCustomToolForm() {
+    return {
+      editingId: '',
+      id: '',
+      name: '',
+      category: 'memory',
+      pricing: 'custom',
+      mcpKeywords: '',
+      officialUrl: '',
+      quickPrompt: '',
+      onboardingHint: '',
+    };
+  }
+
+  function syncInitialDrafts() {
+    const p = state.data.prefs || {};
+    if (!state.uiDrafts.prefs) {
+      state.uiDrafts.prefs = {
+        report: p.report || 'plain',
+        ask: p.ask || 'brief',
+        lang: p.lang_auto ? 'auto' : (p.lang || 'auto'),
+      };
+    }
+    const t = state.data.taste_profile || {};
+    if (!state.uiDrafts.taste) {
+      state.uiDrafts.taste = {
+        default_mode: t.default_mode || 'standard',
+        whitespace_pref: t.whitespace_pref || 'balanced',
+        copy_voice: t.copy_voice || '',
+        newLike: '',
+        newDislike: '',
+      };
+    }
+    if (!state.uiDrafts.habitsJson) {
+      state.uiDrafts.habitsJson = JSON.stringify(state.data.habits || { schema: 'maus-habits-1', habits: [] }, null, 2);
+    }
+    if (!state.uiDrafts.workspacePath && state.data.project?.workspace_path) {
+      state.uiDrafts.workspacePath = state.data.project.workspace_path;
+    }
+  }
 
   function emit() {
     for (const fn of listeners) {
@@ -136,6 +205,7 @@ export function createStudioStore(adapter) {
       state.selectedPackId = '';
       if (state.route === 'styleDetail') state.route = 'styles';
     }
+    syncInitialDrafts();
   }
 
   function cloneData() {
@@ -199,6 +269,7 @@ export function createStudioStore(adapter) {
       if (!REQUIRED_VIEWS.includes(route)) return;
       state.route = route;
       state.errorMessage = '';
+      state.confirmDeletePackId = '';
       if (packId) {
         state.selectedPackId = packId;
         state.slideIndex = 0;
@@ -207,6 +278,64 @@ export function createStudioStore(adapter) {
       if (route === 'styleDetail' && state.selectedPackId) {
         actions.loadPackDetail(state.selectedPackId);
       }
+    },
+
+    setUiDraft(section, patch) {
+      if (!Object.prototype.hasOwnProperty.call(state.uiDrafts, section)) return;
+      if (typeof patch === 'string') {
+        state.uiDrafts[section] = patch;
+      } else if (patch && typeof patch === 'object') {
+        state.uiDrafts[section] = { ...(state.uiDrafts[section] || {}), ...patch };
+      }
+    },
+
+    setDrawerOpen(name, open) {
+      if (Object.prototype.hasOwnProperty.call(state.openDrawers, name)) {
+        state.openDrawers[name] = Boolean(open);
+      }
+    },
+
+    setConfirmDeletePack(packId) {
+      state.confirmDeletePackId = packId || '';
+      emit();
+    },
+
+    reportValidationError(msg) {
+      state.errorMessage = String(msg || '请检查输入内容。');
+      emit();
+    },
+
+    editHabitIntoForm(habit) {
+      if (!habit) {
+        state.uiDrafts.habitForm = emptyHabitForm();
+      } else {
+        state.uiDrafts.habitForm = {
+          editingId: habit.id || '',
+          trigger: habit.trigger || 'report',
+          rule: habit.rule || '',
+          user_phrase_hint: habit.user_phrase_hint || '',
+        };
+      }
+      emit();
+    },
+
+    editCustomToolIntoForm(tool) {
+      if (!tool) {
+        state.uiDrafts.customToolForm = emptyCustomToolForm();
+      } else {
+        state.uiDrafts.customToolForm = {
+          editingId: tool.id || '',
+          id: tool.id || '',
+          name: tool.name || '',
+          category: tool.category || 'other',
+          pricing: tool.pricing || 'custom',
+          mcpKeywords: (tool.probe_mcp_keywords || []).join(', '),
+          officialUrl: tool.official_url || '',
+          quickPrompt: (tool.quick_prompts || [])[0] || '',
+          onboardingHint: tool.onboarding_hint || '',
+        };
+      }
+      emit();
     },
 
     setSlideIndex(idx) {
@@ -323,30 +452,55 @@ export function createStudioStore(adapter) {
         ...nextPrefs,
         workspace_path: state.data.project.workspace_path || '',
       };
-      return runOptimistic(
+      const res = await runOptimistic(
         () => {
           state.data.prefs = { ...state.data.prefs, ...nextPrefs };
         },
         () => adapter.savePrefs(payload),
         '沟通偏好已保存',
       );
+      if (res.ok) {
+        const p = state.data.prefs;
+        state.uiDrafts.prefs = {
+          report: p.report || 'plain',
+          ask: p.ask || 'brief',
+          lang: p.lang_auto ? 'auto' : (p.lang || 'auto'),
+        };
+        emit();
+      }
+      return res;
     },
 
-    async saveTasteProfile(nextTaste) {
+    async saveTasteProfile(nextTaste, { clearTraitField = '' } = {}) {
       const payload = {
         ...nextTaste,
         workspace_path: state.data.project.workspace_path || '',
       };
-      return runOptimistic(
+      const res = await runOptimistic(
         () => {
           state.data.taste_profile = { ...state.data.taste_profile, ...nextTaste };
         },
         () => adapter.saveTasteProfile(payload),
         '视觉品味已保存',
       );
+      if (res.ok && state.uiDrafts.taste) {
+        if (clearTraitField) {
+          state.uiDrafts.taste = { ...state.uiDrafts.taste, [clearTraitField]: '' };
+        } else {
+          const t = state.data.taste_profile;
+          state.uiDrafts.taste = {
+            ...state.uiDrafts.taste,
+            default_mode: t.default_mode || 'standard',
+            whitespace_pref: t.whitespace_pref || 'balanced',
+            copy_voice: t.copy_voice || '',
+          };
+        }
+        emit();
+      }
+      return res;
     },
 
-    async saveHabits(nextHabitsList) {
+    async saveHabits(nextHabitsList, { resetForm = false } = {}) {
       for (const h of nextHabitsList) {
         const err = validateHabit(h);
         if (err) {
@@ -355,16 +509,22 @@ export function createStudioStore(adapter) {
           return { ok: false, error: err };
         }
       }
-      return runOptimistic(
+      const res = await runOptimistic(
         () => {
           state.data.habits = { ...state.data.habits, habits: nextHabitsList };
         },
         () => adapter.saveHabits(nextHabitsList, state.data.project.workspace_path || ''),
         '打回底线已保存',
       );
+      if (res.ok) {
+        state.uiDrafts.habitsJson = JSON.stringify(state.data.habits, null, 2);
+        if (resetForm) state.uiDrafts.habitForm = emptyHabitForm();
+        emit();
+      }
+      return res;
     },
 
-    async saveCustomTools(nextToolsList) {
+    async saveCustomTools(nextToolsList, { resetForm = false } = {}) {
       for (const t of nextToolsList) {
         const err = validateCustomTool(t);
         if (err) {
@@ -373,13 +533,18 @@ export function createStudioStore(adapter) {
           return { ok: false, error: err };
         }
       }
-      return runOptimistic(
+      const res = await runOptimistic(
         () => {
           state.data.custom_tools = { ...state.data.custom_tools, tools: nextToolsList };
         },
         () => adapter.saveCustomTools(nextToolsList, state.data.project.workspace_path || ''),
         '自定义工具已保存',
       );
+      if (res.ok && resetForm) {
+        state.uiDrafts.customToolForm = emptyCustomToolForm();
+        emit();
+      }
+      return res;
     },
 
     async toggleProjectModule(moduleName, enabled) {
@@ -409,11 +574,16 @@ export function createStudioStore(adapter) {
     },
 
     async importPackBundle(bundleJson) {
-      return runOptimistic(
+      const res = await runOptimistic(
         null,
         () => adapter.importPackBundle(bundleJson, state.data.project.workspace_path || ''),
         '风格包已导入',
       );
+      if (res.ok) {
+        state.uiDrafts.bundleImport = '';
+        emit();
+      }
+      return res;
     },
 
     async exportPackBundle(packId, source) {
@@ -423,7 +593,10 @@ export function createStudioStore(adapter) {
       try {
         const res = await adapter.exportPackBundle(packId, source);
         state.lastExportBundleJson = res?.bundle_json || '';
+        state.uiDrafts.bundleImport = state.lastExportBundleJson;
+        state.openDrawers.bundleDrawer = true;
         state.statusText = '已导出 JSON';
+        state.toastText = '已导出风格包 JSON，请在下方「导入 / 导出便携风格包 JSON」区域查看或复制。';
         emit();
         return state.lastExportBundleJson;
       } catch (err) {
@@ -435,6 +608,7 @@ export function createStudioStore(adapter) {
     },
 
     async deletePersonalPack(packId) {
+      state.confirmDeletePackId = '';
       return runOptimistic(
         () => {
           state.data.packs = state.data.packs.filter((p) => !(p.id === packId && p.source === 'personal'));

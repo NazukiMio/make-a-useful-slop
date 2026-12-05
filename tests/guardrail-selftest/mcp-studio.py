@@ -255,4 +255,11 @@ if node_bin:
     core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'
     subprocess.run([node_bin, '--test', str(core_test)], check=True)
 
+ui_check = repo_root / '.guardrails' / 'ui-check.py'
+if ui_check.is_file():
+    subprocess.run(
+        [sys.executable, '-I', '-B', str(ui_check), '--target', str(repo_root / 'scripts/antigravity-plugin/mcp/ui-src')],
+        check=True,
+    )
+
 print('mcp-studio selftest passed')

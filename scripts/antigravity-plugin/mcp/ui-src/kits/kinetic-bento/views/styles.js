@@ -2,7 +2,7 @@ import { CATEGORY_LABELS } from '../../../core/store.js';
 import { copyTextWithToast, el, safeSwatch } from '../dom.js';
 
 export function renderStylesView(state, actions) {
-  const { filteredPacks, categoryFilter, sourceFilter, searchQuery, draftPackIds, draftCount, diminishingReturnsNote, lastExportBundleJson } = state;
+  const { filteredPacks, categoryFilter, sourceFilter, searchQuery, draftPackIds, draftCount, diminishingReturnsNote, uiDrafts, openDrawers } = state;
 
   const filterBar = el(
     'div',
@@ -184,7 +184,11 @@ export function renderStylesView(state, actions) {
   let importInputEl;
   const bundleDrawer = el(
     'details',
-    { className: 'panel-box disclosure-box' },
+    {
+      className: 'panel-box disclosure-box',
+      open: Boolean(openDrawers?.bundleDrawer),
+      onToggle: (e) => actions.setDrawerOpen('bundleDrawer', e.target.open),
+    },
     el('summary', { className: 'disclosure-summary' }, '导入 / 导出便携风格包 JSON（折叠工具区）'),
     el(
       'div',
@@ -194,7 +198,8 @@ export function renderStylesView(state, actions) {
         className: 'textarea-code',
         rows: 5,
         placeholder: '把导出的 ui-pack-bundle-1 JSON 粘贴到这里…',
-        value: lastExportBundleJson || '',
+        value: uiDrafts?.bundleImport ?? '',
+        onInput: (e) => actions.setUiDraft('bundleImport', e.target.value),
       })),
       el(
         'div',
@@ -204,7 +209,14 @@ export function renderStylesView(state, actions) {
           {
             type: 'button',
             className: 'btn btn-ink',
-            onClick: () => actions.importPackBundle(importInputEl.value),
+            onClick: () => {
+              const raw = importInputEl.value;
+              if (!raw.trim()) {
+                actions.reportValidationError('请先粘贴风格包 JSON 内容再导入。');
+                return;
+              }
+              actions.importPackBundle(raw);
+            },
           },
           '校验并导入到个人库',
         ),

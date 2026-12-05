@@ -56,6 +56,7 @@ test('validators enforce colors, URLs, habits, custom tools, and multi-slide spe
   assert.equal(sanitizeDraftCount(99), 30);
 
   assert.equal(validateHabit({ id: 'bad/id', trigger: 'ui', rule: 'x' }) !== '', true);
+  assert.equal(validateHabit({ id: 'forbid-key', trigger: 'report', rule: 'x', interruption: 'never' }) !== '', true);
   assert.equal(validateHabit({ id: 'no-slop', trigger: 'ui', rule: 'No glowing cards' }), '');
 
   assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', api_key: '123' }) !== '', true);
@@ -123,4 +124,18 @@ test('store handles routing, 4-slide stepping, optimistic rollback, sealed lock,
   const toggleRes = await sealedStore.actions.toggleProjectModule('ui', false);
   assert.equal(toggleRes.ok, false);
   assert.ok(sealedStore.getState().errorMessage.includes('只读'));
+
+  // Form drafts & drawer state survive validation/server errors and export opens bundle drawer
+  store.actions.setUiDraft('customToolForm', { name: 'Valise', officialUrl: 'http://bad' });
+  store.actions.setDrawerOpen('bundleDrawer', true);
+  const badToolRes = await store.actions.saveCustomTools([{ id: 'valise', name: 'Valise', category: 'memory', official_url: 'http://bad' }], { resetForm: true });
+  assert.equal(badToolRes.ok, false);
+  assert.equal(store.getState().uiDrafts.customToolForm.name, 'Valise');
+  assert.equal(store.getState().uiDrafts.customToolForm.officialUrl, 'http://bad');
+  assert.equal(store.getState().openDrawers.bundleDrawer, true);
+
+  store.actions.setDrawerOpen('bundleDrawer', false);
+  await store.actions.exportPackBundle('kinetic-poster', 'builtin');
+  assert.equal(store.getState().openDrawers.bundleDrawer, true);
+  assert.ok(store.getState().uiDrafts.bundleImport.includes('kinetic-poster'));
 });
