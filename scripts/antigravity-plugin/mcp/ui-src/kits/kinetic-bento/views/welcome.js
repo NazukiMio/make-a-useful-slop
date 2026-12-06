@@ -129,7 +129,7 @@ export function renderWelcomeView(state, actions) {
           {
             type: 'button',
             className: 'mini-pack-chip',
-            onClick: () => actions.navigate('styleDetail', p.id),
+            onClick: () => actions.navigate('styleDetail', `${p.source || 'builtin'}:${p.id}`),
           },
           el('span', {
             className: 'swatch-dot',

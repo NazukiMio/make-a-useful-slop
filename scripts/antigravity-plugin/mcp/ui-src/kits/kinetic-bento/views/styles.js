@@ -112,7 +112,7 @@ export function renderStylesView(state, actions) {
   const cards = filteredPacks.length
     ? filteredPacks.map((pack) => {
         const packKey = `${pack.source || 'builtin'}:${pack.id}`;
-        const isChecked = draftPackIds.includes(packKey) || draftPackIds.includes(pack.id);
+        const isChecked = draftPackIds.includes(packKey) || (pack.source === 'builtin' && draftPackIds.includes(pack.id));
         const cats = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c);
         const zh = localizePack(pack);
         return el(
@@ -157,7 +157,7 @@ export function renderStylesView(state, actions) {
                 {
                   type: 'button',
                   className: 'btn btn-ink',
-                  onClick: () => actions.navigate('styleDetail', pack.id),
+                  onClick: () => actions.navigate('styleDetail', packKey),
                 },
                 '查看详情',
               ),
@@ -174,11 +174,15 @@ export function renderStylesView(state, actions) {
         ),
       ];
 
-  const chosenNames = Array.from(new Set(draftPackIds.map((k) => {
-    const cleanId = k.includes(':') ? k.split(':', 2)[1] : k;
-    const found = allPacks.find((p) => p.id === cleanId);
-    return found ? `${localizePack(found).subtitle}(${found.id})` : cleanId;
-  })));
+  const chosenNames = draftPackIds.map((k) => {
+    const hasSrc = k.includes(':');
+    const src = hasSrc ? k.split(':', 2)[0] : 'builtin';
+    const cleanId = hasSrc ? k.split(':', 2)[1] : k;
+    const found = allPacks.find((p) => (p.source || 'builtin') === src && p.id === cleanId)
+      || allPacks.find((p) => p.id === cleanId);
+    const srcLabel = src === 'personal' ? '个人收藏' : '官方内置';
+    return found ? `${localizePack(found).subtitle}(${srcLabel}:${found.id})` : cleanId;
+  });
   const chosenDesc = chosenNames.length
     ? chosenNames.join('、')
     : '请按项目用途搭配结构不同的风格';
@@ -190,7 +194,7 @@ export function renderStylesView(state, actions) {
     el(
       'div',
       { className: 'launcher-main' },
-      el('strong', {}, `方案对比生成（已选 ${draftPackIds.length} 套）`),
+      el('strong', {}, `方案对比生成（已选 ${chosenNames.length} 套）`),
       el(
         'div',
         { className: 'count-group', role: 'group', 'aria-label': '生成数量' },

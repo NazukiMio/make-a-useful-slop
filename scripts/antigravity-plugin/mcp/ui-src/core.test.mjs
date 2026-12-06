@@ -246,4 +246,19 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   resolveSlow({ ok: false });
   assert.deepEqual(await pSlow, { ok: false, method: 'cancelled' });
   assert.equal(slowStore.getState().copyFallbackModal, null);
+
+  // 6. Duplicate ID builtin vs personal stays distinct across selection, detail, and deletion
+  const dupInit = JSON.parse(JSON.stringify(initial));
+  const builtinKp = dupInit.packs.find((p) => p.id === 'kinetic-poster');
+  dupInit.packs.push({ ...builtinKp, source: 'personal', name: 'Personal Kinetic Poster' });
+  const dupStore = createStudioStore(baseAdapter);
+  await dupStore.actions.init(dupInit);
+  dupStore.actions.toggleDraftPack('builtin:kinetic-poster');
+  dupStore.actions.navigate('styleDetail', 'builtin:kinetic-poster');
+  assert.equal(dupStore.getState().selectedPack.source, 'builtin');
+  dupStore.actions.toggleDraftPack('builtin:kinetic-poster');
+  assert.deepEqual(dupStore.getState().draftPackIds, []);
+  dupStore.actions.navigate('styleDetail', 'personal:kinetic-poster');
+  assert.equal(dupStore.getState().selectedPack.source, 'personal');
+  assert.equal(dupStore.getState().selectedPack.name, 'Personal Kinetic Poster');
 });

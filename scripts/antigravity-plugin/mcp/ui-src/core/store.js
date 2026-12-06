@@ -169,15 +169,24 @@ export function createStudioStore(adapter) {
   }
 
   function getSnapshot() {
+    const sel = resolvePack(state.selectedPackId);
     return {
       ...state,
       filteredPacks: computeFilteredPacks(),
-      selectedPack: state.data.packs.find((p) => p.id === state.selectedPackId) || null,
+      selectedPack: sel,
+      selectedPackKey: sel ? packKeyOf(sel) : '',
       diminishingReturnsNote:
         state.draftCount > 10
           ? `当前选择了 ${state.draftCount} 份初稿，通常超过 10 份后边际收益会明显下降。`
           : '',
     };
+  }
+
+  function resolvePack(packRef) {
+    if (!packRef) return null;
+    const ref = String(packRef);
+    const list = state.data.packs || [];
+    return list.find((p) => packKeyOf(p) === ref) || list.find((p) => p.id === ref) || null;
   }
 
   let deliverSeq = 0;
@@ -231,7 +240,7 @@ export function createStudioStore(adapter) {
     const validKeys = new Set(state.data.packs.map((p) => packKeyOf(p)));
     const packIds = new Set(state.data.packs.map((p) => p.id));
     state.draftPackIds = state.draftPackIds.filter((k) => validKeys.has(k) || packIds.has(k));
-    if (state.selectedPackId && !packIds.has(state.selectedPackId)) {
+    if (state.selectedPackId && !resolvePack(state.selectedPackId)) {
       state.selectedPackId = '';
       if (state.route === 'styleDetail') state.route = 'styles';
     }
@@ -437,12 +446,23 @@ export function createStudioStore(adapter) {
       emit();
     },
 
-    toggleDraftPack(packId) {
-      if (!packId) return;
-      if (state.draftPackIds.includes(packId)) {
-        state.draftPackIds = state.draftPackIds.filter((id) => id !== packId);
+    toggleDraftPack(packRef) {
+      if (!packRef) return;
+      const resolved = resolvePack(packRef);
+      const canonKey = resolved ? packKeyOf(resolved) : String(packRef);
+      const bareId = resolved ? resolved.id : '';
+      const isSelected = state.draftPackIds.includes(canonKey) || (
+        !String(packRef).includes(':') && bareId && state.draftPackIds.includes(bareId)
+      );
+      if (isSelected) {
+        state.draftPackIds = state.draftPackIds.filter(
+          (k) => k !== canonKey && k !== String(packRef) && (!bareId || k !== bareId),
+        );
       } else {
-        state.draftPackIds = [...state.draftPackIds, packId];
+        const cleaned = bareId
+          ? state.draftPackIds.filter((k) => k !== bareId && k !== canonKey)
+          : state.draftPackIds.filter((k) => k !== canonKey);
+        state.draftPackIds = [...cleaned, canonKey];
       }
       emit();
     },
@@ -559,22 +579,23 @@ export function createStudioStore(adapter) {
       }
     },
 
-    async loadPackDetail(packId) {
-      const pack = state.data.packs.find((p) => p.id === packId);
+    async loadPackDetail(packRef) {
+      const pack = resolvePack(packRef);
       if (!pack) return null;
-      if (state.packDetails[packId]) return state.packDetails[packId];
+      const k = packKeyOf(pack);
+      if (state.packDetails[k]) return state.packDetails[k];
       if (!pack.has_design && !pack.has_specimen) {
-        state.packDetails[packId] = { design_md: '', specimen_html: '' };
-        return state.packDetails[packId];
+        state.packDetails[k] = { design_md: '', specimen_html: '' };
+        return state.packDetails[k];
       }
       try {
-        const res = await adapter.getPackDetail(packId, pack.source);
-        state.packDetails[packId] = {
+        const res = await adapter.getPackDetail(pack.id, pack.source);
+        state.packDetails[k] = {
           design_md: res?.design_md || '',
           specimen_html: res?.specimen_html || '',
         };
         emit();
-        return state.packDetails[packId];
+        return state.packDetails[k];
       } catch (err) {
         state.errorMessage = err?.message || '读取风格详情失败。';
         emit();
@@ -784,13 +805,26 @@ export function createStudioStore(adapter) {
 
     async deletePersonalPack(packId) {
       state.confirmDeletePackId = '';
-      return runOptimistic(
+      const delKey = `personal:${packId}`;
+      const res = await runOptimistic(
         () => {
           state.data.packs = state.data.packs.filter((p) => !(p.id === packId && p.source === 'personal'));
+          state.draftPackIds = state.draftPackIds.filter((k) => k !== delKey);
+          delete state.packDetails[delKey];
+          if (state.selectedPackId === delKey || !resolvePack(state.selectedPackId)) {
+            state.selectedPackId = '';
+            if (state.route === 'styleDetail') state.route = 'styles';
+          }
         },
         () => adapter.deletePersonalPack(packId, state.data.project.workspace_path || ''),
         '已删除个人风格包',
       );
+      if (res.ok) {
+        delete state.packDetails[delKey];
+        state.toastText = '已从个人风格库永久移除。';
+        emit();
+      }
+      return res;
     },
   };
 

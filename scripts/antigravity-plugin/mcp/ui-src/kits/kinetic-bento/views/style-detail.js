@@ -38,14 +38,15 @@ export function renderStyleDetailView(state, actions) {
   }
 
   const zh = localizePack(pack);
-  const detail = state.packDetails[pack.id] || { design_md: '', specimen_html: '' };
+  const packKey = state.selectedPackKey || `${pack.source || 'builtin'}:${pack.id}`;
+  const detail = state.packDetails[packKey] || state.packDetails[pack.id] || { design_md: '', specimen_html: '' };
   const parsed = parseSpecimenSlides(detail.specimen_html);
   // Isolated specimen theme: NEVER mutates global shell previewTheme
   const mode = state.specimenTheme || 'light';
   const tokens = mode === 'dark' ? (pack.tokens?.dark || pack.tokens?.light || {}) : (pack.tokens?.light || {});
   const slideIdx = Math.max(0, Math.min(3, state.slideIndex || 0));
   const activeSlide = SLIDES[slideIdx];
-  const isDraftSelected = state.draftPackIds.includes(pack.id);
+  const isDraftSelected = state.draftPackIds.includes(packKey) || (pack.source === 'builtin' && state.draftPackIds.includes(pack.id));
 
   const topBar = el(
     'div',
@@ -74,7 +75,7 @@ export function renderStyleDetailView(state, actions) {
         {
           type: 'button',
           className: `btn ${isDraftSelected ? 'btn-ink' : 'btn-accent'}`,
-          onClick: () => actions.toggleDraftPack(pack.id),
+          onClick: () => actions.toggleDraftPack(packKey),
         },
         isDraftSelected ? '已选入对比' : '选入本次对比',
       ),
@@ -91,7 +92,7 @@ export function renderStyleDetailView(state, actions) {
         '导出风格档案',
       ),
       pack.source === 'personal'
-        ? (state.confirmDeletePackId === pack.id
+        ? (state.confirmDeletePackId === packKey
             ? el(
                 'div',
                 { className: 'btn-row' },
@@ -119,7 +120,7 @@ export function renderStyleDetailView(state, actions) {
                 {
                   type: 'button',
                   className: 'btn btn-danger',
-                  onClick: () => actions.setConfirmDeletePack(pack.id),
+                  onClick: () => actions.setConfirmDeletePack(packKey),
                 },
                 '删除个人风格',
               ))
