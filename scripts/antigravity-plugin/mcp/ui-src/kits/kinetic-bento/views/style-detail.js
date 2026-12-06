@@ -234,7 +234,7 @@ export function renderStyleDetailView(state, actions) {
           className: 'btn btn-outline',
           onClick: async () => {
             await actions.exportPackBundle(pack.id, pack.source);
-            actions.navigate('styles', '', { openDrawer: 'bundleDrawer' });
+            actions.navigate('styles', '', { openDrawer: 'bundleDrawer', scrollTo: 'bundle-drawer' });
           },
         },
         '导出档案',
@@ -300,7 +300,7 @@ export function renderStyleDetailView(state, actions) {
       { className: 'ratio-bar-lg' },
       el('div', { className: 'ratio-seg r60', style: { backgroundColor: stageStyle.backgroundColor, color: stageStyle.color, borderColor: borderCol } }, '60% 背景'),
       el('div', { className: 'ratio-seg r30', style: { backgroundColor: mutedBg, color: stageStyle.color, borderColor: borderCol } }, '30% 层次'),
-      el('div', { className: 'ratio-seg r10', style: { backgroundColor: accentBg, color: accentInk } }, '10% 重点'),
+      el('div', { className: 'ratio-seg r10', style: { backgroundColor: accentBg, color: accentInk } }, '10%'),
     ),
     el(
       'div',

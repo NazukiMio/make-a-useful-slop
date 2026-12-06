@@ -155,3 +155,17 @@ export function slugifyInput(text, fallback = 'item') {
     .slice(0, 36);
   return cleaned || fallback;
 }
+
+export function uniqueSlug(text, fallback = 'item', existingIds = []) {
+  const used = existingIds instanceof Set ? existingIds : new Set(existingIds);
+  const base = slugifyInput(text, fallback);
+  if (!used.has(base)) return base;
+  const prefix = base.slice(0, 34).replace(/-+$/g, '') || fallback;
+  let suffix = 2;
+  let cand = `${prefix}-${suffix}`.slice(0, 40);
+  while (used.has(cand)) {
+    suffix += 1;
+    cand = `${prefix}-${suffix}`.slice(0, 40);
+  }
+  return cand;
+}

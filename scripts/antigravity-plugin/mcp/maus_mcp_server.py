@@ -509,10 +509,12 @@ def _validate_design_libraries_list(raw_libs):
         if not isinstance(lname, str) or not lname.strip():
             return None, f'设计库 "{lid}" 缺少名称。'
         name_clean = re.sub(r'[\r\n\t]+', ' ', lname).strip()[:80]
-        tool_id = str(item.get('tool_id', '')).strip()[:60]
-        if not tool_id:
+        raw_tool_id = item.get('tool_id')
+        if not isinstance(raw_tool_id, str) or not raw_tool_id.strip():
             return None, f'设计库 "{lid}" 缺少所属工具 ID。'
-        tool_name = str(item.get('tool_name', tool_id)).strip()[:80] or tool_id
+        tool_id = raw_tool_id.strip()[:60]
+        raw_tool_name = item.get('tool_name')
+        tool_name = (raw_tool_name.strip()[:80] if isinstance(raw_tool_name, str) and raw_tool_name.strip() else tool_id)
         loc = item.get('location')
         if not isinstance(loc, str) or not loc.strip():
             return None, f'设计库 "{lid}" 缺少链接或项目路径。'
@@ -1673,7 +1675,12 @@ class MausStudioServer:
             pack_id = str(args.get('pack_id', '')).strip()
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
                 return self._err(f'非法的风格包 ID "{pack_id}"。')
-            clean_tags = _clean_str_list(args.get('custom_tags'), max_items=12, max_len=24)
+            raw_tags = args.get('custom_tags')
+            if not isinstance(raw_tags, list):
+                return self._err('custom_tags 必须是字符串数组。')
+            if len(raw_tags) > 12:
+                return self._err('自定义标签最多保存 12 个，请精简后再保存。')
+            clean_tags = _clean_str_list(raw_tags, max_items=12, max_len=24)
             if clean_tags is None:
                 return self._err('custom_tags 必须是字符串数组。')
             packs_root = (self.store_dir / 'packs').resolve()

@@ -12,6 +12,7 @@ import {
   isSafeHttpsUrl,
   parseSpecimenSlides,
   sanitizeDraftCount,
+  uniqueSlug,
   validateCustomTool,
   validateDesignLibrary,
   validateHabit,
@@ -328,4 +329,14 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   const cloneRes = await w2Store.actions.cloneBuiltinToPersonal({ id: 'editorial-paper', source: 'builtin' });
   assert.equal(cloneRes.ok, true);
   assert.equal(w2Store.getState().selectedPackKey, 'personal:editorial-paper');
+
+  // 10. uniqueSlug terminates cleanly for >=36-char ASCII prefix collisions (3rd/4th library)
+  const longName = 'My Super Long Figma Design System Kit Pro Edition';
+  const used = [];
+  for (let i = 0; i < 5; i += 1) {
+    const nextId = uniqueSlug(longName, 'ext-lib', used);
+    assert.equal(used.includes(nextId), false);
+    assert.ok(nextId.length <= 40);
+    used.push(nextId);
+  }
 });

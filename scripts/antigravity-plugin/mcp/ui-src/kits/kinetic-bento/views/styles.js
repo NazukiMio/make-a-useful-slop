@@ -1,5 +1,5 @@
 import { CATEGORY_LABELS } from '../../../core/store.js';
-import { slugifyInput } from '../../../core/validators.js';
+import { uniqueSlug } from '../../../core/validators.js';
 import { localizeDesignTool, localizePack, localizeTag } from '../copy-zh.js';
 import { deliverAction, el, safeSwatch } from '../dom.js';
 
@@ -656,10 +656,7 @@ export function renderStylesView(state, actions) {
                 }
                 const pickedToolId = libToolEl.value || 'custom';
                 const matchedOpt = toolOptions.find((o) => o.id === pickedToolId);
-                let baseId = slugifyInput(lName, 'ext-lib');
-                while (designLibraries.some((x) => x.id === baseId)) {
-                  baseId = `${baseId}-x`.slice(0, 38);
-                }
+                const baseId = uniqueSlug(lName, 'ext-lib', designLibraries.map((x) => x.id));
                 const tagsArr = libTagsEl.value
                   .split(/[,，]/)
                   .map((s) => s.trim())

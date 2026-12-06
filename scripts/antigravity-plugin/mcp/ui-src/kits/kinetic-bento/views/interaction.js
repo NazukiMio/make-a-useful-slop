@@ -1,4 +1,4 @@
-import { HABIT_TRIGGERS, slugifyInput } from '../../../core/validators.js';
+import { HABIT_TRIGGERS, uniqueSlug } from '../../../core/validators.js';
 import { deliverAction, el } from '../dom.js';
 
 const REPORT_SAMPLES = {
@@ -255,10 +255,11 @@ export function renderInteractionView(state, actions) {
                 actions.saveHabits(next, { resetForm: true });
                 return;
               }
-              let baseId = slugifyInput(chosenTrigger + '-' + (currentHabits.length + 1), 'habit');
-              while (currentHabits.some((x) => x.id === baseId)) {
-                baseId = `${baseId}-x`.slice(0, 38);
-              }
+              const baseId = uniqueSlug(
+                `${chosenTrigger}-${currentHabits.length + 1}`,
+                'habit',
+                currentHabits.map((x) => x.id),
+              );
               const next = [
                 ...currentHabits,
                 {
