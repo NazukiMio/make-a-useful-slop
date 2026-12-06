@@ -13,6 +13,7 @@ import {
   parseSpecimenSlides,
   sanitizeDraftCount,
   validateCustomTool,
+  validateDesignLibrary,
   validateHabit,
 } from './core/validators.js';
 
@@ -291,4 +292,40 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(delRegRes.ok, true);
   assert.equal(removedRf, 'notion.json');
   assert.equal(regStore.getState().data.custom_tools.tools.length, 0);
+
+  // 9. validateDesignLibrary, saveDesignLibraries, custom pack tags -> allDynamicTags, tagFilter/modeFilter, toggleDraftLibrary
+  assert.equal(validateDesignLibrary({ id: 'my-fig', name: 'Brand', tool_id: 'figma-mcp', location: 'https://www.figma.com/design/abc', api_key: 'x' }) !== '', true);
+  assert.equal(validateDesignLibrary({ id: 'my-fig', name: 'Brand', tool_id: 'figma-mcp', location: 'http://insecure.example' }) !== '', true);
+  assert.equal(validateDesignLibrary({ id: 'my-fig', name: 'Brand', tool_id: 'figma-mcp', location: 'https://www.figma.com/design/abc', tags: ['SaaS官网'] }), '');
+
+  const w2Adapter = createStandaloneAdapter();
+  const w2Initial = await w2Adapter.connect();
+  const w2Store = createStudioStore(w2Adapter);
+  await w2Store.actions.init(w2Initial);
+  const libSave = await w2Store.actions.saveDesignLibraries([
+    { id: 'brand-fig', name: 'Figma Brand Kit', tool_id: 'figma-mcp', location: 'https://www.figma.com/design/xyz', tags: ['电商大促'] },
+  ], { resetForm: true });
+  assert.equal(libSave.ok, true);
+  assert.ok(w2Store.getState().allDynamicTags.some((t) => t.tag === '电商大促' && t.isCustom === true));
+
+  const tagRes = await w2Store.actions.updatePackTags('studio-bento-sample', ['SaaS Landing', '深色硬核']);
+  assert.equal(tagRes.ok, true);
+  assert.ok(w2Store.getState().allDynamicTags.some((t) => t.tag === 'SaaS Landing'));
+  w2Store.actions.setTagFilter('SaaS Landing');
+  assert.deepEqual(w2Store.getState().filteredPacks.map((p) => p.id), ['studio-bento-sample']);
+  w2Store.actions.setModeFilter('standard');
+  assert.equal(w2Store.getState().filteredPacks.length, 0);
+  w2Store.actions.resetFilters();
+  assert.equal(w2Store.getState().filteredPacks.length, w2Store.getState().data.packs.length);
+
+  w2Store.actions.toggleDraftLibrary('brand-fig');
+  assert.deepEqual(w2Store.getState().draftLibraryIds, ['brand-fig']);
+  w2Store.actions.clearDraftSelection();
+  assert.deepEqual(w2Store.getState().draftLibraryIds, []);
+  assert.deepEqual(w2Store.getState().draftPackIds, []);
+
+  // cloneBuiltinToPersonal creates personal copy & selects it
+  const cloneRes = await w2Store.actions.cloneBuiltinToPersonal({ id: 'editorial-paper', source: 'builtin' });
+  assert.equal(cloneRes.ok, true);
+  assert.equal(w2Store.getState().selectedPackKey, 'personal:editorial-paper');
 });

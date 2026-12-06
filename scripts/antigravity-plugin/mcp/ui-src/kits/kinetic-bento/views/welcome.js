@@ -18,7 +18,9 @@ export function renderWelcomeView(state, actions) {
     design_tools: designTools = [],
     host_plugins: hostPlugins = [],
     saved_projects: savedProjects = [],
+    design_libraries: designLibrariesDoc,
   } = state.data;
+  const designLibraries = designLibrariesDoc?.libraries || [];
 
   const enabledHabits = (habits?.habits || []).filter((h) => h.enabled);
   const connectedBuiltins = designTools.filter((t) => (t.detected_via || []).length > 0);
@@ -126,7 +128,11 @@ export function renderWelcomeView(state, actions) {
       el('span', { className: 'badge' }, modeLabel),
     ),
     el('div', { className: 'bento-metric-num' }, `${packs.length} 套`),
-    el('p', { className: 'tile-copy' }, `官方内置 ${builtinCount} · 个人收藏 ${personalCount}`),
+    el(
+      'p',
+      { className: 'tile-copy' },
+      `内置 ${builtinCount} · 自存 ${personalCount} · 外部设计库 ${designLibraries.length}`,
+    ),
     el(
       'div',
       { className: 'mini-deck-strip' },
@@ -150,6 +156,7 @@ export function renderWelcomeView(state, actions) {
       'div',
       { className: 'tile-foot' },
       el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.navigate('styles') }, '打开前端风格'),
+      el('button', { type: 'button', className: 'btn btn-accent', onClick: () => actions.navigate('styles', '', { openDrawer: 'addStyleDrawer' }) }, '+ 添加新风格'),
     ),
   );
 

@@ -121,6 +121,11 @@ def _default_projects_path():
     return Path(cfg_home) / 'make-a-useful-slop' / 'projects.json'
 
 
+def _default_design_libraries_path():
+    cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(cfg_home) / 'make-a-useful-slop' / 'design-libraries.json'
+
+
 def _atomic_write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
@@ -180,6 +185,14 @@ def _enrich_pack(item, base_dir, source):
     pack['source'] = source
     pack['tags'] = pack.get('tags') if isinstance(pack.get('tags'), dict) else {}
     pack['not_for'] = pack.get('not_for') if isinstance(pack.get('not_for'), list) else []
+    raw_imgs = item.get('preview_images') if isinstance(item.get('preview_images'), list) else []
+    pack['preview_images'] = [
+        img.strip()
+        for img in raw_imgs[:4]
+        if isinstance(img, str)
+        and len(img) <= 360000
+        and re.match(r'^data:image/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$', img.strip())
+    ]
     pack['tokens'] = {'light': {}, 'dark': {}}
     pack['contrast_ok'] = True
     pack['contrast_issues'] = []
@@ -467,6 +480,82 @@ def _read_custom_tools(custom_path):
         return base
     out = dict(base)
     out['tools'] = valid
+    if isinstance(data.get('updated_at'), str):
+        out['updated_at'] = data['updated_at']
+    return out
+
+
+def _validate_design_libraries_list(raw_libs):
+    if not isinstance(raw_libs, list):
+        return None, 'libraries 必须是数组。'
+    if len(raw_libs) > 40:
+        return None, '外部设计库最多保存 40 条。'
+    cleaned = []
+    seen_ids = set()
+    today = datetime.date.today().isoformat()
+    for item in raw_libs:
+        if not isinstance(item, dict):
+            return None, '每个外部设计库条目必须是对象。'
+        bad_secret_keys = [k for k in item if str(k).lower() in SECRET_LIKE_KEYS]
+        if bad_secret_keys:
+            return None, f'禁止在设计库配置中保存密钥或凭据字段: {", ".join(sorted(bad_secret_keys))}'
+        lid = str(item.get('id', '')).strip()
+        if not UI_TASTE.SLUG_RE.fullmatch(lid):
+            return None, f'非法的设计库 ID "{lid}"（仅允许小写字母、数字和连字符）。'
+        if lid in seen_ids:
+            return None, f'重复的设计库 ID "{lid}"。'
+        seen_ids.add(lid)
+        lname = item.get('name')
+        if not isinstance(lname, str) or not lname.strip():
+            return None, f'设计库 "{lid}" 缺少名称。'
+        name_clean = re.sub(r'[\r\n\t]+', ' ', lname).strip()[:80]
+        tool_id = str(item.get('tool_id', '')).strip()[:60]
+        if not tool_id:
+            return None, f'设计库 "{lid}" 缺少所属工具 ID。'
+        tool_name = str(item.get('tool_name', tool_id)).strip()[:80] or tool_id
+        loc = item.get('location')
+        if not isinstance(loc, str) or not loc.strip():
+            return None, f'设计库 "{lid}" 缺少链接或项目路径。'
+        loc_clean = re.sub(r'[\r\n\t]+', ' ', loc).strip()[:300]
+        lower_loc = loc_clean.lower()
+        if lower_loc.startswith(('http://', 'javascript:', 'data:')) or '<script' in lower_loc or '</style' in lower_loc:
+            return None, f'设计库 "{lid}" 的位置仅允许 https:// 安全链接或项目键名/路径。'
+        tags = _clean_str_list(item.get('tags', []), max_items=10, max_len=24)
+        if tags is None:
+            return None, f'设计库 "{lid}" 的 tags 必须是字符串数组。'
+        note = item.get('note', '')
+        if not isinstance(note, str):
+            return None, f'设计库 "{lid}" 的备注必须是字符串。'
+        note_clean = re.sub(r'[\r\n\t]+', ' ', note).strip()[:200]
+        added_at = str(item.get('added_at') or today).strip()[:20]
+        cleaned.append({
+            'id': lid,
+            'name': name_clean,
+            'tool_id': tool_id,
+            'tool_name': tool_name,
+            'location': loc_clean,
+            'tags': tags,
+            'note': note_clean,
+            'added_at': added_at,
+        })
+    return cleaned, ''
+
+
+def _read_design_libraries(lib_path):
+    base = {'schema': 'maus-design-libraries-1', 'libraries': [], 'updated_at': ''}
+    if not lib_path or not lib_path.is_file() or lib_path.is_symlink():
+        return base
+    try:
+        data = json.loads(lib_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return base
+    if not isinstance(data, dict):
+        return base
+    valid, _err = _validate_design_libraries_list(data.get('libraries', []))
+    if valid is None:
+        return base
+    out = dict(base)
+    out['libraries'] = valid
     if isinstance(data.get('updated_at'), str):
         out['updated_at'] = data['updated_at']
     return out
@@ -947,6 +1036,11 @@ class MausStudioServer:
         )
         self.tools_registry_dir = self.custom_tools_path.parent / 'tools'
         self.projects_path = Path(args.projects).expanduser().resolve() if getattr(args, 'projects', None) else _default_projects_path()
+        self.design_libraries_path = (
+            Path(args.design_libraries).expanduser().resolve()
+            if getattr(args, 'design_libraries', None)
+            else _default_design_libraries_path()
+        )
         self.builtin_dir = _resolve_builtin_dir(args.builtin_dir)
         self.html_override = Path(args.html).expanduser().resolve() if args.html else None
         raw_pdirs = list(getattr(args, 'plugins_dir', None) or [])
@@ -1012,6 +1106,7 @@ class MausStudioServer:
             'taste_profile': taste_profile,
             'habits': _read_habits(self.habits_path),
             'custom_tools': custom_tools,
+            'design_libraries': _read_design_libraries(self.design_libraries_path),
             'tools_registry_dir': str(self.tools_registry_dir),
             'design_tools': design_tools,
             'host_plugins': host_plugins,
@@ -1222,6 +1317,35 @@ class MausStudioServer:
                         'workspace_path': {'type': 'string'},
                     },
                     'required': ['registry_file'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_save_design_libraries',
+                'description': 'Save user external design library pointers (Figma/Stitch/Penpot file links or project keys).',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'libraries': {'type': 'array', 'items': {'type': 'object'}},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['libraries'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_update_pack_tags',
+                'description': 'Update custom user tags for a personal style pack.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'pack_id': {'type': 'string'},
+                        'custom_tags': {'type': 'array', 'items': {'type': 'string'}},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['pack_id', 'custom_tags'],
                     'additionalProperties': False,
                 },
                 '_meta': app_only,
@@ -1533,6 +1657,42 @@ class MausStudioServer:
             target.unlink()
             return self._ok(f'已移除工具登记 {rf}。', {'ok': True, 'state': self.build_state(ws)})
 
+        if name == 'app_save_design_libraries':
+            cleaned, err = _validate_design_libraries_list(args.get('libraries'))
+            if cleaned is None:
+                return self._err(err)
+            payload = {
+                'schema': 'maus-design-libraries-1',
+                'libraries': cleaned,
+                'updated_at': datetime.date.today().isoformat(),
+            }
+            _atomic_write_text(self.design_libraries_path, json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
+            return self._ok(f'已保存 {len(cleaned)} 条外部设计库快捷路径。', {'ok': True, 'state': self.build_state(ws)})
+
+        if name == 'app_update_pack_tags':
+            pack_id = str(args.get('pack_id', '')).strip()
+            if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
+                return self._err(f'非法的风格包 ID "{pack_id}"。')
+            clean_tags = _clean_str_list(args.get('custom_tags'), max_items=12, max_len=24)
+            if clean_tags is None:
+                return self._err('custom_tags 必须是字符串数组。')
+            packs_root = (self.store_dir / 'packs').resolve()
+            pack_dir = (packs_root / pack_id).resolve()
+            mf_path = pack_dir / 'manifest.json'
+            if pack_dir.parent != packs_root or not pack_dir.is_dir() or mf_path.is_symlink() or not mf_path.is_file():
+                return self._err(f'仅支持为个人收藏的风格包编辑自定义标签（未找到个人风格包 "{pack_id}"）。')
+            try:
+                manifest = json.loads(mf_path.read_text(encoding='utf-8'))
+            except (OSError, json.JSONDecodeError) as exc:
+                return self._err(f'读取风格清单失败: {exc}')
+            if not isinstance(manifest, dict):
+                return self._err('风格清单格式异常。')
+            tags_obj = manifest.get('tags') if isinstance(manifest.get('tags'), dict) else {}
+            tags_obj['custom'] = clean_tags
+            manifest['tags'] = tags_obj
+            _atomic_write_text(mf_path, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+            return self._ok('已更新风格自定义标签。', {'ok': True, 'state': self.build_state(ws)})
+
         return self._err(f'未知工具: {name}')
 
     def _find_pack_bundle(self, pack_id, preferred_source=''):
@@ -1676,6 +1836,7 @@ def main(argv=None):
     parser.add_argument('--habits', default=None, help='Override habits.json path')
     parser.add_argument('--custom-tools', default=None, help='Override custom-tools.json path')
     parser.add_argument('--projects', default=None, help='Override projects.json path')
+    parser.add_argument('--design-libraries', default=None, help='Override design-libraries.json path')
     parser.add_argument('--builtin-dir', default=None, help='Override built-in ui-presets directory')
     parser.add_argument('--html', default=None, help='Override path to bundled studio.html')
     parser.add_argument('--plugins-dir', action='append', default=[], help='Override host plugins directory to probe')

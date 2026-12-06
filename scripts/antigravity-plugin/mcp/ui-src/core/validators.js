@@ -97,6 +97,39 @@ export function validateCustomTool(item) {
   return '';
 }
 
+export function validateDesignLibrary(item) {
+  if (!item || typeof item !== 'object') {
+    return '外部设计库配置必须是对象。';
+  }
+  for (const key of Object.keys(item)) {
+    if (FORBIDDEN_SECRET_KEYS.has(key.toLowerCase())) {
+      return `禁止在设计库配置中保存敏感字段 "${key}"。`;
+    }
+  }
+  const id = String(item.id || '').trim();
+  if (!SLUG_RE.test(id)) {
+    return '设计库代号仅允许小写字母、数字和连字符（1–40 位）。';
+  }
+  if (typeof item.name !== 'string' || !item.name.trim()) {
+    return '请填写设计库名称。';
+  }
+  if (typeof item.tool_id !== 'string' || !item.tool_id.trim()) {
+    return '请选择所属设计工具。';
+  }
+  const loc = typeof item.location === 'string' ? item.location.trim() : '';
+  if (!loc) {
+    return '请填写外部设计库链接或项目标识。';
+  }
+  const lower = loc.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('javascript:') || lower.startsWith('data:') || lower.includes('<script') || lower.includes('</style')) {
+    return '设计库链接仅允许 https:// 安全链接或项目标识。';
+  }
+  if (item.tags !== undefined && (!Array.isArray(item.tags) || item.tags.some((t) => typeof t !== 'string'))) {
+    return '标签列表格式有误。';
+  }
+  return '';
+}
+
 export function parseSpecimenSlides(htmlText) {
   if (typeof htmlText !== 'string' || !htmlText.trim()) {
     return { mode: 'empty', slides: {} };

@@ -3,6 +3,7 @@ import {
   sanitizeDraftCount,
   slugifyInput,
   validateCustomTool,
+  validateDesignLibrary,
   validateHabit,
 } from './validators.js';
 import { REQUIRED_VIEWS } from './kit-contract.js';
@@ -11,15 +12,15 @@ const PACK_ZH_SEARCH = {
   'editorial-paper': '刊物账本风 报纸 纸张 记账 阅读 温暖',
   'utilitarian-grid': '高效工作台风 表格 紧凑 工具 后台 效率',
   'warm-studio': '工作室留白风 温和 留白 卡片 清爽',
-  'kinetic-poster': '纸墨海报风 海报 粗野 印刷 黑线 朱红 青柠 醒目',
+  'kinetic-poster': '纸墨海报风 海报 粗野 印刷 黑线 朱红 青柠 醒目 Landing Page',
 };
 
 export const CATEGORY_LABELS = Object.freeze({
   all: '全部',
-  workbench: '工作台 / 配置',
-  ledger: '账本 / 工具',
+  landing: 'Landing Page / 展示',
+  workbench: '工作台 / 后台',
+  ledger: '工具 / 账本',
   reading: '阅读 / 文档',
-  landing: '展示 / 发布',
   portfolio: '作品集',
   experimental: '实验性',
 });
@@ -39,8 +40,11 @@ export function createStudioStore(adapter) {
     slideIndex: 0,
     categoryFilter: 'all',
     sourceFilter: 'all',
+    modeFilter: 'all',
+    tagFilter: '',
     searchQuery: '',
     draftPackIds: [],
+    draftLibraryIds: [],
     draftCount: 3,
     previewTheme: 'light',
     specimenTheme: 'light',
@@ -66,6 +70,7 @@ export function createStudioStore(adapter) {
       },
       habits: { schema: 'maus-habits-1', habits: [], updated_at: '' },
       custom_tools: { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
+      design_libraries: { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
       tools_registry_dir: '',
       design_tools: [],
       host_plugins: [],
@@ -99,6 +104,9 @@ export function createStudioStore(adapter) {
       projectPreviewDrawer: false,
       tokensDrawer: false,
       visualTasteDrawer: false,
+      advancedFilterDrawer: false,
+      addStyleDrawer: false,
+      linkLibraryDrawer: false,
     },
     uiDrafts: {
       prefs: null,
@@ -106,6 +114,9 @@ export function createStudioStore(adapter) {
       habitForm: { editingId: '', trigger: 'report', rule: '', user_phrase_hint: '' },
       habitsJson: '',
       bundleImport: '',
+      newStyleUrl: '',
+      newPackTag: '',
+      libraryForm: { toolId: '', name: '', location: '', tags: '', note: '' },
       customToolForm: {
         editingId: '',
         id: '',
@@ -174,9 +185,38 @@ export function createStudioStore(adapter) {
 
   function getSnapshot() {
     const sel = resolvePack(state.selectedPackId);
+    const dynMap = new Map();
+    const recordTag = (rawTag, isCustom = false) => {
+      const clean = String(rawTag || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      const prev = dynMap.get(key);
+      if (prev) {
+        prev.count += 1;
+        if (isCustom) prev.isCustom = true;
+      } else {
+        dynMap.set(key, {
+          tag: clean,
+          label: CATEGORY_LABELS[clean] || clean,
+          count: 1,
+          isCustom,
+        });
+      }
+    };
+    for (const pack of state.data.packs || []) {
+      for (const c of (pack.tags?.category || [])) recordTag(c, false);
+      for (const v of (pack.tags?.vibe || [])) recordTag(v, false);
+      for (const cu of (pack.tags?.custom || [])) recordTag(cu, true);
+    }
+    for (const lib of (state.data.design_libraries?.libraries || [])) {
+      for (const t of (lib.tags || [])) recordTag(t, true);
+    }
+    const allDynamicTags = [...dynMap.values()].sort((a, b) => Number(b.isCustom) - Number(a.isCustom) || b.count - a.count);
+
     return {
       ...state,
       filteredPacks: computeFilteredPacks(),
+      allDynamicTags,
       selectedPack: sel,
       selectedPackKey: sel ? packKeyOf(sel) : '',
       diminishingReturnsNote:
@@ -202,11 +242,22 @@ export function createStudioStore(adapter) {
 
   function computeFilteredPacks() {
     const q = state.searchQuery.trim().toLowerCase();
+    const tf = state.tagFilter.trim().toLowerCase();
     return (state.data.packs || []).filter((pack) => {
       if (state.sourceFilter !== 'all' && pack.source !== state.sourceFilter) return false;
+      if (state.modeFilter !== 'all' && pack.mode !== state.modeFilter) return false;
       if (state.categoryFilter !== 'all') {
         const cats = (pack.tags && Array.isArray(pack.tags.category)) ? pack.tags.category : [];
         if (!cats.includes(state.categoryFilter)) return false;
+      }
+      if (tf) {
+        const allTags = [
+          ...(pack.tags?.category || []),
+          ...(pack.tags?.vibe || []),
+          ...(pack.tags?.custom || []),
+          ...(pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c),
+        ].map((t) => String(t).toLowerCase());
+        if (!allTags.some((t) => t === tf || t.includes(tf))) return false;
       }
       if (q) {
         const catsZh = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c).join(' ');
@@ -218,6 +269,7 @@ export function createStudioStore(adapter) {
           catsZh,
           ...(pack.tags?.category || []),
           ...(pack.tags?.vibe || []),
+          ...(pack.tags?.custom || []),
         ]
           .join(' ')
           .toLowerCase();
@@ -236,6 +288,7 @@ export function createStudioStore(adapter) {
       taste_profile: serverData.taste_profile || state.data.taste_profile,
       habits: serverData.habits || { schema: 'maus-habits-1', habits: [], updated_at: '' },
       custom_tools: serverData.custom_tools || { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
+      design_libraries: serverData.design_libraries || state.data.design_libraries || { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
       tools_registry_dir: serverData.tools_registry_dir || state.data.tools_registry_dir || '',
       design_tools: Array.isArray(serverData.design_tools) ? serverData.design_tools : [],
       host_plugins: Array.isArray(serverData.host_plugins) ? serverData.host_plugins : [],
@@ -253,6 +306,8 @@ export function createStudioStore(adapter) {
     const validKeys = new Set(state.data.packs.map((p) => packKeyOf(p)));
     const packIds = new Set(state.data.packs.map((p) => p.id));
     state.draftPackIds = state.draftPackIds.filter((k) => validKeys.has(k) || packIds.has(k));
+    const validLibs = new Set((state.data.design_libraries?.libraries || []).map((l) => l.id));
+    state.draftLibraryIds = state.draftLibraryIds.filter((id) => validLibs.has(id));
     if (state.selectedPackId && !resolvePack(state.selectedPackId)) {
       state.selectedPackId = '';
       if (state.route === 'styleDetail') state.route = 'styles';
@@ -362,6 +417,13 @@ export function createStudioStore(adapter) {
       }
     },
 
+    toggleDrawer(name) {
+      if (Object.prototype.hasOwnProperty.call(state.openDrawers, name)) {
+        state.openDrawers[name] = !state.openDrawers[name];
+        emit();
+      }
+    },
+
     setConfirmDeletePack(packId) {
       state.confirmDeletePackId = packId || '';
       emit();
@@ -410,14 +472,16 @@ export function createStudioStore(adapter) {
       emit();
     },
 
-    setSlideIndex(idx) {
-      const clamped = Math.max(0, Math.min(3, Number(idx) || 0));
+    setSlideIndex(idx, total = 4) {
+      const cap = Math.max(1, Number(total) || 4);
+      const clamped = Math.max(0, Math.min(cap - 1, Number(idx) || 0));
       state.slideIndex = clamped;
       emit();
     },
 
-    stepSlide(delta) {
-      actions.setSlideIndex((state.slideIndex + delta + 4) % 4);
+    stepSlide(delta, total = 4) {
+      const cap = Math.max(1, Number(total) || 4);
+      actions.setSlideIndex((state.slideIndex + delta + cap) % cap, cap);
     },
 
     setPreviewTheme(theme, persist = false) {
@@ -458,6 +522,20 @@ export function createStudioStore(adapter) {
       emit();
     },
 
+    setModeFilter(mode) {
+      state.modeFilter = mode || 'all';
+      emit();
+    },
+
+    setTagFilter(tag) {
+      const next = String(tag || '').trim();
+      state.tagFilter = state.tagFilter === next ? '' : next;
+      if (state.tagFilter) {
+        state.categoryFilter = 'all';
+      }
+      emit();
+    },
+
     setSearchQuery(q) {
       state.searchQuery = String(q || '');
       emit();
@@ -466,7 +544,25 @@ export function createStudioStore(adapter) {
     resetFilters() {
       state.categoryFilter = 'all';
       state.sourceFilter = 'all';
+      state.modeFilter = 'all';
+      state.tagFilter = '';
       state.searchQuery = '';
+      emit();
+    },
+
+    toggleDraftLibrary(libId) {
+      if (!libId) return;
+      if (state.draftLibraryIds.includes(libId)) {
+        state.draftLibraryIds = state.draftLibraryIds.filter((x) => x !== libId);
+      } else {
+        state.draftLibraryIds = [...state.draftLibraryIds, libId];
+      }
+      emit();
+    },
+
+    clearDraftSelection() {
+      state.draftPackIds = [];
+      state.draftLibraryIds = [];
       emit();
     },
 
@@ -828,6 +924,87 @@ export function createStudioStore(adapter) {
         () => adapter.removeRegistryTool(registryFile, state.data.project.workspace_path || ''),
         '已移除该工具登记',
       );
+    },
+
+    async saveDesignLibraries(nextLibs, { resetForm = false } = {}) {
+      for (const lib of nextLibs) {
+        const err = validateDesignLibrary(lib);
+        if (err) {
+          state.errorMessage = err;
+          emit();
+          return { ok: false, error: err };
+        }
+      }
+      const res = await runOptimistic(
+        () => {
+          state.data.design_libraries = { ...state.data.design_libraries, libraries: nextLibs };
+        },
+        () => adapter.saveDesignLibraries(nextLibs, state.data.project.workspace_path || ''),
+        '已保存外部设计库路径',
+      );
+      if (res.ok) {
+        if (resetForm) {
+          state.uiDrafts.libraryForm = { toolId: '', name: '', location: '', tags: '', note: '' };
+          state.openDrawers.linkLibraryDrawer = false;
+        }
+        state.toastText = '已登记外部设计库快捷路径，助手出稿时可直接读取，不搬运你的原文件。';
+        emit();
+      }
+      return res;
+    },
+
+    async updatePackTags(packId, nextCustomTags) {
+      if (!packId || typeof adapter.updatePackTags !== 'function') return { ok: false };
+      const cleanTags = [];
+      const seen = new Set();
+      for (const raw of (nextCustomTags || [])) {
+        const t = String(raw || '').trim().slice(0, 24);
+        if (t && !seen.has(t.toLowerCase())) {
+          seen.add(t.toLowerCase());
+          cleanTags.push(t);
+        }
+      }
+      const res = await runOptimistic(
+        () => {
+          state.data.packs = (state.data.packs || []).map((p) => {
+            if (p.id === packId && p.source === 'personal') {
+              return { ...p, tags: { ...(p.tags || {}), custom: cleanTags } };
+            }
+            return p;
+          });
+        },
+        () => adapter.updatePackTags(packId, cleanTags, state.data.project.workspace_path || ''),
+        '已更新自定义标签',
+      );
+      if (res.ok) {
+        state.uiDrafts.newPackTag = '';
+        state.toastText = '已更新风格标签，并自动同步到「前端风格」筛选列表。';
+        emit();
+      }
+      return res;
+    },
+
+    async cloneBuiltinToPersonal(pack) {
+      if (!pack || !pack.id) return { ok: false };
+      state.errorMessage = '';
+      state.statusText = '收藏中…';
+      emit();
+      try {
+        const exp = await adapter.exportPackBundle(pack.id, pack.source || 'builtin');
+        if (!exp?.bundle_json) throw new Error('未能读取预设内容。');
+        const imp = await adapter.importPackBundle(exp.bundle_json, state.data.project.workspace_path || '');
+        if (imp && imp.state) applyServerState(imp.state);
+        state.selectedPackId = `personal:${pack.id}`;
+        state.statusText = adapter.isStandalone ? '独立预览' : '已收藏';
+        state.toastText = '已另存为你的「个人收藏」，现在可以直接在右侧自由添加标签。';
+        emit();
+        return { ok: true };
+      } catch (err) {
+        state.statusText = '操作失败';
+        state.errorMessage = err?.message || '另存为个人收藏失败。';
+        emit();
+        return { ok: false, error: state.errorMessage };
+      }
     },
 
     async toggleProjectModule(moduleName, enabled) {

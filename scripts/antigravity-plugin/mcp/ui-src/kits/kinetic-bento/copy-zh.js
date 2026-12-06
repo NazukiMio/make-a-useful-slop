@@ -114,6 +114,33 @@ export function formatDetectedViaZh(tag) {
   return s;
 }
 
+export const TAG_LABEL_ZH = Object.freeze({
+  all: '全部',
+  landing: 'Landing Page / 展示',
+  workbench: '工作台 / 后台',
+  ledger: '工具 / 账本',
+  reading: '阅读 / 文档',
+  portfolio: '作品集',
+  experimental: '实验性',
+  editorial: '刊物排版',
+  'quiet-paper': '静谧纸感',
+  restrained: '克制稳健',
+  precision: '精密仪表',
+  dense: '紧凑高效',
+  instrument: '仪器面板感',
+  warm: '温暖柔和',
+  airy: '宽松留白',
+  approachable: '亲和直观',
+  expressive: '强表现力',
+  'high-contrast': '高反差撞色',
+  asymmetric: '非对称破格',
+});
+
+export function localizeTag(rawTag) {
+  const key = String(rawTag || '').trim();
+  return TAG_LABEL_ZH[key] || TAG_LABEL_ZH[key.toLowerCase()] || key;
+}
+
 export function localizePack(pack) {
   const zh = BUILTIN_PACK_ZH[pack.id];
   return {

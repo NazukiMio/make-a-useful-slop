@@ -79,6 +79,7 @@ for app_tool in (
     'app_import_pack_bundle', 'app_export_pack_bundle',
     'app_delete_personal_pack', 'app_toggle_project_module',
     'app_select_project', 'app_remove_project', 'app_remove_registry_tool',
+    'app_save_design_libraries', 'app_update_pack_tags',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
 
@@ -168,6 +169,8 @@ round2 = [
         'report': 'balanced', 'ask': 'thorough', 'lang': 'zh',
     }}},
     {'jsonrpc': '2.0', 'id': 13, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': valid_bundle}}},
+    {'jsonrpc': '2.0', 'id': 32, 'method': 'tools/call', 'params': {'name': 'app_update_pack_tags', 'arguments': {'pack_id': 'clean-ink', 'custom_tags': ['Landing Page', 'SaaS']}}},
+    {'jsonrpc': '2.0', 'id': 33, 'method': 'tools/call', 'params': {'name': 'app_update_pack_tags', 'arguments': {'pack_id': 'editorial-paper', 'custom_tags': ['nope']}}},
     {'jsonrpc': '2.0', 'id': 14, 'method': 'tools/call', 'params': {'name': 'app_export_pack_bundle', 'arguments': {'pack_id': 'clean-ink', 'source': 'personal'}}},
     {'jsonrpc': '2.0', 'id': 23, 'method': 'tools/call', 'params': {'name': 'app_get_pack_detail', 'arguments': {'pack_id': 'clean-ink', 'source': 'personal'}}},
     {'jsonrpc': '2.0', 'id': 24, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_specimen_bundle}}},
@@ -214,6 +217,9 @@ assert 'lang_auto' not in saved_prefs and 'interruption' not in saved_prefs
 
 # Import / Export / Detail / Reject unsafe / Delete personal only
 assert by_id[13]['structuredContent']['ok'] is True
+clean_tag_packs = {p['id']: p for p in by_id[32]['structuredContent']['state']['packs'] if p['source'] == 'personal'}
+assert clean_tag_packs['clean-ink']['tags'].get('custom') == ['Landing Page', 'SaaS']
+assert by_id[33].get('isError') is True  # built-in pack refuses custom tag mutation
 exp_bundle = json.loads(by_id[14]['structuredContent']['bundle_json'])
 assert exp_bundle['schema'] == 'ui-pack-bundle-1' and exp_bundle['manifest']['id'] == 'clean-ink'
 assert 'DESIGN.md' in str(exp_bundle.get('design_md')) or 'Category Fit' in str(exp_bundle.get('design_md'))
@@ -385,6 +391,37 @@ assert any(t.get('registry_file') == 'custom-notion.json' for t in raw5[48]['str
 assert raw5[49].get('isError') is True
 assert raw5[50].get('isError') is not True and not (tools_dir / 'custom-notion.json').exists()
 assert not any(t['id'] == 'custom-notion' for t in raw5[50]['structuredContent']['state']['custom_tools']['tools'])
+
+# Wave 2 regression: app_save_design_libraries rejects secrets/http and persists cleanly across fresh process
+lib_reqs = [
+    {'jsonrpc': '2.0', 'id': 60, 'method': 'tools/call', 'params': {'name': 'app_save_design_libraries', 'arguments': {'libraries': [{'id': 'bad', 'name': 'Bad', 'tool_id': 'figma-mcp', 'location': 'http://bad.example'}]}}}.copy(),
+    {'jsonrpc': '2.0', 'id': 61, 'method': 'tools/call', 'params': {'name': 'app_save_design_libraries', 'arguments': {'libraries': [{'id': 'sec', 'name': 'Sec', 'tool_id': 'figma-mcp', 'location': 'https://figma.com/design/a', 'token': 'leak'}]}}}.copy(),
+    {'jsonrpc': '2.0', 'id': 62, 'method': 'tools/call', 'params': {'name': 'app_save_design_libraries', 'arguments': {'libraries': [{'id': 'fig-brand', 'name': 'Brand Kit', 'tool_id': 'figma-mcp', 'tool_name': 'Figma', 'location': 'https://www.figma.com/design/brand', 'tags': ['Landing Page']}]}}},
+]
+proc6 = subprocess.run(
+    ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in lib_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=env_profile,
+    check=True,
+)
+raw6 = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc6.stdout.splitlines() if l.strip())}
+assert raw6[60].get('isError') is True
+assert raw6[61].get('isError') is True
+assert raw6[62].get('isError') is not True
+
+proc7 = subprocess.run(
+    ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
+    input=json.dumps({'jsonrpc': '2.0', 'id': 63, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}}) + '\n',
+    text=True,
+    capture_output=True,
+    env=env_profile,
+    check=True,
+)
+sc63 = json.loads(proc7.stdout.splitlines()[0])['result']['structuredContent']
+assert len(sc63['design_libraries']['libraries']) == 1
+assert sc63['design_libraries']['libraries'][0]['location'] == 'https://www.figma.com/design/brand'
 
 node_bin = shutil.which('node')
 if node_bin:

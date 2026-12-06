@@ -68,6 +68,7 @@ export function createStandaloneAdapter() {
       updated_at: '2026-12-05',
     },
     host_plugins: [],
+    design_libraries: { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
     tools_registry_dir: '~/.config/make-a-useful-slop/tools',
     saved_projects: [
       { workspace_path: '/Users/demo/my-app', name: 'my-app', last_used: '2026-12-06' },
@@ -328,6 +329,23 @@ export function createStandaloneAdapter() {
     },
     async removeRegistryTool(registryFile) {
       fixture.custom_tools.tools = (fixture.custom_tools.tools || []).filter((t) => t.registry_file !== registryFile);
+      return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
+    },
+    async saveDesignLibraries(libraries) {
+      fixture.design_libraries = {
+        schema: 'maus-design-libraries-1',
+        libraries,
+        updated_at: '2026-12-06',
+      };
+      return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
+    },
+    async updatePackTags(packId, customTags) {
+      fixture.packs = (fixture.packs || []).map((p) => {
+        if (p.id === packId && p.source === 'personal') {
+          return { ...p, tags: { ...(p.tags || {}), custom: customTags } };
+        }
+        return p;
+      });
       return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
     },
     async sendMessage() {

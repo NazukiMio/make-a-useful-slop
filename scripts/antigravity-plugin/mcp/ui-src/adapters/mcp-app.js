@@ -72,6 +72,10 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
     removeProject: (workspacePath) => callTool('app_remove_project', { workspace_path: workspacePath }),
     removeRegistryTool: (registryFile, workspacePath = '') =>
       callTool('app_remove_registry_tool', { registry_file: registryFile, workspace_path: workspacePath }),
+    saveDesignLibraries: (libraries, workspacePath = '') =>
+      callTool('app_save_design_libraries', { libraries, workspace_path: workspacePath }),
+    updatePackTags: (packId, customTags, workspacePath = '') =>
+      callTool('app_update_pack_tags', { pack_id: packId, custom_tags: customTags, workspace_path: workspacePath }),
     async sendMessage(text) {
       if (!canSendMessage) {
         return { ok: false, reason: 'host-no-conversation' };

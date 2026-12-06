@@ -267,11 +267,12 @@ export const kineticBentoKit = {
         : null;
 
       const floatingStack = (alertBanner || toastBanner)
-        ? el('div', { className: 'floating-stack' }, alertBanner, toastBanner)
+        ? el('div', { className: `floating-stack ${state.route === 'styles' ? 'floating-stack-picker' : ''}` }, alertBanner, toastBanner)
         : null;
 
       const modalLayer = buildModal(state.copyFallbackModal);
 
+      rootEl.classList.toggle('studio-picker-mode', state.route === 'styles');
       rootEl.replaceChildren(...[chrome, main, floatingStack, modalLayer].filter(Boolean));
 
       if (state.pendingScrollTarget) {
@@ -308,12 +309,14 @@ export const kineticBentoKit = {
         if (cur.route !== 'styleDetail') return;
         const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        const slideNode = rootEl.querySelector('[data-slide-count]');
+        const slideCount = Number(slideNode?.dataset?.slideCount || 4);
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          actions.stepSlide(-1);
+          actions.stepSlide(-1, slideCount);
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
-          actions.stepSlide(1);
+          actions.stepSlide(1, slideCount);
         }
       });
     }
