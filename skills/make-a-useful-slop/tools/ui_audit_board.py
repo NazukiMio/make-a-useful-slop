@@ -5,7 +5,6 @@ import argparse
 import base64
 import html
 import json
-import sys
 from pathlib import Path
 
 IMAGE_MIME = {
@@ -43,7 +42,7 @@ def encode_screenshots(shots_dir):
     return encoded
 
 
-def build_audit_html(pack_text, verify_data, screenshots, notes, copy_audit=None):
+def build_audit_html(pack_text, verify_data, screenshots, notes, copy_audit=None, novice_audit=None):
     pack_block = esc(pack_text.strip() if pack_text else 'No 03-frontend-pack.md provided.')
 
     if verify_data:
@@ -51,15 +50,24 @@ def build_audit_html(pack_text, verify_data, screenshots, notes, copy_audit=None
         rt_status = verify_data.get('runtime_status', 'unknown')
         scanned = verify_data.get('files_scanned', 0)
         findings = verify_data.get('static_findings', [])
+        cold_start = verify_data.get('cold_start_checked')
+        host_constraints = verify_data.get('host_constraints')
         findings_html = ''.join(
             f'<li><code>{esc(f.get("file", ""))}:{esc(f.get("line", ""))}</code> — {esc(f.get("message", ""))}</li>'
             for f in findings
         ) or '<li>No static UI findings.</li>'
+        extra_cells = ''
+        if cold_start is not None:
+            extra_cells += f'<div><strong>Cold-start checked:</strong> {esc("YES" if cold_start else "NO")}</div>'
+        if host_constraints:
+            constraints_val = ', '.join(str(x) for x in host_constraints) if isinstance(host_constraints, list) else str(host_constraints)
+            extra_cells += f'<div><strong>Host constraints:</strong> {esc(constraints_val)}</div>'
         verify_html = (
             f'<div class="status-grid">'
             f'<div><strong>Files scanned:</strong> {esc(scanned)}</div>'
             f'<div><strong>Static check:</strong> {"PASS" if static_ok else "FAIL"}</div>'
             f'<div><strong>Runtime check:</strong> {esc(rt_status)}</div>'
+            f'{extra_cells}'
             f'</div>'
             f'<ul class="finding-list">{findings_html}</ul>'
         )
@@ -105,6 +113,26 @@ def build_audit_html(pack_text, verify_data, screenshots, notes, copy_audit=None
         )
     else:
         copy_html = '<p class="muted">No copy audit entries attached.</p>'
+
+    if novice_audit:
+        novice_rows = ''.join(
+            f'<tr>'
+            f'<td><code>{esc(item.get("surface", ""))}</code></td>'
+            f'<td>{esc(item.get("task", ""))}</td>'
+            f'<td>{esc(item.get("expected", ""))}</td>'
+            f'<td>{esc(item.get("actual", ""))}</td>'
+            f'<td><span class="badge">{esc(str(item.get("severity", "friction")).upper())}</span></td>'
+            f'</tr>'
+            for item in novice_audit
+            if isinstance(item, dict)
+        )
+        novice_html = (
+            '<table class="copy-table"><thead><tr>'
+            '<th>Surface</th><th>Task</th><th>Expected</th><th>Actual</th><th>Severity</th>'
+            f'</tr></thead><tbody>{novice_rows}</tbody></table>'
+        ) if novice_rows else '<p class="muted">No novice walkthrough blockers attached.</p>'
+    else:
+        novice_html = '<p class="muted">No novice walkthrough blockers attached.</p>'
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -238,6 +266,8 @@ body {{
     <ul class="note-list">{notes_html}</ul>
     <h2 style="margin-top:16px;">Interface Copy Audit (De-AI)</h2>
     {copy_html}
+    <h2 style="margin-top:16px;">Unscripted Novice Walkthrough</h2>
+    {novice_html}
     <div class="shots-grid">{shots_html}</div>
   </section>
 </main>
@@ -258,6 +288,11 @@ def main(argv=None):
     parser.add_argument('--screenshots', default=None, help='Directory containing .png/.jpg/.webp screenshots')
     parser.add_argument('--notes', default=None, help='JSON file with [{"title", "severity", "detail"}] entries')
     parser.add_argument('--copy-audit', default=None, help='JSON file with [{"location", "original", "suggested", "reason"}] entries')
+    parser.add_argument(
+        '--novice-audit',
+        default=None,
+        help='JSON file with [{"surface", "task", "expected", "actual", "severity"}] entries',
+    )
     parser.add_argument('--out', default='artifacts/audit-board.html', help='Output HTML path')
     args = parser.parse_args(argv)
 
@@ -281,8 +316,24 @@ def main(argv=None):
         if isinstance(raw_copy, list):
             copy_audit = raw_copy
 
+    novice_audit = []
+    if args.novice_audit and Path(args.novice_audit).is_file():
+        try:
+            raw_novice = json.loads(Path(args.novice_audit).read_text(encoding='utf-8'))
+            if isinstance(raw_novice, list):
+                novice_audit = [item for item in raw_novice if isinstance(item, dict)]
+        except (OSError, json.JSONDecodeError):
+            novice_audit = []
+
     screenshots = encode_screenshots(args.screenshots)
-    out_html = build_audit_html(pack_text, verify_data, screenshots, notes, copy_audit=copy_audit)
+    out_html = build_audit_html(
+        pack_text,
+        verify_data,
+        screenshots,
+        notes,
+        copy_audit=copy_audit,
+        novice_audit=novice_audit,
+    )
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

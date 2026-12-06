@@ -134,14 +134,43 @@ copy_file.write_text(
     }]),
     encoding='utf-8',
 )
+novice_file = sandbox / 'novice-audit.json'
+novice_file.write_text(
+    json.dumps([
+        {
+            'surface': 'tools-tab / 390px',
+            'task': 'Copy onboarding command',
+            'expected': 'Visible feedback or usable copy inside viewport',
+            'actual': '<script>alert(2)</script> Silent failure in sandboxed iframe',
+            'severity': 'block',
+        },
+        'malformed-non-dict-ignored',
+    ]),
+    encoding='utf-8',
+)
+verify_meta_file = sandbox / 'ui-verify-meta.json'
+verify_meta_file.write_text(
+    json.dumps({
+        'schema': 'ui-verify-1',
+        'static_pass': True,
+        'runtime_status': 'passed',
+        'files_scanned': 3,
+        'static_findings': [],
+        'cold_start_checked': True,
+        'host_constraints': ['sandboxed-iframe', '390x844'],
+    }),
+    encoding='utf-8',
+)
 audit_out = sandbox / 'audit-board.html'
 res = run(
     [
         sys.executable, '-I', '-B', str(audit_tool),
         '--pack', str(r_on / 'docs' / 'spec' / '03-frontend-pack.md'),
+        '--verify-json', str(verify_meta_file),
         '--screenshots', str(shots),
         '--notes', str(notes_file),
         '--copy-audit', str(copy_file),
+        '--novice-audit', str(novice_file),
         '--out', str(audit_out),
     ],
     cwd=repo,
@@ -151,6 +180,11 @@ audit_html = audit_out.read_text(encoding='utf-8')
 assert 'data:image/png;base64,' in audit_html
 assert '<script>alert(1)</script>' not in audit_html
 assert '&lt;script&gt;alert(1)&lt;/script&gt;' in audit_html
+assert '<script>alert(2)</script>' not in audit_html
+assert '&lt;script&gt;alert(2)&lt;/script&gt;' in audit_html
+assert 'Unscripted Novice Walkthrough' in audit_html
+assert 'Silent failure in sandboxed iframe' in audit_html
+assert 'Cold-start checked:' in audit_html and 'sandboxed-iframe, 390x844' in audit_html
 assert '<b>30天扣费脉冲轨</b>' not in audit_html
 assert '&lt;b&gt;30天扣费脉冲轨&lt;/b&gt;' in audit_html
 assert '未来 30 天扣费' in audit_html
