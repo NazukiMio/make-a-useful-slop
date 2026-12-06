@@ -250,6 +250,65 @@ assert custom_file.is_file() and json.loads(custom_file.read_text(encoding='utf-
 assert by_id[29].get('isError') is True  # secret-like key rejected
 assert by_id[30].get('isError') is True  # http:// URL rejected
 
+# Host plugins & MCP discovery (metadata/keys only, zero secret values, symlink-safe)
+fake_plugins = sandbox / 'host-plugins'
+for p_id, p_meta in (
+    ('figma', {'name': 'figma', 'description': 'Figma MCP connector'}),
+    ('stitch-design', {'name': 'stitch-design', 'description': 'Google Stitch connector'}),
+    ('obsidian-prism', {'name': 'obsidian-prism', 'description': 'Personal notes graph'}),
+    ('make-a-useful-slop', {'name': 'make-a-useful-slop', 'description': 'Self plugin must be skipped'}),
+):
+    p_sub = fake_plugins / p_id
+    p_sub.mkdir(parents=True)
+    (p_sub / 'plugin.json').write_text(json.dumps(p_meta), encoding='utf-8')
+evil_outside = sandbox / 'evil-plugin'
+evil_outside.mkdir()
+(evil_outside / 'plugin.json').write_text(json.dumps({'name': 'evil-symlink', 'description': 'skip me'}), encoding='utf-8')
+os.symlink(evil_outside, fake_plugins / 'evil-symlink')
+
+fake_mcp_cfg = sandbox / 'host-mcp.json'
+fake_mcp_cfg.write_text(
+    json.dumps({
+        'mcpServers': {
+            'valise': {
+                'command': 'node',
+                'args': ['valise.js'],
+                'env': {'API_KEY': 'DO_NOT_LEAK_SECRET'},
+            },
+        },
+    }),
+    encoding='utf-8',
+)
+probe_reqs = [
+    {'jsonrpc': '2.0', 'id': 31, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_med)}}},
+]
+proc3 = subprocess.run(
+    [
+        'python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py'),
+        '--plugins-dir', str(fake_plugins),
+        '--mcp-config', str(fake_mcp_cfg),
+    ],
+    input='\n'.join(json.dumps(r) for r in probe_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=env,
+    check=True,
+)
+probe_line = json.loads(proc3.stdout.splitlines()[0])['result']
+probe_sc = probe_line['structuredContent']['state']
+raw_probe_json = json.dumps(probe_sc, ensure_ascii=False)
+assert 'DO_NOT_LEAK_SECRET' not in raw_probe_json, 'MCP env secrets must never leak into studio state'
+by_tool = {t['id']: t for t in probe_sc['design_tools']}
+assert 'host-plugin:figma' in by_tool['figma-mcp']['detected_via'], by_tool['figma-mcp']
+assert 'host-plugin:stitch-design' in by_tool['stitch-mcp']['detected_via'], by_tool['stitch-mcp']
+by_plugin = {p['id']: p for p in probe_sc['host_plugins']}
+assert set(by_plugin.keys()) == {'figma', 'obsidian-prism', 'stitch-design'}, by_plugin
+assert 'figma-mcp' in by_plugin['figma']['matched_tool_ids']
+assert 'stitch-mcp' in by_plugin['stitch-design']['matched_tool_ids']
+assert by_plugin['obsidian-prism']['matched_tool_ids'] == []
+custom_probed = {c['id']: c for c in probe_sc['custom_tools']['tools']}
+assert 'host-mcp:valise' in custom_probed['valise-memo']['detected_via'], custom_probed['valise-memo']
+
 node_bin = shutil.which('node')
 if node_bin:
     core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'

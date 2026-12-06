@@ -4,13 +4,14 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps/app-with-deps';
 
-export function createMcpAdapter({ onHostTheme } = {}) {
+export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
   const app = new App({ name: 'MAUS Studio', version: '0.8.0-beta' });
   let initialStructured = null;
 
   app.ontoolresult = (result) => {
     if (result?.structuredContent && typeof result.structuredContent === 'object') {
       initialStructured = result.structuredContent;
+      if (onToolResult) onToolResult(initialStructured);
     }
   };
 
@@ -60,5 +61,50 @@ export function createMcpAdapter({ onHostTheme } = {}) {
       callTool('app_delete_personal_pack', { pack_id: packId, workspace_path: workspacePath }),
     toggleProjectModule: (workspacePath, moduleName, enabled) =>
       callTool('app_toggle_project_module', { workspace_path: workspacePath, module: moduleName, enabled }),
+    async sendMessage(text) {
+      if (typeof app.sendMessage !== 'function') {
+        return { ok: false, reason: 'host-unsupported' };
+      }
+      try {
+        const res = await app.sendMessage({
+          role: 'user',
+          content: [{ type: 'text', text: String(text || '') }],
+        });
+        if (res && res.isError) {
+          return { ok: false, reason: 'host-rejected' };
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, reason: err?.message || 'host-error' };
+      }
+    },
+    async copyText(text) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(String(text || ''));
+          return true;
+        }
+      } catch {
+        // Blocked by Permissions Policy in sandboxed iframe
+      }
+      return false;
+    },
+    async openLink(url) {
+      if (typeof url !== 'string' || !/^https:\/\//i.test(url.trim())) {
+        return { ok: false, reason: 'invalid-url' };
+      }
+      if (typeof app.openLink !== 'function') {
+        return { ok: false, reason: 'host-unsupported' };
+      }
+      try {
+        const res = await app.openLink({ url: url.trim() });
+        if (res && res.isError) {
+          return { ok: false, reason: 'host-rejected' };
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, reason: err?.message || 'host-error' };
+      }
+    },
   };
 }

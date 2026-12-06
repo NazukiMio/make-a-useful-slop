@@ -474,7 +474,138 @@ def _is_safe_repo_match(ws, match):
     return match.exists()
 
 
-def _load_design_tools_catalog(builtin_dir, workspace_path=''):
+def _extract_mcp_server_keys(cfg_path):
+    """Read only top-level mcpServers names from a JSON config without inspecting values or secrets."""
+    if not cfg_path or not cfg_path.is_file() or cfg_path.is_symlink():
+        return []
+    try:
+        data = json.loads(cfg_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    servers = data.get('mcpServers')
+    if not isinstance(servers, dict):
+        return []
+    return [str(k).strip() for k in servers if str(k).strip()]
+
+
+def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspace_path=''):
+    """Discover installed host plugins and MCP server names safely (metadata/keys only, zero secrets)."""
+    explicit_plugins = [Path(p).expanduser().resolve() for p in (plugins_dirs or []) if str(p).strip()]
+    explicit_mcps = [Path(p).expanduser().resolve() for p in (mcp_configs or []) if str(p).strip()]
+
+    scan_plugin_roots = list(explicit_plugins)
+    scan_mcp_files = list(explicit_mcps)
+
+    if not explicit_plugins and not explicit_mcps:
+        here = Path(__file__).resolve()
+        if here.parent.name == 'mcp' and here.parent.parent.parent.name == 'plugins':
+            sibling_plugins = here.parent.parent.parent
+            scan_plugin_roots.append(sibling_plugins)
+            sibling_mcp = sibling_plugins.parent.parent / 'antigravity' / 'mcp_config.json'
+            if sibling_mcp.is_file() and not sibling_mcp.is_symlink():
+                scan_mcp_files.append(sibling_mcp)
+
+    if workspace_path and isinstance(workspace_path, str):
+        ws = Path(workspace_path).expanduser().resolve()
+        ws_mcp = ws / '.mcp.json'
+        if ws.is_dir() and _is_safe_repo_match(ws, ws_mcp):
+            scan_mcp_files.append(ws_mcp)
+
+    self_ids = {'make-a-useful-slop', 'make-a-useful-slop-official'}
+    host_tokens = []
+    host_plugins = []
+    seen_plugin_ids = set()
+
+    for p_root in scan_plugin_roots:
+        if not p_root.is_dir() or p_root.is_symlink():
+            continue
+        for entry in sorted(p_root.iterdir()):
+            if not entry.is_dir() or entry.is_symlink():
+                continue
+            dir_id = entry.name.strip()
+            if not dir_id or dir_id in self_ids or dir_id in seen_plugin_ids:
+                continue
+            pj = entry / 'plugin.json'
+            mcp_file = entry / '.mcp.json'
+            if not pj.is_file() or pj.is_symlink():
+                continue
+            try:
+                pdata = json.loads(pj.read_text(encoding='utf-8'))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(pdata, dict):
+                continue
+            seen_plugin_ids.add(dir_id)
+            disp_name = pdata.get('name') if isinstance(pdata.get('name'), str) and pdata.get('name').strip() else dir_id
+            desc = pdata.get('description') if isinstance(pdata.get('description'), str) else ''
+            desc = re.sub(r'[\r\n\t]+', ' ', desc).strip()[:140]
+            plugin_rec = {
+                'id': dir_id,
+                'name': disp_name[:80],
+                'source': 'host-plugin',
+                'description': desc,
+                'matched_tool_ids': [],
+            }
+            host_plugins.append(plugin_rec)
+            host_tokens.append((dir_id.lower(), f'host-plugin:{dir_id}', dir_id))
+            host_tokens.append((disp_name.lower(), f'host-plugin:{dir_id}', dir_id))
+            for skey in _extract_mcp_server_keys(pj):
+                host_tokens.append((skey.lower(), f'host-plugin:{dir_id}', dir_id))
+            for skey in _extract_mcp_server_keys(mcp_file):
+                host_tokens.append((skey.lower(), f'host-plugin:{dir_id}', dir_id))
+
+    for cfg_file in scan_mcp_files:
+        for skey in _extract_mcp_server_keys(cfg_file):
+            host_tokens.append((skey.lower(), f'host-mcp:{skey}', ''))
+
+    return host_tokens, host_plugins
+
+
+def _match_keywords_against_tokens(keywords, host_tokens, tool_id, plugins_by_id):
+    via = []
+    seen_via = set()
+    for raw_kw in keywords or []:
+        kw = str(raw_kw).strip().lower()
+        if len(kw) < 2:
+            continue
+        for tok, source_tag, plugin_id in host_tokens:
+            if kw in tok:
+                if source_tag not in seen_via:
+                    seen_via.add(source_tag)
+                    via.append(source_tag)
+                if plugin_id and plugin_id in plugins_by_id:
+                    matched = plugins_by_id[plugin_id]['matched_tool_ids']
+                    if tool_id not in matched:
+                        matched.append(tool_id)
+    return via
+
+
+def _enrich_custom_tools_detection(custom_doc, host_tokens, plugins_by_id):
+    tools = custom_doc.get('tools') or []
+    out = []
+    for raw in tools:
+        item = dict(raw)
+        via = _match_keywords_against_tokens(
+            item.get('probe_mcp_keywords', []),
+            host_tokens,
+            item.get('id', ''),
+            plugins_by_id,
+        )
+        for b in item.get('probe_bins', []):
+            if b and shutil.which(str(b)):
+                tag = f'cli-bin:{b}'
+                if tag not in via:
+                    via.append(tag)
+        item['detected_via'] = via
+        out.append(item)
+    res = dict(custom_doc)
+    res['tools'] = out
+    return res
+
+
+def _load_design_tools_catalog(builtin_dir, workspace_path='', host_tokens=None, plugins_by_id=None):
     if not builtin_dir:
         return []
     cat_path = builtin_dir / 'design-tools.json'
@@ -492,21 +623,27 @@ def _load_design_tools_catalog(builtin_dir, workspace_path=''):
         cand = Path(workspace_path).expanduser().resolve()
         if cand.is_dir():
             ws = cand
+    tokens = host_tokens or []
+    p_map = plugins_by_id or {}
     out = []
     for t in raw_tools:
         if not isinstance(t, dict) or not t.get('id'):
             continue
-        via = []
+        via = _match_keywords_against_tokens(t.get('probe_mcp_keywords', []), tokens, t['id'], p_map)
         for b in t.get('probe_bins', []):
             if b and shutil.which(str(b)):
-                via.append(f'cli-bin:{b}')
+                tag = f'cli-bin:{b}'
+                if tag not in via:
+                    via.append(tag)
         if ws is not None:
             for pat in t.get('probe_repo_globs', []):
                 if not pat or Path(str(pat)).is_absolute() or '..' in Path(str(pat)).parts:
                     continue
                 try:
                     if any(_is_safe_repo_match(ws, m) for m in ws.glob(str(pat))):
-                        via.append(f'repo-file:{pat}')
+                        tag = f'repo-file:{pat}'
+                        if tag not in via:
+                            via.append(tag)
                 except OSError:
                     continue
         item = {k: t[k] for k in ('id', 'name', 'role', 'pricing', 'license', 'categories',
@@ -514,6 +651,20 @@ def _load_design_tools_catalog(builtin_dir, workspace_path=''):
         item['detected_via'] = via
         out.append(item)
     return out
+
+
+def _resolve_workspace_path(workspace_path):
+    if workspace_path and isinstance(workspace_path, str) and workspace_path.strip():
+        return workspace_path.strip()
+    if os.environ.get('MAUS_DISABLE_AUTO_CWD') == '1':
+        return ''
+    try:
+        cwd = Path.cwd().resolve()
+    except OSError:
+        return ''
+    if (cwd / '.guardrails' / 'profile').is_file() or (cwd / '.git').exists():
+        return str(cwd)
+    return ''
 
 
 def _read_project_state(workspace_path):
@@ -622,6 +773,12 @@ class MausStudioServer:
         )
         self.builtin_dir = _resolve_builtin_dir(args.builtin_dir)
         self.html_override = Path(args.html).expanduser().resolve() if args.html else None
+        raw_pdirs = list(getattr(args, 'plugins_dir', None) or [])
+        env_pdirs = os.environ.get('MAUS_HOST_PLUGINS_DIR', '').strip()
+        if env_pdirs and not raw_pdirs:
+            raw_pdirs = [p for p in env_pdirs.split(os.pathsep) if p.strip()]
+        self.plugins_dirs = raw_pdirs
+        self.mcp_configs = list(getattr(args, 'mcp_config', None) or [])
         self.version = _resolve_version()
 
     def resolve_html_path(self):
@@ -633,20 +790,30 @@ class MausStudioServer:
         return Path(__file__).resolve().parent / 'studio.html'
 
     def build_state(self, workspace_path=''):
+        eff_ws = _resolve_workspace_path(workspace_path)
         try:
             taste_profile = UI_TASTE.load_profile(self.store_dir)
         except (OSError, json.JSONDecodeError):
             taste_profile = UI_TASTE.empty_profile()
+        host_tokens, host_plugins = _discover_host_plugins_and_mcps(
+            self.plugins_dirs,
+            self.mcp_configs,
+            eff_ws,
+        )
+        plugins_by_id = {p['id']: p for p in host_plugins}
+        design_tools = _load_design_tools_catalog(self.builtin_dir, eff_ws, host_tokens, plugins_by_id)
+        custom_tools = _enrich_custom_tools_detection(_read_custom_tools(self.custom_tools_path), host_tokens, plugins_by_id)
         return {
             'version': self.version,
             'title': self.title,
             'prefs': _read_prefs(self.prefs_path),
             'taste_profile': taste_profile,
             'habits': _read_habits(self.habits_path),
-            'custom_tools': _read_custom_tools(self.custom_tools_path),
-            'design_tools': _load_design_tools_catalog(self.builtin_dir, workspace_path),
+            'custom_tools': custom_tools,
+            'design_tools': design_tools,
+            'host_plugins': host_plugins,
             'packs': _collect_packs(self.store_dir, self.builtin_dir),
-            'project': _read_project_state(workspace_path),
+            'project': _read_project_state(eff_ws),
         }
 
     def tool_definitions(self):
@@ -1227,6 +1394,8 @@ def main(argv=None):
     parser.add_argument('--custom-tools', default=None, help='Override custom-tools.json path')
     parser.add_argument('--builtin-dir', default=None, help='Override built-in ui-presets directory')
     parser.add_argument('--html', default=None, help='Override path to bundled studio.html')
+    parser.add_argument('--plugins-dir', action='append', default=[], help='Override host plugins directory to probe')
+    parser.add_argument('--mcp-config', action='append', default=[], help='Additional MCP config JSON file to probe server keys from')
     args = parser.parse_args(argv)
     MausStudioServer(args).serve()
     return 0

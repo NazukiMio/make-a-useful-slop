@@ -21,7 +21,7 @@ Offer three equal paths after reading `docs/design/brief.md` and `docs/spec/01-s
 
 ## 4. Contract (`docs/spec/03-frontend-pack.md`, <=60 lines)
 Persist the confirmed direction with 5 required sections before coding:
-1. `Aesthetic Dials & Memorability`: Density / Variance / Motion + `layout_archetype` + 1 visual anchor + `Must Fold` (secondary controls folded so desktop screen 1 stays uncrowded and mobile `390px` shows real primary records).
+1. `Aesthetic Dials & Memorability`: Density / Variance / Motion + `layout_archetype` + 1 visual anchor + `Must Fold` organized by **L0/L1/L2 disclosure tiers** (`L0` screen-1 = core status + 1–2 primary actions; `L1` on-demand = filters/details/inline edit; `L2` deep/low-freq = drawers/modals/secondary pages).
 2. `Preset / Reference Anchor`: Chosen pack/dossier IDs (plus any approved cross-draft blend decisions).
 3. `Token Boundaries`: Compact light/dark token limits + 1 domain-derived color rationale + disallowed raw values.
 4. `Anti-Slop List`: Countable bans (max font families, motion range, generic clones) + `Copy Voice` (no rigid word blacklists).

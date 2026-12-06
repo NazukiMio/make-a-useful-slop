@@ -22,6 +22,9 @@ async function bootstrap() {
       onHostTheme: (theme) => {
         if (store) store.actions.setPreviewTheme(theme);
       },
+      onToolResult: (payload) => {
+        if (store) store.actions.applyHostState(payload);
+      },
     });
     store = createStudioStore(adapter);
     try {

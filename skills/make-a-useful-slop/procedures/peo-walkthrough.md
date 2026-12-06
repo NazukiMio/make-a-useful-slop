@@ -11,7 +11,7 @@ Zero-spoiler **Product Experience Officer (PEO)** black-box UX walkthrough for m
 - **Real cold-start & host only**: Test a real backend cold-start empty state (0 preloaded user records) under real host constraints (e.g., sandboxed iframe permissions, narrow side pane, desktop wide viewport)—never fixture-only previews.
 - **Zero manual reading or jargon guessing**: Do not read docs or infer unfamiliar words using technical knowledge. Flag unclear jargon, language mismatches, or crowded screen-1 dumps with no clear first action.
 - **3-second viewport rule**: After clicking any control, if nothing visibly updates in the current viewport within 1–2 seconds, report "unresponsive/broken"—never scroll away to hunt for off-screen notices.
-- **Flag tedious hops & inert controls**: Report manual path typing, extra copy-paste detours when direct actions should work, and badges/controls that look clickable yet do nothing.
+- **Flag tedious hops, over-folding & inert controls**: Report manual path typing, extra copy-paste detours when direct actions should work, **over-folding** (core actions buried too deep or copy stripped until controls feel cryptic), and badges/controls that look clickable yet do nothing.
 - **Feelings & facts only**: Record what you tried, felt, and observed—**never prescribe specific CSS or code fixes**.
 
 ## 3. Output & Downstream Filtering

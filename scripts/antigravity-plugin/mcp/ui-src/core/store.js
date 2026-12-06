@@ -1,4 +1,5 @@
 import {
+  isSafeHttpsUrl,
   sanitizeDraftCount,
   validateCustomTool,
   validateHabit,
@@ -39,6 +40,7 @@ export function createStudioStore(adapter) {
     statusText: '就绪',
     errorMessage: '',
     toastText: '',
+    copyFallbackModal: null,
     busy: false,
     data: {
       prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, updated_at: '' },
@@ -55,6 +57,7 @@ export function createStudioStore(adapter) {
       habits: { schema: 'maus-habits-1', habits: [], updated_at: '' },
       custom_tools: { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
       design_tools: [],
+      host_plugins: [],
       packs: [],
       project: {
         loaded: false,
@@ -196,6 +199,7 @@ export function createStudioStore(adapter) {
       habits: serverData.habits || { schema: 'maus-habits-1', habits: [], updated_at: '' },
       custom_tools: serverData.custom_tools || { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
       design_tools: Array.isArray(serverData.design_tools) ? serverData.design_tools : [],
+      host_plugins: Array.isArray(serverData.host_plugins) ? serverData.host_plugins : [],
       packs: Array.isArray(serverData.packs) ? serverData.packs : [],
       project: serverData.project || state.data.project,
     };
@@ -405,6 +409,82 @@ export function createStudioStore(adapter) {
     showToast(msg) {
       state.toastText = String(msg || '');
       emit();
+    },
+
+    applyHostState(payload) {
+      if (!payload || typeof payload !== 'object') return;
+      const next = payload.state && typeof payload.state === 'object' ? payload.state : payload;
+      if (!next || typeof next !== 'object') return;
+      applyServerState(next);
+      state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+      emit();
+    },
+
+    closeCopyFallbackModal() {
+      state.copyFallbackModal = null;
+      emit();
+    },
+
+    async deliverPrompt(text, label = '指令') {
+      const content = String(text || '').trim();
+      if (!content) return { ok: false, method: 'empty' };
+      state.errorMessage = '';
+      if (typeof adapter.sendMessage === 'function') {
+        try {
+          const hostRes = await adapter.sendMessage(content);
+          if (hostRes && hostRes.ok) {
+            state.copyFallbackModal = null;
+            state.toastText = `已直接发送「${label}」到当前对话。`;
+            emit();
+            return { ok: true, method: 'host' };
+          }
+        } catch {
+          // Fall back to clipboard below
+        }
+      }
+      if (typeof adapter.copyText === 'function') {
+        try {
+          const copied = await adapter.copyText(content);
+          if (copied) {
+            state.copyFallbackModal = null;
+            state.toastText = `已复制「${label}」，可直接在对话中粘贴发送。`;
+            emit();
+            return { ok: true, method: 'clipboard' };
+          }
+        } catch {
+          // Fall back to selectable in-viewport modal
+        }
+      }
+      state.copyFallbackModal = {
+        label: String(label || '指令'),
+        text: content,
+        reason: '当前窗口不允许自动发消息或写入剪贴板，请直接全选复制下方内容后发给助手：',
+      };
+      emit();
+      return { ok: false, method: 'modal' };
+    },
+
+    async openExternalUrl(url) {
+      if (!isSafeHttpsUrl(url)) {
+        state.errorMessage = '仅支持打开安全的 https:// 链接。';
+        emit();
+        return { ok: false, method: 'invalid' };
+      }
+      if (typeof adapter.openLink === 'function') {
+        try {
+          const res = await adapter.openLink(url);
+          if (res && res.ok) return { ok: true, method: 'host' };
+        } catch {
+          // Fall back to copy modal
+        }
+      }
+      state.copyFallbackModal = {
+        label: '官方链接',
+        text: url.trim(),
+        reason: '当前窗口无法直接拉起外部浏览器，请复制下方链接打开：',
+      };
+      emit();
+      return { ok: false, method: 'modal' };
     },
 
     async refreshWorkspace(workspacePath) {

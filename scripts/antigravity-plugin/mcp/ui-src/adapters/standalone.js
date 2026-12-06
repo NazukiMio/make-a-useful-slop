@@ -67,6 +67,7 @@ export function createStandaloneAdapter() {
       ],
       updated_at: '2026-12-05',
     },
+    host_plugins: [],
     design_tools: [
       {
         id: 'figma-mcp',
@@ -298,6 +299,23 @@ export function createStandaloneAdapter() {
     async deletePersonalPack(packId) {
       fixture.packs = fixture.packs.filter((p) => !(p.id === packId && p.source === 'personal'));
       return { ok: true, state: clone() };
+    },
+    async sendMessage() {
+      return { ok: false, reason: 'standalone' };
+    },
+    async copyText(text) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(String(text || ''));
+          return true;
+        }
+      } catch {
+        // Fallback below
+      }
+      return false;
+    },
+    async openLink() {
+      return { ok: false, reason: 'standalone' };
     },
   };
 }

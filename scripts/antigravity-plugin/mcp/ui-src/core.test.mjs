@@ -139,3 +139,60 @@ test('store handles routing, 4-slide stepping, optimistic rollback, sealed lock,
   assert.equal(store.getState().openDrawers.bundleDrawer, true);
   assert.ok(store.getState().uiDrafts.bundleImport.includes('kinetic-poster'));
 });
+
+test('store handles late host hydration and deliverPrompt fallback chain', async () => {
+  const baseAdapter = createStandaloneAdapter();
+  const initial = await baseAdapter.connect();
+
+  // 1. Late ontoolresult payload hydrates host_plugins without wiping drafts
+  const lateStore = createStudioStore(baseAdapter);
+  lateStore.actions.setUiDraft('customToolForm', { name: 'KeepMe' });
+  lateStore.actions.applyHostState({
+    ...initial,
+    host_plugins: [{ id: 'obsidian-prism', name: 'Obsidian Prism', source: 'host-plugin', description: 'Notes', matched_tool_ids: [] }],
+  });
+  assert.equal(lateStore.getState().data.host_plugins.length, 1);
+  assert.equal(lateStore.getState().data.host_plugins[0].id, 'obsidian-prism');
+  assert.equal(lateStore.getState().uiDrafts.customToolForm.name, 'KeepMe');
+
+  // 2. deliverPrompt prefers sendMessage -> copyText -> copyFallbackModal (never faking success)
+  let sentMsg = '';
+  const hostSendStore = createStudioStore({
+    ...baseAdapter,
+    sendMessage: async (txt) => {
+      sentMsg = txt;
+      return { ok: true };
+    },
+    copyText: async () => false,
+  });
+  const rHost = await hostSendStore.actions.deliverPrompt('hello figma', 'Figma 接入');
+  assert.deepEqual(rHost, { ok: true, method: 'host' });
+  assert.equal(sentMsg, 'hello figma');
+  assert.equal(hostSendStore.getState().copyFallbackModal, null);
+
+  let copied = '';
+  const clipStore = createStudioStore({
+    ...baseAdapter,
+    sendMessage: async () => ({ ok: false, reason: 'unsupported' }),
+    copyText: async (txt) => {
+      copied = txt;
+      return true;
+    },
+  });
+  const rClip = await clipStore.actions.deliverPrompt('clip prompt', '快捷指令');
+  assert.deepEqual(rClip, { ok: true, method: 'clipboard' });
+  assert.equal(copied, 'clip prompt');
+  assert.equal(clipStore.getState().copyFallbackModal, null);
+
+  const modalStore = createStudioStore({
+    ...baseAdapter,
+    sendMessage: async () => ({ ok: false, reason: 'blocked' }),
+    copyText: async () => false,
+  });
+  const rModal = await modalStore.actions.deliverPrompt('manual copy text', '接入协议');
+  assert.deepEqual(rModal, { ok: false, method: 'modal' });
+  assert.equal(modalStore.getState().copyFallbackModal.label, '接入协议');
+  assert.equal(modalStore.getState().copyFallbackModal.text, 'manual copy text');
+  modalStore.actions.closeCopyFallbackModal();
+  assert.equal(modalStore.getState().copyFallbackModal, null);
+});
