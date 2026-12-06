@@ -1,5 +1,5 @@
 import { CATEGORY_LABELS } from '../../../core/store.js';
-import { uniqueSlug } from '../../../core/validators.js';
+import { sanitizeDraftCount, uniqueSlug } from '../../../core/validators.js';
 import { localizeDesignTool, localizePack, localizeTag } from '../copy-zh.js';
 import { deliverAction, el, safeSwatch } from '../dom.js';
 
@@ -92,7 +92,7 @@ export function renderStylesView(state, actions) {
   const addStyleDrawer = openDrawers.addStyleDrawer
     ? el(
         'div',
-        { className: 'panel-box editorial-block' },
+        { className: 'panel-box editorial-block', 'data-scroll-target': 'add-style-drawer' },
         el(
           'div',
           { className: 'card-head-row' },
@@ -535,7 +535,7 @@ export function renderStylesView(state, actions) {
       type: 'button',
       className: 'add-style-card',
       onClick: () => {
-        actions.setDrawerOpen('addStyleDrawer', true);
+        actions.navigate('styles', '', { openDrawer: 'addStyleDrawer', scrollTo: 'add-style-drawer' });
         actions.showToast('请在上方选择从网站拆解、发截图或从当前项目提取新样式。');
       },
     },
@@ -928,6 +928,7 @@ export function renderStylesView(state, actions) {
     : '请按项目用途搭配结构不同的风格';
   const draftPrompt = `请使用我选中的参考 [${chosenSummary}]，为当前项目分别生成 ${draftCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
 
+  let draftCountEl;
   const bottomFooter = el(
     'footer',
     { className: 'picker-footer', 'aria-label': '已选风格与方案生成栏' },
@@ -973,23 +974,31 @@ export function renderStylesView(state, actions) {
             `${n} 套`,
           ),
         ),
-        el('input', {
+        (draftCountEl = el('input', {
           type: 'number',
           min: 1,
           max: 30,
           className: 'input-num',
           'data-focus-key': 'draft-count',
-          value: draftCount,
+          value: uiDrafts?.draftCountRaw ?? String(draftCount),
           'aria-label': '自定义生成数量',
-          onInput: (e) => actions.setDraftCount(e.target.value),
-        }),
+          onInput: (e) => actions.setUiDraft('draftCountRaw', e.target.value),
+          onChange: (e) => actions.setDraftCount(e.target.value),
+          onBlur: (e) => actions.setDraftCount(e.target.value),
+        })),
       ),
       el(
         'button',
         {
           type: 'button',
           className: 'btn btn-accent',
-          onClick: () => deliverAction(draftPrompt, `生成 ${draftCount} 套对比初稿指令`, actions),
+          onClick: () => {
+            const rawVal = draftCountEl?.value;
+            const finalCount = rawVal !== undefined ? sanitizeDraftCount(rawVal) : draftCount;
+            if (finalCount !== draftCount) actions.setDraftCount(finalCount);
+            const finalPrompt = `请使用我选中的参考 [${chosenSummary}]，为当前项目分别生成 ${finalCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
+            deliverAction(finalPrompt, `生成 ${finalCount} 套对比初稿指令`, actions);
+          },
         },
         `让助手生成 ${draftCount} 套方案`,
       ),

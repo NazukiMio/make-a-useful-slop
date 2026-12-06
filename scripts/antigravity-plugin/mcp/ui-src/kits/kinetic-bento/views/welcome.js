@@ -1,3 +1,4 @@
+import { slugifyInput } from '../../../core/validators.js';
 import { localizeDesignTool, localizePack } from '../copy-zh.js';
 import { el, safeSwatch } from '../dom.js';
 
@@ -31,7 +32,7 @@ export function renderWelcomeView(state, actions) {
   const connectedBuiltins = designTools.filter((t) => (t.detected_via || []).length > 0);
   const allCustom = customTools?.tools || [];
   const unmatchedPlugins = hostPlugins.filter(
-    (p) => !(p.matched_tool_ids || []).length && !allCustom.some((c) => c.id === p.id),
+    (p) => !(p.matched_tool_ids || []).length && !allCustom.some((c) => c.id === p.id || c.id === slugifyInput(p.id, 'host-plugin')),
   );
 
   // Hero Wide Tile: Current Project Workbench & Stats

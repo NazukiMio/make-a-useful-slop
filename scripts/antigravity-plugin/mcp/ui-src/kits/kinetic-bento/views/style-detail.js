@@ -114,7 +114,9 @@ export function renderStyleDetailView(state, actions) {
   const detail = state.packDetails[packKey] || state.packDetails[pack.id] || { design_md: '', specimen_html: '' };
   const parsed = parseSpecimenSlides(detail.specimen_html);
   const mode = state.specimenTheme || 'light';
-  const tokens = mode === 'dark' ? (pack.tokens?.dark || pack.tokens?.light || {}) : (pack.tokens?.light || {});
+  const darkTokens = pack.tokens?.dark && Object.keys(pack.tokens.dark).length ? pack.tokens.dark : null;
+  const lightTokens = pack.tokens?.light && Object.keys(pack.tokens.light).length ? pack.tokens.light : null;
+  const tokens = mode === 'dark' ? (darkTokens || lightTokens || {}) : (lightTokens || {});
   const stageStyle = buildTokenVarsStyle(pack, mode);
   const surfaceBg = safeSwatch(tokens['--ui-surface'], mode === 'dark' ? '#1b1b18' : '#ffffff');
   const mutedBg = safeSwatch(tokens['--ui-surface-muted'], mode === 'dark' ? '#262520' : '#ebe6d7');
@@ -233,8 +235,10 @@ export function renderStyleDetailView(state, actions) {
           type: 'button',
           className: 'btn btn-outline',
           onClick: async () => {
-            await actions.exportPackBundle(pack.id, pack.source);
-            actions.navigate('styles', '', { openDrawer: 'bundleDrawer', scrollTo: 'bundle-drawer' });
+            const exported = await actions.exportPackBundle(pack.id, pack.source);
+            if (exported) {
+              actions.navigate('styles', '', { openDrawer: 'bundleDrawer', scrollTo: 'bundle-drawer', preserveToast: true });
+            }
           },
         },
         '导出档案',

@@ -483,6 +483,64 @@ cli_data = json.loads(cli_show.stdout)
 assert cli_data['preference_learning'] == 'declined'
 assert any(h['id'] == 'keep-screenshots' for h in cli_data['global']['habits'])
 
+# Reviewer security & contract regressions:
+# 1) symlinked prefs.json rejected by BOTH app_save_prefs and spokesperson.py CLI (--prefs before .resolve())
+sym_xdg = sandbox / 'sym-xdg'
+(sym_xdg / 'make-a-useful-slop').mkdir(parents=True)
+sym_target = sandbox / 'secret-prefs-target.json'
+sym_target.write_text(json.dumps({'report': 'plain', 'api_key': 'DO_NOT_OVERWRITE'}), encoding='utf-8')
+sym_prefs = sym_xdg / 'make-a-useful-slop' / 'prefs.json'
+os.symlink(sym_target, sym_prefs)
+sym_env = {**env, 'XDG_CONFIG_HOME': str(sym_xdg)}
+
+cli_sym = subprocess.run(
+    ['python3', '-I', '-B', str(spokesperson_cli), '--prefs', str(sym_prefs), 'set-learning', 'enabled'],
+    text=True,
+    capture_output=True,
+    env=sym_env,
+    check=False,
+)
+assert cli_sym.returncode != 0, 'CLI must reject symlinked --prefs target'
+assert json.loads(sym_target.read_text(encoding='utf-8')).get('preference_learning') is None
+
+# 2) Case-insensitive forbidden/secret keys & symlink rejection in app_save_prefs, plus non-slug host plugin ID normalization
+(fake_plugins / 'ValiseMemoCamel').mkdir(parents=True)
+(fake_plugins / 'ValiseMemoCamel' / 'plugin.json').write_text(
+    json.dumps({'name': 'ValiseMemoCamel', 'displayName': 'ValiseMemo', 'description': 'Personal memory graph'}),
+    encoding='utf-8',
+)
+sec_reqs = [
+    {'jsonrpc': '2.0', 'id': 80, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'report': 'balanced'}}},
+    {'jsonrpc': '2.0', 'id': 81, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'report': 'balanced', 'Interruption': 'never'}}},
+    {'jsonrpc': '2.0', 'id': 82, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'report': 'balanced', 'API_KEY': 'secret'}}},
+    {'jsonrpc': '2.0', 'id': 83, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}},
+]
+proc_sec = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py'), '--prefs', str(sym_prefs), '--plugins-dir', str(fake_plugins)],
+    input='\n'.join(json.dumps(r) for r in sec_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=sym_env,
+    check=True,
+)
+raw_sec = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_sec.stdout.splitlines() if l.strip())}
+assert raw_sec[80].get('isError') is True, 'app_save_prefs must reject symlinked prefs.json'
+assert raw_sec[81].get('isError') is True, 'case-insensitive Interruption must be rejected'
+assert raw_sec[82].get('isError') is True, 'secret-like key in app_save_prefs must be rejected'
+det_mem = {t['name']: t for t in raw_sec[83]['structuredContent']['state']['spokesperson']['detected_memory_tools']}
+assert det_mem['ValiseMemo']['id'] == 'valisememocamel', det_mem
+# Verify normalized id succeeds in app_save_spokesperson_config on real non-symlink prefs
+ok_mem_req = {'jsonrpc': '2.0', 'id': 84, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'memory_provider': {'mode': 'external', 'tool_id': det_mem['ValiseMemo']['id'], 'tool_name': 'ValiseMemo'}}}}
+proc_mem = subprocess.run(
+    ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
+    input=json.dumps(ok_mem_req) + '\n',
+    text=True,
+    capture_output=True,
+    env=env_profile,
+    check=True,
+)
+assert json.loads(proc_mem.stdout.splitlines()[0])['result'].get('isError') is not True
+
 node_bin = shutil.which('node')
 if node_bin:
     core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'

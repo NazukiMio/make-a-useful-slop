@@ -155,9 +155,11 @@ def _read_prefs(prefs_path):
         'preference_learning': 'unset',
         'updated_at': '',
     }
-    if not prefs_path.is_file():
+    if not prefs_path or not prefs_path.is_file() or prefs_path.is_symlink():
         return base
     try:
+        if prefs_path.stat().st_size > SPOKESPERSON.MAX_PREFS_BYTES:
+            return base
         data = json.loads(prefs_path.read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError):
         return base
@@ -331,6 +333,11 @@ def _validate_habits_list(raw_habits):
     return SPOKESPERSON.validate_entries(raw_habits)
 
 
+def _slugify_tool_id(raw_id, fallback='host-plugin'):
+    cleaned = re.sub(r'[^a-z0-9-]+', '-', str(raw_id or '').lower()).strip('-')[:36]
+    return cleaned or fallback
+
+
 def _collect_detected_memory_tools(custom_tools_doc, host_plugins):
     tools = []
     seen = set()
@@ -346,13 +353,17 @@ def _collect_detected_memory_tools(custom_tools_doc, host_plugins):
         })
     for p in host_plugins or []:
         pid = str(p.get('id', '')).strip()
-        if not pid or pid in seen:
+        if not pid:
+            continue
+        slug_id = _slugify_tool_id(pid, 'host-plugin')
+        if slug_id in seen or pid in seen:
             continue
         hay = f"{pid} {p.get('name', '')} {p.get('description', '')}".lower()
         if 'valise' in hay or 'memory' in hay or re.search(r'(?:^|[-_ ])memo(?:$|[-_ ])', hay):
+            seen.add(slug_id)
             seen.add(pid)
             tools.append({
-                'id': pid,
+                'id': slug_id,
                 'name': p.get('name') or pid,
                 'source': 'host-plugin',
                 'detected_via': [f'host-plugin:{pid}'],
@@ -1012,8 +1023,8 @@ class MausStudioServer:
     def __init__(self, args):
         self.title = args.title
         self.store_dir = Path(args.store).expanduser().resolve() if args.store else UI_TASTE.default_store_dir()
-        self.prefs_path = Path(args.prefs).expanduser().resolve() if args.prefs else _default_prefs_path()
-        self.habits_path = Path(args.habits).expanduser().resolve() if args.habits else _default_habits_path()
+        self.prefs_path = SPOKESPERSON._resolve_config_arg(args.prefs, _default_prefs_path)
+        self.habits_path = SPOKESPERSON._resolve_config_arg(args.habits, _default_habits_path)
         self.custom_tools_path = (
             Path(args.custom_tools).expanduser().resolve() if args.custom_tools else _default_custom_tools_path()
         )
@@ -1450,48 +1461,9 @@ class MausStudioServer:
             return self._ok('个人视觉品味已保存。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_prefs':
-            bad_keys = [k for k in args if k in FORBIDDEN_PREF_KEYS]
-            if bad_keys:
-                return self._err(f'禁止持久化会话中断策略字段: {", ".join(sorted(bad_keys))}')
-            raw_existing = {}
-            if self.prefs_path.is_file():
-                try:
-                    loaded = json.loads(self.prefs_path.read_text(encoding='utf-8'))
-                    if isinstance(loaded, dict):
-                        raw_existing = {k: v for k, v in loaded.items() if k not in FORBIDDEN_PREF_KEYS}
-                except (OSError, json.JSONDecodeError):
-                    raw_existing = {}
-            report = args.get('report', raw_existing.get('report', 'plain'))
-            ask = args.get('ask', raw_existing.get('ask', 'brief'))
-            if report not in ('plain', 'balanced', 'technical') or ask not in ('brief', 'thorough'):
-                return self._err('无效的汇报深度或提问预算设置。')
-            raw_existing['report'] = report
-            raw_existing['ask'] = ask
-            if 'studio_theme' in args:
-                st_theme = args.get('studio_theme')
-                if st_theme not in ('light', 'dark'):
-                    return self._err('界面主题仅支持 light 或 dark。')
-                raw_existing['studio_theme'] = st_theme
-            if 'preference_learning' in args:
-                pl_val = args.get('preference_learning')
-                if pl_val not in SPOKESPERSON.LEARNING_STATES:
-                    return self._err('偏好学习开关仅支持 unset、enabled 或 declined。')
-                raw_existing['preference_learning'] = pl_val
-            if 'lang' in args:
-                lang_val = args.get('lang')
-                if not isinstance(lang_val, str):
-                    return self._err('语言设置必须是字符串。')
-                clean_lang = lang_val.strip()
-                if not clean_lang or clean_lang.lower() == 'auto':
-                    raw_existing.pop('lang', None)
-                    raw_existing.pop('lang_auto', None)
-                elif LANG_RE.fullmatch(clean_lang):
-                    raw_existing['lang'] = clean_lang
-                    raw_existing.pop('lang_auto', None)
-                else:
-                    return self._err('语言代码格式无效（示例: zh, zh-CN, en）。')
-            raw_existing['updated_at'] = datetime.date.today().isoformat()
-            _atomic_write_text(self.prefs_path, json.dumps(raw_existing, ensure_ascii=False, indent=2) + '\n')
+            err_msg = self._save_prefs_fields(args)
+            if err_msg:
+                return self._err(err_msg)
             return self._ok('通用偏好已保存。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_habits':
@@ -1790,19 +1762,9 @@ class MausStudioServer:
                 if norm_prov is None:
                     return self._err(p_err)
             if has_pl:
-                if self.prefs_path.is_symlink():
-                    return self._err('拒绝写入符号链接 prefs.json。')
-                raw_existing = {}
-                if self.prefs_path.is_file():
-                    try:
-                        loaded = json.loads(self.prefs_path.read_text(encoding='utf-8'))
-                        if isinstance(loaded, dict):
-                            raw_existing = {k: v for k, v in loaded.items() if k not in FORBIDDEN_PREF_KEYS}
-                    except (OSError, json.JSONDecodeError):
-                        raw_existing = {}
-                raw_existing['preference_learning'] = pl_val
-                raw_existing['updated_at'] = datetime.date.today().isoformat()
-                _atomic_write_text(self.prefs_path, json.dumps(raw_existing, ensure_ascii=False, indent=2) + '\n')
+                err_msg = self._save_prefs_fields({'preference_learning': pl_val})
+                if err_msg:
+                    return self._err(err_msg)
             if has_mp:
                 cur_global = SPOKESPERSON.read_global_doc(self.habits_path)
                 saved, g_err = SPOKESPERSON.write_global_doc(
@@ -1815,6 +1777,63 @@ class MausStudioServer:
             return self._ok('已更新「我的代言人」学习与记忆配置。', {'ok': True, 'state': self.build_state(ws)})
 
         return self._err(f'未知工具: {name}')
+
+    def _save_prefs_fields(self, args):
+        bad_pref = [k for k in args if str(k).lower() in FORBIDDEN_PREF_KEYS]
+        if bad_pref:
+            return f'禁止持久化会话中断策略字段: {", ".join(sorted(bad_pref))}'
+        bad_sec = [k for k in args if str(k).lower() in SECRET_LIKE_KEYS]
+        if bad_sec:
+            return f'禁止在偏好配置中保存密钥或凭据字段: {", ".join(sorted(bad_sec))}'
+        if self.prefs_path.is_symlink():
+            return '拒绝写入符号链接 prefs.json。'
+        raw_existing = {}
+        if self.prefs_path.is_file():
+            try:
+                if self.prefs_path.stat().st_size <= SPOKESPERSON.MAX_PREFS_BYTES:
+                    loaded = json.loads(self.prefs_path.read_text(encoding='utf-8'))
+                    if isinstance(loaded, dict):
+                        raw_existing = {
+                            k: v for k, v in loaded.items()
+                            if k in SPOKESPERSON.ALLOWED_PREFS_KEYS
+                        }
+            except (OSError, json.JSONDecodeError):
+                raw_existing = {}
+        report = args.get('report', raw_existing.get('report', 'plain'))
+        ask = args.get('ask', raw_existing.get('ask', 'brief'))
+        if report not in ('plain', 'balanced', 'technical') or ask not in ('brief', 'thorough'):
+            return '无效的汇报深度或提问预算设置。'
+        raw_existing['report'] = report
+        raw_existing['ask'] = ask
+        if 'studio_theme' in args:
+            st_theme = args.get('studio_theme')
+            if st_theme not in ('light', 'dark'):
+                return '界面主题仅支持 light 或 dark。'
+            raw_existing['studio_theme'] = st_theme
+        if 'preference_learning' in args:
+            pl_val = args.get('preference_learning')
+            if pl_val not in SPOKESPERSON.LEARNING_STATES:
+                return '偏好学习开关仅支持 unset、enabled 或 declined。'
+            raw_existing['preference_learning'] = pl_val
+        if 'lang' in args:
+            lang_val = args.get('lang')
+            if not isinstance(lang_val, str):
+                return '语言设置必须是字符串。'
+            clean_lang = lang_val.strip()
+            if not clean_lang or clean_lang.lower() == 'auto':
+                raw_existing.pop('lang', None)
+                raw_existing.pop('lang_auto', None)
+            elif LANG_RE.fullmatch(clean_lang):
+                raw_existing['lang'] = clean_lang
+                raw_existing.pop('lang_auto', None)
+            else:
+                return '语言代码格式无效（示例: zh, zh-CN, en）。'
+        raw_existing['updated_at'] = datetime.date.today().isoformat()
+        raw_text = json.dumps(raw_existing, ensure_ascii=False, indent=2) + '\n'
+        if len(raw_text.encode('utf-8')) > SPOKESPERSON.MAX_PREFS_BYTES:
+            return 'prefs.json 超出 4096 字节上限，请精简字段。'
+        _atomic_write_text(self.prefs_path, raw_text)
+        return ''
 
     def _find_pack_bundle(self, pack_id, preferred_source=''):
         if preferred_source != 'builtin':

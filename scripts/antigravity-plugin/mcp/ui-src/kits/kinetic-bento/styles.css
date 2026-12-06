@@ -126,9 +126,6 @@ button, input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
 }
-.floating-stack.floating-stack-picker {
-  bottom: 126px;
-}
 
 /* Sticky Top Navigation Chrome */
 .studio-chrome {

@@ -36,6 +36,16 @@ SECRET_LIKE_KEYS = frozenset({
     'api_key', 'apikey', 'token', 'secret', 'password',
     'authorization', 'cookie', 'access_token', 'private_key',
 })
+ALLOWED_PREFS_KEYS = frozenset({
+    'report',
+    'ask',
+    'lang',
+    'lang_auto',
+    'preference_learning',
+    'studio_theme',
+    'updated_at',
+})
+MAX_PREFS_BYTES = 4096
 
 
 def default_config_dir():
@@ -354,10 +364,20 @@ def promote_to_global(
     return {'promoted_id': new_id, 'global_doc': saved_global}, ''
 
 
+def _resolve_config_arg(raw_path, default_fn):
+    """Resolve parent directory while keeping the leaf filename un-resolved so is_symlink() stays intact."""
+    if not raw_path:
+        return default_fn()
+    p = Path(raw_path).expanduser()
+    return p.parent.resolve() / p.name
+
+
 def _read_prefs_learning(prefs_path):
     if not prefs_path.is_file() or prefs_path.is_symlink():
         return 'unset'
     try:
+        if prefs_path.stat().st_size > MAX_PREFS_BYTES:
+            return 'unset'
         data = json.loads(prefs_path.read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError):
         return 'unset'
@@ -371,16 +391,20 @@ def _write_prefs_learning(prefs_path, status):
     if prefs_path.is_symlink():
         return '拒绝写入符号链接 prefs.json。'
     data = {}
-    if prefs_path.is_file():
+    if prefs_path.is_file() and not prefs_path.is_symlink():
         try:
-            loaded = json.loads(prefs_path.read_text(encoding='utf-8'))
-            if isinstance(loaded, dict):
-                data = {k: v for k, v in loaded.items() if k not in FORBIDDEN_PREF_KEYS}
+            if prefs_path.stat().st_size <= MAX_PREFS_BYTES:
+                loaded = json.loads(prefs_path.read_text(encoding='utf-8'))
+                if isinstance(loaded, dict):
+                    data = {k: v for k, v in loaded.items() if k in ALLOWED_PREFS_KEYS}
         except (OSError, json.JSONDecodeError):
             data = {}
     data['preference_learning'] = status
     data['updated_at'] = datetime.date.today().isoformat()
-    _atomic_write_text(prefs_path, json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+    raw_text = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+    if len(raw_text.encode('utf-8')) > MAX_PREFS_BYTES:
+        return 'prefs.json 超出 4096 字节上限，请精简字段。'
+    _atomic_write_text(prefs_path, raw_text)
     return ''
 
 
@@ -416,8 +440,8 @@ def main(argv=None):
     p_prov.add_argument('--tool-name', default='')
 
     args = parser.parse_args(argv)
-    habits_path = Path(args.habits).expanduser().resolve() if args.habits else default_habits_path()
-    prefs_path = Path(args.prefs).expanduser().resolve() if args.prefs else default_prefs_path()
+    habits_path = _resolve_config_arg(args.habits, default_habits_path)
+    prefs_path = _resolve_config_arg(args.prefs, default_prefs_path)
 
     if args.cmd == 'show':
         out = {

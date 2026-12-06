@@ -122,12 +122,14 @@ export function createStudioStore(adapter) {
       addStyleDrawer: false,
       linkLibraryDrawer: false,
       memoryContractDrawer: false,
+      habitAdvancedDrawer: false,
     },
     uiDrafts: {
       prefs: null,
       taste: null,
       habitForm: { editingId: '', editingScope: '', trigger: 'report', rule: '', user_phrase_hint: '' },
       promoteDraft: null,
+      draftCountRaw: '3',
       habitsJson: '',
       bundleImport: '',
       newStyleUrl: '',
@@ -429,7 +431,7 @@ export function createStudioStore(adapter) {
       deliverSeq += 1;
       state.route = route;
       state.errorMessage = '';
-      state.toastText = '';
+      if (!opts?.preserveToast) state.toastText = '';
       state.copyFallbackModal = null;
       state.confirmDeletePackId = '';
       state.uiDrafts.promoteDraft = null;
@@ -500,6 +502,9 @@ export function createStudioStore(adapter) {
           rule: habit.rule || '',
           user_phrase_hint: habit.user_phrase_hint || '',
         };
+        if (habit.user_phrase_hint || (habit.trigger && habit.trigger !== 'report')) {
+          state.openDrawers.habitAdvancedDrawer = true;
+        }
         state.pendingScrollTarget = 'habit-form';
       }
       emit();
@@ -676,6 +681,7 @@ export function createStudioStore(adapter) {
 
     setDraftCount(rawCount) {
       state.draftCount = sanitizeDraftCount(rawCount);
+      state.uiDrafts.draftCountRaw = String(state.draftCount);
       emit();
     },
 
@@ -804,6 +810,7 @@ export function createStudioStore(adapter) {
           : await adapter.getState(targetWs);
         if (res && res.state) applyServerState(res.state);
         state.uiDrafts.workspacePath = state.data.project?.workspace_path || targetWs;
+        state.uiDrafts.habitForm = emptyHabitForm();
         state.uiDrafts.promoteDraft = null;
         state.uiDrafts.habitsJson = '';
         state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
@@ -828,6 +835,7 @@ export function createStudioStore(adapter) {
         const res = await adapter.removeProject(targetWs);
         if (res && res.state) applyServerState(res.state);
         state.uiDrafts.workspacePath = state.data.project?.workspace_path || '';
+        state.uiDrafts.habitForm = emptyHabitForm();
         state.uiDrafts.promoteDraft = null;
         state.uiDrafts.habitsJson = '';
         state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
@@ -937,7 +945,9 @@ export function createStudioStore(adapter) {
       );
       if (res.ok) {
         state.uiDrafts.habitsJson = JSON.stringify(state.data.habits, null, 2);
-        if (resetForm) state.uiDrafts.habitForm = emptyHabitForm();
+        if (resetForm || (state.uiDrafts.habitForm.editingId && !nextHabitsList.some((x) => x.id === state.uiDrafts.habitForm.editingId))) {
+          state.uiDrafts.habitForm = emptyHabitForm();
+        }
         emit();
       }
       return res;
@@ -967,7 +977,9 @@ export function createStudioStore(adapter) {
       );
       if (res.ok) {
         state.uiDrafts.habitsJson = JSON.stringify(state.data.project_habits, null, 2);
-        if (resetForm) state.uiDrafts.habitForm = emptyHabitForm();
+        if (resetForm || (state.uiDrafts.habitForm.editingId && !nextHabitsList.some((x) => x.id === state.uiDrafts.habitForm.editingId))) {
+          state.uiDrafts.habitForm = emptyHabitForm();
+        }
         emit();
       }
       return res;

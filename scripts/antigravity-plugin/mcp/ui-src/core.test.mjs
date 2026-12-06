@@ -381,4 +381,23 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(promRes.ok, true);
   assert.equal(w3Store.getState().data.project_habits.habits.length, 0);
   assert.ok(w3Store.getState().data.habits.habits.some((h) => h.source === 'promoted_from_project'));
+
+  // 12. Wave 3 reviewer fixes: draftCountRaw editing, preserveToast on navigate, stale habitForm cleared on project switch/delete
+  w3Store.actions.setUiDraft('draftCountRaw', '');
+  assert.equal(w3Store.getState().uiDrafts.draftCountRaw, '');
+  w3Store.actions.setDraftCount('12');
+  assert.equal(w3Store.getState().draftCount, 12);
+  assert.equal(w3Store.getState().uiDrafts.draftCountRaw, '12');
+
+  w3Store.actions.showToast('keep me across nav');
+  w3Store.actions.navigate('styles', '', { preserveToast: true });
+  assert.equal(w3Store.getState().toastText, 'keep me across nav');
+
+  w3Store.actions.editHabitIntoForm(w3Store.getState().data.habits.habits[0], 'global');
+  assert.ok(w3Store.getState().uiDrafts.habitForm.editingId);
+  await w3Store.actions.saveHabits([]);
+  assert.equal(w3Store.getState().uiDrafts.habitForm.editingId, '');
+  w3Store.actions.editHabitIntoForm({ id: 'tmp-h', trigger: 'report', rule: 'r' }, 'project');
+  await w3Store.actions.selectProject('/Users/demo/other-proj');
+  assert.equal(w3Store.getState().uiDrafts.habitForm.editingId, '');
 });

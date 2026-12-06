@@ -129,12 +129,15 @@ export function renderInteractionView(state, actions) {
           {
             className: 'input-field',
             'data-focus-key': 'prefs-lang',
-            value: ['auto', 'zh', 'en'].includes(prefsDraft.lang) ? prefsDraft.lang : 'auto',
+            value: prefsDraft.lang || 'auto',
             onChange: (e) => actions.setUiDraft('prefs', { lang: e.target.value }),
           },
-          el('option', { value: 'auto', selected: prefsDraft.lang === 'auto' }, '跟随对话语言（自动）'),
+          el('option', { value: 'auto', selected: !prefsDraft.lang || prefsDraft.lang === 'auto' }, '跟随对话语言（自动）'),
           el('option', { value: 'zh', selected: prefsDraft.lang === 'zh' }, '中文（始终用中文汇报）'),
           el('option', { value: 'en', selected: prefsDraft.lang === 'en' }, 'English（英文汇报）'),
+          (prefsDraft.lang && !['auto', 'zh', 'en'].includes(prefsDraft.lang))
+            ? el('option', { value: prefsDraft.lang, selected: true }, `保留当前设置（${prefsDraft.lang}）`)
+            : null,
         )),
       ),
     ),
@@ -160,11 +163,12 @@ export function renderInteractionView(state, actions) {
           type: 'button',
           className: 'btn btn-accent',
           onClick: async () => {
-            await actions.savePrefs({
+            const prefsRes = await actions.savePrefs({
               report: (state.uiDrafts?.prefs?.report) || prefsDraft.report,
               ask: askSelectEl.value,
               lang: langInputEl.value.trim() || 'auto',
             });
+            if (!prefsRes?.ok) return;
             await actions.saveTasteProfile({ copy_voice: voiceInputEl.value.trim() });
           },
         },
@@ -237,20 +241,21 @@ export function renderInteractionView(state, actions) {
           '内置本地记忆',
         ),
         detectedMemoryTools.length > 0
-          ? el(
-              'button',
-              {
-                type: 'button',
-                className: `btn btn-compact ${memProv.mode === 'external' ? 'btn-ink' : 'btn-outline'}`,
-                onClick: () => {
-                  const chosen = detectedMemoryTools.find((t) => t.id === memProv.tool_id) || detectedMemoryTools[0];
-                  actions.saveSpokespersonConfig({
-                    memory_provider: { mode: 'external', tool_id: chosen.id, tool_name: chosen.name },
-                  });
+          ? (() => {
+              const chosen = detectedMemoryTools.find((t) => t.id === memProv.tool_id) || detectedMemoryTools[0];
+              return el(
+                'button',
+                {
+                  type: 'button',
+                  className: `btn btn-compact ${memProv.mode === 'external' ? 'btn-ink' : 'btn-outline'}`,
+                  onClick: () =>
+                    actions.saveSpokespersonConfig({
+                      memory_provider: { mode: 'external', tool_id: chosen.id, tool_name: chosen.name },
+                    }),
                 },
-              },
-              `外接 ${detectedMemoryTools[0].name}`,
-            )
+                `外接 ${chosen.name}`,
+              );
+            })()
           : el(
               'button',
               {
@@ -621,7 +626,11 @@ export function renderInteractionView(state, actions) {
         ),
         el(
           'details',
-          { className: 'disclosure-inline' },
+          {
+            className: 'disclosure-inline',
+            open: Boolean(state.openDrawers?.habitAdvancedDrawer),
+            onToggle: (e) => actions.setDrawerOpen('habitAdvancedDrawer', e.target.open),
+          },
           el('summary', {}, '可选：指定检查阶段或补充说明'),
           el(
             'div',
