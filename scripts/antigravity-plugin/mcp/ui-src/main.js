@@ -42,7 +42,13 @@ async function bootstrap() {
 
   const kit = registry.getKit(store.getState().activeKitId) || kineticBentoKit;
   kit.mount(rootEl, store.getState, store.actions);
+  const urlTheme = typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('theme')
+    : '';
   await store.actions.init(initialState);
+  if (urlTheme === 'dark' || urlTheme === 'light') {
+    store.actions.setPreviewTheme(urlTheme);
+  }
 }
 
 bootstrap();

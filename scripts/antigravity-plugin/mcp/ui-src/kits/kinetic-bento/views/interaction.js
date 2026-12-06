@@ -14,27 +14,6 @@ const TRIGGER_LABELS = {
   scope: '改范围前',
 };
 
-const HABIT_TEMPLATES = [
-  {
-    id: 'require-real-evidence',
-    trigger: 'report',
-    rule: '没跑真实命令或未附浏览器实测截图，不得汇报已完成',
-    user_phrase_hint: '我常问：「你确定真的跑过了吗」',
-  },
-  {
-    id: 'ban-ai-cliche-copy',
-    trigger: 'ui',
-    rule: '界面文案禁用「赋能/脉冲轨/生态矩阵」等生造 AI 腔，改用直白人话',
-    user_phrase_hint: '我常说：「这句不像人写的」',
-  },
-  {
-    id: 'ask-before-scope-creep',
-    trigger: 'scope',
-    rule: '改动超出当前约定范围或新增无关页面前，必须先停下来问我',
-    user_phrase_hint: '我常说：「我没让你顺便改那块」',
-  },
-];
-
 export function renderInteractionView(state, actions) {
   const { prefs, taste_profile: taste, habits: habitsDoc } = state.data;
   const currentHabits = habitsDoc?.habits || [];
@@ -58,7 +37,7 @@ export function renderInteractionView(state, actions) {
     user_phrase_hint: '',
   };
 
-  // 1. Communication Prefs (prefs.json)
+  // 1. Communication Prefs & UI Copy Voice (prefs.json + taste.copy_voice)
   const sampleBox = el('div', { className: 'sample-callout' }, REPORT_SAMPLES[prefsDraft.report] || REPORT_SAMPLES.plain);
   const reportRadios = [
     ['plain', '大白话（推荐）'],
@@ -84,6 +63,7 @@ export function renderInteractionView(state, actions) {
 
   let askSelectEl;
   let langInputEl;
+  let voiceInputEl;
   const prefsCard = el(
     'article',
     { className: 'panel-box editorial-block' },
@@ -127,6 +107,19 @@ export function renderInteractionView(state, actions) {
         )),
       ),
     ),
+      el(
+        'label',
+        { className: 'field-label' },
+        el('span', {}, '界面提示语与报错文字风格'),
+        (voiceInputEl = el('input', {
+          type: 'text',
+          className: 'input-field',
+          'data-focus-key': 'taste-voice',
+          value: tasteDraft.copy_voice,
+          placeholder: '例如：直白说结果，不写空口号',
+          onInput: (e) => actions.setUiDraft('taste', { copy_voice: e.target.value }),
+        })),
+      ),
     el(
       'div',
       { className: 'btn-row' },
@@ -135,19 +128,21 @@ export function renderInteractionView(state, actions) {
         {
           type: 'button',
           className: 'btn btn-accent',
-          onClick: () =>
-            actions.savePrefs({
+          onClick: async () => {
+            await actions.savePrefs({
               report: (state.uiDrafts?.prefs?.report) || prefsDraft.report,
               ask: askSelectEl.value,
               lang: langInputEl.value.trim() || 'auto',
-            }),
+            });
+            await actions.saveTasteProfile({ copy_voice: voiceInputEl.value.trim() });
+          },
         },
-        '保存沟通偏好',
+        '保存开发沟通风格',
       ),
     ),
   );
 
-  // 2. Personal Rejection & Pre-Check Habits (habits.json)
+  // 2. My Spokesperson (habits.json — zero fake placeholder templates, simple single-input primary flow)
   let hTriggerEl;
   let hRuleEl;
   let hHintEl;
@@ -165,7 +160,7 @@ export function renderInteractionView(state, actions) {
               'div',
               { className: 'chip-row' },
               el('span', { className: 'badge badge-ink' }, TRIGGER_LABELS[h.trigger] || h.trigger),
-              el('span', { className: 'chip' }, h.source === 'captured_from_rejection' ? '打回沉淀' : '自设规则'),
+              el('span', { className: 'chip' }, h.source === 'captured_from_rejection' ? '改稿沉淀' : '自设习惯'),
             ),
             el('p', { className: 'habit-rule-text' }, h.rule),
             h.user_phrase_hint ? el('p', { className: 'help-note' }, h.user_phrase_hint) : null,
@@ -209,86 +204,35 @@ export function renderInteractionView(state, actions) {
           ),
         ),
       )
-    : [el('p', { className: 'help-note' }, '还没有设打回底线，可以直接点上方常用规则一键添加，或在下面自己写一条。')];
+    : [
+        el(
+          'div',
+          { className: 'sample-callout' },
+          '还没有个人偏好。你可以直接在下面写一条，让助手每次汇报前替你先自查；后续还将支持在改稿中征得你同意后自动学习，并支持外接个人记忆插件。',
+        ),
+      ];
 
   const habitsCard = el(
     'article',
     { className: 'panel-box editorial-block' },
-    el('div', { className: 'block-head' }, el('h2', {}, '2. 我的打回底线（汇报前自动核对）'), el('span', { className: 'badge badge-ink' }, `共 ${currentHabits.length} 条`)),
-    el(
-      'div',
-      { className: 'preset-list-wrap' },
-      el('span', { className: 'help-note' }, '点一条立即加入常用底线：'),
-      ...HABIT_TEMPLATES.map((tpl) => {
-        const exists = currentHabits.some((h) => h.id === tpl.id);
-        return el(
-          'button',
-          {
-            type: 'button',
-            className: 'preset-chip-btn',
-            disabled: exists,
-            onClick: () => {
-              const next = [...currentHabits, { ...tpl, action: 'auto_precheck_rework', enabled: true, source: 'manual' }];
-              actions.saveHabits(next);
-            },
-          },
-          exists ? `✓ 已加入：${tpl.rule}` : `+ ${tpl.rule}`,
-        );
-      }),
-    ),
+    el('div', { className: 'block-head' }, el('h2', {}, '2. 我的代言人（帮我盯住个人习惯）'), el('span', { className: 'badge badge-ink' }, `共 ${currentHabits.length} 条`)),
+    el('p', { className: 'help-note' }, '相当于你在助手团队里的代办守则，开工或汇报前自动替你复核。'),
     el('div', { className: 'habit-list' }, ...habitRows),
     el(
       'div',
       { className: 'subform-box', 'data-scroll-target': 'habit-form' },
-      el('strong', {}, habitDraft.editingId ? '正在修改这条底线' : '自己写一条打回底线'),
+      el('strong', {}, habitDraft.editingId ? '修改这条习惯' : '用一句大白话记一条个人习惯'),
       el(
         'div',
-        { className: 'form-grid-2' },
-        el(
-          'label',
-          { className: 'field-label' },
-          el('span', {}, '什么时候自查'),
-          (hTriggerEl = el(
-            'select',
-            {
-              className: 'input-field',
-              'data-focus-key': 'habit-trigger',
-              value: habitDraft.trigger,
-              onChange: (e) => actions.setUiDraft('habitForm', { trigger: e.target.value }),
-            },
-            ...HABIT_TRIGGERS.map((tr) => el('option', { value: tr, selected: habitDraft.trigger === tr }, TRIGGER_LABELS[tr] || tr)),
-          )),
-        ),
-        el(
-          'label',
-          { className: 'field-label' },
-          el('span', {}, '我的常用口头禅（可选）'),
-          (hHintEl = el('input', {
-            type: 'text',
-            className: 'input-field',
-            'data-focus-key': 'habit-hint',
-            value: habitDraft.user_phrase_hint,
-            placeholder: '例如：我说「太像模板」时检查留白',
-            onInput: (e) => actions.setUiDraft('habitForm', { user_phrase_hint: e.target.value }),
-          })),
-        ),
-      ),
-      el(
-        'label',
-        { className: 'field-label' },
-        el('span', {}, '不能碰的红线内容'),
+        { className: 'inline-add-row' },
         (hRuleEl = el('input', {
           type: 'text',
           className: 'input-field',
           'data-focus-key': 'habit-rule',
           value: habitDraft.rule,
-          placeholder: '例如：没有实机截图不得宣布页面修改完成',
+          placeholder: '例如：写完页面一定要带真实截图再汇报',
           onInput: (e) => actions.setUiDraft('habitForm', { rule: e.target.value }),
         })),
-      ),
-      el(
-        'div',
-        { className: 'btn-row' },
         el(
           'button',
           {
@@ -297,19 +241,21 @@ export function renderInteractionView(state, actions) {
             onClick: () => {
               const ruleText = hRuleEl.value.trim();
               if (!ruleText) {
-                actions.reportValidationError('请先填写「不能碰的红线内容」再保存。');
+                actions.reportValidationError('请先写下要让助手记住的习惯内容。');
                 return;
               }
+              const chosenTrigger = hTriggerEl?.value || habitDraft.trigger || 'report';
+              const chosenHint = hHintEl ? hHintEl.value.trim() : (habitDraft.user_phrase_hint || '');
               if (habitDraft.editingId) {
                 const next = currentHabits.map((x) =>
                   x.id === habitDraft.editingId
-                    ? { ...x, trigger: hTriggerEl.value, rule: ruleText, user_phrase_hint: hHintEl.value.trim() }
+                    ? { ...x, trigger: chosenTrigger, rule: ruleText, user_phrase_hint: chosenHint }
                     : x,
                 );
                 actions.saveHabits(next, { resetForm: true });
                 return;
               }
-              let baseId = slugifyInput(hTriggerEl.value + '-' + (currentHabits.length + 1), 'habit');
+              let baseId = slugifyInput(chosenTrigger + '-' + (currentHabits.length + 1), 'habit');
               while (currentHabits.some((x) => x.id === baseId)) {
                 baseId = `${baseId}-x`.slice(0, 38);
               }
@@ -317,9 +263,9 @@ export function renderInteractionView(state, actions) {
                 ...currentHabits,
                 {
                   id: baseId,
-                  trigger: hTriggerEl.value,
+                  trigger: chosenTrigger,
                   rule: ruleText,
-                  user_phrase_hint: hHintEl.value.trim(),
+                  user_phrase_hint: chosenHint,
                   action: 'auto_precheck_rework',
                   enabled: true,
                   source: 'manual',
@@ -328,7 +274,7 @@ export function renderInteractionView(state, actions) {
               actions.saveHabits(next, { resetForm: true });
             },
           },
-          habitDraft.editingId ? '保存修改' : '添加并生效',
+          habitDraft.editingId ? '保存修改' : '记下来并生效',
         ),
         habitDraft.editingId
           ? el(
@@ -342,6 +288,43 @@ export function renderInteractionView(state, actions) {
             )
           : null,
       ),
+      el(
+        'details',
+        { className: 'disclosure-inline' },
+        el('summary', {}, '可选：指定检查阶段或备注说明'),
+        el(
+          'div',
+          { className: 'disclosure-body form-grid-2' },
+          el(
+            'label',
+            { className: 'field-label' },
+            el('span', {}, '检查阶段'),
+            (hTriggerEl = el(
+              'select',
+              {
+                className: 'input-field',
+                'data-focus-key': 'habit-trigger',
+                value: habitDraft.trigger,
+                onChange: (e) => actions.setUiDraft('habitForm', { trigger: e.target.value }),
+              },
+              ...HABIT_TRIGGERS.map((tr) => el('option', { value: tr, selected: habitDraft.trigger === tr }, TRIGGER_LABELS[tr] || tr)),
+            )),
+          ),
+          el(
+            'label',
+            { className: 'field-label' },
+            el('span', {}, '补充背景说明（可选）'),
+            (hHintEl = el('input', {
+              type: 'text',
+              className: 'input-field',
+              'data-focus-key': 'habit-hint',
+              value: habitDraft.user_phrase_hint,
+              placeholder: '可选：补充适用场景',
+              onInput: (e) => actions.setUiDraft('habitForm', { user_phrase_hint: e.target.value }),
+            })),
+          ),
+        ),
+      ),
     ),
     el(
       'details',
@@ -350,7 +333,7 @@ export function renderInteractionView(state, actions) {
         open: Boolean(state.openDrawers?.habitsJsonDrawer),
         onToggle: (e) => actions.setDrawerOpen('habitsJsonDrawer', e.target.open),
       },
-      el('summary', {}, '备份或导入底线配置'),
+      el('summary', {}, '导入或导出「我的代言人」配置'),
       el(
         'div',
         { className: 'disclosure-body' },
@@ -387,7 +370,7 @@ export function renderInteractionView(state, actions) {
             {
               type: 'button',
               className: 'btn btn-outline',
-              onClick: () => deliverAction(hJsonEl.value, '打回底线备份内容', actions),
+              onClick: () => deliverAction(hJsonEl.value, '我的代言人配置备份', actions),
             },
             '复制或发送备份',
           ),
@@ -396,173 +379,5 @@ export function renderInteractionView(state, actions) {
     ),
   );
 
-  // 3. Visual Taste & Copy Voice (L1/L2 Secondary Panel)
-  let modeSelectEl;
-  let wsSelectEl;
-  let voiceInputEl;
-  let newLikeEl;
-  let newDislikeEl;
-
-  function renderTraitChips(list, field) {
-    return el(
-      'div',
-      { className: 'chip-row' },
-      ...list.map((trait) =>
-        el(
-          'span',
-          { className: 'chip chip-editable' },
-          el('span', {}, trait),
-          el(
-            'button',
-            {
-              type: 'button',
-              className: 'chip-del',
-              'aria-label': `删除 ${trait}`,
-              onClick: () => {
-                const next = list.filter((x) => x !== trait);
-                actions.saveTasteProfile({ [field]: next }, { clearTraitField: '_' });
-              },
-            },
-            '×',
-          ),
-        ),
-      ),
-    );
-  }
-
-  const tasteCard = el(
-    'article',
-    { className: 'panel-box editorial-block' },
-    el('div', { className: 'block-head' }, el('h2', {}, '3. 审美口味与界面文案要求'), el('span', { className: 'badge' }, '跨项目记住')),
-    el(
-      'div',
-      { className: 'form-grid-2' },
-      el(
-        'label',
-        { className: 'field-label' },
-        el('span', {}, '默认视觉取向'),
-        (modeSelectEl = el(
-          'select',
-          {
-            className: 'input-field',
-            'data-focus-key': 'taste-mode',
-            value: tasteDraft.default_mode,
-            onChange: (e) => actions.setUiDraft('taste', { default_mode: e.target.value }),
-          },
-          el('option', { value: 'standard', selected: tasteDraft.default_mode === 'standard' }, '克制稳健优先（工具/后台推荐）'),
-          el('option', { value: 'creative', selected: tasteDraft.default_mode === 'creative' }, '突出视觉张力（展示/海报推荐）'),
-        )),
-      ),
-      el(
-        'label',
-        { className: 'field-label' },
-        el('span', {}, '页面松紧密度'),
-        (wsSelectEl = el(
-          'select',
-          {
-            className: 'input-field',
-            'data-focus-key': 'taste-ws',
-            value: tasteDraft.whitespace_pref,
-            onChange: (e) => actions.setUiDraft('taste', { whitespace_pref: e.target.value }),
-          },
-          el('option', { value: 'dense', selected: tasteDraft.whitespace_pref === 'dense' }, '紧凑高效'),
-          el('option', { value: 'balanced', selected: tasteDraft.whitespace_pref === 'balanced' }, '均衡留白'),
-          el('option', { value: 'airy', selected: tasteDraft.whitespace_pref === 'airy' }, '宽松呼吸感'),
-        )),
-      ),
-    ),
-    el(
-      'label',
-      { className: 'field-label' },
-      el('span', {}, '界面文字怎么写'),
-      (voiceInputEl = el('input', {
-        type: 'text',
-        className: 'input-field',
-        'data-focus-key': 'taste-voice',
-        value: tasteDraft.copy_voice,
-        placeholder: '例如：直白说数字和结果，不写假大空口号',
-        onInput: (e) => actions.setUiDraft('taste', { copy_voice: e.target.value }),
-      })),
-    ),
-    el('div', { className: 'trait-section' }, el('strong', {}, '明确喜欢的特征'), renderTraitChips(taste.liked_traits || [], 'liked_traits')),
-    el(
-      'div',
-      { className: 'inline-add-row' },
-      (newLikeEl = el('input', {
-        type: 'text',
-        className: 'input-field',
-        'data-focus-key': 'taste-like',
-        value: tasteDraft.newLike || '',
-        placeholder: '写一条你喜欢的风格特点…',
-        onInput: (e) => actions.setUiDraft('taste', { newLike: e.target.value }),
-      })),
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-outline',
-          onClick: () => {
-            const v = newLikeEl.value.trim();
-            if (!v) {
-              actions.reportValidationError('请先填写一条「喜欢的设计特征」再添加。');
-              return;
-            }
-            const merged = Array.from(new Set([...(taste.liked_traits || []), v]));
-            actions.saveTasteProfile({ liked_traits: merged }, { clearTraitField: 'newLike' });
-          },
-        },
-        '+ 添加喜欢',
-      ),
-    ),
-    el('div', { className: 'trait-section' }, el('strong', {}, '一看就嫌弃的雷区'), renderTraitChips(taste.disliked_traits || [], 'disliked_traits')),
-    el(
-      'div',
-      { className: 'inline-add-row' },
-      (newDislikeEl = el('input', {
-        type: 'text',
-        className: 'input-field',
-        'data-focus-key': 'taste-dislike',
-        value: tasteDraft.newDislike || '',
-        placeholder: '写一条你最讨厌的界面套路…',
-        onInput: (e) => actions.setUiDraft('taste', { newDislike: e.target.value }),
-      })),
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-outline',
-          onClick: () => {
-            const v = newDislikeEl.value.trim();
-            if (!v) {
-              actions.reportValidationError('请先填写一条「嫌弃的反例特征」再添加。');
-              return;
-            }
-            const merged = Array.from(new Set([...(taste.disliked_traits || []), v]));
-            actions.saveTasteProfile({ disliked_traits: merged }, { clearTraitField: 'newDislike' });
-          },
-        },
-        '+ 添加雷区',
-      ),
-    ),
-    el(
-      'div',
-      { className: 'btn-row' },
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-ink',
-          onClick: () =>
-            actions.saveTasteProfile({
-              default_mode: modeSelectEl.value,
-              whitespace_pref: wsSelectEl.value,
-              copy_voice: voiceInputEl.value.trim(),
-            }),
-        },
-        '保存审美偏好',
-      ),
-    ),
-  );
-
-  return el('section', { className: 'editorial-stream' }, prefsCard, habitsCard, tasteCard);
+  return el('section', { className: 'editorial-stream' }, prefsCard, habitsCard);
 }

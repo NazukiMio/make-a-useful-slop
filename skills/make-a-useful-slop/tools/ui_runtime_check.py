@@ -54,14 +54,23 @@ def write_report(json_path, status, exit_code, notes, shots):
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
-def capture_with_chrome(browser_bin, url, shots_dir, timeout_sec):
+def _with_query_param(url, query_param):
+    if not query_param:
+        return url
+    sep = '&' if '?' in url else '?'
+    return f'{url}{sep}{query_param}'
+
+
+def capture_with_chrome(browser_bin, url, shots_dir, timeout_sec, capture_dark=False, dark_query=''):
     shots_dir.mkdir(parents=True, exist_ok=True)
-    targets = (
-        ('desktop-1440.png', '1440,900'),
-        ('mobile-390.png', '390,844'),
-    )
+    targets = [
+        ('desktop-1440.png', '1440,900', url, False),
+        ('mobile-390.png', '390,844', url, False),
+    ]
+    if capture_dark:
+        targets.append(('desktop-dark-1440.png', '1440,900', _with_query_param(url, dark_query), True))
     captured = []
-    for fname, size in targets:
+    for fname, size, target_url, force_dark in targets:
         out_img = shots_dir / fname
         if out_img.exists():
             out_img.unlink()
@@ -73,8 +82,10 @@ def capture_with_chrome(browser_bin, url, shots_dir, timeout_sec):
             '--hide-scrollbars',
             f'--window-size={size}',
             f'--screenshot={out_img}',
-            url,
         ]
+        if force_dark:
+            cmd.append('--force-dark-mode')
+        cmd.append(target_url)
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -94,6 +105,8 @@ def main(argv=None):
     parser.add_argument('--shots-dir', default='artifacts/ui-shots', help='Output directory for viewport screenshots')
     parser.add_argument('--json', default='artifacts/ui-verify.json', help='Path to ui-verify.json')
     parser.add_argument('--allow-missing-browser', action='store_true', help='Exit 0 with skipped_* status if browser is absent/blocked')
+    parser.add_argument('--capture-dark', action='store_true', help='Also capture desktop-dark-1440.png in headless browser')
+    parser.add_argument('--dark-query', default='', help='Optional query parameter appended for dark capture (e.g. theme=dark)')
     parser.add_argument('--timeout', type=int, default=20, help='Per-viewport capture timeout in seconds')
     args = parser.parse_args(argv)
 
@@ -128,7 +141,14 @@ def main(argv=None):
             t.start()
             url = f'http://127.0.0.1:{port}/'
 
-        captured, err = capture_with_chrome(browser_bin, url, shots_dir, args.timeout)
+        captured, err = capture_with_chrome(
+            browser_bin,
+            url,
+            shots_dir,
+            args.timeout,
+            capture_dark=args.capture_dark,
+            dark_query=args.dark_query,
+        )
         if not captured:
             write_report(args.json, 'skipped_browser_unavailable', 0 if args.allow_missing_browser else 2, err, [])
             print(f'[ui-runtime] {err}', file=sys.stderr)

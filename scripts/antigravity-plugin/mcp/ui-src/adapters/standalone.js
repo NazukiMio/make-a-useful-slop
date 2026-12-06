@@ -68,6 +68,11 @@ export function createStandaloneAdapter() {
       updated_at: '2026-12-05',
     },
     host_plugins: [],
+    tools_registry_dir: '~/.config/make-a-useful-slop/tools',
+    saved_projects: [
+      { workspace_path: '/Users/demo/my-app', name: 'my-app', last_used: '2026-12-06' },
+    ],
+    active_workspace: '/Users/demo/my-app',
     design_tools: [
       {
         id: 'figma-mcp',
@@ -299,6 +304,27 @@ export function createStandaloneAdapter() {
     async deletePersonalPack(packId) {
       fixture.packs = fixture.packs.filter((p) => !(p.id === packId && p.source === 'personal'));
       return { ok: true, state: clone() };
+    },
+    async selectProject(workspacePath) {
+      const wp = String(workspacePath || '').trim() || '/Users/demo/my-app';
+      const name = wp.split('/').filter(Boolean).pop() || wp;
+      fixture.active_workspace = wp;
+      fixture.saved_projects = [
+        { workspace_path: wp, name, last_used: '2026-12-06' },
+        ...(fixture.saved_projects || []).filter((p) => p.workspace_path !== wp),
+      ];
+      fixture.project = { ...fixture.project, loaded: true, workspace_path: wp };
+      return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
+    },
+    async removeProject(workspacePath) {
+      fixture.saved_projects = (fixture.saved_projects || []).filter((p) => p.workspace_path !== workspacePath);
+      if (fixture.active_workspace === workspacePath) {
+        fixture.active_workspace = fixture.saved_projects[0]?.workspace_path || '';
+        fixture.project = fixture.active_workspace
+          ? { ...fixture.project, loaded: true, workspace_path: fixture.active_workspace }
+          : { ...fixture.project, loaded: false, workspace_path: '', profile_exists: false, modules: [] };
+      }
+      return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
     },
     async sendMessage() {
       return { ok: false, reason: 'standalone' };

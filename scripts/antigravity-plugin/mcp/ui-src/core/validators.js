@@ -91,6 +91,9 @@ export function validateCustomTool(item) {
   if (!isSafeHttpsUrl(item.official_url || '')) {
     return '官方链接仅允许 https:// 开头或留空。';
   }
+  if (item.usage_guide !== undefined && typeof item.usage_guide !== 'string') {
+    return '工具调用说明(usage_guide)必须是文本。';
+  }
   return '';
 }
 

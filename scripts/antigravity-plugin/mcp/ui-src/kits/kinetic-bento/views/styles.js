@@ -49,6 +49,14 @@ function buildMiniWireframe(pack) {
 export function renderStylesView(state, actions) {
   const { filteredPacks, categoryFilter, sourceFilter, searchQuery, draftPackIds, draftCount, diminishingReturnsNote, uiDrafts, openDrawers } = state;
   const allPacks = state.data.packs || [];
+  const taste = state.data.taste_profile || {};
+  const tasteDraft = uiDrafts?.taste || {
+    default_mode: taste.default_mode || 'standard',
+    whitespace_pref: taste.whitespace_pref || 'balanced',
+    copy_voice: taste.copy_voice || '',
+    newLike: '',
+    newDislike: '',
+  };
 
   const filterBar = el(
     'div',
@@ -233,6 +241,167 @@ export function renderStylesView(state, actions) {
     diminishingReturnsNote ? el('p', { className: 'warn-inline' }, diminishingReturnsNote) : null,
   );
 
+  // L1: Personal Visual Taste Drawer (moved from Dev Style to Frontend Style)
+  let modeSelectEl;
+  let wsSelectEl;
+  let newLikeEl;
+  let newDislikeEl;
+
+  function renderTraitChips(list, field) {
+    return el(
+      'div',
+      { className: 'chip-row' },
+      ...list.map((trait) =>
+        el(
+          'span',
+          { className: 'chip chip-editable' },
+          el('span', {}, trait),
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'chip-del',
+              'aria-label': `删除 ${trait}`,
+              onClick: () => {
+                const next = list.filter((x) => x !== trait);
+                actions.saveTasteProfile({ [field]: next }, { clearTraitField: '_' });
+              },
+            },
+            '×',
+          ),
+        ),
+      ),
+    );
+  }
+
+  const visualTasteDrawer = el(
+    'details',
+    {
+      className: 'panel-box disclosure-box',
+      open: Boolean(openDrawers?.visualTasteDrawer),
+      onToggle: (e) => actions.setDrawerOpen('visualTasteDrawer', e.target.open),
+    },
+    el('summary', { className: 'disclosure-summary' }, '我的视觉偏好（默认取向 / 留白 / 喜欢与雷区）'),
+    el(
+      'div',
+      { className: 'disclosure-body' },
+      el(
+        'div',
+        { className: 'form-grid-2' },
+        el(
+          'label',
+          { className: 'field-label' },
+          el('span', {}, '默认视觉取向'),
+          (modeSelectEl = el(
+            'select',
+            {
+              className: 'input-field',
+              'data-focus-key': 'taste-mode',
+              value: tasteDraft.default_mode,
+              onChange: (e) => actions.setUiDraft('taste', { default_mode: e.target.value }),
+            },
+            el('option', { value: 'standard', selected: tasteDraft.default_mode === 'standard' }, '克制稳健优先（工具/后台推荐）'),
+            el('option', { value: 'creative', selected: tasteDraft.default_mode === 'creative' }, '突出视觉张力（展示/海报推荐）'),
+          )),
+        ),
+        el(
+          'label',
+          { className: 'field-label' },
+          el('span', {}, '页面松紧密度'),
+          (wsSelectEl = el(
+            'select',
+            {
+              className: 'input-field',
+              'data-focus-key': 'taste-ws',
+              value: tasteDraft.whitespace_pref,
+              onChange: (e) => actions.setUiDraft('taste', { whitespace_pref: e.target.value }),
+            },
+            el('option', { value: 'dense', selected: tasteDraft.whitespace_pref === 'dense' }, '紧凑高效'),
+            el('option', { value: 'balanced', selected: tasteDraft.whitespace_pref === 'balanced' }, '均衡留白'),
+            el('option', { value: 'airy', selected: tasteDraft.whitespace_pref === 'airy' }, '宽松呼吸感'),
+          )),
+        ),
+      ),
+      el('div', { className: 'trait-section' }, el('strong', {}, '明确喜欢的特征'), renderTraitChips(taste.liked_traits || [], 'liked_traits')),
+      el(
+        'div',
+        { className: 'inline-add-row' },
+        (newLikeEl = el('input', {
+          type: 'text',
+          className: 'input-field',
+          'data-focus-key': 'taste-like',
+          value: tasteDraft.newLike || '',
+          placeholder: '写一条你喜欢的视觉特征…',
+          onInput: (e) => actions.setUiDraft('taste', { newLike: e.target.value }),
+        })),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-outline',
+            onClick: () => {
+              const v = newLikeEl.value.trim();
+              if (!v) {
+                actions.reportValidationError('请先填写一条「喜欢的设计特征」再添加。');
+                return;
+              }
+              const merged = Array.from(new Set([...(taste.liked_traits || []), v]));
+              actions.saveTasteProfile({ liked_traits: merged }, { clearTraitField: 'newLike' });
+            },
+          },
+          '+ 添加喜欢',
+        ),
+      ),
+      el('div', { className: 'trait-section' }, el('strong', {}, '一看就嫌弃的雷区'), renderTraitChips(taste.disliked_traits || [], 'disliked_traits')),
+      el(
+        'div',
+        { className: 'inline-add-row' },
+        (newDislikeEl = el('input', {
+          type: 'text',
+          className: 'input-field',
+          'data-focus-key': 'taste-dislike',
+          value: tasteDraft.newDislike || '',
+          placeholder: '写一条你最讨厌的界面套路…',
+          onInput: (e) => actions.setUiDraft('taste', { newDislike: e.target.value }),
+        })),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-outline',
+            onClick: () => {
+              const v = newDislikeEl.value.trim();
+              if (!v) {
+                actions.reportValidationError('请先填写一条「嫌弃的反例特征」再添加。');
+                return;
+              }
+              const merged = Array.from(new Set([...(taste.disliked_traits || []), v]));
+              actions.saveTasteProfile({ disliked_traits: merged }, { clearTraitField: 'newDislike' });
+            },
+          },
+          '+ 添加雷区',
+        ),
+      ),
+      el(
+        'div',
+        { className: 'btn-row' },
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-ink',
+            onClick: () =>
+              actions.saveTasteProfile({
+                default_mode: modeSelectEl.value,
+                whitespace_pref: wsSelectEl.value,
+              }),
+          },
+          '保存视觉偏好',
+        ),
+      ),
+    ),
+  );
+
   // L2: Export & Import Bundle Drawer
   let importInputEl;
   let exportSelectEl;
@@ -327,6 +496,7 @@ export function renderStylesView(state, actions) {
   return el(
     'section',
     { className: 'stack-view' },
+    visualTasteDrawer,
     filterBar,
     el('div', { className: 'styles-grid' }, ...cards),
     launcher,

@@ -66,9 +66,12 @@ export function createStudioStore(adapter) {
       },
       habits: { schema: 'maus-habits-1', habits: [], updated_at: '' },
       custom_tools: { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
+      tools_registry_dir: '',
       design_tools: [],
       host_plugins: [],
       packs: [],
+      saved_projects: [],
+      active_workspace: '',
       project: {
         loaded: false,
         workspace_path: '',
@@ -95,6 +98,7 @@ export function createStudioStore(adapter) {
       appearanceDrawer: false,
       projectPreviewDrawer: false,
       tokensDrawer: false,
+      visualTasteDrawer: false,
     },
     uiDrafts: {
       prefs: null,
@@ -232,11 +236,20 @@ export function createStudioStore(adapter) {
       taste_profile: serverData.taste_profile || state.data.taste_profile,
       habits: serverData.habits || { schema: 'maus-habits-1', habits: [], updated_at: '' },
       custom_tools: serverData.custom_tools || { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
+      tools_registry_dir: serverData.tools_registry_dir || state.data.tools_registry_dir || '',
       design_tools: Array.isArray(serverData.design_tools) ? serverData.design_tools : [],
       host_plugins: Array.isArray(serverData.host_plugins) ? serverData.host_plugins : [],
       packs: Array.isArray(serverData.packs) ? serverData.packs : [],
+      saved_projects: Array.isArray(serverData.saved_projects) ? serverData.saved_projects : (state.data.saved_projects || []),
+      active_workspace: typeof serverData.active_workspace === 'string' ? serverData.active_workspace : (state.data.active_workspace || ''),
       project: serverData.project || state.data.project,
     };
+    if (serverData.prefs?.studio_theme === 'dark' || serverData.prefs?.studio_theme === 'light') {
+      state.previewTheme = serverData.prefs.studio_theme;
+    }
+    if (state.data.project?.workspace_path) {
+      state.uiDrafts.workspacePath = state.data.project.workspace_path;
+    }
     const validKeys = new Set(state.data.packs.map((p) => packKeyOf(p)));
     const packIds = new Set(state.data.packs.map((p) => p.id));
     state.draftPackIds = state.draftPackIds.filter((k) => validKeys.has(k) || packIds.has(k));
@@ -407,9 +420,20 @@ export function createStudioStore(adapter) {
       actions.setSlideIndex((state.slideIndex + delta + 4) % 4);
     },
 
-    setPreviewTheme(theme) {
-      state.previewTheme = theme === 'dark' ? 'dark' : 'light';
+    setPreviewTheme(theme, persist = false) {
+      const next = theme === 'dark' ? 'dark' : 'light';
+      state.previewTheme = next;
+      if (state.data.prefs) {
+        state.data.prefs = { ...state.data.prefs, studio_theme: next };
+      }
       emit();
+      if (persist && typeof adapter.savePrefs === 'function') {
+        adapter.savePrefs({
+          report: state.data.prefs?.report || 'plain',
+          ask: state.data.prefs?.ask || 'brief',
+          studio_theme: next,
+        }).catch(() => {});
+      }
     },
 
     setSpecimenTheme(theme) {
@@ -568,7 +592,9 @@ export function createStudioStore(adapter) {
       state.errorMessage = '';
       emit();
       try {
-        const res = await adapter.getState(targetWs);
+        const res = (targetWs && typeof adapter.selectProject === 'function')
+          ? await adapter.selectProject(targetWs)
+          : await adapter.getState(targetWs);
         if (res && res.state) applyServerState(res.state);
         state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
         emit();
@@ -576,6 +602,56 @@ export function createStudioStore(adapter) {
         state.statusText = '读取失败';
         state.errorMessage = err?.message || '无法读取工作区。';
         emit();
+      }
+    },
+
+    async selectProject(workspacePath) {
+      const targetWs = String(workspacePath || '').trim();
+      if (!targetWs) {
+        state.errorMessage = '请先选择或填写项目目录。';
+        emit();
+        return { ok: false, error: state.errorMessage };
+      }
+      state.statusText = '切换中…';
+      state.errorMessage = '';
+      emit();
+      try {
+        const res = typeof adapter.selectProject === 'function'
+          ? await adapter.selectProject(targetWs)
+          : await adapter.getState(targetWs);
+        if (res && res.state) applyServerState(res.state);
+        state.uiDrafts.workspacePath = state.data.project?.workspace_path || targetWs;
+        state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+        state.toastText = `已切换到项目「${state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || targetWs}」`;
+        emit();
+        return { ok: true };
+      } catch (err) {
+        state.statusText = '切换失败';
+        state.errorMessage = err?.message || '切换项目失败。';
+        emit();
+        return { ok: false, error: state.errorMessage };
+      }
+    },
+
+    async removeProject(workspacePath) {
+      const targetWs = String(workspacePath || '').trim();
+      if (!targetWs || typeof adapter.removeProject !== 'function') return { ok: false };
+      state.statusText = '移除中…';
+      state.errorMessage = '';
+      emit();
+      try {
+        const res = await adapter.removeProject(targetWs);
+        if (res && res.state) applyServerState(res.state);
+        state.uiDrafts.workspacePath = state.data.project?.workspace_path || '';
+        state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+        state.toastText = '已从已登记项目列表中移除。';
+        emit();
+        return { ok: true };
+      } catch (err) {
+        state.statusText = '移除失败';
+        state.errorMessage = err?.message || '移除项目失败。';
+        emit();
+        return { ok: false, error: state.errorMessage };
       }
     },
 
@@ -670,7 +746,7 @@ export function createStudioStore(adapter) {
           state.data.habits = { ...state.data.habits, habits: nextHabitsList };
         },
         () => adapter.saveHabits(nextHabitsList, state.data.project.workspace_path || ''),
-        '打回底线已保存',
+        '个人习惯已保存',
       );
       if (res.ok) {
         state.uiDrafts.habitsJson = JSON.stringify(state.data.habits, null, 2);

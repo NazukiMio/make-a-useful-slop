@@ -61,7 +61,8 @@ test('validators enforce colors, URLs, habits, custom tools, and multi-slide spe
 
   assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', api_key: '123' }) !== '', true);
   assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', official_url: 'http://x' }) !== '', true);
-  assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', official_url: 'https://example.org' }), '');
+  assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', official_url: 'https://example.org', usage_guide: 'Save lessons' }), '');
+  assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', usage_guide: 123 }) !== '', true);
 
   const multi = parseSpecimenSlides('<section data-slide="workbench">A</section><section data-slide="mobile">B</section>');
   assert.equal(multi.mode, 'multi');
@@ -261,4 +262,16 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   dupStore.actions.navigate('styleDetail', 'personal:kinetic-poster');
   assert.equal(dupStore.getState().selectedPack.source, 'personal');
   assert.equal(dupStore.getState().selectedPack.name, 'Personal Kinetic Poster');
+
+  // 7. selectProject & removeProject persist and update saved_projects
+  const projRes = await dupStore.actions.selectProject('/Users/demo/second-proj');
+  assert.equal(projRes.ok, true);
+  assert.equal(dupStore.getState().data.active_workspace, '/Users/demo/second-proj');
+  assert.ok(dupStore.getState().data.saved_projects.some((p) => p.workspace_path === '/Users/demo/second-proj'));
+  const remRes = await dupStore.actions.removeProject('/Users/demo/second-proj');
+  assert.equal(remRes.ok, true);
+  assert.equal(dupStore.getState().data.saved_projects.some((p) => p.workspace_path === '/Users/demo/second-proj'), false);
+  dupStore.actions.setPreviewTheme('dark', true);
+  assert.equal(dupStore.getState().previewTheme, 'dark');
+  assert.equal(dupStore.getState().data.prefs.studio_theme, 'dark');
 });

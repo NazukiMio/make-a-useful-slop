@@ -107,6 +107,7 @@ export function formatDetectedViaZh(tag) {
   const s = String(tag || '');
   if (s.startsWith('host-plugin:')) return `已装插件：${s.slice('host-plugin:'.length)}`;
   if (s.startsWith('host-mcp:')) return `已连服务：${s.slice('host-mcp:'.length)}`;
+  if (s.startsWith('maus-registry:')) return `MAUS 专属目录：${s.slice('maus-registry:'.length)}`;
   if (s.startsWith('cli-bin:')) return `本机命令：${s.slice('cli-bin:'.length)}`;
   if (s.startsWith('repo-file:')) return `项目已有文件：${s.slice('repo-file:'.length)}`;
   if (s === 'custom-config') return '已手工登记';

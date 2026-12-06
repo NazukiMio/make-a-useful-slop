@@ -24,7 +24,7 @@ const CUSTOM_TOOL_TEMPLATE = `{
 }`;
 
 export function renderToolsView(state, actions) {
-  const { design_tools: designTools = [], custom_tools: customDoc, host_plugins: hostPlugins = [] } = state.data;
+  const { design_tools: designTools = [], custom_tools: customDoc, host_plugins: hostPlugins = [], tools_registry_dir: registryDir = '' } = state.data;
   const customTools = customDoc?.tools || [];
   const toolDraft = state.uiDrafts?.customToolForm || {
     editingId: '',
@@ -409,11 +409,46 @@ export function renderToolsView(state, actions) {
     ),
   );
 
+  const regDirDisplay = registryDir || '~/.config/make-a-useful-slop/tools';
+  const registryPrompt = `请把我需要接入的新工具写成一份 JSON 登记文件放进 MAUS 专属目录「${regDirDisplay}/<tool-id>.json」（注意只写工具信息与调用说明，严禁包含任何密钥/Token），格式示例：\n${CUSTOM_TOOL_TEMPLATE}\n可补充 usage_guide 说明平时什么时候调用它。写完后我刷新面板就能直接看到并调用。`;
+
+  const registryCard = el(
+    'article',
+    { className: 'panel-box tools-section' },
+    el(
+      'div',
+      { className: 'block-head' },
+      el('h2', { className: 'section-heading' }, '没扫到的新工具？让助手登记进 MAUS'),
+      el('span', { className: 'badge' }, '跨助手通用'),
+    ),
+    el('p', { className: 'help-note' }, '点击下方按钮，助手装好新工具后就会顺手写进 MAUS 的工具清单，刷新面板立刻可用。'),
+    el(
+      'div',
+      { className: 'btn-row' },
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-accent',
+          onClick: () => deliverAction(registryPrompt, '往 MAUS 专属目录登记工具指令', actions),
+        },
+        '让助手把新工具登记进 MAUS',
+      ),
+    ),
+    el(
+      'details',
+      { className: 'disclosure-inline' },
+      el('summary', {}, '技术细节：查看工具登记目录位置'),
+      el('p', { className: 'mono-sm' }, regDirDisplay),
+    ),
+  );
+
   return el(
     'section',
     { className: 'stack-view' },
     connectedSection,
     hostPluginsSection,
+    registryCard,
     catalogSection,
     customSlotDrawer,
   );

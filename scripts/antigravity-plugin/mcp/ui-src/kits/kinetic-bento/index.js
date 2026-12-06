@@ -8,10 +8,10 @@ import { renderProjectView } from './views/project.js';
 
 const TABS = [
   { id: 'welcome', label: '总览' },
-  { id: 'styles', label: '风格库' },
-  { id: 'interaction', label: '沟通与底线' },
+  { id: 'styles', label: '前端风格' },
+  { id: 'interaction', label: '开发风格' },
   { id: 'tools', label: '工具接入' },
-  { id: 'project', label: '项目规则' },
+  { id: 'project', label: '当前项目' },
 ];
 
 export const kineticBentoKit = {
@@ -118,17 +118,19 @@ export const kineticBentoKit = {
                 taEl.focus();
                 taEl.select();
                 let ok = false;
-                try {
-                  if (navigator?.clipboard?.writeText) {
-                    await navigator.clipboard.writeText(taEl.value);
-                    ok = true;
-                  }
-                } catch {
-                  ok = false;
-                }
-                if (!ok && typeof document.execCommand === 'function') {
+                if (typeof document.execCommand === 'function') {
                   try {
                     ok = document.execCommand('copy');
+                  } catch {
+                    ok = false;
+                  }
+                }
+                if (!ok) {
+                  try {
+                    if (navigator?.clipboard?.writeText) {
+                      await navigator.clipboard.writeText(taEl.value);
+                      ok = true;
+                    }
                   } catch {
                     ok = false;
                   }
@@ -162,6 +164,36 @@ export const kineticBentoKit = {
       const state = getState();
       syncDomAttributes(state);
 
+      const savedProjects = state.data.saved_projects || [];
+      const curWs = state.data.project?.workspace_path || state.data.active_workspace || '';
+      const projSelect = savedProjects.length
+        ? el(
+            'select',
+            {
+              className: 'header-proj-select',
+              'data-focus-key': 'header-proj-switch',
+              'aria-label': '切换已登记项目',
+              value: curWs || '__NEW__',
+              onChange: (e) => {
+                const v = e.target.value;
+                if (v === '__NEW__') {
+                  actions.navigate('project');
+                } else if (v) {
+                  actions.selectProject(v);
+                }
+              },
+            },
+            ...savedProjects.map((p) =>
+              el(
+                'option',
+                { value: p.workspace_path, selected: curWs === p.workspace_path },
+                p.name || p.workspace_path,
+              ),
+            ),
+            el('option', { value: '__NEW__' }, '+ 登记新项目…'),
+          )
+        : null;
+
       const header = el(
         'header',
         { className: 'studio-header' },
@@ -174,6 +206,7 @@ export const kineticBentoKit = {
         el(
           'div',
           { className: 'header-actions' },
+          projSelect,
           el('span', { className: 'status-pill', id: 'save-status', role: 'status', 'aria-live': 'polite' }, state.statusText || '就绪'),
           el(
             'button',
@@ -182,7 +215,7 @@ export const kineticBentoKit = {
               className: 'btn btn-outline btn-compact',
               id: 'theme-toggle-btn',
               'aria-label': '切换面板亮暗色',
-              onClick: () => actions.setPreviewTheme(state.previewTheme === 'dark' ? 'light' : 'dark'),
+              onClick: () => actions.setPreviewTheme(state.previewTheme === 'dark' ? 'light' : 'dark', true),
             },
             state.previewTheme === 'dark' ? '亮色面板' : '暗色面板',
           ),

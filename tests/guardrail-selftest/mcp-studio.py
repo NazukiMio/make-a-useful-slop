@@ -78,6 +78,7 @@ for app_tool in (
     'app_save_habits', 'app_save_custom_tools',
     'app_import_pack_bundle', 'app_export_pack_bundle',
     'app_delete_personal_pack', 'app_toggle_project_module',
+    'app_select_project', 'app_remove_project',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
 
@@ -308,6 +309,62 @@ assert 'stitch-mcp' in by_plugin['stitch-design']['matched_tool_ids']
 assert by_plugin['obsidian-prism']['matched_tool_ids'] == []
 custom_probed = {c['id']: c for c in probe_sc['custom_tools']['tools']}
 assert 'host-mcp:valise' in custom_probed['valise-memo']['detected_via'], custom_probed['valise-memo']
+
+# Wave 1 tests: ANTIGRAVITY_GEMINI_DIR symlink discovery + MAUS registry tools/*.json + projects.json cold-start persistence
+tools_dir = xdg_home / 'make-a-useful-slop' / 'tools'
+tools_dir.mkdir(parents=True, exist_ok=True)
+(tools_dir / 'custom-notion.json').write_text(json.dumps({
+    'id': 'custom-notion',
+    'name': 'Notion Docs',
+    'category': 'docs',
+    'onboarding_hint': 'Read product PRDs from Notion',
+    'usage_guide': 'Check product specs before drafting UI',
+    'quick_prompts': ['Read PRD from Notion'],
+}), encoding='utf-8')
+
+profile_gemini = sandbox / 'profile-gemini'
+profile_plugins = profile_gemini / 'config' / 'plugins'
+profile_plugins.mkdir(parents=True)
+(profile_plugins / 'figma').mkdir()
+(profile_plugins / 'figma' / 'plugin.json').write_text(json.dumps({'name': 'figma', 'displayName': 'Figma', 'description': 'Figma MCP'}), encoding='utf-8')
+(profile_plugins / 'stitch-design').mkdir()
+(profile_plugins / 'stitch-design' / 'plugin.json').write_text(json.dumps({'name': 'stitch-design', 'displayName': 'Stitch Design', 'description': 'Stitch MCP'}), encoding='utf-8')
+os.symlink(agy_dir, profile_plugins / 'make-a-useful-slop')
+
+env_profile = {**env, 'ANTIGRAVITY_GEMINI_DIR': str(profile_gemini), 'MAUS_DISABLE_AUTO_CWD': '1'}
+persist_reqs1 = [
+    {'jsonrpc': '2.0', 'id': 41, 'method': 'tools/call', 'params': {'name': 'app_select_project', 'arguments': {'workspace_path': str(ws_med)}}},
+]
+proc4 = subprocess.run(
+    ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in persist_reqs1) + '\n',
+    text=True,
+    capture_output=True,
+    env=env_profile,
+    check=True,
+)
+res41 = json.loads(proc4.stdout.splitlines()[0])['result']['structuredContent']['state']
+reg_tools = {t['id']: t for t in res41['custom_tools']['tools']}
+assert 'maus-registry:custom-notion.json' in reg_tools['custom-notion']['detected_via'], reg_tools['custom-notion']
+assert reg_tools['custom-notion'].get('usage_guide') == 'Check product specs before drafting UI'
+dt41 = {t['id']: t for t in res41['design_tools']}
+assert 'host-plugin:figma' in dt41['figma-mcp']['detected_via'], dt41['figma-mcp']
+assert 'host-plugin:stitch-design' in dt41['stitch-mcp']['detected_via'], dt41['stitch-mcp']
+
+# Cold-start second process with empty args {} restores saved ws_med from projects.json
+proc5 = subprocess.run(
+    ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
+    input=json.dumps({'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}}) + '\n'
+    + json.dumps({'jsonrpc': '2.0', 'id': 43, 'method': 'tools/call', 'params': {'name': 'app_remove_project', 'arguments': {'workspace_path': str(ws_med)}}}) + '\n',
+    text=True,
+    capture_output=True,
+    env=env_profile,
+    check=True,
+)
+lines5 = {obj['id']: obj['result']['structuredContent'] for obj in (json.loads(l) for l in proc5.stdout.splitlines() if l.strip())}
+assert Path(lines5[42]['project']['workspace_path']).resolve() == ws_med.resolve(), lines5[42]['project']
+assert lines5[42]['saved_projects'] and lines5[42]['saved_projects'][0]['name'] == ws_med.name
+assert lines5[43]['state']['saved_projects'] == [], lines5[43]['state']['saved_projects']
 
 node_bin = shutil.which('node')
 if node_bin:

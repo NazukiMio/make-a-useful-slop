@@ -7,6 +7,8 @@ import {
 export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
   const app = new App({ name: 'MAUS Studio', version: '0.8.0-beta' });
   let initialStructured = null;
+  let canSendMessage = true;
+  let canOpenLink = true;
 
   app.ontoolresult = (result) => {
     if (result?.structuredContent && typeof result.structuredContent === 'object') {
@@ -38,6 +40,11 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
     isStandalone: false,
     async connect() {
       await app.connect();
+      const caps = typeof app.getHostCapabilities === 'function' ? app.getHostCapabilities() : null;
+      if (caps && typeof caps === 'object') {
+        canSendMessage = caps.message !== undefined ? Boolean(caps.message) : false;
+        canOpenLink = caps.openLinks !== undefined ? Boolean(caps.openLinks) : true;
+      }
       const ctx = app.getHostContext();
       if (ctx?.theme) {
         applyDocumentTheme(ctx.theme);
@@ -61,7 +68,12 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       callTool('app_delete_personal_pack', { pack_id: packId, workspace_path: workspacePath }),
     toggleProjectModule: (workspacePath, moduleName, enabled) =>
       callTool('app_toggle_project_module', { workspace_path: workspacePath, module: moduleName, enabled }),
+    selectProject: (workspacePath) => callTool('app_select_project', { workspace_path: workspacePath }),
+    removeProject: (workspacePath) => callTool('app_remove_project', { workspace_path: workspacePath }),
     async sendMessage(text) {
+      if (!canSendMessage) {
+        return { ok: false, reason: 'host-no-conversation' };
+      }
       if (typeof app.sendMessage !== 'function') {
         return { ok: false, reason: 'host-unsupported' };
       }
@@ -96,7 +108,7 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       if (typeof url !== 'string' || !/^https:\/\/[^\s<>"']+$/i.test(url.trim())) {
         return { ok: false, reason: 'invalid-url' };
       }
-      if (typeof app.openLink !== 'function') {
+      if (!canOpenLink || typeof app.openLink !== 'function') {
         return { ok: false, reason: 'host-unsupported' };
       }
       try {

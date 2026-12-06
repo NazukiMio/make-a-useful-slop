@@ -3,16 +3,17 @@ import { deliverAction, el } from '../dom.js';
 
 const MODULE_GROUPS = [
   {
-    title: '体验与边界保护',
+    title: '视觉和语言',
     items: [
       { id: 'ui', label: '前端设计与视觉检查', desc: '写界面前先定风格契约，写完查对比度与真人体验。', editable: true },
       { id: 'prompt', label: '文档与提示词体积检查', desc: '限制说明文字长度，防止重要规则被稀释。', editable: true },
     ],
   },
   {
-    title: '代码交付与安全保护',
+    title: '代码和安全质量',
     items: [
       { id: 'delivery', label: '真实运行验证', desc: '交付前要求跑真实测试，不拿口头保证当完成。', editable: false },
+      { id: 'critique', label: '方案与范围把关', desc: '写代码前核对必要性与范围，防止越改越偏或白忙活。', editable: false, matchPrefix: 'critique:' },
       { id: 'review', label: '独立评审把关', desc: '用干净视角挑出返工点和不好用的地方。', editable: false },
       { id: 'structure', label: '模块边界检查', desc: '防止模块互相缠死、后期改不动。', editable: false },
       { id: 'security:light', label: '敏感密钥拦截（基础）', desc: '提交前拦住疑似密码、密钥和私密文件外泄。', editable: true },
@@ -26,7 +27,7 @@ function summarizeLocalizedSections(sectionsObj = {}) {
 }
 
 export function renderProjectView(state, actions) {
-  const { project } = state.data;
+  const { project, saved_projects: savedProjects = [] } = state.data;
   const activeSet = new Set(project.modules || []);
   let wsInputEl;
 
@@ -66,10 +67,10 @@ export function renderProjectView(state, actions) {
               actions.reportValidationError('请先填写项目文件夹完整路径再加载。');
               return;
             }
-            actions.refreshWorkspace(val);
+            actions.selectProject(val);
           },
         },
-        '加载目录',
+        '加载并记住目录',
       ),
     ),
     project.error ? el('p', { className: 'warn-inline' }, project.error) : null,
@@ -77,6 +78,65 @@ export function renderProjectView(state, actions) {
       ? el('div', { className: 'sealed-banner' }, el('strong', {}, '严格防篡改锁定：'), el('span', {}, '已密封的项目不能从面板直接改动，如需调整请让助手在终端走人类授权解封。'))
       : null,
   );
+
+  const savedListCard = savedProjects.length
+    ? el(
+        'article',
+        { className: 'panel-box' },
+        el(
+          'div',
+          { className: 'block-head' },
+          el('h2', {}, '已登记项目（切换对话后仍保留）'),
+          el('span', { className: 'badge' }, `${savedProjects.length} 个`),
+        ),
+        el(
+          'div',
+          { className: 'rule-table' },
+          ...savedProjects.map((sp) => {
+            const isCur = sp.workspace_path === project.workspace_path;
+            return el(
+              'div',
+              { className: `rule-row ${isCur ? 'rule-active' : ''}` },
+              el(
+                'div',
+                { className: 'rule-info' },
+                el(
+                  'div',
+                  { className: 'rule-title-line' },
+                  el('strong', {}, sp.name || sp.workspace_path),
+                  isCur ? el('span', { className: 'chip chip-ok' }, '当前使用中') : null,
+                ),
+                el('p', { className: 'mono-sm' }, sp.workspace_path),
+              ),
+              el(
+                'div',
+                { className: 'btn-row' },
+                isCur
+                  ? null
+                  : el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'btn btn-outline btn-compact',
+                        onClick: () => actions.selectProject(sp.workspace_path),
+                      },
+                      '切换至此项目',
+                    ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-danger btn-compact',
+                    onClick: () => actions.removeProject(sp.workspace_path),
+                  },
+                  '移除',
+                ),
+              ),
+            );
+          }),
+        ),
+      )
+    : null;
 
   // Case 1: Not initialized yet -> Show actionable Setup CTA instead of dead grey badges!
   let bodyBlocks = [];
@@ -152,7 +212,9 @@ export function renderProjectView(state, actions) {
           'div',
           { className: 'rule-table' },
           ...group.items.map((mod) => {
-            const isOn = activeSet.has(mod.id);
+            const isOn = mod.matchPrefix
+              ? [...activeSet].some((m) => m.startsWith(mod.matchPrefix))
+              : activeSet.has(mod.id);
             const canEdit = mod.editable && project.editable && !project.sealed;
             let stateText = isOn ? '已开启' : '未开启';
             let stateCls = isOn ? 'chip-ok' : '';
@@ -160,7 +222,7 @@ export function renderProjectView(state, actions) {
               stateText = isOn ? '锁定开启' : '锁定关闭';
               stateCls = 'chip-warn';
             } else if (!mod.editable) {
-              stateText = isOn ? '随档位自动开启' : '需严格档开启';
+              stateText = isOn ? '随档位开启' : '仅严格档开启';
             }
             return el(
               'div',
@@ -184,7 +246,7 @@ export function renderProjectView(state, actions) {
                       },
                       isOn ? '关闭此项' : '开启此项',
                     )
-                  : el('span', { className: 'mono-sm' }, project.sealed ? '已锁定' : '基础默认'),
+                  : el('span', { className: 'mono-sm' }, project.sealed ? '已锁定' : (isOn ? '基础默认' : '严格档专属')),
               ),
             );
           }),
@@ -219,11 +281,11 @@ export function renderProjectView(state, actions) {
             el('strong', {}, project.frontend_pack?.present ? '✓ 已有界面风格契约' : '尚未拍板风格契约'),
             packSections.length
               ? el('ul', { className: 'plain-list' }, ...packSections.map(([k, v]) => el('li', {}, `${k}：${v}`)))
-              : el('p', { className: 'help-note' }, '在风格库挑选并拍板风格后会记录到这里。'),
+              : el('p', { className: 'help-note' }, '在「前端风格」挑选并确定风格后会记录到这里。'),
           ),
         ),
       )
     : null;
 
-  return el('section', { className: 'stack-view' }, wsBar, ...bodyBlocks, artifactsCard);
+  return el('section', { className: 'stack-view' }, wsBar, savedListCard, ...bodyBlocks, artifactsCard);
 }

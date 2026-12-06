@@ -116,6 +116,11 @@ def _default_custom_tools_path():
     return Path(cfg_home) / 'make-a-useful-slop' / 'custom-tools.json'
 
 
+def _default_projects_path():
+    cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(cfg_home) / 'make-a-useful-slop' / 'projects.json'
+
+
 def _atomic_write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
@@ -147,7 +152,10 @@ def _read_prefs(prefs_path):
         out['ask'] = data['ask']
     if isinstance(data.get('lang'), str):
         out['lang'] = data['lang']
-    out['lang_auto'] = data.get('lang_auto') is True
+    if data.get('lang_auto') is True:
+        out['lang_auto'] = True
+    if data.get('studio_theme') in ('light', 'dark'):
+        out['studio_theme'] = data['studio_theme']
     if isinstance(data.get('updated_at'), str):
         out['updated_at'] = data['updated_at']
     return out
@@ -414,6 +422,10 @@ def _validate_custom_tools_list(raw_tools):
         if not isinstance(hint, str):
             return None, f'工具 "{tid}" 的接入说明必须是字符串。'
         hint_clean = re.sub(r'[\r\n\t]+', ' ', hint).strip()[:240]
+        usage_guide = item.get('usage_guide', '')
+        if not isinstance(usage_guide, str):
+            return None, f'工具 "{tid}" 的调用说明(usage_guide)必须是字符串。'
+        usage_clean = re.sub(r'[\r\n\t]+', ' ', usage_guide).strip()[:400]
         url = item.get('official_url', '')
         if not isinstance(url, str):
             return None, f'工具 "{tid}" 的官方链接必须是字符串。'
@@ -421,7 +433,7 @@ def _validate_custom_tools_list(raw_tools):
         if url_clean and not re.fullmatch(r'https://[^\s<>"\']+', url_clean, re.IGNORECASE):
             return None, f'工具 "{tid}" 的 official_url 仅允许 https:// 链接或留空。'
         detected_via = [f'cli-bin:{b}' for b in bins if b and shutil.which(b)]
-        cleaned.append({
+        tool_rec = {
             'id': tid,
             'name': name_clean,
             'category': cat,
@@ -433,7 +445,10 @@ def _validate_custom_tools_list(raw_tools):
             'onboarding_hint': hint_clean,
             'official_url': url_clean,
             'detected_via': detected_via,
-        })
+        }
+        if usage_clean:
+            tool_rec['usage_guide'] = usage_clean
+        cleaned.append(tool_rec)
     return cleaned, ''
 
 
@@ -455,6 +470,108 @@ def _read_custom_tools(custom_path):
     if isinstance(data.get('updated_at'), str):
         out['updated_at'] = data['updated_at']
     return out
+
+
+def _load_registry_dir_tools(registry_dir):
+    if not registry_dir or not registry_dir.is_dir() or registry_dir.is_symlink():
+        return []
+    found = []
+    for entry in sorted(registry_dir.glob('*.json'))[:50]:
+        if not entry.is_file() or entry.is_symlink():
+            continue
+        try:
+            raw = json.loads(entry.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        cand = dict(raw)
+        if not cand.get('id'):
+            cand['id'] = entry.stem.lower().replace('_', '-')
+        valid, _err = _validate_custom_tools_list([cand])
+        if not valid:
+            continue
+        rec = dict(valid[0])
+        rec['registry_file'] = entry.name
+        via = list(rec.get('detected_via') or [])
+        tag = f'maus-registry:{entry.name}'
+        if tag not in via:
+            via.append(tag)
+        rec['detected_via'] = via
+        found.append(rec)
+    return found
+
+
+def _read_projects(projects_path):
+    base = {'schema': 'maus-projects-1', 'active_workspace': '', 'projects': []}
+    if not projects_path or not projects_path.is_file() or projects_path.is_symlink():
+        return base
+    try:
+        data = json.loads(projects_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return base
+    if not isinstance(data, dict):
+        return base
+    out = dict(base)
+    active = data.get('active_workspace')
+    if isinstance(active, str) and active.strip():
+        out['active_workspace'] = active.strip()
+    seen = set()
+    entries = []
+    for item in data.get('projects', []):
+        if not isinstance(item, dict):
+            continue
+        wp = item.get('workspace_path')
+        if not isinstance(wp, str) or not wp.strip():
+            continue
+        norm_wp = wp.strip()
+        if norm_wp in seen:
+            continue
+        seen.add(norm_wp)
+        name = item.get('name') if isinstance(item.get('name'), str) and item.get('name').strip() else Path(norm_wp).name or norm_wp
+        last_used = item.get('last_used') if isinstance(item.get('last_used'), str) else ''
+        entries.append({'workspace_path': norm_wp, 'name': name[:80], 'last_used': last_used[:20]})
+        if len(entries) >= 20:
+            break
+    out['projects'] = entries
+    return out
+
+
+def _save_projects(projects_path, doc):
+    if projects_path.is_symlink():
+        return
+    _atomic_write_text(projects_path, json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
+
+
+def _upsert_project(projects_path, workspace_path):
+    ws = Path(workspace_path).expanduser().resolve()
+    if not ws.is_dir():
+        return _read_projects(projects_path)
+    ws_str = str(ws)
+    doc = _read_projects(projects_path)
+    today = datetime.date.today().isoformat()
+    filtered = [p for p in doc['projects'] if p.get('workspace_path') != ws_str]
+    updated = [{'workspace_path': ws_str, 'name': ws.name or ws_str, 'last_used': today}] + filtered
+    doc['projects'] = updated[:20]
+    doc['active_workspace'] = ws_str
+    _save_projects(projects_path, doc)
+    return doc
+
+
+def _remove_project(projects_path, workspace_path):
+    ws_str = str(Path(workspace_path).expanduser().resolve()) if workspace_path else ''
+    raw_str = str(workspace_path or '').strip()
+    doc = _read_projects(projects_path)
+    doc['projects'] = [p for p in doc['projects'] if p.get('workspace_path') not in (ws_str, raw_str)]
+    if doc['active_workspace'] in (ws_str, raw_str):
+        doc['active_workspace'] = ''
+        for p in doc['projects']:
+            cand = Path(p['workspace_path'])
+            if cand.is_dir():
+                doc['active_workspace'] = p['workspace_path']
+                break
+    _save_projects(projects_path, doc)
+    return doc
 
 
 def _is_safe_repo_match(ws, match):
@@ -509,13 +626,52 @@ def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspa
     scan_mcp_files = list(explicit_mcps)
 
     if not explicit_plugins and not explicit_mcps:
+        seen_roots = set()
+        seen_mcps = set()
+
+        def _add_plugin_root(p_dir):
+            if not p_dir or not p_dir.is_dir() or p_dir.is_symlink():
+                return
+            rp = str(p_dir.resolve())
+            if rp not in seen_roots:
+                seen_roots.add(rp)
+                scan_plugin_roots.append(p_dir)
+
+        def _add_mcp_file(m_file):
+            if not m_file or not m_file.is_file() or m_file.is_symlink():
+                return
+            rm = str(m_file.resolve())
+            if rm not in seen_mcps:
+                seen_mcps.add(rm)
+                scan_mcp_files.append(m_file)
+
+        gemini_dir = os.environ.get('ANTIGRAVITY_GEMINI_DIR', '').strip()
+        if gemini_dir:
+            gd = Path(gemini_dir).expanduser()
+            _add_plugin_root(gd / 'config' / 'plugins')
+            _add_mcp_file(gd / 'antigravity' / 'mcp_config.json')
+
+        app_data_dir = os.environ.get('ANTIGRAVITY_APP_DATA_DIR', '').strip()
+        if app_data_dir:
+            ad = Path(app_data_dir).expanduser()
+            _add_plugin_root(ad.parent / 'config' / 'plugins')
+            _add_mcp_file(ad / 'mcp_config.json')
+
+        raw_here = Path(os.path.abspath(__file__))
+        if raw_here.parent.name == 'mcp' and raw_here.parent.parent.parent.name == 'plugins':
+            raw_plugins = raw_here.parent.parent.parent
+            _add_plugin_root(raw_plugins)
+            _add_mcp_file(raw_plugins.parent.parent / 'antigravity' / 'mcp_config.json')
+
+        home_gemini = Path.home() / '.gemini'
+        _add_plugin_root(home_gemini / 'config' / 'plugins')
+        _add_mcp_file(home_gemini / 'antigravity' / 'mcp_config.json')
+
         here = Path(__file__).resolve()
         if here.parent.name == 'mcp' and here.parent.parent.parent.name == 'plugins':
             sibling_plugins = here.parent.parent.parent
-            scan_plugin_roots.append(sibling_plugins)
-            sibling_mcp = sibling_plugins.parent.parent / 'antigravity' / 'mcp_config.json'
-            if sibling_mcp.is_file() and not sibling_mcp.is_symlink():
-                scan_mcp_files.append(sibling_mcp)
+            _add_plugin_root(sibling_plugins)
+            _add_mcp_file(sibling_plugins.parent.parent / 'antigravity' / 'mcp_config.json')
 
     if workspace_path and isinstance(workspace_path, str):
         ws = Path(workspace_path).expanduser().resolve()
@@ -538,7 +694,6 @@ def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspa
             if not dir_id or dir_id in self_ids or dir_id in seen_plugin_ids:
                 continue
             pj = entry / 'plugin.json'
-            mcp_file = entry / '.mcp.json'
             if not pj.is_file() or pj.is_symlink():
                 continue
             try:
@@ -548,7 +703,8 @@ def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspa
             if not isinstance(pdata, dict):
                 continue
             seen_plugin_ids.add(dir_id)
-            disp_name = pdata.get('name') if isinstance(pdata.get('name'), str) and pdata.get('name').strip() else dir_id
+            raw_disp = pdata.get('displayName') or pdata.get('name') or dir_id
+            disp_name = raw_disp.strip() if isinstance(raw_disp, str) and raw_disp.strip() else dir_id
             desc = pdata.get('description') if isinstance(pdata.get('description'), str) else ''
             desc = re.sub(r'[\r\n\t]+', ' ', desc).strip()[:140]
             plugin_rec = {
@@ -561,10 +717,11 @@ def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspa
             host_plugins.append(plugin_rec)
             host_tokens.append((dir_id.lower(), f'host-plugin:{dir_id}', dir_id))
             host_tokens.append((disp_name.lower(), f'host-plugin:{dir_id}', dir_id))
-            for skey in _extract_mcp_server_keys(pj):
-                host_tokens.append((skey.lower(), f'host-plugin:{dir_id}', dir_id))
-            for skey in _extract_mcp_server_keys(mcp_file):
-                host_tokens.append((skey.lower(), f'host-plugin:{dir_id}', dir_id))
+            if isinstance(pdata.get('name'), str) and pdata['name'].strip():
+                host_tokens.append((pdata['name'].strip().lower(), f'host-plugin:{dir_id}', dir_id))
+            for mcp_cand in (pj, entry / '.mcp.json', entry / 'mcp_config.json', entry / 'mcp.json'):
+                for skey in _extract_mcp_server_keys(mcp_cand):
+                    host_tokens.append((skey.lower(), f'host-plugin:{dir_id}', dir_id))
 
     for cfg_file in scan_mcp_files:
         for skey in _extract_mcp_server_keys(cfg_file):
@@ -597,16 +754,23 @@ def _enrich_custom_tools_detection(custom_doc, host_tokens, plugins_by_id):
     out = []
     for raw in tools:
         item = dict(raw)
-        via = _match_keywords_against_tokens(
+        via = list(item.get('detected_via') or [])
+        seen_tags = set(via)
+        matched_via = _match_keywords_against_tokens(
             item.get('probe_mcp_keywords', []),
             host_tokens,
             item.get('id', ''),
             plugins_by_id,
         )
+        for tag in matched_via:
+            if tag not in seen_tags:
+                seen_tags.add(tag)
+                via.append(tag)
         for b in item.get('probe_bins', []):
             if b and shutil.which(str(b)):
                 tag = f'cli-bin:{b}'
-                if tag not in via:
+                if tag not in seen_tags:
+                    seen_tags.add(tag)
                     via.append(tag)
         item['detected_via'] = via
         out.append(item)
@@ -781,6 +945,8 @@ class MausStudioServer:
         self.custom_tools_path = (
             Path(args.custom_tools).expanduser().resolve() if args.custom_tools else _default_custom_tools_path()
         )
+        self.tools_registry_dir = self.custom_tools_path.parent / 'tools'
+        self.projects_path = Path(args.projects).expanduser().resolve() if getattr(args, 'projects', None) else _default_projects_path()
         self.builtin_dir = _resolve_builtin_dir(args.builtin_dir)
         self.html_override = Path(args.html).expanduser().resolve() if args.html else None
         raw_pdirs = list(getattr(args, 'plugins_dir', None) or [])
@@ -799,8 +965,25 @@ class MausStudioServer:
             return self.html_override
         return Path(__file__).resolve().parent / 'studio.html'
 
-    def build_state(self, workspace_path=''):
-        eff_ws = _resolve_workspace_path(workspace_path)
+    def build_state(self, workspace_path='', persist_explicit=False):
+        projects_doc = _read_projects(self.projects_path)
+        if workspace_path and isinstance(workspace_path, str) and workspace_path.strip():
+            eff_ws = workspace_path.strip()
+            if persist_explicit and Path(eff_ws).expanduser().is_dir():
+                projects_doc = _upsert_project(self.projects_path, eff_ws)
+        else:
+            eff_ws = _resolve_workspace_path('')
+            if not eff_ws:
+                active_cand = projects_doc.get('active_workspace', '')
+                if active_cand and Path(active_cand).expanduser().is_dir():
+                    eff_ws = active_cand
+                else:
+                    for item in projects_doc.get('projects', []):
+                        wp = item.get('workspace_path', '')
+                        if wp and Path(wp).expanduser().is_dir():
+                            eff_ws = wp
+                            break
+
         try:
             taste_profile = UI_TASTE.load_profile(self.store_dir)
         except (OSError, json.JSONDecodeError):
@@ -812,7 +995,15 @@ class MausStudioServer:
         )
         plugins_by_id = {p['id']: p for p in host_plugins}
         design_tools = _load_design_tools_catalog(self.builtin_dir, eff_ws, host_tokens, plugins_by_id)
-        custom_tools = _enrich_custom_tools_detection(_read_custom_tools(self.custom_tools_path), host_tokens, plugins_by_id)
+        custom_doc = _read_custom_tools(self.custom_tools_path)
+        seen_cids = {t['id'] for t in custom_doc.get('tools', [])}
+        merged_custom = list(custom_doc.get('tools', []))
+        for reg_tool in _load_registry_dir_tools(self.tools_registry_dir):
+            if reg_tool['id'] not in seen_cids:
+                seen_cids.add(reg_tool['id'])
+                merged_custom.append(reg_tool)
+        custom_doc['tools'] = merged_custom
+        custom_tools = _enrich_custom_tools_detection(custom_doc, host_tokens, plugins_by_id)
         return {
             'version': self.version,
             'title': self.title,
@@ -820,9 +1011,12 @@ class MausStudioServer:
             'taste_profile': taste_profile,
             'habits': _read_habits(self.habits_path),
             'custom_tools': custom_tools,
+            'tools_registry_dir': str(self.tools_registry_dir),
             'design_tools': design_tools,
             'host_plugins': host_plugins,
             'packs': _collect_packs(self.store_dir, self.builtin_dir),
+            'saved_projects': projects_doc.get('projects', []),
+            'active_workspace': projects_doc.get('active_workspace', ''),
             'project': _read_project_state(eff_ws),
         }
 
@@ -832,7 +1026,7 @@ class MausStudioServer:
             {
                 'name': 'open_maus_studio',
                 'title': self.title,
-                'description': 'Open MAUS Studio to inspect or adjust UI taste, style packs, reporting preferences, and project guardrail status.',
+                'description': 'Open MAUS Studio to inspect or adjust UI taste, style packs, reporting preferences, and project guardrail status. When invoked inside a workspace conversation, pass the current workspace path as workspace_path so Studio auto-loads and remembers the project.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
@@ -995,6 +1189,28 @@ class MausStudioServer:
                 },
                 '_meta': app_only,
             },
+            {
+                'name': 'app_select_project',
+                'description': 'Select, validate, and persist a workspace path in MAUS projects registry.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {'workspace_path': {'type': 'string'}},
+                    'required': ['workspace_path'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_remove_project',
+                'description': 'Remove a saved project path from MAUS projects registry.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {'workspace_path': {'type': 'string'}},
+                    'required': ['workspace_path'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
         ]
 
     def _ok(self, text, payload):
@@ -1020,7 +1236,7 @@ class MausStudioServer:
             ws = ''
 
         if name == 'open_maus_studio':
-            state = self.build_state(ws)
+            state = self.build_state(ws, persist_explicit=bool(ws))
             n_packs = len(state['packs'])
             return self._ok(
                 f"已打开 {self.title}（已加载 {n_packs} 套风格包，汇报档位为 {state['prefs']['report']}）。",
@@ -1028,7 +1244,7 @@ class MausStudioServer:
             )
 
         if name == 'app_get_state':
-            state = self.build_state(ws)
+            state = self.build_state(ws, persist_explicit=bool(ws))
             return self._ok('已刷新状态。', {'ok': True, 'state': state})
 
         if name == 'app_save_taste_profile':
@@ -1074,6 +1290,11 @@ class MausStudioServer:
                 return self._err('无效的汇报深度或提问预算设置。')
             raw_existing['report'] = report
             raw_existing['ask'] = ask
+            if 'studio_theme' in args:
+                st_theme = args.get('studio_theme')
+                if st_theme not in ('light', 'dark'):
+                    return self._err('界面主题仅支持 light 或 dark。')
+                raw_existing['studio_theme'] = st_theme
             if 'lang' in args:
                 lang_val = args.get('lang')
                 if not isinstance(lang_val, str):
@@ -1260,6 +1481,21 @@ class MausStudioServer:
                 {'ok': True, 'state': self.build_state(str(repo))},
             )
 
+        if name == 'app_select_project':
+            if not ws:
+                return self._err('请填写项目文件夹完整路径。')
+            repo = Path(ws).expanduser().resolve()
+            if not repo.is_dir():
+                return self._err('工作区路径不存在，请检查目录是否有效。')
+            _upsert_project(self.projects_path, str(repo))
+            return self._ok(f'已切换并记住项目「{repo.name or repo}」。', {'ok': True, 'state': self.build_state(str(repo))})
+
+        if name == 'app_remove_project':
+            if not ws:
+                return self._err('缺少要移除的项目路径。')
+            _remove_project(self.projects_path, ws)
+            return self._ok('已从项目列表中移除。', {'ok': True, 'state': self.build_state('')})
+
         return self._err(f'未知工具: {name}')
 
     def _find_pack_bundle(self, pack_id, preferred_source=''):
@@ -1402,6 +1638,7 @@ def main(argv=None):
     parser.add_argument('--prefs', default=None, help='Override prefs.json path')
     parser.add_argument('--habits', default=None, help='Override habits.json path')
     parser.add_argument('--custom-tools', default=None, help='Override custom-tools.json path')
+    parser.add_argument('--projects', default=None, help='Override projects.json path')
     parser.add_argument('--builtin-dir', default=None, help='Override built-in ui-presets directory')
     parser.add_argument('--html', default=None, help='Override path to bundled studio.html')
     parser.add_argument('--plugins-dir', action='append', default=[], help='Override host plugins directory to probe')
