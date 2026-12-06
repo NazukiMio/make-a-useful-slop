@@ -70,6 +70,8 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       callTool('app_toggle_project_module', { workspace_path: workspacePath, module: moduleName, enabled }),
     selectProject: (workspacePath) => callTool('app_select_project', { workspace_path: workspacePath }),
     removeProject: (workspacePath) => callTool('app_remove_project', { workspace_path: workspacePath }),
+    removeRegistryTool: (registryFile, workspacePath = '') =>
+      callTool('app_remove_registry_tool', { registry_file: registryFile, workspace_path: workspacePath }),
     async sendMessage(text) {
       if (!canSendMessage) {
         return { ok: false, reason: 'host-no-conversation' };

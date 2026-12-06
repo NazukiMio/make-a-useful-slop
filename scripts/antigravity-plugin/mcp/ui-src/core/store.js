@@ -794,8 +794,8 @@ export function createStudioStore(adapter) {
       else if (/obsidian|drive|doc|note|notion/.test(lower)) category = 'docs';
       else if (/figma|stitch|penpot|canva|design/.test(lower)) category = 'design';
 
-      const currentTools = state.data.custom_tools?.tools || [];
-      if (currentTools.some((t) => t.id === id)) {
+      const currentTools = (state.data.custom_tools?.tools || []).filter((t) => !t.registry_file);
+      if ((state.data.custom_tools?.tools || []).some((t) => t.id === id)) {
         state.toastText = `「${name}」已在工具列表里了。`;
         emit();
         return { ok: true, alreadyRegistered: true };
@@ -814,6 +814,20 @@ export function createStudioStore(adapter) {
         official_url: '',
       };
       return actions.saveCustomTools([...currentTools, entry]);
+    },
+
+    async removeRegistryTool(registryFile) {
+      if (!registryFile || typeof adapter.removeRegistryTool !== 'function') return { ok: false };
+      return runOptimistic(
+        () => {
+          state.data.custom_tools = {
+            ...state.data.custom_tools,
+            tools: (state.data.custom_tools?.tools || []).filter((t) => t.registry_file !== registryFile),
+          };
+        },
+        () => adapter.removeRegistryTool(registryFile, state.data.project.workspace_path || ''),
+        '已移除该工具登记',
+      );
     },
 
     async toggleProjectModule(moduleName, enabled) {

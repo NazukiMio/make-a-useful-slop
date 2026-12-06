@@ -274,4 +274,21 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   dupStore.actions.setPreviewTheme('dark', true);
   assert.equal(dupStore.getState().previewTheme, 'dark');
   assert.equal(dupStore.getState().data.prefs.studio_theme, 'dark');
+
+  // 8. removeRegistryTool removes matching registry_file without clobbering manual tools
+  let removedRf = '';
+  const regStore = createStudioStore({
+    ...baseAdapter,
+    removeRegistryTool: async (rf) => {
+      removedRf = rf;
+      return { ok: true, state: { ...initial, custom_tools: { schema: 'maus-custom-tools-1', tools: [] } } };
+    },
+  });
+  const regInit = JSON.parse(JSON.stringify(initial));
+  regInit.custom_tools = { schema: 'maus-custom-tools-1', tools: [{ id: 'notion', name: 'Notion', category: 'docs', registry_file: 'notion.json' }] };
+  await regStore.actions.init(regInit);
+  const delRegRes = await regStore.actions.removeRegistryTool('notion.json');
+  assert.equal(delRegRes.ok, true);
+  assert.equal(removedRf, 'notion.json');
+  assert.equal(regStore.getState().data.custom_tools.tools.length, 0);
 });

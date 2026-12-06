@@ -965,24 +965,25 @@ class MausStudioServer:
             return self.html_override
         return Path(__file__).resolve().parent / 'studio.html'
 
-    def build_state(self, workspace_path='', persist_explicit=False):
+    def build_state(self, workspace_path='', persist_explicit=False, allow_cwd_fallback=True):
         projects_doc = _read_projects(self.projects_path)
         if workspace_path and isinstance(workspace_path, str) and workspace_path.strip():
             eff_ws = workspace_path.strip()
             if persist_explicit and Path(eff_ws).expanduser().is_dir():
                 projects_doc = _upsert_project(self.projects_path, eff_ws)
         else:
-            eff_ws = _resolve_workspace_path('')
-            if not eff_ws:
-                active_cand = projects_doc.get('active_workspace', '')
-                if active_cand and Path(active_cand).expanduser().is_dir():
-                    eff_ws = active_cand
-                else:
-                    for item in projects_doc.get('projects', []):
-                        wp = item.get('workspace_path', '')
-                        if wp and Path(wp).expanduser().is_dir():
-                            eff_ws = wp
-                            break
+            eff_ws = ''
+            active_cand = projects_doc.get('active_workspace', '')
+            if active_cand and Path(active_cand).expanduser().is_dir():
+                eff_ws = active_cand
+            else:
+                for item in projects_doc.get('projects', []):
+                    wp = item.get('workspace_path', '')
+                    if wp and Path(wp).expanduser().is_dir():
+                        eff_ws = wp
+                        break
+            if not eff_ws and allow_cwd_fallback and not self.projects_path.exists():
+                eff_ws = _resolve_workspace_path('')
 
         try:
             taste_profile = UI_TASTE.load_profile(self.store_dir)
@@ -1211,6 +1212,20 @@ class MausStudioServer:
                 },
                 '_meta': app_only,
             },
+            {
+                'name': 'app_remove_registry_tool',
+                'description': 'Remove a declarative tool JSON file from MAUS tools registry directory.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'registry_file': {'type': 'string'},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['registry_file'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
         ]
 
     def _ok(self, text, payload):
@@ -1325,7 +1340,10 @@ class MausStudioServer:
             return self._ok(f'已保存 {len(cleaned)} 条打回底线规则。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_custom_tools':
-            cleaned, err = _validate_custom_tools_list(args.get('tools'))
+            raw_list = args.get('tools')
+            if isinstance(raw_list, list):
+                raw_list = [t for t in raw_list if not (isinstance(t, dict) and t.get('registry_file'))]
+            cleaned, err = _validate_custom_tools_list(raw_list)
             if cleaned is None:
                 return self._err(err)
             payload = {
@@ -1493,8 +1511,27 @@ class MausStudioServer:
         if name == 'app_remove_project':
             if not ws:
                 return self._err('缺少要移除的项目路径。')
-            _remove_project(self.projects_path, ws)
-            return self._ok('已从项目列表中移除。', {'ok': True, 'state': self.build_state('')})
+            doc = _remove_project(self.projects_path, ws)
+            return self._ok(
+                '已从项目列表中移除。',
+                {'ok': True, 'state': self.build_state(doc.get('active_workspace', ''), allow_cwd_fallback=False)},
+            )
+
+        if name == 'app_remove_registry_tool':
+            rf = str(args.get('registry_file', '')).strip()
+            if not rf or not re.fullmatch(r'[a-zA-Z0-9._-]+\.json', rf) or '/' in rf or '\\' in rf or '..' in rf:
+                return self._err('非法的工具登记文件名。')
+            if not self.tools_registry_dir.is_dir() or self.tools_registry_dir.is_symlink():
+                return self._err('未找到 MAUS 工具登记目录。')
+            raw_entry = self.tools_registry_dir / rf
+            if raw_entry.is_symlink():
+                return self._err('拒绝删除符号链接文件。')
+            reg_root = self.tools_registry_dir.resolve()
+            target = raw_entry.resolve()
+            if target.parent != reg_root or not target.is_file():
+                return self._err(f'未找到工具登记文件 "{rf}"。')
+            target.unlink()
+            return self._ok(f'已移除工具登记 {rf}。', {'ok': True, 'state': self.build_state(ws)})
 
         return self._err(f'未知工具: {name}')
 

@@ -78,7 +78,7 @@ for app_tool in (
     'app_save_habits', 'app_save_custom_tools',
     'app_import_pack_bundle', 'app_export_pack_bundle',
     'app_delete_personal_pack', 'app_toggle_project_module',
-    'app_select_project', 'app_remove_project',
+    'app_select_project', 'app_remove_project', 'app_remove_registry_tool',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
 
@@ -351,20 +351,40 @@ dt41 = {t['id']: t for t in res41['design_tools']}
 assert 'host-plugin:figma' in dt41['figma-mcp']['detected_via'], dt41['figma-mcp']
 assert 'host-plugin:stitch-design' in dt41['stitch-mcp']['detected_via'], dt41['stitch-mcp']
 
-# Cold-start second process with empty args {} restores saved ws_med from projects.json
+# Cold-start second process WITHOUT MAUS_DISABLE_AUTO_CWD while cwd=ws_heavy (proving active_workspace wins over CWD)
+cwd_reqs = [
+    {'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 44, 'method': 'tools/call', 'params': {'name': 'app_select_project', 'arguments': {'workspace_path': str(ws_sym)}}},
+    {'jsonrpc': '2.0', 'id': 45, 'method': 'tools/call', 'params': {'name': 'app_select_project', 'arguments': {'workspace_path': str(ws_med)}}},
+    {'jsonrpc': '2.0', 'id': 46, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 47, 'method': 'tools/call', 'params': {'name': 'app_remove_project', 'arguments': {'workspace_path': str(ws_sym)}}},
+    {'jsonrpc': '2.0', 'id': 43, 'method': 'tools/call', 'params': {'name': 'app_remove_project', 'arguments': {'workspace_path': str(ws_med)}}},
+    {'jsonrpc': '2.0', 'id': 48, 'method': 'tools/call', 'params': {'name': 'app_save_custom_tools', 'arguments': {'tools': [{'id': 'custom-notion', 'name': 'Clobber', 'category': 'docs', 'registry_file': 'custom-notion.json'}]}}},
+    {'jsonrpc': '2.0', 'id': 49, 'method': 'tools/call', 'params': {'name': 'app_remove_registry_tool', 'arguments': {'registry_file': '../escape.json'}}},
+    {'jsonrpc': '2.0', 'id': 50, 'method': 'tools/call', 'params': {'name': 'app_remove_registry_tool', 'arguments': {'registry_file': 'custom-notion.json'}}},
+]
+env_profile_cwd = {k: v for k, v in env_profile.items() if k != 'MAUS_DISABLE_AUTO_CWD'}
 proc5 = subprocess.run(
     ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
-    input=json.dumps({'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}}) + '\n'
-    + json.dumps({'jsonrpc': '2.0', 'id': 43, 'method': 'tools/call', 'params': {'name': 'app_remove_project', 'arguments': {'workspace_path': str(ws_med)}}}) + '\n',
+    input='\n'.join(json.dumps(r) for r in cwd_reqs) + '\n',
     text=True,
     capture_output=True,
-    env=env_profile,
+    cwd=str(ws_heavy),
+    env=env_profile_cwd,
     check=True,
 )
-lines5 = {obj['id']: obj['result']['structuredContent'] for obj in (json.loads(l) for l in proc5.stdout.splitlines() if l.strip())}
-assert Path(lines5[42]['project']['workspace_path']).resolve() == ws_med.resolve(), lines5[42]['project']
-assert lines5[42]['saved_projects'] and lines5[42]['saved_projects'][0]['name'] == ws_med.name
-assert lines5[43]['state']['saved_projects'] == [], lines5[43]['state']['saved_projects']
+raw5 = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc5.stdout.splitlines() if l.strip())}
+assert Path(raw5[42]['structuredContent']['project']['workspace_path']).resolve() == ws_med.resolve()
+assert Path(raw5[46]['structuredContent']['project']['workspace_path']).resolve() == ws_med.resolve(), 'reopen {} must keep active ws_med over CWD ws_heavy'
+assert Path(raw5[47]['structuredContent']['state']['project']['workspace_path']).resolve() == ws_med.resolve(), 'removing ws_sym must keep active ws_med over CWD ws_heavy'
+assert raw5[43]['structuredContent']['state']['saved_projects'] == []
+assert raw5[43]['structuredContent']['state']['project']['loaded'] is False, 'removing last saved project stays unloaded instead of jumping to CWD'
+# Block-1 regression: registry tool is not duplicated into custom-tools.json and can be deleted cleanly
+assert json.loads(custom_file.read_text(encoding='utf-8'))['tools'] == []
+assert any(t.get('registry_file') == 'custom-notion.json' for t in raw5[48]['structuredContent']['state']['custom_tools']['tools'])
+assert raw5[49].get('isError') is True
+assert raw5[50].get('isError') is not True and not (tools_dir / 'custom-notion.json').exists()
+assert not any(t['id'] == 'custom-notion' for t in raw5[50]['structuredContent']['state']['custom_tools']['tools'])
 
 node_bin = shutil.which('node')
 if node_bin:

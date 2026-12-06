@@ -326,6 +326,10 @@ export function createStandaloneAdapter() {
       }
       return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
     },
+    async removeRegistryTool(registryFile) {
+      fixture.custom_tools.tools = (fixture.custom_tools.tools || []).filter((t) => t.registry_file !== registryFile);
+      return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
+    },
     async sendMessage() {
       return { ok: false, reason: 'standalone' };
     },

@@ -26,6 +26,7 @@ const CUSTOM_TOOL_TEMPLATE = `{
 export function renderToolsView(state, actions) {
   const { design_tools: designTools = [], custom_tools: customDoc, host_plugins: hostPlugins = [], tools_registry_dir: registryDir = '' } = state.data;
   const customTools = customDoc?.tools || [];
+  const manualCustomTools = customTools.filter((t) => !t.registry_file);
   const toolDraft = state.uiDrafts?.customToolForm || {
     editingId: '',
     id: '',
@@ -46,9 +47,12 @@ export function renderToolsView(state, actions) {
   );
 
   function buildConnectedCard(tool, isCustom = false) {
+    const isRegistry = Boolean(tool.registry_file);
     const zh = isCustom ? null : localizeDesignTool(tool);
     const dispName = isCustom ? tool.name : zh.name;
-    const summaryText = isCustom ? (tool.onboarding_hint || '已登记的自用工具') : zh.bestFor;
+    const summaryText = isCustom
+      ? (tool.usage_guide || tool.onboarding_hint || '已登记的自用工具')
+      : zh.bestFor;
     const viaChips = (tool.detected_via || []).map((tag) => el('span', { className: 'chip chip-ok' }, formatDetectedViaZh(tag)));
     const firstPrompt = isCustom
       ? (tool.quick_prompts?.[0] || `请使用已登记的工具「${tool.name}」协同处理当前项目`)
@@ -81,7 +85,7 @@ export function renderToolsView(state, actions) {
           },
           '让助手立即使用',
         ),
-        isCustom
+        (isCustom && !isRegistry)
           ? el(
               'button',
               {
@@ -99,8 +103,12 @@ export function renderToolsView(state, actions) {
                 type: 'button',
                 className: 'btn btn-danger',
                 onClick: () => {
-                  const next = customTools.filter((x) => x.id !== tool.id);
-                  actions.saveCustomTools(next);
+                  if (isRegistry) {
+                    actions.removeRegistryTool(tool.registry_file);
+                  } else {
+                    const next = manualCustomTools.filter((x) => x.id !== tool.id);
+                    actions.saveCustomTools(next);
+                  }
                 },
               },
               '移除',
@@ -378,8 +386,8 @@ export function renderToolsView(state, actions) {
                 official_url: cUrlEl.value.trim(),
               };
               const baseList = toolDraft.editingId && toolDraft.editingId !== idVal
-                ? customTools.filter((x) => x.id !== toolDraft.editingId && x.id !== idVal)
-                : customTools.filter((x) => x.id !== idVal);
+                ? manualCustomTools.filter((x) => x.id !== toolDraft.editingId && x.id !== idVal)
+                : manualCustomTools.filter((x) => x.id !== idVal);
               actions.saveCustomTools([...baseList, entry], { resetForm: true });
             },
           },

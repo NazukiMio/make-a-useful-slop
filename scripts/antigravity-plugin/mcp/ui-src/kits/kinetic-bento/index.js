@@ -166,6 +166,7 @@ export const kineticBentoKit = {
 
       const savedProjects = state.data.saved_projects || [];
       const curWs = state.data.project?.workspace_path || state.data.active_workspace || '';
+      const hasCurInSaved = savedProjects.some((p) => p.workspace_path === curWs);
       const projSelect = savedProjects.length
         ? el(
             'select',
@@ -173,7 +174,7 @@ export const kineticBentoKit = {
               className: 'header-proj-select',
               'data-focus-key': 'header-proj-switch',
               'aria-label': '切换已登记项目',
-              value: curWs || '__NEW__',
+              value: hasCurInSaved ? curWs : '',
               onChange: (e) => {
                 const v = e.target.value;
                 if (v === '__NEW__') {
@@ -183,10 +184,13 @@ export const kineticBentoKit = {
                 }
               },
             },
+            !hasCurInSaved
+              ? el('option', { value: '', disabled: true, selected: true }, curWs ? '未登记目录' : '选择已登记项目…')
+              : null,
             ...savedProjects.map((p) =>
               el(
                 'option',
-                { value: p.workspace_path, selected: curWs === p.workspace_path },
+                { value: p.workspace_path, selected: hasCurInSaved && curWs === p.workspace_path },
                 p.name || p.workspace_path,
               ),
             ),
