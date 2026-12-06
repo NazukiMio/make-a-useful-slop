@@ -194,6 +194,41 @@ def _extract_css_tokens(css_text):
     return light_vars, dark_vars
 
 
+def _build_card_preview_html(spec_text):
+    if not isinstance(spec_text, str) or not spec_text.strip() or len(spec_text) > 65536:
+        return ''
+    if UI_TASTE.validate_specimen_html(spec_text):
+        return ''
+    styles = '\n'.join(
+        m.group(1)
+        for m in re.finditer(r'<style\b[^>]*>([\s\S]*?)</style>', spec_text, re.IGNORECASE)
+    )
+    showcase = ''
+    for sec in re.finditer(
+        r'<section\b[^>]*data-slide=["\']showcase["\'][^>]*>([\s\S]*?)</section>',
+        spec_text,
+        re.IGNORECASE,
+    ):
+        showcase = sec.group(0)
+        break
+    if not showcase:
+        for sec in re.finditer(
+            r'<section\b[^>]*data-slide=["\'][^"\']+["\'][^>]*>([\s\S]*?)</section>',
+            spec_text,
+            re.IGNORECASE,
+        ):
+            showcase = sec.group(0)
+            break
+    if not showcase:
+        return spec_text[:48000]
+    snippet = (
+        '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+        f'<style>{styles}\nhtml,body{{margin:0;width:1024px;height:768px;overflow:hidden;}}</style>'
+        f'</head><body>{showcase}</body></html>'
+    )
+    return snippet if len(snippet) <= 49152 else ''
+
+
 def _enrich_pack(item, base_dir, source):
     pack = {k: item[k] for k in PACK_META_KEYS if k in item}
     pack['id'] = str(pack.get('id', ''))
@@ -229,8 +264,16 @@ def _enrich_pack(item, base_dir, source):
     specimen_rel = str(pack.get('specimen_file') or 'specimen.html')
     design_path = (base_resolved / design_rel).resolve()
     specimen_path = (base_resolved / specimen_rel).resolve()
-    pack['has_design'] = (base_resolved in design_path.parents and design_path.is_file())
-    pack['has_specimen'] = (base_resolved in specimen_path.parents and specimen_path.is_file())
+    pack['has_design'] = (base_resolved in design_path.parents and not design_path.is_symlink() and design_path.is_file())
+    has_spec = (base_resolved in specimen_path.parents and not specimen_path.is_symlink() and specimen_path.is_file())
+    pack['has_specimen'] = has_spec
+    pack['card_preview_html'] = ''
+    if has_spec:
+        try:
+            spec_text = specimen_path.read_text(encoding='utf-8', errors='replace')
+            pack['card_preview_html'] = _build_card_preview_html(spec_text)
+        except OSError:
+            pack['card_preview_html'] = ''
     return pack
 
 
@@ -1865,11 +1908,19 @@ class MausStudioServer:
                     if b_resolved in css_path.parents and css_path.is_file():
                         clean = {k: item[k] for k in item if k != 'source'}
                         clean['css_file'] = 'theme.css'
-                        return {
+                        bundle = {
                             'schema': 'ui-pack-bundle-1',
                             'manifest': clean,
                             'theme_css': css_path.read_text(encoding='utf-8'),
                         }
+                        spec_rel = item.get('specimen_file')
+                        if isinstance(spec_rel, str) and spec_rel.strip():
+                            sf = (b_resolved / spec_rel.strip()).resolve()
+                            if b_resolved in sf.parents and not sf.is_symlink() and sf.is_file():
+                                spec_txt = sf.read_text(encoding='utf-8', errors='replace')
+                                if not UI_TASTE.validate_specimen_html(spec_txt):
+                                    bundle['specimen_html'] = spec_txt
+                        return bundle
         return None
 
     def handle_request(self, msg):

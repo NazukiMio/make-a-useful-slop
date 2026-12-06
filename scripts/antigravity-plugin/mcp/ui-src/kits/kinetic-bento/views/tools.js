@@ -138,7 +138,7 @@ export function renderToolsView(state, actions) {
     ? el(
         'section',
         { className: 'panel-box tools-section' },
-        el('div', { className: 'block-head' }, el('h2', { className: 'section-heading' }, '2. 在你软件里新发现的插件（可一键收录）'), el('span', { className: 'badge' }, `${unmatchedHostPlugins.length} 个`)),
+        el('div', { className: 'block-head' }, el('h2', { className: 'section-heading' }, '2. 软件里已装的扩展'), el('span', { className: 'badge' }, `${unmatchedHostPlugins.length} 个`)),
         el(
           'div',
           { className: 'plugin-pill-row' },
@@ -172,7 +172,7 @@ export function renderToolsView(state, actions) {
   const catalogSection = el(
     'section',
     { className: 'tools-section' },
-    el('h2', { className: 'section-heading' }, `${unmatchedHostPlugins.length ? '3' : '2'}. 可选设计工具推荐（需你同意后再装）`),
+    el('h2', { className: 'section-heading' }, `${unmatchedHostPlugins.length ? '3' : '2'}. 可选设计工具`),
     el(
       'div',
       { className: 'tools-grid' },
@@ -240,7 +240,7 @@ export function renderToolsView(state, actions) {
     el(
       'summary',
       { className: 'disclosure-summary' },
-      toolDraft.editingId ? `正在编辑自用工具：${toolDraft.editingId}` : '手动登记其他工具（如私人记忆库 ValiseMemo / Storybook 等）',
+      toolDraft.editingId ? `编辑工具：${toolDraft.editingId}` : '手动登记其他工具',
     ),
     el(
       'div',

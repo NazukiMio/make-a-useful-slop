@@ -11,46 +11,49 @@ const QUICK_CATEGORIES = [
   ['reading', '阅读'],
 ];
 
-function buildMiniWireframe(pack) {
+function buildCardThumbnailContent(pack, zh) {
+  if (Array.isArray(pack.preview_images) && pack.preview_images.length > 0) {
+    return el('img', {
+      className: 'dribbble-thumb-img',
+      src: pack.preview_images[0],
+      alt: `${zh.subtitle} 预览图`,
+    });
+  }
+  if (pack.card_preview_html) {
+    return el(
+      'div',
+      { className: 'scaled-stage', 'data-base-w': '1024' },
+      el('iframe', {
+        className: 'scaled-stage-iframe',
+        sandbox: '',
+        tabIndex: -1,
+        'aria-hidden': 'true',
+        title: `${zh.subtitle} 预览`,
+        srcdoc: pack.card_preview_html,
+      }),
+    );
+  }
   const light = pack.tokens?.light || {};
-  const bg = safeSwatch(light['--ui-bg'], '#f6f4ec');
-  const surface = safeSwatch(light['--ui-surface'], '#ffffff');
-  const muted = safeSwatch(light['--ui-surface-muted'], '#ebe6d7');
-  const border = safeSwatch(light['--ui-border'], '#141413');
-  const accent = safeSwatch(light['--ui-accent'], '#d9381e');
-  const accentInk = safeSwatch(light['--ui-accent-contrast'], '#fffdf7');
-  const isSingle = pack.layout_archetype === 'single-column-ledger';
-
   return el(
     'div',
     {
-      className: 'mini-wireframe',
-      'aria-hidden': 'true',
-      style: { backgroundColor: bg, borderColor: border },
+      className: 'dribbble-type-fallback',
+      style: {
+        backgroundColor: safeSwatch(light['--ui-bg'], '#f6f4ec'),
+        color: safeSwatch(light['--ui-text'], '#141413'),
+      },
     },
+    el('span', { className: 'dribbble-fallback-aa' }, 'Aa'),
     el(
-      'div',
-      { className: 'mw-topbar', style: { backgroundColor: surface, borderColor: border } },
-      el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
-      el('span', { className: 'mw-bar-dot', style: { backgroundColor: accent } }),
-    ),
-    el(
-      'div',
-      { className: `mw-body ${isSingle ? 'single' : ''}` },
-      isSingle
-        ? null
-        : el(
-            'div',
-            { className: 'mw-side', style: { backgroundColor: muted, borderColor: border } },
-            el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
-            el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
-          ),
-      el(
-        'div',
-        { className: 'mw-main', style: { backgroundColor: surface, borderColor: border } },
-        el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
-        el('span', { className: 'mw-cta', style: { backgroundColor: accent, color: accentInk } }, '主操作'),
-      ),
+      'span',
+      {
+        className: 'dribbble-fallback-pill',
+        style: {
+          backgroundColor: safeSwatch(light['--ui-accent'], '#d9381e'),
+          color: safeSwatch(light['--ui-accent-contrast'], '#fffdf7'),
+        },
+      },
+      zh.subtitle,
     ),
   );
 }
@@ -87,7 +90,6 @@ export function renderStylesView(state, actions) {
 
   const activeAdvancedCount = (sourceFilter !== 'all' ? 1 : 0) + (modeFilter !== 'all' ? 1 : 0) + (tagFilter ? 1 : 0);
 
-  // --- Drawers inside Fixed Top Zone (collapsed by default) ---
   let urlInputEl;
   const addStyleDrawer = openDrawers.addStyleDrawer
     ? el(
@@ -96,7 +98,7 @@ export function renderStylesView(state, actions) {
         el(
           'div',
           { className: 'card-head-row' },
-          el('strong', {}, '添加新样式进入 MAUS'),
+          el('strong', {}, '添加新样式'),
           el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.toggleDrawer('addStyleDrawer') }, '收起'),
         ),
         el(
@@ -106,7 +108,7 @@ export function renderStylesView(state, actions) {
             type: 'text',
             className: 'input-field',
             'data-focus-key': 'new-style-url',
-            placeholder: '输入喜欢网站的链接，例如 https://linear.app',
+            placeholder: '输入参考网站链接，例如 https://linear.app',
             value: uiDrafts?.newStyleUrl || '',
             onInput: (e) => actions.setUiDraft('newStyleUrl', e.target.value),
           })),
@@ -118,12 +120,12 @@ export function renderStylesView(state, actions) {
               onClick: () => {
                 const rawUrl = urlInputEl.value.trim();
                 const prompt = rawUrl
-                  ? `请按照前端风格提取流程（frontend-extract.md），打开并拆解网站「${rawUrl}」的版式骨架、配色比例与字体节奏（严禁照搬第三方图片文案），打好适用场景标签并存成一套新的个人风格卡加入 MAUS 风格库。`
-                  : '我想参考一个网站来沉淀新的前端风格卡。请按前端风格提取流程（frontend-extract.md）问我想参考哪家网站、适用什么场景，并帮我拆解入库。';
+                  ? `请按前端风格提取流程（frontend-extract.md）拆解网站「${rawUrl}」的版式骨架、配色比例与字体节奏，打好标签并存成个人风格卡。`
+                  : '请按 frontend-extract.md 问我想参考哪个网站，并帮我拆解存成个人风格卡。';
                 deliverAction(prompt, '从网站拆解新风格指令', actions);
               },
             },
-            '拆解并学习这个网站',
+            '拆解并学习',
           ),
         ),
         el(
@@ -136,12 +138,12 @@ export function renderStylesView(state, actions) {
               className: 'btn btn-outline btn-compact',
               onClick: () =>
                 deliverAction(
-                  '我有一张参考截图或一份设计稿，想把它拆解成可复用的 MAUS 个人风格卡。请按 frontend-extract.md 引导我发给你并存入风格库。',
+                  '请按 frontend-extract.md 引导我发送参考截图或设计稿，拆解成可复用的个人风格卡。',
                   '发截图/设计稿建新风格指令',
                   actions,
                 ),
             },
-            '发截图 / 设计稿拆解新风格',
+            '发截图 / 设计稿拆解',
           ),
           el(
             'button',
@@ -150,12 +152,12 @@ export function renderStylesView(state, actions) {
               className: 'btn btn-outline btn-compact',
               onClick: () =>
                 deliverAction(
-                  '请分析我当前项目的界面配色、字体与布局结构，按 frontend-extract.md 提取成一套独立的个人风格卡保存进 MAUS 风格库。',
+                  '请分析我当前项目的配色、字体与布局，按 frontend-extract.md 提取成一套个人风格卡。',
                   '从当前项目提取风格卡指令',
                   actions,
                 ),
             },
-            '从当前项目提取风格卡',
+            '从当前项目提取',
           ),
         ),
       )
@@ -168,11 +170,11 @@ export function renderStylesView(state, actions) {
         el(
           'div',
           { className: 'card-head-row' },
-          el('strong', {}, '更多筛选与动态标签池'),
+          el('strong', {}, '更多筛选与标签'),
           el(
             'div',
             { className: 'btn-row' },
-            el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.resetFilters() }, '重置全部筛选'),
+            el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.resetFilters() }, '重置筛选'),
             el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.toggleDrawer('advancedFilterDrawer') }, '收起'),
           ),
         ),
@@ -182,7 +184,7 @@ export function renderStylesView(state, actions) {
           el(
             'div',
             { className: 'chip-group', role: 'group', 'aria-label': '按来源筛选' },
-            ...[['all', '全部来源'], ['builtin', '官方内置'], ['personal', '个人收藏']].map(([key, label]) =>
+            ...[['all', '全部来源'], ['builtin', '内置预设'], ['personal', '个人收藏']].map(([key, label]) =>
               el(
                 'button',
                 {
@@ -213,7 +215,7 @@ export function renderStylesView(state, actions) {
         el(
           'div',
           { className: 'trait-section' },
-          el('span', { className: 'help-note' }, '全部标签（含你新创建的自定义标签）：'),
+          el('span', { className: 'help-note' }, '全部标签：'),
           el(
             'div',
             { className: 'chip-row' },
@@ -272,7 +274,7 @@ export function renderStylesView(state, actions) {
         el(
           'div',
           { className: 'card-head-row' },
-          el('strong', {}, '我的视觉偏好（跨项目记住）'),
+          el('strong', {}, '我的视觉偏好'),
           el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.toggleDrawer('visualTasteDrawer') }, '收起'),
         ),
         el(
@@ -290,8 +292,8 @@ export function renderStylesView(state, actions) {
                 value: tasteDraft.default_mode,
                 onChange: (e) => actions.setUiDraft('taste', { default_mode: e.target.value }),
               },
-              el('option', { value: 'standard', selected: tasteDraft.default_mode === 'standard' }, '稳健克制优先（工具/后台）'),
-              el('option', { value: 'creative', selected: tasteDraft.default_mode === 'creative' }, '视觉张力优先（展示/海报）'),
+              el('option', { value: 'standard', selected: tasteDraft.default_mode === 'standard' }, '稳健克制'),
+              el('option', { value: 'creative', selected: tasteDraft.default_mode === 'creative' }, '视觉张力'),
             )),
           ),
           el(
@@ -312,7 +314,7 @@ export function renderStylesView(state, actions) {
             )),
           ),
         ),
-        el('div', { className: 'trait-section' }, el('strong', {}, '明确喜欢的特征'), renderTraitChips(taste.liked_traits || [], 'liked_traits')),
+        el('div', { className: 'trait-section' }, el('strong', {}, '喜欢的设计特征'), renderTraitChips(taste.liked_traits || [], 'liked_traits')),
         el(
           'div',
           { className: 'inline-add-row' },
@@ -321,7 +323,7 @@ export function renderStylesView(state, actions) {
             className: 'input-field',
             'data-focus-key': 'taste-like',
             value: tasteDraft.newLike || '',
-            placeholder: '写一条你喜欢的视觉特征…',
+            placeholder: '写一条喜欢的设计特征…',
             onInput: (e) => actions.setUiDraft('taste', { newLike: e.target.value }),
           })),
           el(
@@ -332,17 +334,17 @@ export function renderStylesView(state, actions) {
               onClick: () => {
                 const v = newLikeEl.value.trim();
                 if (!v) {
-                  actions.reportValidationError('请先填写一条「喜欢的设计特征」再添加。');
+                  actions.reportValidationError('请先填写一条喜欢的设计特征再添加。');
                   return;
                 }
                 const merged = Array.from(new Set([...(taste.liked_traits || []), v]));
                 actions.saveTasteProfile({ liked_traits: merged }, { clearTraitField: 'newLike' });
               },
             },
-            '+ 添加喜欢',
+            '+ 添加',
           ),
         ),
-        el('div', { className: 'trait-section' }, el('strong', {}, '一看就嫌弃的雷区'), renderTraitChips(taste.disliked_traits || [], 'disliked_traits')),
+        el('div', { className: 'trait-section' }, el('strong', {}, '避开的反例'), renderTraitChips(taste.disliked_traits || [], 'disliked_traits')),
         el(
           'div',
           { className: 'inline-add-row' },
@@ -351,7 +353,7 @@ export function renderStylesView(state, actions) {
             className: 'input-field',
             'data-focus-key': 'taste-dislike',
             value: tasteDraft.newDislike || '',
-            placeholder: '写一条你最讨厌的界面套路…',
+            placeholder: '写一条要避开的界面套路…',
             onInput: (e) => actions.setUiDraft('taste', { newDislike: e.target.value }),
           })),
           el(
@@ -362,14 +364,14 @@ export function renderStylesView(state, actions) {
               onClick: () => {
                 const v = newDislikeEl.value.trim();
                 if (!v) {
-                  actions.reportValidationError('请先填写一条「嫌弃的反例特征」再添加。');
+                  actions.reportValidationError('请先填写一条避开的特征再添加。');
                   return;
                 }
                 const merged = Array.from(new Set([...(taste.disliked_traits || []), v]));
                 actions.saveTasteProfile({ disliked_traits: merged }, { clearTraitField: 'newDislike' });
               },
             },
-            '+ 添加雷区',
+            '+ 添加',
           ),
         ),
         el(
@@ -392,7 +394,7 @@ export function renderStylesView(state, actions) {
       )
     : null;
 
-  // --- Zone 1: Compact Fixed Top Search & Quick Tags ---
+  // Zone 1: Fixed Top Filter Bar
   const topZone = el(
     'div',
     { className: 'picker-top-zone' },
@@ -441,7 +443,7 @@ export function renderStylesView(state, actions) {
       ),
       el(
         'div',
-        { className: 'chip-group', role: 'group', 'aria-label': '常用场景快捷筛选' },
+        { className: 'chip-group', role: 'group', 'aria-label': '常用场景筛选' },
         ...QUICK_CATEGORIES.map(([key, label]) =>
           el(
             'button',
@@ -464,7 +466,7 @@ export function renderStylesView(state, actions) {
                 className: 'filter-chip active',
                 onClick: () => actions.setTagFilter(''),
               },
-              `标签：${localizeTag(tagFilter)} ×`,
+              `${localizeTag(tagFilter)} ×`,
             )
           : null,
         (categoryFilter !== 'all' || sourceFilter !== 'all' || modeFilter !== 'all' || tagFilter || searchQuery)
@@ -474,56 +476,57 @@ export function renderStylesView(state, actions) {
     ),
   );
 
-  // --- Zone 2: Scrollable Middle Body (Cards Grid + External Design Libraries + Bundle Drawer) ---
+  // Zone 2: Dribbble-Style Visual Gallery Grid (Thumbnail = direct click target, 1-line micro-footer)
   const styleCards = filteredPacks.map((pack) => {
     const packKey = `${pack.source || 'builtin'}:${pack.id}`;
     const isChecked = draftPackIds.includes(packKey) || (pack.source === 'builtin' && draftPackIds.includes(pack.id));
-    const cats = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c);
-    const customTags = pack.tags?.custom || [];
     const zh = localizePack(pack);
+    const light = pack.tokens?.light || {};
+    const swatches = [light['--ui-bg'], light['--ui-text'], light['--ui-accent']].filter(Boolean);
+    const firstTag = (pack.tags?.custom?.[0]) || localizeTag(pack.tags?.category?.[0] || '');
+
     return el(
       'article',
-      { className: `style-card ${isChecked ? 'selected' : ''}` },
-      buildMiniWireframe(pack),
+      { className: `dribbble-card ${isChecked ? 'selected' : ''}` },
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'dribbble-thumb-btn',
+          'aria-label': `打开「${zh.subtitle}」作品详情`,
+          onClick: () => actions.navigate('styleDetail', packKey),
+        },
+        buildCardThumbnailContent(pack, zh),
+        el(
+          'div',
+          { className: 'dribbble-hover-overlay', 'aria-hidden': 'true' },
+          el('span', { className: 'dribbble-hover-title' }, zh.subtitle),
+          firstTag ? el('span', { className: 'dribbble-hover-tag' }, firstTag) : null,
+        ),
+      ),
       el(
         'div',
-        { className: 'style-card-body' },
+        { className: 'dribbble-foot' },
         el(
           'div',
-          { className: 'card-head-row' },
-          el('h3', { className: 'card-title' }, zh.subtitle),
-          el('span', { className: 'badge' }, pack.mode === 'creative' ? '视觉张力' : '稳健克制'),
-        ),
-        el('p', { className: 'card-summary' }, zh.summary),
-        el(
-          'div',
-          { className: 'chip-row' },
-          el('span', { className: 'chip' }, pack.source === 'personal' ? '个人收藏' : '官方内置'),
-          ...cats.slice(0, 2).map((c) => el('span', { className: 'chip chip-ink' }, c)),
-          ...customTags.slice(0, 3).map((t) => el('span', { className: 'chip chip-ok' }, t)),
+          { className: 'dribbble-foot-meta' },
+          el('span', { className: 'dribbble-foot-name' }, zh.subtitle),
+          pack.source === 'personal' ? el('span', { className: 'badge' }, '自存') : null,
+          el(
+            'span',
+            { className: 'dribbble-dots', 'aria-hidden': 'true' },
+            ...swatches.map((hex) => el('span', { className: 'swatch-dot-xs', style: { backgroundColor: safeSwatch(hex) } })),
+          ),
         ),
         el(
-          'div',
-          { className: 'card-actions' },
-          el(
-            'label',
-            { className: 'draft-check' },
-            el('input', {
-              type: 'checkbox',
-              checked: isChecked,
-              onChange: () => actions.toggleDraftPack(packKey),
-            }),
-            el('span', {}, isChecked ? '已选入对比' : '选入生成对比'),
-          ),
-          el(
-            'button',
-            {
-              type: 'button',
-              className: 'btn btn-ink',
-              onClick: () => actions.navigate('styleDetail', packKey),
-            },
-            '看图与详情',
-          ),
+          'label',
+          { className: 'draft-check' },
+          el('input', {
+            type: 'checkbox',
+            checked: isChecked,
+            onChange: () => actions.toggleDraftPack(packKey),
+          }),
+          el('span', {}, isChecked ? '已选' : '选入'),
         ),
       ),
     );
@@ -536,15 +539,14 @@ export function renderStylesView(state, actions) {
       className: 'add-style-card',
       onClick: () => {
         actions.navigate('styles', '', { openDrawer: 'addStyleDrawer', scrollTo: 'add-style-drawer' });
-        actions.showToast('请在上方选择从网站拆解、发截图或从当前项目提取新样式。');
       },
     },
-    el('span', { className: 'badge badge-ink' }, '+ 没有喜欢的样式？'),
-    el('strong', { style: { fontSize: '15px' } }, '试试添加新样式进入 MAUS'),
-    el('span', { className: 'card-summary' }, '贴一个参考网站链接，或让助手按你的截图/Figma 设计稿直接拆解成专属风格卡。'),
+    el('span', { className: 'badge badge-ink' }, '+ 添加新样式'),
+    el('strong', { style: { fontSize: '15px' } }, '收入新的参考风格'),
+    el('span', { className: 'card-summary' }, '粘贴网站链接或发送参考图，拆解入库。'),
   );
 
-  // External Design Libraries (Pointer-Only)
+  // Clean External Design Libraries (no parenthetical excuses)
   const libDraft = uiDrafts?.libraryForm || { toolId: '', name: '', location: '', tags: '', note: '' };
   const toolOptions = connectedDesignTools.length
     ? connectedDesignTools.map((t) => ({ id: t.id, name: localizeDesignTool(t).name }))
@@ -569,7 +571,7 @@ export function renderStylesView(state, actions) {
           el(
             'label',
             { className: 'field-label' },
-            el('span', {}, '使用哪款已装工具'),
+            el('span', {}, '设计工具'),
             (libToolEl = el(
               'select',
               {
@@ -579,7 +581,7 @@ export function renderStylesView(state, actions) {
                 onChange: (e) => actions.setUiDraft('libraryForm', { toolId: e.target.value }),
               },
               ...toolOptions.map((o) => el('option', { value: o.id, selected: defaultToolId === o.id }, o.name)),
-              el('option', { value: 'custom', selected: defaultToolId === 'custom' }, '其他设计工具 / 本地文件'),
+              el('option', { value: 'custom', selected: defaultToolId === 'custom' }, '其他设计工具'),
             )),
           ),
           el(
@@ -591,7 +593,7 @@ export function renderStylesView(state, actions) {
               className: 'input-field',
               'data-focus-key': 'lib-name',
               value: libDraft.name || '',
-              placeholder: '例如：我的 Figma 品牌组件库',
+              placeholder: '例如：Figma 品牌组件库',
               onInput: (e) => actions.setUiDraft('libraryForm', { name: e.target.value }),
             })),
           ),
@@ -599,13 +601,13 @@ export function renderStylesView(state, actions) {
         el(
           'label',
           { className: 'field-label' },
-          el('span', {}, '设计文件链接或项目 ID（只记指路位置，不复制原资产）'),
+          el('span', {}, '设计文件链接或项目 ID'),
           (libLocEl = el('input', {
             type: 'text',
             className: 'input-field',
             'data-focus-key': 'lib-loc',
             value: libDraft.location || '',
-            placeholder: '例如：https://www.figma.com/design/xxxx 或 Stitch 项目名',
+            placeholder: 'https://www.figma.com/design/... 或 Stitch 项目名',
             onInput: (e) => actions.setUiDraft('libraryForm', { location: e.target.value }),
           })),
         ),
@@ -615,26 +617,26 @@ export function renderStylesView(state, actions) {
           el(
             'label',
             { className: 'field-label' },
-            el('span', {}, '用途标签（逗号分隔，自动入筛选池）'),
+            el('span', {}, '标签'),
             (libTagsEl = el('input', {
               type: 'text',
               className: 'input-field',
               'data-focus-key': 'lib-tags',
               value: libDraft.tags || '',
-              placeholder: '例如：Landing Page, 电商官网',
+              placeholder: 'Landing Page, 电商官网',
               onInput: (e) => actions.setUiDraft('libraryForm', { tags: e.target.value }),
             })),
           ),
           el(
             'label',
             { className: 'field-label' },
-            el('span', {}, '补充提示（可选）'),
+            el('span', {}, '备注'),
             (libNoteEl = el('input', {
               type: 'text',
               className: 'input-field',
               'data-focus-key': 'lib-note',
               value: libDraft.note || '',
-              placeholder: '例如：优先取用里面的顶部导航与按钮规范',
+              placeholder: '可选，逗号分隔标签',
               onInput: (e) => actions.setUiDraft('libraryForm', { note: e.target.value }),
             })),
           ),
@@ -651,7 +653,7 @@ export function renderStylesView(state, actions) {
                 const lName = libNameEl.value.trim();
                 const lLoc = libLocEl.value.trim();
                 if (!lName || !lLoc) {
-                  actions.reportValidationError('请先填写「设计库名称」和「文件链接/项目 ID」。');
+                  actions.reportValidationError('请先填写「设计库名称」和「设计文件链接或项目 ID」。');
                   return;
                 }
                 const pickedToolId = libToolEl.value || 'custom';
@@ -676,7 +678,7 @@ export function renderStylesView(state, actions) {
                 actions.saveDesignLibraries(next, { resetForm: true });
               },
             },
-            '保存快捷路径',
+            '保存',
           ),
           el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.toggleDrawer('linkLibraryDrawer') }, '取消'),
         ),
@@ -703,7 +705,7 @@ export function renderStylesView(state, actions) {
     el(
       'div',
       { className: 'block-head' },
-      el('h2', { className: 'section-heading' }, '我的外部设计库（只记指路位置，不代管原资产）'),
+      el('h2', { className: 'section-heading' }, '外部设计库'),
       el(
         'button',
         {
@@ -711,17 +713,16 @@ export function renderStylesView(state, actions) {
           className: `btn ${openDrawers.linkLibraryDrawer ? 'btn-ink' : 'btn-accent'} btn-compact`,
           onClick: () => actions.toggleDrawer('linkLibraryDrawer'),
         },
-        openDrawers.linkLibraryDrawer ? '收起接入表单' : '+ 一键接入我的外部库到 MAUS',
+        openDrawers.linkLibraryDrawer ? '收起' : '+ 接入我的外部库',
       ),
     ),
     connectedDesignTools.length
       ? el(
           'div',
           { className: 'chip-row' },
-          el('span', { className: 'help-note' }, '已检测到设计工具：'),
           ...connectedDesignTools.map((t) => el('span', { className: 'chip chip-ok' }, localizeDesignTool(t).name)),
         )
-      : el('p', { className: 'help-note' }, '暂未扫描到已装的外部设计插件；仍可先登记设计链接或先用上面风格卡。'),
+      : null,
     linkLibraryForm,
     filteredLibraries.length
       ? el(
@@ -729,7 +730,7 @@ export function renderStylesView(state, actions) {
           { className: 'tools-grid' },
           ...filteredLibraries.map((lib) => {
             const libChecked = draftLibraryIds.includes(lib.id);
-            const directPrompt = `请通过「${lib.tool_name || lib.tool_id}」读取我接入的设计库「${lib.name}」（位置：${lib.location}${lib.note ? `；说明：${lib.note}` : ''}），按其设计规范为当前项目制作界面。`;
+            const directPrompt = `请通过「${lib.tool_name || lib.tool_id}」读取我的设计库「${lib.name}」（位置：${lib.location}${lib.note ? `；说明：${lib.note}` : ''}），按其规范制作界面。`;
             return el(
               'article',
               { className: `panel-box tool-card ${libChecked ? 'selected' : ''}` },
@@ -755,7 +756,7 @@ export function renderStylesView(state, actions) {
                     checked: libChecked,
                     onChange: () => actions.toggleDraftLibrary(lib.id),
                   }),
-                  el('span', {}, libChecked ? '已选入对比' : '选入生成对比'),
+                  el('span', {}, libChecked ? '已选' : '选入'),
                 ),
                 el(
                   'button',
@@ -764,7 +765,7 @@ export function renderStylesView(state, actions) {
                     className: 'btn btn-outline btn-compact',
                     onClick: () => deliverAction(directPrompt, `读取外部库「${lib.name}」指令`, actions),
                   },
-                  '按此库直接出稿',
+                  '按此库出稿',
                 ),
                 el(
                   'button',
@@ -813,7 +814,7 @@ export function renderStylesView(state, actions) {
                 return el(
                   'option',
                   { value: k, selected: state.lastExportPackKey ? state.lastExportPackKey === k : false },
-                  `${localizePack(p).subtitle}（${p.source === 'personal' ? '个人收藏' : '官方内置'}）`,
+                  `${localizePack(p).subtitle}`,
                 );
               }),
             )),
@@ -827,7 +828,7 @@ export function renderStylesView(state, actions) {
                   if (pid) await actions.exportPackBundle(pid, src || 'builtin');
                 },
               },
-              '导出选中风格到下方',
+              '导出到下方',
             ),
           )
         : null,
@@ -835,7 +836,7 @@ export function renderStylesView(state, actions) {
         className: 'textarea-code',
         'data-focus-key': 'bundle-import',
         rows: 5,
-        placeholder: '把导出的风格档案内容粘贴到这里…',
+        placeholder: '粘贴风格档案 JSON 内容…',
         value: uiDrafts?.bundleImport ?? '',
         onInput: (e) => actions.setUiDraft('bundleImport', e.target.value),
       })),
@@ -856,7 +857,7 @@ export function renderStylesView(state, actions) {
               actions.importPackBundle(raw);
             },
           },
-          '校验并存入个人风格库',
+          '校验并存入个人库',
         ),
         (uiDrafts?.bundleImport || '').trim()
           ? el(
@@ -866,7 +867,7 @@ export function renderStylesView(state, actions) {
                 className: 'btn btn-outline',
                 onClick: () => deliverAction(importInputEl.value, '导出的风格档案内容', actions),
               },
-              '复制当前导出内容',
+              '复制导出内容',
             )
           : null,
       ),
@@ -877,11 +878,11 @@ export function renderStylesView(state, actions) {
     ? el(
         'div',
         { className: 'panel-box empty-state' },
-        el('p', {}, '当前筛选条件下没有匹配的风格方案，可以重置筛选或直接添加新样式。'),
-        el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.resetFilters() }, '查看全部风格'),
+        el('p', {}, '没有匹配的风格，试试重置筛选或添加新样式。'),
+        el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.resetFilters() }, '查看全部'),
       )
     : (filteredPacks.length === 0 && filteredLibraries.length > 0
-        ? el('p', { className: 'help-note' }, `当前筛选已命中下方 ${filteredLibraries.length} 个外部设计库（内置/个人风格卡中暂无该标签）。`)
+        ? el('p', { className: 'help-note' }, `已命中下方 ${filteredLibraries.length} 个外部设计库。`)
         : null);
 
   const scrollZone = el(
@@ -896,19 +897,18 @@ export function renderStylesView(state, actions) {
     bundleDrawer,
   );
 
-  // --- Zone 3: Persistent Bottom Selection & Comparison Footer ---
+  // Zone 3: Persistent Bottom Bar
   const chosenPackItems = draftPackIds.map((k) => {
     const hasSrc = k.includes(':');
     const src = hasSrc ? k.split(':', 2)[0] : 'builtin';
     const cleanId = hasSrc ? k.split(':', 2)[1] : k;
     const found = allPacks.find((p) => (p.source || 'builtin') === src && p.id === cleanId)
       || allPacks.find((p) => p.id === cleanId);
-    const srcLabel = src === 'personal' ? '个人收藏' : '官方内置';
     const shortName = found ? localizePack(found).subtitle : cleanId;
     return {
       key: k,
       shortLabel: (src === 'personal' && !shortName.includes('个人')) ? `${shortName}(个人)` : shortName,
-      label: found ? `${shortName}(${srcLabel}:${found.id})` : cleanId,
+      label: found ? `${shortName}(${found.id})` : cleanId,
       remove: () => actions.toggleDraftPack(k),
     };
   });
@@ -918,15 +918,14 @@ export function renderStylesView(state, actions) {
     .map((lib) => ({
       key: `lib:${lib.id}`,
       label: `${lib.tool_name || lib.tool_id}：${lib.name}（${lib.location}）`,
-      shortLabel: `外部库:${lib.name}`,
+      shortLabel: lib.name,
       remove: () => actions.toggleDraftLibrary(lib.id),
     }));
 
   const totalSelected = chosenPackItems.length + chosenLibItems.length;
   const chosenSummary = totalSelected
     ? [...chosenPackItems.map((x) => x.label), ...chosenLibItems.map((x) => x.label)].join('、')
-    : '请按项目用途搭配结构不同的风格';
-  const draftPrompt = `请使用我选中的参考 [${chosenSummary}]，为当前项目分别生成 ${draftCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
+    : '当前风格';
 
   let draftCountEl;
   const bottomFooter = el(
@@ -952,10 +951,10 @@ export function renderStylesView(state, actions) {
                 `${item.shortLabel} ×`,
               ),
             ),
-            totalSelected > 5 ? el('span', { className: 'help-note' }, `等共 ${totalSelected} 项`) : null,
-            el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.clearDraftSelection() }, '清空已选'),
+            totalSelected > 5 ? el('span', { className: 'help-note' }, `等 ${totalSelected} 项`) : null,
+            el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.clearDraftSelection() }, '清空'),
           ]
-        : [el('span', { className: 'help-note' }, '勾选上方风格卡或外部设计库，可同时选中多套对照出稿')]),
+        : [el('span', { className: 'help-note' }, '勾选上方卡片或外部库后可一次对比多套初稿')]),
     ),
     el(
       'div',
@@ -996,11 +995,11 @@ export function renderStylesView(state, actions) {
             const rawVal = draftCountEl?.value;
             const finalCount = rawVal !== undefined ? sanitizeDraftCount(rawVal) : draftCount;
             if (finalCount !== draftCount) actions.setDraftCount(finalCount);
-            const finalPrompt = `请使用我选中的参考 [${chosenSummary}]，为当前项目分别生成 ${finalCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
+            const finalPrompt = `请参考 [${chosenSummary}]，为当前项目生成 ${finalCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
             deliverAction(finalPrompt, `生成 ${finalCount} 套对比初稿指令`, actions);
           },
         },
-        `让助手生成 ${draftCount} 套方案`,
+        `生成 ${draftCount} 套对比方案`,
       ),
     ),
     diminishingReturnsNote ? el('p', { className: 'warn-inline' }, diminishingReturnsNote) : null,

@@ -541,6 +541,35 @@ proc_mem = subprocess.run(
 )
 assert json.loads(proc_mem.stdout.splitlines()[0])['result'].get('isError') is not True
 
+# Built-in specimen preview & Dribbble/Awwwards copy audit selftests
+builtin_kp = [p for p in sc63['packs'] if p['source'] == 'builtin' and p['id'] == 'kinetic-poster'][0]
+assert builtin_kp['has_specimen'] is True and 'ISSUE 09' in builtin_kp['card_preview_html']
+
+runtime_check = repo_root / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_runtime_check.py'
+subprocess.run(
+    [
+        sys.executable, '-I', '-B', str(runtime_check),
+        '--dir', str(repo_root / 'templates' / 'ui-presets'),
+        '--audit-dir', str(repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'kits' / 'kinetic-bento' / 'views'),
+        '--strict-copy', '--allow-missing-browser', '--json', str(sandbox / 'copy-clean.json'),
+    ],
+    check=True,
+)
+bad_copy_dir = sandbox / 'bad-copy-ui'
+bad_copy_dir.mkdir(parents=True, exist_ok=True)
+(bad_copy_dir / 'view.js').write_text("el('h2', {}, '外部库（只记指路位置，不代管原资产）');\nel('button', {}, '看图与详情');\n", encoding='utf-8')
+bad_copy_res = subprocess.run(
+    [
+        sys.executable, '-I', '-B', str(runtime_check),
+        '--dir', str(bad_copy_dir),
+        '--audit-dir', str(bad_copy_dir),
+        '--strict-copy', '--allow-missing-browser', '--json', str(sandbox / 'copy-bad.json'),
+    ],
+    capture_output=True, text=True, check=False,
+)
+assert bad_copy_res.returncode == 1, 'ui_runtime_check must reject defensive parenthetical copy and redundant card CTA'
+assert len(json.loads((sandbox / 'copy-bad.json').read_text(encoding='utf-8'))['copy_audit']) >= 2
+
 node_bin = shutil.which('node')
 if node_bin:
     core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'

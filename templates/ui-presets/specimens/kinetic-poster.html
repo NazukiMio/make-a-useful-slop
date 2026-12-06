@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>纸墨海报风 · Kinetic Poster</title>
+<style>
+:root {
+  --ui-bg: #f6f4ec;
+  --ui-surface: #ffffff;
+  --ui-surface-muted: #ebe6d7;
+  --ui-border: #141413;
+  --ui-text: #141413;
+  --ui-text-muted: #4b4942;
+  --ui-accent: #d9381e;
+  --ui-accent-contrast: #fffdf7;
+  --ui-font-display: "Avenir Next", "Helvetica Neue", "PingFang SC", sans-serif;
+  --ui-font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ui-radius: 0px;
+  --ui-shadow: 4px 4px 0 #141413;
+}
+[data-theme="dark"] {
+  --ui-bg: #111110;
+  --ui-surface: #1b1b18;
+  --ui-surface-muted: #262520;
+  --ui-border: #e8e3d3;
+  --ui-text: #f6f4ec;
+  --ui-text-muted: #beb8a6;
+  --ui-accent: #c8f135;
+  --ui-accent-contrast: #111110;
+  --ui-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-family: var(--ui-font-body);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.kp-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 28px 32px 40px;
+}
+.kp-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid var(--ui-border);
+  padding-bottom: 12px;
+  margin-bottom: 24px;
+  font-family: var(--ui-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+.kp-hero-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 0.95fr;
+  gap: 20px;
+  align-items: stretch;
+  margin-bottom: 24px;
+}
+.kp-poster-card {
+  background: var(--ui-surface);
+  border: 2px solid var(--ui-border);
+  box-shadow: var(--ui-shadow);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+.kp-display {
+  margin: 0;
+  font-family: var(--ui-font-display);
+  font-size: 46px;
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.kp-cta {
+  display: inline-block;
+  padding: 12px 22px;
+  background: var(--ui-accent);
+  color: var(--ui-accent-contrast);
+  border: 2px solid var(--ui-border);
+  font-weight: 800;
+  font-size: 14px;
+}
+.kp-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.kp-stat-box {
+  background: var(--ui-surface-muted);
+  border: 2px solid var(--ui-border);
+  padding: 20px;
+  flex: 1;
+}
+.kp-big-num {
+  font-family: var(--ui-font-display);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.kp-prog-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 2px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+.kp-prog-cell {
+  padding: 16px 18px;
+  border-right: 2px solid var(--ui-border);
+}
+.kp-prog-cell:last-child { border-right: 0; }
+.kp-ticket-box {
+  max-width: 720px;
+  margin: 24px auto;
+  background: var(--ui-surface);
+  border: 2px solid var(--ui-border);
+  box-shadow: var(--ui-shadow);
+  padding: 22px;
+}
+.kp-tier-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 16px 0;
+}
+.kp-tier {
+  border: 2px solid var(--ui-border);
+  padding: 16px;
+}
+.kp-tier.active {
+  background: var(--ui-text);
+  color: var(--ui-bg);
+}
+.kp-phone {
+  max-width: 390px;
+  margin: 16px auto;
+  background: var(--ui-bg);
+  border: 2px solid var(--ui-border);
+  box-shadow: var(--ui-shadow);
+  padding: 18px;
+}
+</style>
+</head>
+<body>
+<section data-slide="showcase">
+  <div class="kp-wrap">
+    <div class="kp-bar">
+      <span>SHANGHAI PRINT &amp; TYPE BIENNALE</span>
+      <span>12.14 — 01.08 · GALLERY 04</span>
+    </div>
+    <div class="kp-hero-grid">
+      <div class="kp-poster-card">
+        <div>
+          <div style="font-family:var(--ui-font-mono);font-size:12px;margin-bottom:10px;">ISSUE 09 · WINTER EXHIBITION</div>
+          <h1 class="kp-display">活字、纸张与<br>非对称版面</h1>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-top:2px solid var(--ui-border);padding-top:16px;">
+          <span style="color:var(--ui-text-muted);max-width:300px;">三十位独立字体排印师与书籍装帧工作室的实验样张展。</span>
+          <span class="kp-cta">预约观展时段 →</span>
+        </div>
+      </div>
+      <div class="kp-side-stack">
+        <div class="kp-stat-box">
+          <div style="font-family:var(--ui-font-mono);font-size:11px;color:var(--ui-text-muted);">OPENING HOURS</div>
+          <div class="kp-big-num" style="margin-top:8px;">10:00</div>
+          <div style="margin-top:6px;">每日开馆至 20:00（周一休馆）</div>
+        </div>
+        <div class="kp-stat-box" style="background:var(--ui-surface);">
+          <div style="font-family:var(--ui-font-mono);font-size:11px;color:var(--ui-text-muted);">EXHIBITED SPECIMENS</div>
+          <div class="kp-big-num" style="margin-top:8px;">142</div>
+          <div style="margin-top:6px;">含 28 套开源字体活版印刷原件</div>
+        </div>
+      </div>
+    </div>
+    <div class="kp-prog-grid">
+      <div class="kp-prog-cell"><strong>01 · 导览工坊</strong><div style="color:var(--ui-text-muted);margin-top:4px;">每周六 14:00 活字铅版体验</div></div>
+      <div class="kp-prog-cell"><strong>02 · 纸样交换市集</strong><div style="color:var(--ui-text-muted);margin-top:4px;">自带 10 张印样现场互换</div></div>
+      <div class="kp-prog-cell"><strong>03 · 夜间对谈</strong><div style="color:var(--ui-text-muted);margin-top:4px;">网格秩序与破格节奏</div></div>
+    </div>
+  </div>
+</section>
+
+<section data-slide="workbench">
+  <div class="kp-ticket-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:18px;">选择入场时段与票档</strong>
+      <span style="font-family:var(--ui-font-mono);">DEC 21</span>
+    </div>
+    <div class="kp-tier-row">
+      <div class="kp-tier active">
+        <strong style="font-size:16px;">常规展票 · ¥68</strong>
+        <div style="margin-top:6px;font-size:12px;">含全展区通行与折页手册</div>
+      </div>
+      <div class="kp-tier">
+        <strong style="font-size:16px;">工坊套票 · ¥128</strong>
+        <div style="margin-top:6px;font-size:12px;color:var(--ui-text-muted);">加含活字明信片亲手压印</div>
+      </div>
+    </div>
+    <span class="kp-cta" style="width:100%;text-align:center;">确认席位 ¥68</span>
+  </div>
+</section>
+
+<section data-slide="mobile">
+  <div class="kp-phone">
+    <div style="font-family:var(--ui-font-mono);font-size:11px;border-bottom:2px solid var(--ui-border);padding-bottom:8px;margin-bottom:12px;">ISSUE 09 · GALLERY 04</div>
+    <h2 style="margin:0 0 12px;font-size:28px;line-height:1.05;">活字与非对称版面</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">
+      <div style="border:2px solid var(--ui-border);padding:10px;background:var(--ui-surface);"><strong>142</strong><div style="font-size:11px;color:var(--ui-text-muted);">展品样张</div></div>
+      <div style="border:2px solid var(--ui-border);padding:10px;background:var(--ui-surface);"><strong>¥68</strong><div style="font-size:11px;color:var(--ui-text-muted);">周末展票</div></div>
+    </div>
+    <span class="kp-cta" style="width:100%;text-align:center;">预约观展 →</span>
+  </div>
+</section>
+</body>
+</html>

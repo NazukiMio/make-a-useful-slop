@@ -123,6 +123,7 @@ export function createStudioStore(adapter) {
       linkLibraryDrawer: false,
       memoryContractDrawer: false,
       habitAdvancedDrawer: false,
+      detailInfoDrawer: false,
     },
     uiDrafts: {
       prefs: null,
@@ -435,6 +436,7 @@ export function createStudioStore(adapter) {
       state.copyFallbackModal = null;
       state.confirmDeletePackId = '';
       state.uiDrafts.promoteDraft = null;
+      state.openDrawers.detailInfoDrawer = false;
       if (opts && opts.openDrawer && Object.prototype.hasOwnProperty.call(state.openDrawers, opts.openDrawer)) {
         state.openDrawers[opts.openDrawer] = true;
       }
@@ -1187,13 +1189,35 @@ export function createStudioStore(adapter) {
       state.statusText = '收藏中…';
       emit();
       try {
+        const prevKey = packKeyOf(pack);
+        const prevDetail = state.packDetails[prevKey] || state.packDetails[pack.id] || null;
         const exp = await adapter.exportPackBundle(pack.id, pack.source || 'builtin');
         if (!exp?.bundle_json) throw new Error('未能读取预设内容。');
+        let exportedBundle = {};
+        try {
+          exportedBundle = JSON.parse(exp.bundle_json) || {};
+        } catch {
+          exportedBundle = {};
+        }
         const imp = await adapter.importPackBundle(exp.bundle_json, state.data.project.workspace_path || '');
         if (imp && imp.state) applyServerState(imp.state);
-        state.selectedPackId = `personal:${pack.id}`;
+        const personalKey = `personal:${pack.id}`;
+        const seededDesign = exportedBundle.design_md || prevDetail?.design_md || '';
+        const seededSpecimen = exportedBundle.specimen_html || prevDetail?.specimen_html || '';
+        if (seededDesign || seededSpecimen) {
+          state.packDetails[personalKey] = {
+            design_md: seededDesign,
+            specimen_html: seededSpecimen,
+          };
+        } else {
+          delete state.packDetails[personalKey];
+        }
+        state.selectedPackId = personalKey;
+        if (!state.packDetails[personalKey]) {
+          await actions.loadPackDetail(personalKey);
+        }
         state.statusText = adapter.isStandalone ? '独立预览' : '已收藏';
-        setAutoToast('已另存为你的「个人收藏」，现在可以直接在右侧自由添加标签。');
+        setAutoToast('已另存为你的「个人收藏」，现在可以在下方自由添加标签。');
         emit();
         return { ok: true };
       } catch (err) {
@@ -1237,6 +1261,7 @@ export function createStudioStore(adapter) {
         '已存入个人风格库',
       );
       if (res.ok) {
+        if (res.pack_id) delete state.packDetails[`personal:${res.pack_id}`];
         state.uiDrafts.bundleImport = '';
         setAutoToast('已成功存入个人风格库，点上面「个人收藏」即可看到。');
         emit();

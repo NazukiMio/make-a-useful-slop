@@ -465,13 +465,13 @@ export function renderInteractionView(state, actions) {
         el(
           'div',
           { className: 'card-head-row' },
-          el('strong', {}, '升级为全局通用偏好（已剥离当前项目名称与路径）'),
-          el('span', { className: 'badge badge-ink' }, '将写入全局 habits.json'),
+          el('strong', {}, '升级为全局通用偏好'),
+          el('span', { className: 'badge badge-ink' }, '全局通用'),
         ),
         el(
           'label',
           { className: 'field-label' },
-          el('span', {}, '全局规则写法（可微调去掉仅属于当前业务的词）'),
+          el('span', {}, '全局规则内容'),
           (promoRuleEl = el('textarea', {
             className: 'input-field',
             'data-focus-key': 'promote-rule',
@@ -550,10 +550,10 @@ export function renderInteractionView(state, actions) {
           'strong',
           {},
           isEditingCurrent
-            ? `修改这条${activeScope === 'project' ? '项目' : '全局'}偏好`
+            ? `修改${activeScope === 'project' ? '当前项目' : '全局'}偏好`
             : activeScope === 'project'
-              ? '为当前项目记一条专属偏好（写入 .maus/preferences.json）'
-              : '用一句大白话记一条全局偏好',
+              ? '新增当前项目偏好'
+              : '新增全局偏好',
         ),
         el(
           'div',
@@ -681,10 +681,10 @@ export function renderInteractionView(state, actions) {
     el(
       'div',
       { className: 'block-head' },
-      el('h2', {}, '2. 我的代言人（偏好记忆与学习）'),
+      el('h2', {}, '2. 我的代言人'),
       el('span', { className: 'badge badge-ink' }, `全局 ${globalHabits.length} · 项目 ${projectHabits.length}`),
     ),
-    el('p', { className: 'help-note' }, '帮你记住跨项目的通用习惯和当前项目专属约定；开工或汇报前替你自动自查。'),
+    el('p', { className: 'help-note' }, '在开工或汇报前自动核对个人与项目习惯。'),
     controlsStrip,
     scopeTabs,
     el('div', { className: 'habit-list' }, ...habitRows),

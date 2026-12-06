@@ -38,7 +38,8 @@
         "vibe": ["editorial", "quiet-paper", "restrained"]
       },
       "not_for": ["Heavy multi-panel analytics dashboards", "High-hype promotional landing pages"],
-      "css_file": "editorial-paper.css"
+      "css_file": "editorial-paper.css",
+      "specimen_file": "specimens/editorial-paper.html"
     },
     {
       "id": "utilitarian-grid",
@@ -77,7 +78,8 @@
         "vibe": ["precision", "dense", "instrument"]
       },
       "not_for": ["Long-form narrative essays", "Expressive brand showcases"],
-      "css_file": "utilitarian-grid.css"
+      "css_file": "utilitarian-grid.css",
+      "specimen_file": "specimens/utilitarian-grid.html"
     },
     {
       "id": "warm-studio",
@@ -116,7 +118,8 @@
         "vibe": ["warm", "airy", "approachable"]
       },
       "not_for": ["Dense terminal-style telemetry tables", "Brutalist sharp-edge portfolios"],
-      "css_file": "warm-studio.css"
+      "css_file": "warm-studio.css",
+      "specimen_file": "specimens/warm-studio.html"
     },
     {
       "id": "kinetic-poster",
@@ -155,7 +158,8 @@
         "vibe": ["expressive", "high-contrast", "asymmetric"]
       },
       "not_for": ["Daily accounting ledgers", "Compact settings forms or narrow side-panes without simplification"],
-      "css_file": "kinetic-poster.css"
+      "css_file": "kinetic-poster.css",
+      "specimen_file": "specimens/kinetic-poster.html"
     }
   ]
 }

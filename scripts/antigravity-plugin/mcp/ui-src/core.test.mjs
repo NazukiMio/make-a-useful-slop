@@ -67,9 +67,9 @@ test('validators enforce colors, URLs, habits, custom tools, and multi-slide spe
   assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', official_url: 'https://example.org', usage_guide: 'Save lessons' }), '');
   assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', usage_guide: 123 }) !== '', true);
 
-  const multi = parseSpecimenSlides('<section data-slide="workbench">A</section><section data-slide="mobile">B</section>');
+  const multi = parseSpecimenSlides('<style>.x{color:red}</style><section data-slide="workbench">A</section><section data-slide="mobile">B</section>');
   assert.equal(multi.mode, 'multi');
-  assert.ok(multi.slides.workbench && multi.slides.mobile);
+  assert.ok(multi.slides.workbench && multi.slides.mobile && multi.headCss.includes('.x{color:red}'));
   assert.equal(parseSpecimenSlides('<div>Legacy</div>').mode, 'legacy');
 });
 
@@ -330,6 +330,8 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   const cloneRes = await w2Store.actions.cloneBuiltinToPersonal({ id: 'editorial-paper', source: 'builtin' });
   assert.equal(cloneRes.ok, true);
   assert.equal(w2Store.getState().selectedPackKey, 'personal:editorial-paper');
+  const clonedDetail = w2Store.getState().packDetails['personal:editorial-paper'];
+  assert.ok(clonedDetail?.specimen_html && clonedDetail.specimen_html.includes('data-slide="showcase"'));
 
   // 10. uniqueSlug terminates cleanly for >=36-char ASCII prefix collisions (3rd/4th library)
   const longName = 'My Super Long Figma Design System Kit Pro Edition';
@@ -400,4 +402,12 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   w3Store.actions.editHabitIntoForm({ id: 'tmp-h', trigger: 'report', rule: 'r' }, 'project');
   await w3Store.actions.selectProject('/Users/demo/other-proj');
   assert.equal(w3Store.getState().uiDrafts.habitForm.editingId, '');
+
+  // 13. Detail (i) info drawer starts closed and resets on navigation
+  w3Store.actions.navigate('styleDetail', 'builtin:editorial-paper');
+  assert.equal(w3Store.getState().openDrawers.detailInfoDrawer, false);
+  w3Store.actions.toggleDrawer('detailInfoDrawer');
+  assert.equal(w3Store.getState().openDrawers.detailInfoDrawer, true);
+  w3Store.actions.navigate('styles');
+  assert.equal(w3Store.getState().openDrawers.detailInfoDrawer, false);
 });

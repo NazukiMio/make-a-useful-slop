@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刊物账本风 · Editorial Paper</title>
+<style>
+:root {
+  --ui-bg: #f7f3eb;
+  --ui-surface: #fffdf8;
+  --ui-surface-muted: #efe8da;
+  --ui-border: #d5cbb8;
+  --ui-text: #1c1917;
+  --ui-text-muted: #57534e;
+  --ui-accent: #9f2d20;
+  --ui-accent-contrast: #fffdf8;
+  --ui-danger: #b91c1c;
+  --ui-font-display: Georgia, "Times New Roman", "Noto Serif SC", serif;
+  --ui-font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ui-radius: 4px;
+  --ui-shadow: 0 1px 0 rgba(28, 25, 23, 0.08);
+}
+[data-theme="dark"] {
+  --ui-bg: #171513;
+  --ui-surface: #201d1a;
+  --ui-surface-muted: #2a2621;
+  --ui-border: #3d362f;
+  --ui-text: #f3ede2;
+  --ui-text-muted: #b8afa2;
+  --ui-accent: #e06d58;
+  --ui-accent-contrast: #171513;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-family: var(--ui-font-body);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.ep-frame {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 36px 48px;
+}
+.ep-masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: 18px;
+  border-bottom: 2px solid var(--ui-text);
+  margin-bottom: 26px;
+}
+.ep-kicker {
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ui-text-muted);
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.ep-title {
+  margin: 0;
+  font-family: var(--ui-font-display);
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 700;
+}
+.ep-btn-primary {
+  display: inline-block;
+  padding: 9px 16px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-accent);
+  color: var(--ui-accent-contrast);
+  font-weight: 700;
+  font-size: 13px;
+  border: 0;
+}
+.ep-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 18px 20px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+  margin-bottom: 24px;
+}
+.ep-stat-label { font-size: 12px; color: var(--ui-text-muted); }
+.ep-stat-val {
+  font-family: var(--ui-font-display);
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.ep-ledger {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+}
+.ep-ledger-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+  font-weight: 700;
+  font-size: 13px;
+}
+.ep-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 90px 110px;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.ep-row:last-child { border-bottom: 0; }
+.ep-date { font-family: var(--ui-font-mono); font-size: 12px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+.ep-cat {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 8px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+  border-radius: var(--ui-radius);
+  color: var(--ui-text-muted);
+  text-align: center;
+}
+.ep-amt { font-family: var(--ui-font-mono); font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.ep-amt.in { color: var(--ui-accent); }
+.ep-sheet {
+  max-width: 680px;
+  margin: 28px auto;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  padding: 26px 28px;
+}
+.ep-field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0; }
+.ep-field-label { font-size: 12px; color: var(--ui-text-muted); margin-bottom: 6px; display: block; }
+.ep-field-val {
+  padding: 10px 12px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  font-variant-numeric: tabular-nums;
+}
+.ep-phone {
+  max-width: 390px;
+  margin: 16px auto;
+  padding: 18px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+}
+.ep-phone-card {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  padding: 14px;
+  margin: 12px 0;
+}
+.ep-phone-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+.ep-phone-row:last-child { border-bottom: 0; }
+</style>
+</head>
+<body>
+<section data-slide="showcase">
+  <div class="ep-frame">
+    <header class="ep-masthead">
+      <div>
+        <div class="ep-kicker">VOL. 14 · DECEMBER LEDGER</div>
+        <h1 class="ep-title">十二月日常手账</h1>
+      </div>
+      <span class="ep-btn-primary">+ 记一笔收支</span>
+    </header>
+    <div class="ep-summary-strip">
+      <div>
+        <div class="ep-stat-label">本月结余</div>
+        <div class="ep-stat-val">¥ 12,480.50</div>
+      </div>
+      <div>
+        <div class="ep-stat-label">已入账支出</div>
+        <div class="ep-stat-val">¥ 4,319.50</div>
+      </div>
+      <div>
+        <div class="ep-stat-label">固定订阅项</div>
+        <div class="ep-stat-val">5 笔</div>
+      </div>
+    </div>
+    <div class="ep-ledger">
+      <div class="ep-ledger-head">
+        <span>最近流水单据</span>
+        <span style="color: var(--ui-text-muted); font-weight: 500;">按入账日期倒序</span>
+      </div>
+      <div class="ep-row">
+        <span class="ep-date">12-06</span>
+        <strong>南山独立书店 · 版画与字体季刊</strong>
+        <span class="ep-cat">阅读</span>
+        <span class="ep-amt">- ¥168.00</span>
+      </div>
+      <div class="ep-row">
+        <span class="ep-date">12-05</span>
+        <strong>数字刊物专栏十二月版税</strong>
+        <span class="ep-cat">稿酬</span>
+        <span class="ep-amt in">+ ¥6,800.00</span>
+      </div>
+      <div class="ep-row">
+        <span class="ep-date">12-03</span>
+        <strong>云备份与域名年费续订</strong>
+        <span class="ep-cat">日常工具</span>
+        <span class="ep-amt">- ¥240.00</span>
+      </div>
+      <div class="ep-row">
+        <span class="ep-date">12-01</span>
+        <strong>手工手冲咖啡豆 500g 季度装</strong>
+        <span class="ep-cat">饮食</span>
+        <span class="ep-amt">- ¥145.50</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section data-slide="workbench">
+  <div class="ep-sheet">
+    <div class="ep-kicker">NEW ENTRY · 单据录入</div>
+    <h2 style="margin:0;font-family:var(--ui-font-display);font-size:22px;">新增收支凭据</h2>
+    <div class="ep-field-grid">
+      <div><span class="ep-field-label">摘要抬头</span><div class="ep-field-val">印刷样品打样费 · 600 份</div></div>
+      <div><span class="ep-field-label">金额（元）</span><div class="ep-field-val" style="font-weight:700;">480.00</div></div>
+      <div><span class="ep-field-label">入账日期</span><div class="ep-field-val">2026-12-06</div></div>
+      <div><span class="ep-field-label">归档类目</span><div class="ep-field-val">工作室印刷</div></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--ui-border);padding-top:14px;">
+      <span style="padding:8px 14px;border:1px solid var(--ui-border);border-radius:var(--ui-radius);color:var(--ui-text-muted);">暂存草稿</span>
+      <span class="ep-btn-primary">确认入账</span>
+    </div>
+  </div>
+</section>
+
+<section data-slide="mobile">
+  <div class="ep-phone">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--ui-text);padding-bottom:10px;">
+      <strong style="font-family:var(--ui-font-display);font-size:19px;">十二月手账</strong>
+      <span class="ep-date">¥12,480.50</span>
+    </div>
+    <div class="ep-phone-card">
+      <div class="ep-phone-row"><span>南山书店季刊</span><strong class="ep-amt">- ¥168.00</strong></div>
+      <div class="ep-phone-row"><span>十二月版税入账</span><strong class="ep-amt in">+ ¥6,800</strong></div>
+      <div class="ep-phone-row"><span>云备份续订</span><strong class="ep-amt">- ¥240.00</strong></div>
+    </div>
+    <div class="ep-btn-primary" style="display:block;text-align:center;">+ 记一笔</div>
+  </div>
+</section>
+</body>
+</html>

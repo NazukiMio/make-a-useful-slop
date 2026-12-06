@@ -1,13 +1,22 @@
 const SAMPLE_DOSSIER_SPECIMEN = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f6f4ec;color:#141413}
-.card{border:2px solid #141413;background:#fff;padding:12px}
-.tag{display:inline-block;padding:2px 6px;border:1px solid #141413;font-size:12px;margin-right:6px}
-.btn{background:#d9381e;color:#fffdf7;border:0;padding:8px 12px;font-weight:700}
+:root{--ui-bg:#f6f4ec;--ui-surface:#ffffff;--ui-surface-muted:#ebe6d7;--ui-border:#141413;--ui-text:#141413;--ui-text-muted:#4b4942;--ui-accent:#d9381e;--ui-accent-contrast:#fffdf7}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--ui-bg);color:var(--ui-text)}
+.demo-wrap{border:2px solid var(--ui-border);background:var(--ui-surface);padding:20px;display:flex;flex-direction:column;gap:14px}
+.demo-bar{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--ui-border);padding-bottom:10px}
+.demo-split{display:grid;grid-template-columns:1.3fr 1fr;gap:14px}
+.demo-panel{border:1.5px solid var(--ui-border);background:var(--ui-surface-muted);padding:14px}
+.demo-btn{display:inline-block;background:var(--ui-accent);color:var(--ui-accent-contrast);padding:8px 14px;font-weight:800;font-size:13px}
 </style></head><body>
-<section data-slide="workbench"><div class="card"><strong>工作台表单切面</strong><p>清晰边界、零花哨渐变、紧凑表行。</p><button class="btn" type="button">保存规则</button></div></section>
-<section data-slide="showcase"><div class="card"><span class="tag">60/40 张力</span><h3>醒目数字 + 印刷黑线</h3><p>保留克制阅读基线，只在主锚点释放视觉张力。</p></div></section>
-<section data-slide="mobile"><div class="card"><strong>390px 窄侧栏切面</strong><p>优先展示状态与主动作，折叠导入导出抽屉。</p></div></section>
+<section data-slide="showcase"><div class="demo-wrap"><div class="demo-bar"><strong>ISSUE 09 · EXHIBITION</strong><span>12.14 — 01.08</span></div><div class="demo-split"><div><h1 style="margin:0 0 8px;font-size:30px;line-height:1.1">活字、纸张与非对称版面</h1><p style="margin:0;color:var(--ui-text-muted)">三十位独立字体排印师的实验样张展</p></div><div class="demo-panel"><div style="font-size:28px;font-weight:800">142</div><div style="color:var(--ui-text-muted);font-size:12px">展出样张原件</div><div style="margin-top:10px"><span class="demo-btn">预约观展 →</span></div></div></div></div></section>
+<section data-slide="workbench"><div class="demo-wrap"><strong>选择展票档位</strong><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="demo-panel"><strong>常规展票 · ¥68</strong></div><div class="demo-panel"><strong>工坊套票 · ¥128</strong></div></div><span class="demo-btn">确认席位</span></div></section>
+<section data-slide="mobile"><div class="demo-wrap" style="max-width:360px;margin:0 auto"><strong>ISSUE 09 · GALLERY 04</strong><p style="margin:0;color:var(--ui-text-muted)">142 件展品 · 每日 10:00 开馆</p><span class="demo-btn" style="text-align:center">预约观展 →</span></div></section>
 </body></html>`;
+
+function buildMiniSpecimenDoc(title, sub, rowA, rowB, lightVars) {
+  const vars = Object.entries(lightVars || {}).map(([k, v]) => `${k}:${v};`).join('');
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>:root{${vars}}*{box-sizing:border-box}html,body{margin:0;width:1024px;height:768px;overflow:hidden;background:var(--ui-bg);color:var(--ui-text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.w{padding:44px 48px;display:flex;flex-direction:column;gap:24px}.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid var(--ui-border);padding-bottom:16px}.btn{background:var(--ui-accent);color:var(--ui-accent-contrast);padding:10px 18px;font-weight:800;border-radius:var(--ui-radius,4px)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.card{border:1.5px solid var(--ui-border);background:var(--ui-surface);padding:22px;border-radius:var(--ui-radius,4px)}</style></head><body><section data-slide="showcase"><div class="w"><div class="top"><div><div style="font-size:14px;color:var(--ui-text-muted)">${sub}</div><h1 style="margin:6px 0 0;font-size:38px">${title}</h1></div><span class="btn">开始记录</span></div><div class="grid"><div class="card"><strong style="font-size:20px">${rowA}</strong><p style="color:var(--ui-text-muted);margin:8px 0 0">本月已归档 14 条记录</p></div><div class="card"><strong style="font-size:20px">${rowB}</strong><p style="color:var(--ui-text-muted);margin:8px 0 0">对比度与字阶已校准</p></div></div></div></section></body></html>`;
+}
 
 export function createStandaloneAdapter() {
   const fixture = {
@@ -159,6 +168,7 @@ export function createStandaloneAdapter() {
         contrast_issues: [],
         has_design: true,
         has_specimen: true,
+        card_preview_html: SAMPLE_DOSSIER_SPECIMEN,
         tokens: {
           light: { '--ui-bg': '#f6f4ec', '--ui-surface': '#ffffff', '--ui-surface-muted': '#ebe6d7', '--ui-border': '#141413', '--ui-text': '#141413', '--ui-text-muted': '#4b4942', '--ui-accent': '#d9381e', '--ui-accent-contrast': '#fffdf7', '--ui-radius': '0px' },
           dark: { '--ui-bg': '#111110', '--ui-surface': '#1b1b18', '--ui-surface-muted': '#262520', '--ui-border': '#e8e3d3', '--ui-text': '#f6f4ec', '--ui-text-muted': '#beb8a6', '--ui-accent': '#c8f135', '--ui-accent-contrast': '#111110', '--ui-radius': '0px' },
@@ -180,7 +190,8 @@ export function createStandaloneAdapter() {
         contrast_ok: true,
         contrast_issues: [],
         has_design: false,
-        has_specimen: false,
+        has_specimen: true,
+        card_preview_html: buildMiniSpecimenDoc('十二月日常手账', 'VOL. 14 · 刊物账本', '本月结余 ¥12,480', '南山书店 · ¥168.00', { '--ui-bg': '#f7f3eb', '--ui-surface': '#fffdf8', '--ui-border': '#d5cbb8', '--ui-text': '#1c1917', '--ui-text-muted': '#57534e', '--ui-accent': '#9f2d20', '--ui-accent-contrast': '#fffdf8', '--ui-radius': '4px' }),
         tokens: {
           light: { '--ui-bg': '#f7f3eb', '--ui-surface': '#fffdf8', '--ui-surface-muted': '#efe8da', '--ui-border': '#d5cbb8', '--ui-text': '#1c1917', '--ui-text-muted': '#57534e', '--ui-accent': '#9f2d20', '--ui-accent-contrast': '#fffdf8', '--ui-radius': '4px' },
           dark: { '--ui-bg': '#171513', '--ui-surface': '#201d1a', '--ui-surface-muted': '#2a2621', '--ui-border': '#3d362f', '--ui-text': '#f3ede2', '--ui-text-muted': '#beb8a6', '--ui-accent': '#e06d58', '--ui-accent-contrast': '#171513', '--ui-radius': '4px' },
@@ -202,7 +213,8 @@ export function createStandaloneAdapter() {
         contrast_ok: true,
         contrast_issues: [],
         has_design: false,
-        has_specimen: false,
+        has_specimen: true,
+        card_preview_html: buildMiniSpecimenDoc('构建与发布控制台', 'RELEASE OPS · v2.14', '健康度 99.4%', '待验收工单 14 项', { '--ui-bg': '#f1f3f5', '--ui-surface': '#ffffff', '--ui-border': '#b8c2ce', '--ui-text': '#111827', '--ui-text-muted': '#4b5563', '--ui-accent': '#1d4ed8', '--ui-accent-contrast': '#ffffff', '--ui-radius': '2px' }),
         tokens: {
           light: { '--ui-bg': '#f1f3f5', '--ui-surface': '#ffffff', '--ui-surface-muted': '#e5e9ef', '--ui-border': '#b8c2ce', '--ui-text': '#111827', '--ui-text-muted': '#4b5563', '--ui-accent': '#1d4ed8', '--ui-accent-contrast': '#ffffff', '--ui-radius': '2px' },
           dark: { '--ui-bg': '#0f1318', '--ui-surface': '#161b22', '--ui-surface-muted': '#1f2630', '--ui-border': '#303947', '--ui-text': '#e6edf3', '--ui-text-muted': '#9ca3af', '--ui-accent': '#60a5fa', '--ui-accent-contrast': '#0f1318', '--ui-radius': '2px' },
@@ -225,6 +237,7 @@ export function createStandaloneAdapter() {
         contrast_issues: [],
         has_design: true,
         has_specimen: true,
+        card_preview_html: SAMPLE_DOSSIER_SPECIMEN,
         tokens: {
           light: { '--ui-bg': '#f6f4ec', '--ui-surface': '#ffffff', '--ui-surface-muted': '#ebe6d7', '--ui-border': '#141413', '--ui-text': '#141413', '--ui-text-muted': '#4b4942', '--ui-accent': '#d9381e', '--ui-accent-contrast': '#fffdf7', '--ui-radius': '0px' },
           dark: { '--ui-bg': '#111110', '--ui-surface': '#1b1b18', '--ui-surface-muted': '#262520', '--ui-border': '#e8e3d3', '--ui-text': '#f6f4ec', '--ui-text-muted': '#beb8a6', '--ui-accent': '#c8f135', '--ui-accent-contrast': '#111110', '--ui-radius': '0px' },
@@ -354,8 +367,11 @@ export function createStandaloneAdapter() {
       }
       return { ok: true, state: clone() };
     },
-    async getPackDetail(packId) {
-      if (packId === 'studio-bento-sample' || packId === 'kinetic-poster') {
+    async getPackDetail(packId, source) {
+      const matched = (fixture.packs || []).find((x) => x.id === packId && (!source || x.source === source))
+        || (fixture.packs || []).find((x) => x.id === packId);
+      if (matched?._detail) return { ok: true, pack_id: packId, ...matched._detail };
+      if (packId === 'studio-bento-sample' || packId === 'kinetic-poster' || packId === 'editorial-paper' || packId === 'utilitarian-grid' || packId === 'warm-studio') {
         return {
           ok: true,
           pack_id: packId,
@@ -365,15 +381,37 @@ export function createStandaloneAdapter() {
       }
       return { ok: true, pack_id: packId, design_md: '', specimen_html: '' };
     },
-    async exportPackBundle(packId) {
-      const p = fixture.packs.find((x) => x.id === packId);
-      return { ok: true, bundle_json: JSON.stringify({ schema: 'ui-pack-bundle-1', manifest: p || { id: packId } }, null, 2) };
+    async exportPackBundle(packId, source) {
+      const p = fixture.packs.find((x) => x.id === packId && (!source || x.source === source)) || fixture.packs.find((x) => x.id === packId);
+      return {
+        ok: true,
+        bundle_json: JSON.stringify({
+          schema: 'ui-pack-bundle-1',
+          manifest: p || { id: packId },
+          design_md: p?._detail?.design_md || '## Category Fit\nworkbench\n',
+          specimen_html: p?._detail?.specimen_html || SAMPLE_DOSSIER_SPECIMEN,
+        }, null, 2),
+      };
     },
     async importPackBundle(bundleJson) {
       const parsed = JSON.parse(bundleJson);
       const id = parsed?.manifest?.id || 'imported-pack';
-      fixture.packs.push({ ...parsed.manifest, id, source: 'personal', contrast_ok: true, contrast_issues: [] });
-      return { ok: true, state: clone() };
+      const detail = {
+        design_md: parsed?.design_md || '',
+        specimen_html: parsed?.specimen_html || '',
+      };
+      fixture.packs = fixture.packs.filter((p) => !(p.id === id && p.source === 'personal'));
+      fixture.packs.push({
+        ...parsed.manifest,
+        id,
+        source: 'personal',
+        has_design: Boolean(detail.design_md),
+        has_specimen: Boolean(detail.specimen_html),
+        contrast_ok: true,
+        contrast_issues: [],
+        _detail: detail,
+      });
+      return { ok: true, pack_id: id, state: clone() };
     },
     async deletePersonalPack(packId) {
       fixture.packs = fixture.packs.filter((p) => !(p.id === packId && p.source === 'personal'));

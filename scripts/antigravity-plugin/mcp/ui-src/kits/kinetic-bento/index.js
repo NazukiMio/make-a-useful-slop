@@ -40,6 +40,17 @@ export const kineticBentoKit = {
 
   mount(rootEl, getState, actions) {
     let keyListenerBound = false;
+    let stageObserver = null;
+
+    function syncScaledStages() {
+      for (const stage of rootEl.querySelectorAll('.scaled-stage[data-base-w]')) {
+        const baseW = Number(stage.dataset.baseW || '1024');
+        const rect = stage.getBoundingClientRect();
+        if (rect.width > 20 && baseW > 0) {
+          stage.style.setProperty('--stage-scale', String(rect.width / baseW));
+        }
+      }
+    }
 
     function syncDomAttributes(state) {
       document.documentElement.dataset.theme = state.previewTheme === 'dark' ? 'dark' : 'light';
@@ -327,6 +338,13 @@ export const kineticBentoKit = {
       } else {
         restoreFocusState(focusSnap);
       }
+      syncScaledStages();
+      requestAnimationFrame(syncScaledStages);
+    }
+
+    if (!stageObserver && typeof ResizeObserver === 'function') {
+      stageObserver = new ResizeObserver(() => syncScaledStages());
+      stageObserver.observe(rootEl);
     }
 
     if (!keyListenerBound) {

@@ -138,8 +138,15 @@ export function validateDesignLibrary(item) {
 
 export function parseSpecimenSlides(htmlText) {
   if (typeof htmlText !== 'string' || !htmlText.trim()) {
-    return { mode: 'empty', slides: {} };
+    return { mode: 'empty', slides: {}, headCss: '' };
   }
+  const styles = [];
+  const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  let stMatch;
+  while ((stMatch = styleRegex.exec(htmlText)) !== null) {
+    styles.push(stMatch[1]);
+  }
+  const headCss = styles.join('\n').replace(/<\/\s*style/gi, '');
   const slideRegex = /<section\b[^>]*data-slide=["']([a-z0-9-]+)["'][^>]*>([\s\S]*?)<\/section>/gi;
   const slides = {};
   let match;
@@ -148,9 +155,9 @@ export function parseSpecimenSlides(htmlText) {
     slides[key] = match[0];
   }
   if (Object.keys(slides).length > 0) {
-    return { mode: 'multi', slides };
+    return { mode: 'multi', slides, headCss };
   }
-  return { mode: 'legacy', fullHtml: htmlText };
+  return { mode: 'legacy', fullHtml: htmlText, headCss };
 }
 
 export function slugifyInput(text, fallback = 'item') {

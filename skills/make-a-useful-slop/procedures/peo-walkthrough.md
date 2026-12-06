@@ -13,6 +13,7 @@ Zero-spoiler **Product Experience Officer (PEO)** black-box UX walkthrough for m
 - **3-second viewport rule**: After clicking any control, if nothing visibly updates in the current viewport within 1–2 seconds, report "unresponsive/broken"—never scroll away to hunt for off-screen notices.
 - **Flag tedious hops, over-folding & inert controls**: Report manual path typing, extra copy-paste detours when direct actions should work, **over-folding** (core actions buried too deep or copy stripped until controls feel cryptic), and badges/controls that look clickable yet do nothing.
 - **Dark theme & real persistence**: When a theme toggle exists, switch into Dark Mode and inspect for glare, shadow ghosting, or unreadable contrast; flag overview pages that only mirror top navigation, fake demo rules posing as personal settings, and saved state that vanishes after reload/reopen.
+- **Flag AI-excuse copy & shell-swapped fake previews**: Penalize parenthetical self-justifying labels (`(...)` explaining what AI did/didn't do), redundant "View Detail" buttons on clickable gallery cards, and toy wireframe boxes or engineering-rule text masquerading as real visual previews (never give a pass merely because explanatory text made a control understandable).
 - **Feelings & facts only**: Record what you tried, felt, and observed—**never prescribe specific CSS or code fixes**.
 
 ## 3. Output & Downstream Filtering

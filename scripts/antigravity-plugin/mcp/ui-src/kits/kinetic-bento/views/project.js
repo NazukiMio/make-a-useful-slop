@@ -86,7 +86,7 @@ export function renderProjectView(state, actions) {
         el(
           'div',
           { className: 'block-head' },
-          el('h2', {}, '已登记项目（切换对话后仍保留）'),
+          el('h2', {}, '已登记项目'),
           el('span', { className: 'badge' }, `${savedProjects.length} 个`),
         ),
         el(
