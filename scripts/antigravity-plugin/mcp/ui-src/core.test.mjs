@@ -410,4 +410,40 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(w3Store.getState().openDrawers.detailInfoDrawer, true);
   w3Store.actions.navigate('styles');
   assert.equal(w3Store.getState().openDrawers.detailInfoDrawer, false);
+
+  // 14. deliverPrompt quick-mode prefers launchQuickChat -> sendMessage(new) -> sendMessage(current) -> clipboard
+  const flags = { quick: true, sendNew: true, sendCurrent: true };
+  const baseQuick = createStandaloneAdapter();
+  const quickAdapter = {
+    ...baseQuick,
+    isStandalone: false,
+    async connect() {
+      return { ...w3Initial, quick_chat_backend: 'conversation_service' };
+    },
+    async launchQuickChat() {
+      if (flags.quick) return { ok: true, conversation_id: 'conv-quick-1' };
+      return { ok: false, available: false };
+    },
+    async sendMessage(_text, opts) {
+      if (opts?.target === 'new' && flags.sendNew) return { ok: true, target: 'new', conversationId: 'conv-new-2' };
+      if (opts?.target === 'current' && flags.sendCurrent) return { ok: true, target: 'current' };
+      return { ok: false, reason: 'unavailable' };
+    },
+    async copyText() {
+      return true;
+    },
+  };
+  const qStore = createStudioStore(quickAdapter);
+  await qStore.actions.init({ ...w3Initial, quick_chat_backend: 'conversation_service' });
+  const r1 = await qStore.actions.deliverPrompt('/maus-new-style a', '收录风格', { mode: 'quick', title: 'Test Quick' });
+  assert.equal(r1.method, 'quick-conversation');
+  flags.quick = false;
+  const r2 = await qStore.actions.deliverPrompt('/maus-new-style b', '收录风格', { mode: 'quick' });
+  assert.equal(r2.method, 'host-new');
+  flags.sendNew = false;
+  const r3 = await qStore.actions.deliverPrompt('/maus-new-style c', '收录风格', { mode: 'quick' });
+  assert.equal(r3.method, 'host');
+  flags.sendCurrent = false;
+  const r4 = await qStore.actions.deliverPrompt('/maus-new-style d', '收录风格', { mode: 'quick' });
+  assert.equal(r4.method, 'clipboard');
 });

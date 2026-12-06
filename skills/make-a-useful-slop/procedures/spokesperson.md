@@ -9,7 +9,7 @@ Decoupled preference memory ("My Spokesperson") for recurring user corrections a
 
 ## 2. Pre-Check Before Planning & Reporting
 - Read global rules from `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/habits.json` and project rules from `<repo>/.maus/preferences.json` via `python3 tools/spokesperson.py show --workspace <repo>`.
-- If `memory_provider.mode == "external"` in `habits.json`, also query the configured memory plugin tool (see `docs/spec/memory-provider-contract.md`) for global and current-project preferences; if unavailable, fall back silently to local JSON files.
+- If `memory_provider.mode == "external"` in `habits.json`, also query the registered external memory plugin tool for tags `maus:global` and `maus:project:<repo-name>`; if unavailable, fall back silently to local JSON files. External memory descriptors live at `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/tools/<id>.json` (`category: "memory"`, `capabilities: ["maus-spokesperson-read", "maus-spokesperson-write"]`, zero secrets/tokens).
 - Apply enabled rules silently before proposing plans or claiming delivery. Never persist secrets or session interruption rules (`interruption`, `cadence`, `sleep_mode`, `unattended`).
 
 ## 3. Daily Learning & Scope Split

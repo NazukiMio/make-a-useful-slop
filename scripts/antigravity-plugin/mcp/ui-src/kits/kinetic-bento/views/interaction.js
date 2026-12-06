@@ -35,7 +35,10 @@ export function renderInteractionView(state, actions) {
     project_habits: projectHabitsDoc,
     spokesperson: spkMeta,
     project,
+    tools_registry_dir: registryDir = '',
+    shortcut_prefix: cmdPrefix = 'maus',
   } = state.data;
+  const regDirDisplay = registryDir || '~/.config/make-a-useful-slop/tools';
 
   const globalHabits = habitsDoc?.habits || [];
   const projectHabits = projectHabitsDoc?.habits || [];
@@ -312,12 +315,17 @@ export function renderInteractionView(state, actions) {
               className: 'btn btn-outline btn-compact',
               onClick: () =>
                 deliverAction(
-                  '请读取 docs/spec/memory-provider-contract.md，并帮我把个人记忆插件登记到 MAUS 的 tools/*.json 以便接管「我的代言人」。',
+                  `/${cmdPrefix}-tools 请帮我把外接记忆插件（如 ValiseMemo）按 category="memory" 登记到 MAUS 专属目录「${regDirDisplay}/<provider-id>.json」（严禁包含密钥或 Token），用于接管「我的代言人」。`,
                   '记忆插件接入指引',
                   actions,
+                  {
+                    mode: 'quick',
+                    title: 'MAUS · 接入记忆插件',
+                    tags: ['maus-tools'],
+                  },
                 ),
             },
-            '让助手读取记忆契约并配置',
+            '让助手接入外接记忆插件',
           ),
         ),
       ),

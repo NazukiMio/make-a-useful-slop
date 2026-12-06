@@ -27,7 +27,7 @@ function summarizeLocalizedSections(sectionsObj = {}) {
 }
 
 export function renderProjectView(state, actions) {
-  const { project, saved_projects: savedProjects = [] } = state.data;
+  const { project, saved_projects: savedProjects = [], shortcut_prefix: cmdPrefix = 'maus' } = state.data;
   const activeSet = new Set(project.modules || []);
   let wsInputEl;
 
@@ -152,14 +152,20 @@ export function renderProjectView(state, actions) {
           {
             type: 'button',
             className: 'btn btn-accent',
-            onClick: () => deliverAction('请检查我当前项目的 MAUS 保护规则配置，并告诉我现在开启了哪些功能。', '查看项目状态指令', actions),
+            onClick: () =>
+              deliverAction(
+                `/${cmdPrefix}-onboarding 请检查我当前项目的 MAUS 保护规则配置并登记到面板，再告诉我现在开启了哪些功能。`,
+                '查看项目状态指令',
+                actions,
+                { mode: 'current' },
+              ),
           },
           '让助手帮我看当前项目',
         ),
       ),
     ];
   } else if (!project.profile_exists) {
-    const initPrompt = `请在项目目录「${project.workspace_path}」帮我开启 MAUS 项目保护（推荐标准档，如果涉及界面开发请一并开启前端设计与视觉检查）。`;
+    const initPrompt = `/${cmdPrefix}-onboarding 请在项目目录「${project.workspace_path}」帮我开启 MAUS 项目保护并登记到面板（推荐标准档，如果涉及界面开发请一并开启前端设计与视觉检查）。`;
     bodyBlocks = [
       el(
         'article',
@@ -174,7 +180,7 @@ export function renderProjectView(state, actions) {
             {
               type: 'button',
               className: 'btn btn-accent',
-              onClick: () => deliverAction(initPrompt, '开启项目保护指令', actions),
+              onClick: () => deliverAction(initPrompt, '开启项目保护指令', actions, { mode: 'current' }),
             },
             '让助手帮我开启项目保护',
           ),

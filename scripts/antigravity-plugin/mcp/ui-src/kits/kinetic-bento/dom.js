@@ -45,10 +45,10 @@ export function safeSwatch(color, fallback = '#ebe6d7') {
   return isSafeColor(color) ? color.trim() : fallback;
 }
 
-export function deliverAction(text, label, actions) {
-  return actions.deliverPrompt(text, label);
+export function deliverAction(text, label, actions, opts) {
+  return actions.deliverPrompt(text, label, opts);
 }
 
-export function copyTextWithToast(text, label, actions) {
-  return actions.deliverPrompt(text, label);
+export function copyTextWithToast(text, label, actions, opts) {
+  return actions.deliverPrompt(text, label, opts);
 }

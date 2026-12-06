@@ -76,6 +76,7 @@ export function renderStylesView(state, actions) {
   } = state;
 
   const allPacks = state.data.packs || [];
+  const cmdPrefix = state.data.shortcut_prefix || 'maus';
   const designTools = state.data.design_tools || [];
   const designLibraries = state.data.design_libraries?.libraries || [];
   const connectedDesignTools = designTools.filter((t) => (t.detected_via || []).length > 0);
@@ -120,9 +121,13 @@ export function renderStylesView(state, actions) {
               onClick: () => {
                 const rawUrl = urlInputEl.value.trim();
                 const prompt = rawUrl
-                  ? `请按前端风格提取流程（frontend-extract.md）拆解网站「${rawUrl}」的版式骨架、配色比例与字体节奏，打好标签并存成个人风格卡。`
-                  : '请按 frontend-extract.md 问我想参考哪个网站，并帮我拆解存成个人风格卡。';
-                deliverAction(prompt, '从网站拆解新风格指令', actions);
+                  ? `/${cmdPrefix}-new-style 请拆解网站「${rawUrl}」的版式骨架、配色比例与字体节奏，生成预览后按我确认的名称与标签存成个人风格卡。`
+                  : `/${cmdPrefix}-new-style 请问我想参考哪个网站，并帮我拆解存成个人风格卡。`;
+                deliverAction(prompt, '从网站拆解新风格指令', actions, {
+                  mode: 'quick',
+                  title: 'MAUS · 收录新风格卡',
+                  tags: ['maus-style'],
+                });
               },
             },
             '拆解并学习',
@@ -138,9 +143,14 @@ export function renderStylesView(state, actions) {
               className: 'btn btn-outline btn-compact',
               onClick: () =>
                 deliverAction(
-                  '请按 frontend-extract.md 引导我发送参考截图或设计稿，拆解成可复用的个人风格卡。',
+                  `/${cmdPrefix}-new-style 我准备发送参考截图或设计稿，请引导我发送后拆解成可复用的个人风格卡。`,
                   '发截图/设计稿建新风格指令',
                   actions,
+                  {
+                    mode: 'quick',
+                    title: 'MAUS · 截图建风格卡',
+                    tags: ['maus-style'],
+                  },
                 ),
             },
             '发截图 / 设计稿拆解',
@@ -152,9 +162,10 @@ export function renderStylesView(state, actions) {
               className: 'btn btn-outline btn-compact',
               onClick: () =>
                 deliverAction(
-                  '请分析我当前项目的配色、字体与布局，按 frontend-extract.md 提取成一套个人风格卡。',
+                  `/${cmdPrefix}-new-style 请分析我当前项目的配色、字体与布局，提取成一套可复用的个人风格卡。`,
                   '从当前项目提取风格卡指令',
                   actions,
+                  { mode: 'current' },
                 ),
             },
             '从当前项目提取',
@@ -730,7 +741,7 @@ export function renderStylesView(state, actions) {
           { className: 'tools-grid' },
           ...filteredLibraries.map((lib) => {
             const libChecked = draftLibraryIds.includes(lib.id);
-            const directPrompt = `请通过「${lib.tool_name || lib.tool_id}」读取我的设计库「${lib.name}」（位置：${lib.location}${lib.note ? `；说明：${lib.note}` : ''}），按其规范制作界面。`;
+            const directPrompt = `/${cmdPrefix} 请通过「${lib.tool_name || lib.tool_id}」读取我的设计库「${lib.name}」（位置：${lib.location}${lib.note ? `，备注：${lib.note}` : ''}），按其规范制作界面。`;
             return el(
               'article',
               { className: `panel-box tool-card ${libChecked ? 'selected' : ''}` },
@@ -995,8 +1006,8 @@ export function renderStylesView(state, actions) {
             const rawVal = draftCountEl?.value;
             const finalCount = rawVal !== undefined ? sanitizeDraftCount(rawVal) : draftCount;
             if (finalCount !== draftCount) actions.setDraftCount(finalCount);
-            const finalPrompt = `请参考 [${chosenSummary}]，为当前项目生成 ${finalCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
-            deliverAction(finalPrompt, `生成 ${finalCount} 套对比初稿指令`, actions);
+            const finalPrompt = `/${cmdPrefix} 请参考 [${chosenSummary}]，为当前项目生成 ${finalCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
+            deliverAction(finalPrompt, `生成 ${finalCount} 套对比初稿指令`, actions, { mode: 'current' });
           },
         },
         `生成 ${draftCount} 套对比方案`,

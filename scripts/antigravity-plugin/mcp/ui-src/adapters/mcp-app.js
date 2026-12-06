@@ -80,25 +80,36 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       callTool('app_save_project_habits', { workspace_path: workspacePath, habits }),
     promoteProjectHabit: (payload) => callTool('app_promote_project_habit', payload),
     saveSpokespersonConfig: (payload) => callTool('app_save_spokesperson_config', payload),
-    async sendMessage(text) {
+    launchQuickChat: (payload) => callTool('app_launch_quick_chat', payload),
+    async sendMessage(text, opts = {}) {
       if (!canSendMessage) {
         return { ok: false, reason: 'host-no-conversation' };
       }
       if (typeof app.sendMessage !== 'function') {
         return { ok: false, reason: 'host-unsupported' };
       }
+      const target = opts?.target === 'new' ? 'new' : 'current';
+      const payload = {
+        role: 'user',
+        content: [{ type: 'text', text: String(text || '') }],
+      };
+      if (target === 'new') {
+        payload._meta = { 'com.google.antigravity/message': { target: 'new' } };
+      }
+      const timeoutMs = target === 'new' ? 3500 : 1200;
       try {
         const res = await Promise.race([
-          app.sendMessage({
-            role: 'user',
-            content: [{ type: 'text', text: String(text || '') }],
-          }),
-          new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 250)),
+          app.sendMessage(payload),
+          new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), timeoutMs)),
         ]);
         if (!res || res.__timeout || res.isError) {
           return { ok: false, reason: res?.__timeout ? 'host-timeout' : 'host-rejected' };
         }
-        return { ok: true };
+        return {
+          ok: true,
+          target,
+          conversationId: res?._meta?.['com.google.antigravity/message']?.conversationId || '',
+        };
       } catch (err) {
         return { ok: false, reason: err?.message || 'host-error' };
       }

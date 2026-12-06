@@ -103,6 +103,9 @@ export function createStandaloneAdapter() {
     host_plugins: [],
     design_libraries: { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
     tools_registry_dir: '~/.config/make-a-useful-slop/tools',
+    skill_dir: '',
+    shortcut_prefix: 'maus',
+    quick_chat_backend: '',
     saved_projects: [
       { workspace_path: '/workspace/MakeAUsefulSlop', name: 'MakeAUsefulSlop', last_used: '2026-12-06' },
     ],
@@ -458,6 +461,9 @@ export function createStandaloneAdapter() {
         return p;
       });
       return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
+    },
+    async launchQuickChat() {
+      return { ok: false, available: false, reason: 'standalone' };
     },
     async sendMessage() {
       return { ok: false, reason: 'standalone' };

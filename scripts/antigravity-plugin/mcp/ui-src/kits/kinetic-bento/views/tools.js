@@ -24,7 +24,13 @@ const CUSTOM_TOOL_TEMPLATE = `{
 }`;
 
 export function renderToolsView(state, actions) {
-  const { design_tools: designTools = [], custom_tools: customDoc, host_plugins: hostPlugins = [], tools_registry_dir: registryDir = '' } = state.data;
+  const {
+    design_tools: designTools = [],
+    custom_tools: customDoc,
+    host_plugins: hostPlugins = [],
+    tools_registry_dir: registryDir = '',
+    shortcut_prefix: cmdPrefix = 'maus',
+  } = state.data;
   const customTools = customDoc?.tools || [];
   const manualCustomTools = customTools.filter((t) => !t.registry_file);
   const toolDraft = state.uiDrafts?.customToolForm || {
@@ -81,7 +87,7 @@ export function renderToolsView(state, actions) {
           {
             type: 'button',
             className: 'btn btn-accent',
-            onClick: () => deliverAction(firstPrompt, `${dispName} 调用指令`, actions),
+            onClick: () => deliverAction(firstPrompt, `${dispName} 调用指令`, actions, { mode: 'current' }),
           },
           '让助手立即使用',
         ),
@@ -178,7 +184,7 @@ export function renderToolsView(state, actions) {
       { className: 'tools-grid' },
       ...catalogPending.map((tool) => {
         const zh = localizeDesignTool(tool);
-        const onboardPrompt = `我同意接入「${zh.name}」（${zh.installHint || tool.official_url || ''}），请按标准流程引导我安装并核对账号权限。`;
+        const onboardPrompt = `/${cmdPrefix}-tools 我同意接入「${zh.name}」（${zh.installHint || tool.official_url || ''}），请引导我安装并完成 MAUS 工具登记与账号权限核对。`;
         return el(
           'article',
           { className: 'panel-box tool-card' },
@@ -198,7 +204,12 @@ export function renderToolsView(state, actions) {
               {
                 type: 'button',
                 className: 'btn btn-outline',
-                onClick: () => deliverAction(onboardPrompt, `接入 ${zh.name} 引导指令`, actions),
+                onClick: () =>
+                  deliverAction(onboardPrompt, `接入 ${zh.name} 引导指令`, actions, {
+                    mode: 'quick',
+                    title: `MAUS · 接入 ${zh.name}`,
+                    tags: ['maus-tools'],
+                  }),
               },
               '让助手帮我接入',
             ),
@@ -409,7 +420,17 @@ export function renderToolsView(state, actions) {
           {
             type: 'button',
             className: 'btn btn-outline',
-            onClick: () => deliverAction(`请按如下标准帮我接入一个新工具：\n${CUSTOM_TOOL_TEMPLATE}`, '标准工具接入模板', actions),
+            onClick: () =>
+              deliverAction(
+                `/${cmdPrefix}-tools 请按如下标准帮我接入一个新工具：\n${CUSTOM_TOOL_TEMPLATE}`,
+                '标准工具接入模板',
+                actions,
+                {
+                  mode: 'quick',
+                  title: 'MAUS · 接入外部工具',
+                  tags: ['maus-tools'],
+                },
+              ),
           },
           '让助手按标准帮我接工具',
         ),
@@ -418,7 +439,7 @@ export function renderToolsView(state, actions) {
   );
 
   const regDirDisplay = registryDir || '~/.config/make-a-useful-slop/tools';
-  const registryPrompt = `请把我需要接入的新工具写成一份 JSON 登记文件放进 MAUS 专属目录「${regDirDisplay}/<tool-id>.json」（注意只写工具信息与调用说明，严禁包含任何密钥/Token），格式示例：\n${CUSTOM_TOOL_TEMPLATE}\n可补充 usage_guide 说明平时什么时候调用它。写完后我刷新面板就能直接看到并调用。`;
+  const registryPrompt = `/${cmdPrefix}-tools 请把我需要接入的新工具写成一份 JSON 登记文件放进 MAUS 专属目录「${regDirDisplay}/<tool-id>.json」（注意只写工具信息与调用说明，严禁包含任何密钥/Token），格式示例：\n${CUSTOM_TOOL_TEMPLATE}\n可补充 usage_guide 说明平时什么时候调用它。写完后我刷新面板就能直接看到并调用。`;
 
   const registryCard = el(
     'article',
@@ -438,7 +459,12 @@ export function renderToolsView(state, actions) {
         {
           type: 'button',
           className: 'btn btn-accent',
-          onClick: () => deliverAction(registryPrompt, '往 MAUS 专属目录登记工具指令', actions),
+          onClick: () =>
+            deliverAction(registryPrompt, '往 MAUS 专属目录登记工具指令', actions, {
+              mode: 'quick',
+              title: 'MAUS · 登记外部工具',
+              tags: ['maus-tools'],
+            }),
         },
         '让助手把新工具登记进 MAUS',
       ),

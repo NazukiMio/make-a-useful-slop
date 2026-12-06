@@ -578,8 +578,96 @@ if node_bin:
 ui_check = repo_root / '.guardrails' / 'ui-check.py'
 if ui_check.is_file():
     subprocess.run(
-        [sys.executable, '-I', '-B', str(ui_check), '--target', str(repo_root / 'scripts/antigravity-plugin/mcp/ui-src')],
+        [sys.executable, '-I', '-B', str(ui_check), '--target', str(repo_root / 'scripts/antigravity-plugin/mcp/ui-src'), '--root', str(repo_root)],
         check=True,
     )
+
+# Self-contained slash-command shortcuts & quick-conversation launcher checks
+for pdir, prefix in ((agy_dir, 'maus'), (agy_off_dir, 'maus-o')):
+    for suf in ('new-style', 'onboarding', 'tools', 'studio'):
+        sk_file = pdir / 'skills' / f'{prefix}-{suf}' / 'SKILL.md'
+        assert sk_file.is_file(), f'missing shortcut skill {sk_file}'
+        sk_txt = sk_file.read_text(encoding='utf-8')
+        assert 'docs/spec/' not in sk_txt, f'source-repo doc leaked into {sk_file}'
+
+assert sc63.get('shortcut_prefix') == 'maus', sc63.get('shortcut_prefix')
+skill_dir_path = Path(sc63.get('skill_dir', ''))
+assert (skill_dir_path / 'procedures' / 'frontend-extract.md').is_file(), f'bad skill_dir: {skill_dir_path}'
+assert (skill_dir_path / 'procedures' / 'spokesperson.md').is_file(), f'bad skill_dir: {skill_dir_path}'
+assert 'docs/spec/' not in (skill_dir_path / 'procedures' / 'spokesperson.md').read_text(encoding='utf-8')
+
+views_dir = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'kits' / 'kinetic-bento' / 'views'
+for vpath in sorted(views_dir.glob('*.js')):
+    vtxt = vpath.read_text(encoding='utf-8')
+    assert 'docs/spec/memory-provider-contract.md' not in vtxt, f'source-repo doc ref in {vpath.name}'
+    assert 'frontend-extract.md' not in vtxt, f'bare procedure filename in {vpath.name}'
+
+# Verify SSRF rejection & local CreateConversation quick chat via mock ConversationService
+import http.server
+import threading
+
+captured_reqs = []
+
+
+class MockConvHandler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = int(self.headers.get('Content-Length') or '0')
+        body = json.loads(self.rfile.read(length).decode('utf-8'))
+        captured_reqs.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
+        resp = json.dumps({'conversation': {'id': 'conv-mock-99'}}).encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(resp)))
+        self.end_headers()
+        self.wfile.write(resp)
+
+    def log_message(self, format, *args):
+        return
+
+
+mock_srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), MockConvHandler)
+mock_port = mock_srv.server_address[1]
+threading.Thread(target=mock_srv.serve_forever, daemon=True).start()
+try:
+    bad_env = {**env, 'ANTIGRAVITY_LS_ADDRESS': 'evil.example:5387', 'ANTIGRAVITY_CSRF_TOKEN': 'tok-1'}
+    q_req = {
+        'jsonrpc': '2.0',
+        'id': 90,
+        'method': 'tools/call',
+        'params': {'name': 'app_launch_quick_chat', 'arguments': {'prompt': '/maus-new-style test', 'title': 'Quick Style'}},
+    }
+    proc_qbad = subprocess.run(
+        ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+        input=json.dumps(q_req) + '\n',
+        text=True,
+        capture_output=True,
+        env=bad_env,
+        check=True,
+    )
+    qbad_sc = json.loads(proc_qbad.stdout.splitlines()[0])['result']['structuredContent']
+    assert qbad_sc['ok'] is False and qbad_sc['reason'] == 'non-local-address', qbad_sc
+
+    ok_env = {**env, 'ANTIGRAVITY_LS_ADDRESS': f'127.0.0.1:{mock_port}', 'ANTIGRAVITY_CSRF_TOKEN': 'tok-secret-1'}
+    proc_qok = subprocess.run(
+        ['python3', '-I', '-B', str(agy_off_dir / 'mcp' / 'maus_mcp_server.py')],
+        input=json.dumps({'jsonrpc': '2.0', 'id': 91, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}}) + '\n'
+        + json.dumps(q_req) + '\n',
+        text=True,
+        capture_output=True,
+        env=ok_env,
+        check=True,
+    )
+    qok_lines = {obj['id']: obj['result']['structuredContent'] for obj in (json.loads(l) for l in proc_qok.stdout.splitlines() if l.strip())}
+    assert qok_lines[91]['shortcut_prefix'] == 'maus-o', qok_lines[91]
+    assert qok_lines[91]['quick_chat_backend'] == 'conversation_service', qok_lines[91]
+    assert qok_lines[90]['ok'] is True and qok_lines[90]['conversation_id'] == 'conv-mock-99', qok_lines[90]
+    assert len(captured_reqs) == 1
+    req_path, req_hdrs, req_body = captured_reqs[0]
+    assert req_path == '/product.v1.ConversationService/CreateConversation'
+    assert req_hdrs.get('x-antigravity-csrf-token') == 'tok-secret-1'
+    assert 'projectId' not in req_body and req_body['prompt'][0]['text'] == '/maus-new-style test'
+finally:
+    mock_srv.shutdown()
+    mock_srv.server_close()
 
 print('mcp-studio selftest passed')

@@ -8,6 +8,8 @@ import os
 import re
 import shutil
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -105,6 +107,68 @@ def _resolve_version():
         if path.is_file():
             return path.read_text(encoding='utf-8').strip() or '0.8.0-beta'
     return '0.8.0-beta'
+
+
+def _resolve_skill_dir():
+    plugin_root, repo_root = _find_repo_or_plugin_root()
+    if plugin_root is not None:
+        for skill_dir in sorted((plugin_root / 'skills').glob('make-a-useful-slop*')):
+            if (skill_dir / 'SKILL.md').is_file():
+                return skill_dir
+    if repo_root is not None:
+        cand = repo_root / 'skills' / 'make-a-useful-slop'
+        if (cand / 'SKILL.md').is_file():
+            return cand
+    return None
+
+
+LOCAL_LS_ADDR_RE = re.compile(r'^(localhost|127\.0\.0\.1|\[::1\]):([0-9]{1,5})$')
+
+
+def _is_local_ls_address(addr):
+    if not isinstance(addr, str):
+        return False
+    m = LOCAL_LS_ADDR_RE.fullmatch(addr.strip())
+    if not m:
+        return False
+    port = int(m.group(2))
+    return 1 <= port <= 65535
+
+
+def _call_conversation_create(prompt_text, title='', tags=None, model='flash'):
+    addr = os.environ.get('ANTIGRAVITY_LS_ADDRESS', '').strip()
+    csrf = os.environ.get('ANTIGRAVITY_CSRF_TOKEN', '').strip()
+    if not addr or not csrf:
+        return False, 'env-unavailable', ''
+    if not _is_local_ls_address(addr):
+        return False, 'non-local-address', ''
+    payload = {
+        'model': model if model in ('flash', 'flash_lite', 'pro') else 'flash',
+        'prompt': [{'text': prompt_text}],
+    }
+    if title:
+        payload['title'] = title
+    if tags:
+        payload['tags'] = tags
+    req = urllib.request.Request(
+        f'http://{addr}/product.v1.ConversationService/CreateConversation',
+        data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+        headers={
+            'Content-Type': 'application/json',
+            'Connect-Protocol-Version': '1',
+            'x-antigravity-csrf-token': csrf,
+        },
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            raw = resp.read().decode('utf-8', errors='replace')
+            data = json.loads(raw) if raw.strip() else {}
+    except (urllib.error.URLError, OSError, ValueError):
+        return False, 'request-failed', ''
+    conv = data.get('conversation') if isinstance(data, dict) else None
+    cid = str(conv.get('id', '')).strip() if isinstance(conv, dict) else ''
+    return True, 'ok', cid
 
 
 def _default_prefs_path():
@@ -1079,6 +1143,12 @@ class MausStudioServer:
             else _default_design_libraries_path()
         )
         self.builtin_dir = _resolve_builtin_dir(args.builtin_dir)
+        self.skill_dir = _resolve_skill_dir()
+        self.shortcut_prefix = (
+            'maus-o'
+            if (self.skill_dir is not None and self.skill_dir.name == 'make-a-useful-slop-official')
+            else 'maus'
+        )
         self.html_override = Path(args.html).expanduser().resolve() if args.html else None
         raw_pdirs = list(getattr(args, 'plugins_dir', None) or [])
         env_pdirs = os.environ.get('MAUS_HOST_PLUGINS_DIR', '').strip()
@@ -1155,6 +1225,16 @@ class MausStudioServer:
             'custom_tools': custom_tools,
             'design_libraries': _read_design_libraries(self.design_libraries_path),
             'tools_registry_dir': str(self.tools_registry_dir),
+            'skill_dir': str(self.skill_dir) if self.skill_dir else '',
+            'shortcut_prefix': self.shortcut_prefix,
+            'quick_chat_backend': (
+                'conversation_service'
+                if (
+                    _is_local_ls_address(os.environ.get('ANTIGRAVITY_LS_ADDRESS', ''))
+                    and os.environ.get('ANTIGRAVITY_CSRF_TOKEN', '').strip()
+                )
+                else ''
+            ),
             'design_tools': design_tools,
             'host_plugins': host_plugins,
             'packs': _collect_packs(self.store_dir, self.builtin_dir),
@@ -1438,6 +1518,22 @@ class MausStudioServer:
                         'memory_provider': {'type': 'object'},
                         'workspace_path': {'type': 'string'},
                     },
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_launch_quick_chat',
+                'description': 'Launch an isolated project-less quick conversation via local ConversationService when available.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'prompt': {'type': 'string', 'maxLength': 4000},
+                        'title': {'type': 'string', 'maxLength': 80},
+                        'tags': {'type': 'array', 'items': {'type': 'string'}},
+                        'model': {'type': 'string', 'enum': ['flash', 'flash_lite', 'pro']},
+                    },
+                    'required': ['prompt'],
                     'additionalProperties': False,
                 },
                 '_meta': app_only,
@@ -1818,6 +1914,36 @@ class MausStudioServer:
                 if saved is None:
                     return self._err(g_err)
             return self._ok('已更新「我的代言人」学习与记忆配置。', {'ok': True, 'state': self.build_state(ws)})
+
+        if name == 'app_launch_quick_chat':
+            prompt_text = args.get('prompt', '')
+            if not isinstance(prompt_text, str) or not prompt_text.strip():
+                return self._err('缺少要发送的快捷任务内容。')
+            if len(prompt_text) > 4000:
+                return self._err('快捷任务内容不能超过 4000 字符。')
+            raw_title = args.get('title', '')
+            clean_title = re.sub(r'[\r\n\t]+', ' ', raw_title).strip()[:80] if isinstance(raw_title, str) else ''
+            raw_tags = args.get('tags')
+            clean_tags = _clean_str_list(raw_tags, max_items=8, max_len=32) if raw_tags is not None else ['maus-quick']
+            if clean_tags is None:
+                return self._err('tags 必须是字符串数组。')
+            model_arg = args.get('model', 'flash')
+            model = model_arg if model_arg in ('flash', 'flash_lite', 'pro') else 'flash'
+            ok, reason, cid = _call_conversation_create(
+                prompt_text.strip(),
+                title=clean_title,
+                tags=clean_tags,
+                model=model,
+            )
+            if not ok:
+                return self._ok(
+                    '当前宿未开放后台独立对话接口，将改为前端通道或剪贴板引导。',
+                    {'ok': False, 'available': False, 'reason': reason},
+                )
+            return self._ok(
+                f'已在后台新建独立小对话「{clean_title or "MAUS 快捷任务"}」。',
+                {'ok': True, 'conversation_id': cid, 'title': clean_title},
+            )
 
         return self._err(f'未知工具: {name}')
 

@@ -86,6 +86,9 @@ export function createStudioStore(adapter) {
       custom_tools: { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
       design_libraries: { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
       tools_registry_dir: '',
+      skill_dir: '',
+      shortcut_prefix: 'maus',
+      quick_chat_backend: '',
       design_tools: [],
       host_plugins: [],
       packs: [],
@@ -345,6 +348,9 @@ export function createStudioStore(adapter) {
       custom_tools: serverData.custom_tools || { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
       design_libraries: serverData.design_libraries || state.data.design_libraries || { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
       tools_registry_dir: serverData.tools_registry_dir || state.data.tools_registry_dir || '',
+      skill_dir: typeof serverData.skill_dir === 'string' ? serverData.skill_dir : (state.data.skill_dir || ''),
+      shortcut_prefix: serverData.shortcut_prefix || state.data.shortcut_prefix || 'maus',
+      quick_chat_backend: typeof serverData.quick_chat_backend === 'string' ? serverData.quick_chat_backend : (state.data.quick_chat_backend || ''),
       design_tools: Array.isArray(serverData.design_tools) ? serverData.design_tools : [],
       host_plugins: Array.isArray(serverData.host_plugins) ? serverData.host_plugins : [],
       packs: Array.isArray(serverData.packs) ? serverData.packs : [],
@@ -711,32 +717,76 @@ export function createStudioStore(adapter) {
       emit();
     },
 
-    async deliverPrompt(text, label = '指令') {
+    async deliverPrompt(text, label = '指令', opts = {}) {
       const content = String(text || '').trim();
       if (!content) return { ok: false, method: 'empty' };
       const mySeq = ++deliverSeq;
+      const isQuick = opts?.mode === 'quick';
       state.errorMessage = '';
-      if (typeof adapter.sendMessage === 'function') {
+
+      if (isQuick && state.data.quick_chat_backend === 'conversation_service' && typeof adapter.launchQuickChat === 'function') {
         try {
-          const hostRes = await adapter.sendMessage(content);
+          const title = String(opts.title || label || 'MAUS 快捷任务').slice(0, 80);
+          const extraTags = Array.isArray(opts.tags) ? opts.tags.filter((t) => typeof t === 'string' && t.trim()) : [];
+          const quickRes = await adapter.launchQuickChat({
+            prompt: content,
+            title,
+            tags: ['maus-quick', ...extraTags].slice(0, 8),
+            model: opts.model || 'flash',
+          });
           if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
-          if (hostRes && hostRes.ok) {
+          if (quickRes && quickRes.ok) {
             state.copyFallbackModal = null;
-            setAutoToast(`已直接发送「${label}」到当前对话。`);
+            setAutoToast(`已在后台新建无项目小对话「${title}」，确认入库后可随时关闭。`);
             emit();
-            return { ok: true, method: 'host' };
+            return {
+              ok: true,
+              method: 'quick-conversation',
+              ...(quickRes.conversation_id ? { conversationId: quickRes.conversation_id } : {}),
+            };
           }
         } catch {
           if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
         }
       }
+
+      if (typeof adapter.sendMessage === 'function') {
+        const sendTargets = isQuick ? ['new', 'current'] : ['current'];
+        for (const target of sendTargets) {
+          try {
+            const hostRes = await adapter.sendMessage(content, { target });
+            if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
+            if (hostRes && hostRes.ok) {
+              state.copyFallbackModal = null;
+              setAutoToast(
+                target === 'new'
+                  ? `已另开独立小对话并启动「${label}」，不打扰当前对话。`
+                  : `已直接发送「${label}」到当前对话。`,
+              );
+              emit();
+              return {
+                ok: true,
+                method: target === 'new' ? 'host-new' : 'host',
+                ...(hostRes.conversationId ? { conversationId: hostRes.conversationId } : {}),
+              };
+            }
+          } catch {
+            if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
+          }
+        }
+      }
+
       if (typeof adapter.copyText === 'function') {
         try {
           const copied = await adapter.copyText(content);
           if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
           if (copied) {
             state.copyFallbackModal = null;
-            setAutoToast(`已复制「${label}」，可直接在对话中粘贴发送。`);
+            setAutoToast(
+              isQuick
+                ? `已复制「${label}」，随便开一个空白对话粘贴发送即可。`
+                : `已复制「${label}」，可直接在对话中粘贴发送。`,
+            );
             emit();
             return { ok: true, method: 'clipboard' };
           }
@@ -748,7 +798,9 @@ export function createStudioStore(adapter) {
       state.copyFallbackModal = {
         label: String(label || '指令'),
         text: content,
-        reason: '当前面板无法自动发送或写入剪贴板，请复制下方内容发给助手：',
+        reason: isQuick
+          ? '当前面板未连接到对话窗口，请复制下方指令到任意空白对话发送即可：'
+          : '当前面板无法自动发送或写入剪贴板，请复制下方内容发给助手：',
       };
       emit();
       return { ok: false, method: 'modal' };
