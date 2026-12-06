@@ -90,7 +90,7 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       return false;
     },
     async openLink(url) {
-      if (typeof url !== 'string' || !/^https:\/\//i.test(url.trim())) {
+      if (typeof url !== 'string' || !/^https:\/\/[^\s<>"']+$/i.test(url.trim())) {
         return { ok: false, reason: 'invalid-url' };
       }
       if (typeof app.openLink !== 'function') {

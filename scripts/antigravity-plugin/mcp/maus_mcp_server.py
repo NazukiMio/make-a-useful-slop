@@ -492,8 +492,18 @@ def _extract_mcp_server_keys(cfg_path):
 
 def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspace_path=''):
     """Discover installed host plugins and MCP server names safely (metadata/keys only, zero secrets)."""
-    explicit_plugins = [Path(p).expanduser().resolve() for p in (plugins_dirs or []) if str(p).strip()]
-    explicit_mcps = [Path(p).expanduser().resolve() for p in (mcp_configs or []) if str(p).strip()]
+    explicit_plugins = []
+    for raw_p in (plugins_dirs or []):
+        if str(raw_p).strip():
+            cand = Path(raw_p).expanduser()
+            if not cand.is_symlink():
+                explicit_plugins.append(cand.resolve())
+    explicit_mcps = []
+    for raw_m in (mcp_configs or []):
+        if str(raw_m).strip():
+            cand = Path(raw_m).expanduser()
+            if not cand.is_symlink():
+                explicit_mcps.append(cand.resolve())
 
     scan_plugin_roots = list(explicit_plugins)
     scan_mcp_files = list(explicit_mcps)

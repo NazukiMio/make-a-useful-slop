@@ -465,7 +465,7 @@ export function createStudioStore(adapter) {
     },
 
     async openExternalUrl(url) {
-      if (!isSafeHttpsUrl(url)) {
+      if (typeof url !== 'string' || !url.trim() || !isSafeHttpsUrl(url)) {
         state.errorMessage = '仅支持打开安全的 https:// 链接。';
         emit();
         return { ok: false, method: 'invalid' };

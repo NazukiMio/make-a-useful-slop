@@ -195,4 +195,14 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(modalStore.getState().copyFallbackModal.text, 'manual copy text');
   modalStore.actions.closeCopyFallbackModal();
   assert.equal(modalStore.getState().copyFallbackModal, null);
+
+  // 3. openExternalUrl rejects empty, null/undefined, and non-https URLs without crashing or opening modal
+  assert.deepEqual(await modalStore.actions.openExternalUrl(''), { ok: false, method: 'invalid' });
+  assert.deepEqual(await modalStore.actions.openExternalUrl(null), { ok: false, method: 'invalid' });
+  assert.deepEqual(await modalStore.actions.openExternalUrl(undefined), { ok: false, method: 'invalid' });
+  assert.deepEqual(await modalStore.actions.openExternalUrl('http://insecure.example'), { ok: false, method: 'invalid' });
+  assert.equal(modalStore.getState().copyFallbackModal, null);
+  assert.deepEqual(await modalStore.actions.openExternalUrl('https://figma.com'), { ok: false, method: 'modal' });
+  assert.equal(modalStore.getState().copyFallbackModal.text, 'https://figma.com');
+  modalStore.actions.closeCopyFallbackModal();
 });
