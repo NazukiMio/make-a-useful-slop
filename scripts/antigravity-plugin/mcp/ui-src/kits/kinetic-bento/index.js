@@ -176,8 +176,12 @@ export const kineticBentoKit = {
       syncDomAttributes(state);
 
       const savedProjects = state.data.saved_projects || [];
+      const liveSession = state.data.live_session || {};
       const curWs = state.data.project?.workspace_path || state.data.active_workspace || '';
       const hasCurInSaved = savedProjects.some((p) => p.workspace_path === curWs);
+      const showQuickBind = Boolean(
+        liveSession?.workspace_path && (!liveSession.is_registered || liveSession.workspace_path !== curWs),
+      );
       const projSelect = savedProjects.length
         ? el(
             'select',
@@ -202,10 +206,30 @@ export const kineticBentoKit = {
               el(
                 'option',
                 { value: p.workspace_path, selected: hasCurInSaved && curWs === p.workspace_path },
-                p.name || p.workspace_path,
+                `${p.pinned ? '★ ' : ''}${p.name || p.workspace_path}`,
               ),
             ),
-            el('option', { value: '__NEW__' }, '+ 登记新项目…'),
+            el('option', { value: '__NEW__' }, '+ 管理项目列表…'),
+          )
+        : el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-outline btn-compact',
+              onClick: () => actions.navigate('project'),
+            },
+            '+ 登记项目',
+          );
+
+      const quickBindBtn = showQuickBind
+        ? el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-accent btn-compact live-bind-btn',
+              onClick: () => actions.bindLiveSession(liveSession.workspace_path),
+            },
+            `接入对话：${liveSession.name || '当前项目'}`,
           )
         : null;
 
@@ -221,6 +245,7 @@ export const kineticBentoKit = {
         el(
           'div',
           { className: 'header-actions' },
+          quickBindBtn,
           projSelect,
           el('span', { className: 'status-pill', id: 'save-status', role: 'status', 'aria-live': 'polite' }, state.statusText || '就绪'),
           el(

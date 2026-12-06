@@ -107,7 +107,33 @@ export function createStandaloneAdapter() {
     shortcut_prefix: 'maus',
     quick_chat_backend: '',
     saved_projects: [
-      { workspace_path: '/workspace/MakeAUsefulSlop', name: 'MakeAUsefulSlop', last_used: '2026-12-06' },
+      {
+        workspace_path: '/workspace/MakeAUsefulSlop',
+        name: 'MakeAUsefulSlop',
+        last_used: '2026-12-06',
+        pinned: false,
+        note: '',
+        exists: true,
+        profile_exists: true,
+        package_label: '标准',
+        sealed: false,
+      },
+    ],
+    live_session: {
+      workspace_path: '/workspace/demo-next-app',
+      name: 'demo-next-app',
+      conversation_id: 'conv-demo-live',
+      updated_at: '2026-12-06T22:00:00Z',
+      is_registered: false,
+    },
+    recent_sessions: [
+      {
+        workspace_path: '/workspace/demo-next-app',
+        name: 'demo-next-app',
+        conversation_id: 'conv-demo-live',
+        updated_at: '2026-12-06T22:00:00Z',
+        is_registered: false,
+      },
     ],
     active_workspace: '/workspace/MakeAUsefulSlop',
     design_tools: [
@@ -424,15 +450,52 @@ export function createStandaloneAdapter() {
       const wp = String(workspacePath || '').trim() || '/Users/demo/my-app';
       const name = wp.split('/').filter(Boolean).pop() || wp;
       fixture.active_workspace = wp;
+      const existing = (fixture.saved_projects || []).find((p) => p.workspace_path === wp);
       fixture.saved_projects = [
-        { workspace_path: wp, name, last_used: '2026-12-06' },
+        {
+          workspace_path: wp,
+          name: existing?.name || name,
+          last_used: '2026-12-06',
+          pinned: Boolean(existing?.pinned),
+          note: existing?.note || '',
+          exists: true,
+          profile_exists: Boolean(existing?.profile_exists ?? true),
+          package_label: existing?.package_label || '标准',
+          sealed: Boolean(existing?.sealed),
+        },
         ...(fixture.saved_projects || []).filter((p) => p.workspace_path !== wp),
-      ];
+      ].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+      if (fixture.live_session?.workspace_path === wp) fixture.live_session.is_registered = true;
+      fixture.recent_sessions = (fixture.recent_sessions || []).map((s) => (
+        s.workspace_path === wp ? { ...s, is_registered: true } : s
+      ));
       fixture.project = { ...fixture.project, loaded: true, workspace_path: wp };
+      return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
+    },
+    async bindLiveSession(workspacePath = '') {
+      const target = String(workspacePath || fixture.live_session?.workspace_path || '').trim();
+      if (!target) throw new Error('未检测到活跃对话项目');
+      return this.selectProject(target);
+    },
+    async updateProject({ workspace_path, name, note, pinned }) {
+      const idx = (fixture.saved_projects || []).findIndex((p) => p.workspace_path === workspace_path);
+      if (idx === -1) throw new Error('未在项目列表找到该路径');
+      const cur = fixture.saved_projects[idx];
+      fixture.saved_projects[idx] = {
+        ...cur,
+        ...(name !== undefined ? { name } : {}),
+        ...(note !== undefined ? { note } : {}),
+        ...(pinned !== undefined ? { pinned: Boolean(pinned) } : {}),
+      };
+      fixture.saved_projects.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
       return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
     },
     async removeProject(workspacePath) {
       fixture.saved_projects = (fixture.saved_projects || []).filter((p) => p.workspace_path !== workspacePath);
+      if (fixture.live_session?.workspace_path === workspacePath) fixture.live_session.is_registered = false;
+      fixture.recent_sessions = (fixture.recent_sessions || []).map((s) => (
+        s.workspace_path === workspacePath ? { ...s, is_registered: false } : s
+      ));
       if (fixture.active_workspace === workspacePath) {
         fixture.active_workspace = fixture.saved_projects[0]?.workspace_path || '';
         fixture.project = fixture.active_workspace
@@ -441,6 +504,7 @@ export function createStandaloneAdapter() {
       }
       return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
     },
+    getCapabilities: () => ({ message: false, openLinks: false }),
     async removeRegistryTool(registryFile) {
       fixture.custom_tools.tools = (fixture.custom_tools.tools || []).filter((t) => t.registry_file !== registryFile);
       return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };

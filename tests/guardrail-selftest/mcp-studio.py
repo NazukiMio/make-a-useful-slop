@@ -670,4 +670,57 @@ finally:
     mock_srv.shutdown()
     mock_srv.server_close()
 
+# Hook active-session capture for unguarded repos + app_bind_live_session + app_update_project
+sess_xdg = sandbox / 'sess-xdg'
+sess_xdg.mkdir(parents=True, exist_ok=True)
+sess_env = {**os.environ, 'XDG_CONFIG_HOME': str(sess_xdg), 'PLUGIN_DATA': str(sandbox / 'sess-pdata')}
+unguarded_repo = sandbox / 'unguarded-live-app'
+unguarded_repo.mkdir(parents=True, exist_ok=True)
+second_repo = sandbox / 'second-live-app'
+second_repo.mkdir(parents=True, exist_ok=True)
+hook_script = agy_dir / 'hooks' / 'maus_hook.py'
+for hook_ev in (
+    {'hookEventName': 'SessionStart', 'cwd': str(second_repo), 'conversationId': 'conv-second-1'},
+    {'hookEventName': 'PreInvocation', 'cwd': str(unguarded_repo), 'conversationId': 'conv-live-2', 'lastUserInput': '<USER_REQUEST>hi</USER_REQUEST>'},
+):
+    hp = subprocess.run(
+        ['python3', '-I', '-B', str(hook_script)],
+        input=json.dumps(hook_ev),
+        text=True,
+        capture_output=True,
+        env=sess_env,
+        check=True,
+    )
+    assert hp.stdout.strip() == '{}', f'unguarded repo hook output altered: {hp.stdout!r}'
+
+sess_reqs = [
+    {'jsonrpc': '2.0', 'id': 100, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 101, 'method': 'tools/call', 'params': {'name': 'app_bind_live_session', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 102, 'method': 'tools/call', 'params': {'name': 'app_bind_live_session', 'arguments': {'workspace_path': str(second_repo)}}},
+    {
+        'jsonrpc': '2.0', 'id': 103, 'method': 'tools/call',
+        'params': {
+            'name': 'app_update_project',
+            'arguments': {'workspace_path': str(unguarded_repo), 'name': '主测试仓', 'note': 'Hook 自动抓取', 'pinned': True},
+        },
+    },
+]
+proc_sess = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in sess_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+sres = {obj['id']: obj['result']['structuredContent'] for obj in (json.loads(l) for l in proc_sess.stdout.splitlines() if l.strip())}
+assert sres[100]['live_session']['workspace_path'] == str(unguarded_repo.resolve()), sres[100]['live_session']
+assert sres[100]['live_session']['is_registered'] is False
+assert len(sres[100]['recent_sessions']) == 2
+assert sres[101]['state']['live_session']['is_registered'] is True
+assert len(sres[102]['state']['saved_projects']) == 2
+pinned_list = sres[103]['state']['saved_projects']
+assert pinned_list[0]['workspace_path'] == str(unguarded_repo.resolve()), pinned_list
+assert pinned_list[0]['name'] == '主测试仓' and pinned_list[0]['note'] == 'Hook 自动抓取' and pinned_list[0]['pinned'] is True
+
 print('mcp-studio selftest passed')

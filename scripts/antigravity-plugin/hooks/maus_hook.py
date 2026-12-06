@@ -140,7 +140,64 @@ def marker_path(event, turn_key):
     return Path(plugin_data) / 'handoff' / key
 
 
-def handle_session_start(cwd):
+def _active_session_path():
+    return _core.prefs_path().with_name('active-session.json')
+
+
+def record_active_session(event, cwd):
+    if cwd is None:
+        return
+    try:
+        resolved = cwd.resolve()
+        ws = git_root(resolved) or resolved
+        home = Path.home().resolve()
+        if not ws.is_dir() or ws == ws.parent or ws == home:
+            return
+        sess_path = _active_session_path()
+        if sess_path.is_symlink() or sess_path.parent.is_symlink():
+            return
+        ws_str = str(ws)
+        conv_raw = event.get('conversationId') if isinstance(event, dict) else ''
+        conv_id = conv_raw.strip()[:120] if isinstance(conv_raw, str) else ''
+        now_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+        recent = []
+        if sess_path.is_file() and sess_path.stat().st_size <= 32768:
+            try:
+                old = json.loads(sess_path.read_text(encoding='utf-8'))
+                if isinstance(old, dict) and isinstance(old.get('recent_sessions'), list):
+                    for item in old['recent_sessions']:
+                        if isinstance(item, dict) and isinstance(item.get('workspace_path'), str):
+                            wp = item['workspace_path'].strip()
+                            if wp and wp != ws_str:
+                                recent.append({
+                                    'workspace_path': wp,
+                                    'name': str(item.get('name') or Path(wp).name or wp)[:80],
+                                    'conversation_id': str(item.get('conversation_id') or '')[:120],
+                                    'updated_at': str(item.get('updated_at') or '')[:32],
+                                })
+            except (OSError, ValueError):
+                recent = []
+        entry = {
+            'workspace_path': ws_str,
+            'name': (ws.name or ws_str)[:80],
+            'conversation_id': conv_id,
+            'updated_at': now_iso,
+        }
+        payload = {
+            'schema': 'maus-session-1',
+            'workspace_path': ws_str,
+            'name': entry['name'],
+            'conversation_id': conv_id,
+            'updated_at': now_iso,
+            'recent_sessions': [entry] + recent[:7],
+        }
+        write_json_atomic(sess_path, payload)
+    except (OSError, ValueError, RuntimeError):
+        return
+
+
+def handle_session_start(event, cwd):
+    record_active_session(event, cwd)
     repo = _core.guarded_repo(cwd)
     if repo is None:
         return {}
@@ -190,6 +247,7 @@ def handle_pre_tool_use(event, cwd):
 
 
 def handle_pre_invocation(event, cwd):
+    record_active_session(event, cwd)
     if cwd is None:
         return {}
     guarded = _core.guarded_repo(cwd)
@@ -273,7 +331,7 @@ def handle(event):
     name = event.get('hookEventName')
     cwd = resolve_cwd(event)
     if name == 'SessionStart':
-        return handle_session_start(cwd)
+        return handle_session_start(event, cwd)
     if name == 'PreToolUse':
         return handle_pre_tool_use(event, cwd)
     if name == 'PreInvocation':

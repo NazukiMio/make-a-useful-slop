@@ -640,10 +640,15 @@ button, input, textarea, select { font: inherit; color: inherit; }
   gap: 6px;
   border: 1.5px solid var(--ui-border);
   background: var(--ui-bg);
+  color: var(--ui-text);
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+.mini-pack-chip.badge-ink {
+  background: var(--ui-ink);
+  color: var(--ui-ink-contrast);
 }
 .swatch-dot {
   width: 12px;
@@ -1522,6 +1527,29 @@ input[type="checkbox"] {
 .rule-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rule-control { flex-shrink: 0; }
 .artifact-col { border: 1px solid var(--ui-border); background: var(--ui-bg); padding: 10px 12px; }
+.live-session-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1.5px dashed var(--ui-border);
+  background: var(--ui-surface-muted);
+  padding: 10px 12px;
+}
+.inline-edit-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border);
+}
+.quick-receipt-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
 /* Responsive <= 900px & <= 520px (390px side-pane priority) */
 @media (max-width: 900px) {

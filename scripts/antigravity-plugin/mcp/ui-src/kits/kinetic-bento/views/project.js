@@ -27,9 +27,105 @@ function summarizeLocalizedSections(sectionsObj = {}) {
 }
 
 export function renderProjectView(state, actions) {
-  const { project, saved_projects: savedProjects = [], shortcut_prefix: cmdPrefix = 'maus' } = state.data;
+  const {
+    project,
+    saved_projects: savedProjects = [],
+    live_session: liveSession = {},
+    recent_sessions: recentSessions = [],
+    shortcut_prefix: cmdPrefix = 'maus',
+  } = state.data;
   const activeSet = new Set(project.modules || []);
   let wsInputEl;
+  let editNameEl;
+  let editNoteEl;
+  const editingPath = state.uiDrafts?.editingProjectPath || '';
+  const editDraft = state.uiDrafts?.projectEditForm || { name: '', note: '' };
+
+  const liveSessionCard = el(
+    'article',
+    { className: 'panel-box' },
+    el(
+      'div',
+      { className: 'block-head' },
+      el('h2', {}, '把当前对话接入 MAUS'),
+      el(
+        'button',
+        { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.syncStudioState() },
+        '检测最新对话',
+      ),
+    ),
+    liveSession?.workspace_path
+      ? el(
+          'div',
+          { className: 'rule-row rule-active' },
+          el(
+            'div',
+            { className: 'rule-info' },
+            el(
+              'div',
+              { className: 'rule-title-line' },
+              el('strong', {}, liveSession.name || liveSession.workspace_path),
+              el('span', { className: `chip ${liveSession.is_registered ? 'chip-ok' : ''}` }, liveSession.is_registered ? '已接入列表' : '未登记'),
+            ),
+            el('p', { className: 'mono-sm' }, liveSession.workspace_path),
+          ),
+          el(
+            'div',
+            { className: 'btn-row' },
+            !liveSession.is_registered || liveSession.workspace_path !== project.workspace_path
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-accent',
+                    onClick: () => actions.bindLiveSession(liveSession.workspace_path),
+                  },
+                  liveSession.is_registered ? '一键切换至此对话项目' : '一键接入当前对话并记住',
+                )
+              : el('span', { className: 'chip chip-ok' }, '✓ 已接入当前会话'),
+          ),
+        )
+      : el(
+          'div',
+          { className: 'live-session-box' },
+          el('p', { className: 'help-note' }, `在目标项目对话里输入 /${cmdPrefix}-studio，或点「检测最新对话」即可自动抓取目录。`),
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-accent btn-compact',
+              onClick: () =>
+                deliverAction(
+                  `/${cmdPrefix}-studio 请立即把当前对话的工作区路径传给 open_maus_studio 并接入项目列表。`,
+                  '将当前对话接入 MAUS',
+                  actions,
+                  { mode: 'current' },
+                ),
+            },
+            '让当前对话接入 MAUS',
+          ),
+        ),
+    recentSessions.some((rs) => !rs.is_registered)
+      ? el(
+          'div',
+          { className: 'chip-row' },
+          ...recentSessions
+            .filter((rs) => !rs.is_registered)
+            .slice(0, 4)
+            .map((rs) =>
+              el(
+                'button',
+                {
+                  type: 'button',
+                  className: 'mini-pack-chip',
+                  onClick: () => actions.bindLiveSession(rs.workspace_path),
+                },
+                `+ 一键接入：${rs.name || rs.workspace_path}`,
+              ),
+            ),
+        )
+      : null,
+  );
 
   const projBadge = !project.loaded
     ? (project.package_label || '未打开目录')
@@ -79,21 +175,25 @@ export function renderProjectView(state, actions) {
       : null,
   );
 
-  const savedListCard = savedProjects.length
-    ? el(
-        'article',
-        { className: 'panel-box' },
-        el(
-          'div',
-          { className: 'block-head' },
-          el('h2', {}, '已登记项目'),
-          el('span', { className: 'badge' }, `${savedProjects.length} 个`),
-        ),
-        el(
+  const savedListCard = el(
+    'article',
+    { className: 'panel-box' },
+    el(
+      'div',
+      { className: 'block-head' },
+      el('h2', {}, '项目列表管理'),
+      el('span', { className: 'badge' }, `${savedProjects.length} 个`),
+    ),
+    savedProjects.length
+      ? el(
           'div',
           { className: 'rule-table' },
           ...savedProjects.map((sp) => {
             const isCur = sp.workspace_path === project.workspace_path;
+            const isEditing = editingPath === sp.workspace_path;
+            const pkgStatus = sp.exists === false
+              ? '目录不存在'
+              : (sp.sealed ? '严格锁定' : (sp.profile_exists ? `${sp.package_label || '标准'}档` : '未开启保护'));
             return el(
               'div',
               { className: `rule-row ${isCur ? 'rule-active' : ''}` },
@@ -103,25 +203,103 @@ export function renderProjectView(state, actions) {
                 el(
                   'div',
                   { className: 'rule-title-line' },
+                  sp.pinned ? el('span', { className: 'chip chip-ok' }, '★ 置顶') : null,
                   el('strong', {}, sp.name || sp.workspace_path),
                   isCur ? el('span', { className: 'chip chip-ok' }, '当前使用中') : null,
+                  el('span', { className: `chip ${sp.exists === false ? 'chip-warn' : ''}` }, pkgStatus),
                 ),
                 el('p', { className: 'mono-sm' }, sp.workspace_path),
+                sp.note ? el('p', { className: 'help-note' }, sp.note) : null,
+                isEditing
+                  ? el(
+                      'div',
+                      { className: 'inline-edit-panel' },
+                      (editNameEl = el('input', {
+                        type: 'text',
+                        className: 'input-field',
+                        'data-focus-key': 'proj-edit-name',
+                        placeholder: '项目显示别名',
+                        value: editDraft.name ?? '',
+                        onInput: (e) => actions.setUiDraft('projectEditForm', { name: e.target.value }),
+                      })),
+                      (editNoteEl = el('input', {
+                        type: 'text',
+                        className: 'input-field',
+                        'data-focus-key': 'proj-edit-note',
+                        placeholder: '备注一句用途',
+                        value: editDraft.note ?? '',
+                        onInput: (e) => actions.setUiDraft('projectEditForm', { note: e.target.value }),
+                      })),
+                      el(
+                        'div',
+                        { className: 'btn-row' },
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'btn btn-accent btn-compact',
+                            onClick: () => {
+                              const nextName = editNameEl.value.trim();
+                              if (!nextName) {
+                                actions.reportValidationError('项目名称不能为空。');
+                                return;
+                              }
+                              actions.updateProject({
+                                workspace_path: sp.workspace_path,
+                                name: nextName,
+                                note: editNoteEl.value.trim(),
+                              });
+                            },
+                          },
+                          '保存',
+                        ),
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'btn btn-outline btn-compact',
+                            onClick: () => actions.cancelEditProject(),
+                          },
+                          '取消',
+                        ),
+                      ),
+                    )
+                  : null,
               ),
               el(
                 'div',
                 { className: 'btn-row' },
-                isCur
-                  ? null
-                  : el(
+                (!isCur && sp.exists !== false)
+                  ? el(
                       'button',
                       {
                         type: 'button',
                         className: 'btn btn-outline btn-compact',
                         onClick: () => actions.selectProject(sp.workspace_path),
                       },
-                      '切换至此项目',
-                    ),
+                      '切换使用',
+                    )
+                  : null,
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-outline btn-compact',
+                    onClick: () => actions.updateProject({ workspace_path: sp.workspace_path, pinned: !sp.pinned }),
+                  },
+                  sp.pinned ? '取消置顶' : '置顶',
+                ),
+                !isEditing
+                  ? el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'btn btn-outline btn-compact',
+                        onClick: () => actions.startEditProject(sp),
+                      },
+                      '编辑',
+                    )
+                  : null,
                 el(
                   'button',
                   {
@@ -134,9 +312,9 @@ export function renderProjectView(state, actions) {
               ),
             );
           }),
-        ),
-      )
-    : null;
+        )
+      : el('p', { className: 'help-note' }, '还没有登记过项目；可以在上方一键接入当前对话，或直接输入项目路径加载。'),
+  );
 
   // Case 1: Not initialized yet -> Show actionable Setup CTA instead of dead grey badges!
   let bodyBlocks = [];
@@ -293,5 +471,5 @@ export function renderProjectView(state, actions) {
       )
     : null;
 
-  return el('section', { className: 'stack-view' }, wsBar, savedListCard, ...bodyBlocks, artifactsCard);
+  return el('section', { className: 'stack-view' }, liveSessionCard, wsBar, savedListCard, ...bodyBlocks, artifactsCard);
 }

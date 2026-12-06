@@ -58,6 +58,8 @@ export function createStudioStore(adapter) {
     copyFallbackModal: null,
     pendingScrollTarget: '',
     busy: false,
+    hostCapabilities: { message: false, openLinks: true },
+    recentQuickChats: [],
     data: {
       prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, preference_learning: 'unset', updated_at: '' },
       taste_profile: {
@@ -93,6 +95,8 @@ export function createStudioStore(adapter) {
       host_plugins: [],
       packs: [],
       saved_projects: [],
+      live_session: {},
+      recent_sessions: [],
       active_workspace: '',
       project: {
         loaded: false,
@@ -151,6 +155,8 @@ export function createStudioStore(adapter) {
         onboardingHint: '',
       },
       workspacePath: '',
+      editingProjectPath: '',
+      projectEditForm: { name: '', note: '' },
     },
   };
 
@@ -355,6 +361,12 @@ export function createStudioStore(adapter) {
       host_plugins: Array.isArray(serverData.host_plugins) ? serverData.host_plugins : [],
       packs: Array.isArray(serverData.packs) ? serverData.packs : [],
       saved_projects: Array.isArray(serverData.saved_projects) ? serverData.saved_projects : (state.data.saved_projects || []),
+      live_session: (serverData.live_session && typeof serverData.live_session === 'object')
+        ? serverData.live_session
+        : (state.data.live_session || {}),
+      recent_sessions: Array.isArray(serverData.recent_sessions)
+        ? serverData.recent_sessions
+        : (state.data.recent_sessions || []),
       active_workspace: typeof serverData.active_workspace === 'string' ? serverData.active_workspace : (state.data.active_workspace || ''),
       project: serverData.project || state.data.project,
     };
@@ -413,6 +425,15 @@ export function createStudioStore(adapter) {
     },
 
     async init(initialState) {
+      if (typeof adapter.getCapabilities === 'function') {
+        const caps = adapter.getCapabilities();
+        if (caps && typeof caps === 'object') {
+          state.hostCapabilities = {
+            message: Boolean(caps.message),
+            openLinks: caps.openLinks !== undefined ? Boolean(caps.openLinks) : true,
+          };
+        }
+      }
       if (initialState) {
         applyServerState(initialState);
       }
@@ -737,6 +758,16 @@ export function createStudioStore(adapter) {
           if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
           if (quickRes && quickRes.ok) {
             state.copyFallbackModal = null;
+            state.recentQuickChats = [
+              {
+                title,
+                label: String(label || title),
+                method: 'quick-conversation',
+                conversationId: quickRes.conversation_id || '',
+                at: new Date().toTimeString().slice(0, 5),
+              },
+              ...state.recentQuickChats,
+            ].slice(0, 5);
             setAutoToast(`已在后台新建无项目小对话「${title}」，确认入库后可随时关闭。`);
             emit();
             return {
@@ -758,6 +789,19 @@ export function createStudioStore(adapter) {
             if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
             if (hostRes && hostRes.ok) {
               state.copyFallbackModal = null;
+              if (target === 'new') {
+                const title = String(opts.title || label || '独立小对话').slice(0, 80);
+                state.recentQuickChats = [
+                  {
+                    title,
+                    label: String(label || title),
+                    method: 'host-new',
+                    conversationId: hostRes.conversationId || '',
+                    at: new Date().toTimeString().slice(0, 5),
+                  },
+                  ...state.recentQuickChats,
+                ].slice(0, 5);
+              }
               setAutoToast(
                 target === 'new'
                   ? `已另开独立小对话并启动「${label}」，不打扰当前对话。`
@@ -902,6 +946,86 @@ export function createStudioStore(adapter) {
         emit();
         return { ok: false, error: state.errorMessage };
       }
+    },
+
+    async bindLiveSession(workspacePath = '') {
+      if (typeof adapter.bindLiveSession !== 'function') return { ok: false };
+      state.statusText = '接入中…';
+      state.errorMessage = '';
+      emit();
+      try {
+        const res = await adapter.bindLiveSession(workspacePath);
+        if (res && res.state) applyServerState(res.state);
+        state.uiDrafts.editingProjectPath = '';
+        state.uiDrafts.workspacePath = state.data.project?.workspace_path || workspacePath || '';
+        const name = state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || '当前项目';
+        state.statusText = adapter.isStandalone ? '独立预览' : '已接入';
+        setAutoToast(`已把当前对话项目「${name}」接入并记住。`);
+        emit();
+        return { ok: true };
+      } catch (err) {
+        state.statusText = '接入失败';
+        state.errorMessage = err?.message || '接入当前对话项目失败。';
+        emit();
+        return { ok: false, error: state.errorMessage };
+      }
+    },
+
+    async syncStudioState() {
+      if (typeof adapter.getState !== 'function') return { ok: false };
+      state.statusText = '同步中…';
+      state.errorMessage = '';
+      emit();
+      try {
+        const res = await adapter.getState(state.data.project?.workspace_path || '');
+        if (res && res.state) applyServerState(res.state);
+        state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+        setAutoToast(
+          state.data.live_session?.workspace_path
+            ? `已检测到活跃对话项目「${state.data.live_session.name || state.data.live_session.workspace_path}」。`
+            : '已完成状态同步。',
+        );
+        emit();
+        return { ok: true };
+      } catch (err) {
+        state.statusText = '同步失败';
+        state.errorMessage = err?.message || '刷新对话状态失败。';
+        emit();
+        return { ok: false, error: state.errorMessage };
+      }
+    },
+
+    startEditProject(proj) {
+      if (!proj?.workspace_path) return;
+      state.uiDrafts.editingProjectPath = proj.workspace_path;
+      state.uiDrafts.projectEditForm = {
+        name: proj.name || '',
+        note: proj.note || '',
+      };
+      emit();
+    },
+
+    cancelEditProject() {
+      state.uiDrafts.editingProjectPath = '';
+      state.uiDrafts.projectEditForm = { name: '', note: '' };
+      emit();
+    },
+
+    async updateProject(payload) {
+      if (typeof adapter.updateProject !== 'function') return { ok: false };
+      return runOptimistic(
+        null,
+        () => adapter.updateProject(payload),
+        '项目列表已更新',
+      ).then((res) => {
+        if (res.ok) {
+          state.uiDrafts.editingProjectPath = '';
+          state.uiDrafts.projectEditForm = { name: '', note: '' };
+          setAutoToast('已保存项目名称或置顶状态。');
+          emit();
+        }
+        return res;
+      });
     },
 
     async loadPackDetail(packRef) {

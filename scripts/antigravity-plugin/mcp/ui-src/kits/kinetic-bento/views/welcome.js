@@ -1,6 +1,6 @@
 import { slugifyInput } from '../../../core/validators.js';
 import { localizeDesignTool, localizePack } from '../copy-zh.js';
-import { el, safeSwatch } from '../dom.js';
+import { deliverAction, el, safeSwatch } from '../dom.js';
 
 const SKINS = [
   { id: 'kinetic', label: '纸墨海报' },
@@ -21,7 +21,10 @@ export function renderWelcomeView(state, actions) {
     design_tools: designTools = [],
     host_plugins: hostPlugins = [],
     saved_projects: savedProjects = [],
+    live_session: liveSession = {},
     design_libraries: designLibrariesDoc,
+    shortcut_prefix: cmdPrefix = 'maus',
+    quick_chat_backend: quickBackend = '',
   } = state.data;
   const designLibraries = designLibrariesDoc?.libraries || [];
 
@@ -90,7 +93,7 @@ export function renderWelcomeView(state, actions) {
           el('span', { className: 'bento-stat-pill' }, `已记住项目 ${savedProjects.length} 个`),
         )
       : null,
-    savedProjects.length > 1
+    savedProjects.length > 0
       ? el(
           'div',
           { className: 'chip-row' },
@@ -103,9 +106,25 @@ export function renderWelcomeView(state, actions) {
                 className: `mini-pack-chip ${isCur ? 'badge-ink' : ''}`,
                 onClick: () => actions.selectProject(sp.workspace_path),
               },
-              sp.name || sp.workspace_path,
+              `${sp.pinned ? '★ ' : ''}${sp.name || sp.workspace_path}`,
             );
           }),
+        )
+      : null,
+    liveSession?.workspace_path && (!liveSession.is_registered || liveSession.workspace_path !== project.workspace_path)
+      ? el(
+          'div',
+          { className: 'live-session-box' },
+          el('span', { className: 'chip chip-ok' }, `活跃对话：${liveSession.name || liveSession.workspace_path}`),
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-accent btn-compact',
+              onClick: () => actions.bindLiveSession(liveSession.workspace_path),
+            },
+            '一键接入当前对话',
+          ),
         )
       : null,
     el(
@@ -115,6 +134,11 @@ export function renderWelcomeView(state, actions) {
         'button',
         { type: 'button', className: 'btn btn-accent', onClick: () => actions.navigate('project') },
         projCtaLabel,
+      ),
+      el(
+        'button',
+        { type: 'button', className: 'btn btn-outline', onClick: () => actions.navigate('project') },
+        '维护项目列表',
       ),
     ),
   );
@@ -234,6 +258,95 @@ export function renderWelcomeView(state, actions) {
     ),
   );
 
+  // Quick Sub-Chat Hub Tile 5
+  const canDirectSubchat = Boolean(state.hostCapabilities?.message || quickBackend);
+  const recentQuickChats = state.recentQuickChats || [];
+  const tileQuickChat = el(
+    'article',
+    { className: 'bento-tile bento-tile-bar-wrap' },
+    el(
+      'div',
+      { className: 'tile-head' },
+      el('span', { className: 'tile-kicker' }, '05 · 一键快捷子对话与当前对话接入'),
+      el('span', { className: `badge ${canDirectSubchat ? 'badge-ink' : ''}` }, canDirectSubchat ? '已连通 · 可直发子对话' : '侧栏打开可直发'),
+    ),
+    !canDirectSubchat
+      ? el('p', { className: 'tile-copy' }, `在对话里输入 /${cmdPrefix}-studio 或点对话右侧「+」打开侧栏即可一键拉起独立子对话。`)
+      : null,
+    el(
+      'div',
+      { className: 'btn-row' },
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-accent',
+          onClick: () =>
+            deliverAction(
+              `/${cmdPrefix}-new-style 我准备发送参考网址、截图或设计稿，请引导我拆解成可复用的个人风格卡。`,
+              '收录新风格卡',
+              actions,
+              { mode: 'quick', title: 'MAUS · 收录新风格卡', tags: ['maus-style'] },
+            ),
+        },
+        '一键开子对话：收录新风格',
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-ink',
+          onClick: () =>
+            deliverAction(
+              `/${cmdPrefix}-tools 请引导我把 Figma、Stitch 或 ValiseMemo 等外部工具登记进 MAUS。`,
+              '接入外部工具',
+              actions,
+              { mode: 'quick', title: 'MAUS · 接入外部工具', tags: ['maus-tools'] },
+            ),
+        },
+        '一键开子对话：接入外部工具',
+      ),
+      liveSession?.workspace_path
+        ? el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-outline',
+              onClick: () => actions.bindLiveSession(liveSession.workspace_path),
+            },
+            `一键接入对话项目：${liveSession.name || liveSession.workspace_path}`,
+          )
+        : el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-outline',
+              onClick: () =>
+                deliverAction(
+                  `/${cmdPrefix}-studio 请立即把当前对话的项目目录传给 open_maus_studio 并记住该项目。`,
+                  '将当前对话接入 MAUS',
+                  actions,
+                  { mode: 'current' },
+                ),
+            },
+            '把当前对话接入 MAUS',
+          ),
+    ),
+    recentQuickChats.length
+      ? el(
+          'div',
+          { className: 'quick-receipt-list' },
+          ...recentQuickChats.slice(0, 3).map((q) =>
+            el(
+              'span',
+              { className: 'chip chip-ok' },
+              `${q.title} · ${q.at}${q.conversationId ? ` · ${q.conversationId.slice(0, 8)}` : ''}`,
+            ),
+          ),
+        )
+      : null,
+  );
+
   // L2 Collapsed Bar: Panel Appearance & JSON Transfer
   const barExtra = el(
     'details',
@@ -280,6 +393,6 @@ export function renderWelcomeView(state, actions) {
   return el(
     'section',
     { className: 'stack-view' },
-    el('div', { className: 'bento-dashboard', 'aria-label': 'MAUS Studio 状态仪表盘' }, tileProject, tileStyles, tileTools, tileInteraction, barExtra),
+    el('div', { className: 'bento-dashboard', 'aria-label': 'MAUS Studio 状态仪表盘' }, tileProject, tileStyles, tileTools, tileInteraction, tileQuickChat, barExtra),
   );
 }

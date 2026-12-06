@@ -417,6 +417,7 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   const quickAdapter = {
     ...baseQuick,
     isStandalone: false,
+    getCapabilities: () => ({ message: true, openLinks: true }),
     async connect() {
       return { ...w3Initial, quick_chat_backend: 'conversation_service' };
     },
@@ -446,4 +447,27 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   flags.sendCurrent = false;
   const r4 = await qStore.actions.deliverPrompt('/maus-new-style d', '收录风格', { mode: 'quick' });
   assert.equal(r4.method, 'clipboard');
+
+  // 15. hostCapabilities tracking, recentQuickChats recording, bindLiveSession & updateProject (rename/note/pin)
+  assert.equal(qStore.getState().hostCapabilities.message, true);
+  assert.equal(qStore.getState().recentQuickChats.length, 2);
+  assert.equal(qStore.getState().recentQuickChats[0].method, 'host-new');
+  assert.equal(qStore.getState().recentQuickChats[1].method, 'quick-conversation');
+
+  const bindRes = await qStore.actions.bindLiveSession();
+  assert.equal(bindRes.ok, true);
+  assert.equal(qStore.getState().data.live_session.is_registered, true);
+  assert.equal(qStore.getState().data.project.workspace_path, '/workspace/demo-next-app');
+
+  const updRes = await qStore.actions.updateProject({
+    workspace_path: '/workspace/MakeAUsefulSlop',
+    name: 'MAUS 主仓',
+    note: '核心技能与门禁',
+    pinned: true,
+  });
+  assert.equal(updRes.ok, true);
+  const pinnedFirst = qStore.getState().data.saved_projects[0];
+  assert.equal(pinnedFirst.workspace_path, '/workspace/MakeAUsefulSlop');
+  assert.equal(pinnedFirst.name, 'MAUS 主仓');
+  assert.equal(pinnedFirst.pinned, true);
 });

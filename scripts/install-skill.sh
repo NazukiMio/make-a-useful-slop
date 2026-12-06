@@ -149,11 +149,11 @@ EOF
     cat >"$d/SKILL.md" <<EOF
 ---
 name: ${prefix}-studio
-description: Open the interactive MAUS Studio panel to pick styles, manage tools, adjust reporting tier, and toggle project guardrails.
+description: Bind the current conversation workspace into MAUS Studio and open the interactive panel.
 ---
 # /${prefix}-studio
 
-Call \`open_maus_studio\` immediately (passing the current workspace path as \`workspace_path\` when inside a project, or \`{}\` otherwise).
+Call \`open_maus_studio\` immediately and pass the current repository/workspace absolute path as \`workspace_path\` when inside a workspace (or \`{}\` otherwise) so this conversation's project is bound and remembered in MAUS Studio.
 EOF
   fi
 }

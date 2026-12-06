@@ -692,6 +692,10 @@ def _load_registry_dir_tools(registry_dir):
     return found
 
 
+def _sort_projects(entries):
+    return sorted(entries, key=lambda item: (0 if item.get('pinned') else 1))
+
+
 def _read_projects(projects_path):
     base = {'schema': 'maus-projects-1', 'active_workspace': '', 'projects': []}
     if not projects_path or not projects_path.is_file() or projects_path.is_symlink():
@@ -720,10 +724,18 @@ def _read_projects(projects_path):
         seen.add(norm_wp)
         name = item.get('name') if isinstance(item.get('name'), str) and item.get('name').strip() else Path(norm_wp).name or norm_wp
         last_used = item.get('last_used') if isinstance(item.get('last_used'), str) else ''
-        entries.append({'workspace_path': norm_wp, 'name': name[:80], 'last_used': last_used[:20]})
+        note = re.sub(r'[\r\n\t]+', ' ', str(item.get('note') or '')).strip()[:160]
+        pinned = item.get('pinned') is True
+        entries.append({
+            'workspace_path': norm_wp,
+            'name': name.strip()[:80],
+            'last_used': last_used[:20],
+            'pinned': pinned,
+            'note': note,
+        })
         if len(entries) >= 20:
             break
-    out['projects'] = entries
+    out['projects'] = _sort_projects(entries)
     return out
 
 
@@ -740,12 +752,48 @@ def _upsert_project(projects_path, workspace_path):
     ws_str = str(ws)
     doc = _read_projects(projects_path)
     today = datetime.date.today().isoformat()
+    existing = next((p for p in doc['projects'] if p.get('workspace_path') == ws_str), None)
     filtered = [p for p in doc['projects'] if p.get('workspace_path') != ws_str]
-    updated = [{'workspace_path': ws_str, 'name': ws.name or ws_str, 'last_used': today}] + filtered
-    doc['projects'] = updated[:20]
+    entry = {
+        'workspace_path': ws_str,
+        'name': (existing.get('name') if existing else '') or (ws.name or ws_str),
+        'last_used': today,
+        'pinned': bool(existing.get('pinned')) if existing else False,
+        'note': (existing.get('note') or '') if existing else '',
+    }
+    doc['projects'] = _sort_projects(([entry] + filtered)[:20])
     doc['active_workspace'] = ws_str
     _save_projects(projects_path, doc)
     return doc
+
+
+def _update_project(projects_path, workspace_path, name=None, note=None, pinned=None):
+    ws_str = str(Path(workspace_path).expanduser().resolve()) if workspace_path else ''
+    raw_str = str(workspace_path or '').strip()
+    doc = _read_projects(projects_path)
+    found = False
+    next_entries = []
+    for item in doc['projects']:
+        if item.get('workspace_path') in (ws_str, raw_str):
+            found = True
+            updated = dict(item)
+            if name is not None:
+                clean_name = re.sub(r'[\r\n\t]+', ' ', name).strip()[:80]
+                if not clean_name:
+                    return None, '项目名称不能为空。'
+                updated['name'] = clean_name
+            if note is not None:
+                updated['note'] = re.sub(r'[\r\n\t]+', ' ', note).strip()[:160]
+            if pinned is not None:
+                updated['pinned'] = bool(pinned)
+            next_entries.append(updated)
+        else:
+            next_entries.append(item)
+    if not found:
+        return None, '未在已登记列表里找到该项目。'
+    doc['projects'] = _sort_projects(next_entries)
+    _save_projects(projects_path, doc)
+    return doc, None
 
 
 def _remove_project(projects_path, workspace_path):
@@ -762,6 +810,73 @@ def _remove_project(projects_path, workspace_path):
                 break
     _save_projects(projects_path, doc)
     return doc
+
+
+def _read_active_session(session_path):
+    if not session_path or session_path.is_symlink() or session_path.parent.is_symlink() or not session_path.is_file():
+        return {}, []
+    try:
+        if session_path.stat().st_size > 32768:
+            return {}, []
+        data = json.loads(session_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return {}, []
+    if not isinstance(data, dict):
+        return {}, []
+    live = {}
+    wp = str(data.get('workspace_path') or '').strip()
+    if wp:
+        cand = Path(wp).expanduser().resolve()
+        if cand.is_dir() and cand != cand.parent:
+            live = {
+                'workspace_path': str(cand),
+                'name': (str(data.get('name') or cand.name or cand)).strip()[:80],
+                'conversation_id': str(data.get('conversation_id') or '')[:120],
+                'updated_at': str(data.get('updated_at') or '')[:32],
+            }
+    recents = []
+    seen = set()
+    for item in (data.get('recent_sessions') or []):
+        if not isinstance(item, dict):
+            continue
+        rwp = str(item.get('workspace_path') or '').strip()
+        if not rwp:
+            continue
+        rcand = Path(rwp).expanduser().resolve()
+        rstr = str(rcand)
+        if not rcand.is_dir() or rcand == rcand.parent or rstr in seen:
+            continue
+        seen.add(rstr)
+        recents.append({
+            'workspace_path': rstr,
+            'name': (str(item.get('name') or rcand.name or rstr)).strip()[:80],
+            'conversation_id': str(item.get('conversation_id') or '')[:120],
+            'updated_at': str(item.get('updated_at') or '')[:32],
+        })
+        if len(recents) >= 8:
+            break
+    return live, recents
+
+
+def _enrich_saved_projects(entries):
+    out = []
+    for item in entries:
+        wp = item.get('workspace_path', '')
+        enriched = dict(item)
+        cand = Path(wp).expanduser()
+        if cand.is_dir():
+            ps = _read_project_state(wp)
+            enriched['exists'] = True
+            enriched['profile_exists'] = bool(ps.get('profile_exists'))
+            enriched['package_label'] = ps.get('package_label') or '未开启保护'
+            enriched['sealed'] = bool(ps.get('sealed'))
+        else:
+            enriched['exists'] = False
+            enriched['profile_exists'] = False
+            enriched['package_label'] = '目录不存在'
+            enriched['sealed'] = False
+        out.append(enriched)
+    return out
 
 
 def _is_safe_repo_match(ws, match):
@@ -1168,6 +1283,7 @@ class MausStudioServer:
 
     def build_state(self, workspace_path='', persist_explicit=False, allow_cwd_fallback=True):
         projects_doc = _read_projects(self.projects_path)
+        live_session, recent_sessions = _read_active_session(self.projects_path.with_name('active-session.json'))
         if workspace_path and isinstance(workspace_path, str) and workspace_path.strip():
             eff_ws = workspace_path.strip()
             if persist_explicit and Path(eff_ws).expanduser().is_dir():
@@ -1183,6 +1299,8 @@ class MausStudioServer:
                     if wp and Path(wp).expanduser().is_dir():
                         eff_ws = wp
                         break
+            if not eff_ws and live_session.get('workspace_path') and allow_cwd_fallback:
+                eff_ws = live_session['workspace_path']
             if not eff_ws and allow_cwd_fallback and not self.projects_path.exists():
                 eff_ws = _resolve_workspace_path('')
 
@@ -1238,7 +1356,24 @@ class MausStudioServer:
             'design_tools': design_tools,
             'host_plugins': host_plugins,
             'packs': _collect_packs(self.store_dir, self.builtin_dir),
-            'saved_projects': projects_doc.get('projects', []),
+            'saved_projects': _enrich_saved_projects(projects_doc.get('projects', [])),
+            'live_session': (
+                {
+                    **live_session,
+                    'is_registered': live_session['workspace_path']
+                    in {p.get('workspace_path') for p in projects_doc.get('projects', [])},
+                }
+                if live_session
+                else {}
+            ),
+            'recent_sessions': [
+                {
+                    **rs,
+                    'is_registered': rs['workspace_path']
+                    in {p.get('workspace_path') for p in projects_doc.get('projects', [])},
+                }
+                for rs in recent_sessions
+            ],
             'active_workspace': projects_doc.get('active_workspace', ''),
             'project': _read_project_state(eff_ws),
         }
@@ -1534,6 +1669,32 @@ class MausStudioServer:
                         'model': {'type': 'string', 'enum': ['flash', 'flash_lite', 'pro']},
                     },
                     'required': ['prompt'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_bind_live_session',
+                'description': 'Bind and persist the latest hook-captured conversation workspace (or specified workspace_path) into MAUS Studio projects registry.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {'workspace_path': {'type': 'string'}},
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_update_project',
+                'description': 'Update display alias, note, or pinned status for a registered project in MAUS projects registry.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'workspace_path': {'type': 'string'},
+                        'name': {'type': 'string', 'maxLength': 80},
+                        'note': {'type': 'string', 'maxLength': 160},
+                        'pinned': {'type': 'boolean'},
+                    },
+                    'required': ['workspace_path'],
                     'additionalProperties': False,
                 },
                 '_meta': app_only,
@@ -1943,6 +2104,51 @@ class MausStudioServer:
             return self._ok(
                 f'已在后台新建独立小对话「{clean_title or "MAUS 快捷任务"}」。',
                 {'ok': True, 'conversation_id': cid, 'title': clean_title},
+            )
+
+        if name == 'app_bind_live_session':
+            target_ws = ws.strip() if ws.strip() else ''
+            if not target_ws:
+                live_session, _ = _read_active_session(self.projects_path.with_name('active-session.json'))
+                target_ws = live_session.get('workspace_path', '')
+            if not target_ws:
+                return self._err('还没有检测到活跃对话的项目目录，可先在对话里发一条消息或输入 /maus-studio。')
+            repo = Path(target_ws).expanduser().resolve()
+            if not repo.is_dir():
+                return self._err('检测到的对话项目目录已不存在。')
+            _upsert_project(self.projects_path, str(repo))
+            return self._ok(
+                f'已一键接入并记住当前对话项目「{repo.name or repo}」。',
+                {'ok': True, 'workspace_path': str(repo), 'state': self.build_state(str(repo))},
+            )
+
+        if name == 'app_update_project':
+            if not ws:
+                return self._err('缺少要修改的项目路径。')
+            name_arg = args.get('name')
+            note_arg = args.get('note')
+            pinned_arg = args.get('pinned')
+            if name_arg is not None and not isinstance(name_arg, str):
+                return self._err('项目名称必须是字符串。')
+            if note_arg is not None and not isinstance(note_arg, str):
+                return self._err('项目备注必须是字符串。')
+            if pinned_arg is not None and not isinstance(pinned_arg, bool):
+                return self._err('置顶状态必须是布尔值。')
+            if name_arg is None and note_arg is None and pinned_arg is None:
+                return self._err('请提供要修改的名称、备注或置顶状态。')
+            doc, u_err = _update_project(
+                self.projects_path,
+                ws,
+                name=name_arg,
+                note=note_arg,
+                pinned=pinned_arg,
+            )
+            if doc is None:
+                return self._err(u_err)
+            cur_active = doc.get('active_workspace', '')
+            return self._ok(
+                '已更新项目列表信息。',
+                {'ok': True, 'state': self.build_state(cur_active or ws, allow_cwd_fallback=False)},
             )
 
         return self._err(f'未知工具: {name}')

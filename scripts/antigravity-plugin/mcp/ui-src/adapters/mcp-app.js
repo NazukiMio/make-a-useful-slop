@@ -70,6 +70,10 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       callTool('app_toggle_project_module', { workspace_path: workspacePath, module: moduleName, enabled }),
     selectProject: (workspacePath) => callTool('app_select_project', { workspace_path: workspacePath }),
     removeProject: (workspacePath) => callTool('app_remove_project', { workspace_path: workspacePath }),
+    bindLiveSession: (workspacePath = '') =>
+      callTool('app_bind_live_session', workspacePath ? { workspace_path: workspacePath } : {}),
+    updateProject: (payload) => callTool('app_update_project', payload),
+    getCapabilities: () => ({ message: canSendMessage, openLinks: canOpenLink }),
     removeRegistryTool: (registryFile, workspacePath = '') =>
       callTool('app_remove_registry_tool', { registry_file: registryFile, workspace_path: workspacePath }),
     saveDesignLibraries: (libraries, workspacePath = '') =>
