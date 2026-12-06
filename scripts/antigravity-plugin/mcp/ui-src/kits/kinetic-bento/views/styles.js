@@ -907,7 +907,7 @@ export function renderStylesView(state, actions) {
     const shortName = found ? localizePack(found).subtitle : cleanId;
     return {
       key: k,
-      shortLabel: src === 'personal' ? `${shortName}(个人)` : shortName,
+      shortLabel: (src === 'personal' && !shortName.includes('个人')) ? `${shortName}(个人)` : shortName,
       label: found ? `${shortName}(${srcLabel}:${found.id})` : cleanId,
       remove: () => actions.toggleDraftPack(k),
     };

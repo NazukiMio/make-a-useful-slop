@@ -423,6 +423,66 @@ sc63 = json.loads(proc7.stdout.splitlines()[0])['result']['structuredContent']
 assert len(sc63['design_libraries']['libraries']) == 1
 assert sc63['design_libraries']['libraries'][0]['location'] == 'https://www.figma.com/design/brand'
 
+# Wave 3 tests: Spokesperson preference_learning, project habits, global promotion stripping, and external memory_provider preservation
+ws_named = sandbox / 'alpha-billing-demo'
+ws_named.mkdir(parents=True, exist_ok=True)
+ws_sym_maus = sandbox / 'sym-maus-ws'
+ws_sym_maus.mkdir(parents=True, exist_ok=True)
+evil_maus_dir = sandbox / 'evil-maus-outside'
+evil_maus_dir.mkdir(parents=True, exist_ok=True)
+os.symlink(evil_maus_dir, ws_sym_maus / '.maus')
+
+ws_alias = str(ws_named.resolve()).replace('/private/var/', '/var/', 1)
+w3_reqs = [
+    {'jsonrpc': '2.0', 'id': 70, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'preference_learning': 'enabled', 'memory_provider': {'mode': 'external', 'tool_id': 'valise-memo', 'tool_name': 'ValiseMemo'}, 'workspace_path': str(ws_named)}}},
+    {'jsonrpc': '2.0', 'id': 71, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'preference_learning': 'bad_val'}}},
+    {'jsonrpc': '2.0', 'id': 72, 'method': 'tools/call', 'params': {'name': 'app_save_habits', 'arguments': {'habits': [{'id': 'keep-screenshots', 'trigger': 'report', 'rule': '始终附真实截图', 'enabled': True, 'source': 'learned_in_chat'}], 'workspace_path': str(ws_named)}}},
+    {'jsonrpc': '2.0', 'id': 73, 'method': 'tools/call', 'params': {'name': 'app_save_project_habits', 'arguments': {'workspace_path': str(ws_named), 'habits': [{'id': 'bill-round', 'trigger': 'code', 'rule': f'在 {ws_alias}/calc.py 里金额一律保留两位小数', 'user_phrase_hint': 'alpha-billing-demo 账单规则', 'enabled': True, 'source': 'learned_in_chat'}]}}},
+    {'jsonrpc': '2.0', 'id': 74, 'method': 'tools/call', 'params': {'name': 'app_save_project_habits', 'arguments': {'workspace_path': str(ws_sym_maus), 'habits': [{'id': 'escape', 'trigger': 'code', 'rule': 'escape'}]}}}.copy(),
+    {'jsonrpc': '2.0', 'id': 75, 'method': 'tools/call', 'params': {'name': 'app_save_project_habits', 'arguments': {'workspace_path': str(ws_named), 'habits': [{'id': 'sec', 'trigger': 'code', 'rule': 'x', 'api_key': 'bad'}]}}}.copy(),
+    {'jsonrpc': '2.0', 'id': 76, 'method': 'tools/call', 'params': {'name': 'app_promote_project_habit', 'arguments': {'workspace_path': str(ws_named), 'habit_id': 'bill-round', 'remove_from_project': True}}},
+    {'jsonrpc': '2.0', 'id': 77, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'preference_learning': 'declined', 'workspace_path': str(ws_named)}}},
+]
+proc8 = subprocess.run(
+    ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in w3_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=env_profile,
+    check=True,
+)
+raw8 = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc8.stdout.splitlines() if l.strip())}
+assert raw8[70].get('isError') is not True
+assert raw8[70]['structuredContent']['state']['spokesperson']['preference_learning'] == 'enabled'
+assert raw8[70]['structuredContent']['state']['spokesperson']['memory_provider'] == {'mode': 'external', 'tool_id': 'valise-memo', 'tool_name': 'ValiseMemo'}
+assert raw8[71].get('isError') is True
+assert raw8[72].get('isError') is not True
+assert raw8[72]['structuredContent']['state']['spokesperson']['memory_provider']['tool_id'] == 'valise-memo', 'saving habits must preserve memory_provider'
+assert raw8[73].get('isError') is not True
+assert (ws_named / '.maus' / 'preferences.json').is_file()
+assert raw8[74].get('isError') is True, 'symlinked .maus dir must be rejected'
+assert raw8[75].get('isError') is True, 'secret-like key must be rejected'
+assert raw8[76].get('isError') is not True
+st76 = raw8[76]['structuredContent']['state']
+promoted_item = [h for h in st76['habits']['habits'] if h['source'] == 'promoted_from_project'][0]
+assert str(ws_named) not in promoted_item['rule'] and ws_alias not in promoted_item['rule'] and 'alpha-billing-demo' not in promoted_item['rule'], promoted_item
+assert st76['project_habits']['habits'] == [], 'remove_from_project=True must remove promoted project rule'
+assert raw8[77]['structuredContent']['state']['spokesperson']['preference_learning'] == 'declined'
+
+# Verify spokesperson.py CLI works standalone from packaged skill tools
+spokesperson_cli = agy_dir / 'skills' / 'make-a-useful-slop' / 'tools' / 'spokesperson.py'
+assert spokesperson_cli.is_file()
+cli_show = subprocess.run(
+    ['python3', '-I', '-B', str(spokesperson_cli), '--workspace', str(ws_named), 'show'],
+    text=True,
+    capture_output=True,
+    env=env,
+    check=True,
+)
+cli_data = json.loads(cli_show.stdout)
+assert cli_data['preference_learning'] == 'declined'
+assert any(h['id'] == 'keep-screenshots' for h in cli_data['global']['habits'])
+
 node_bin = shutil.which('node')
 if node_bin:
     core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'

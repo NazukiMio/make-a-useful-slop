@@ -3,6 +3,8 @@ export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const HTTPS_URL_RE = /^https:\/\/[^\s<>"']+$/i;
 
 export const HABIT_TRIGGERS = ['report', 'ui', 'code', 'scope'];
+export const HABIT_SOURCES = ['manual', 'captured_from_rejection', 'learned_in_chat', 'promoted_from_project'];
+export const LEARNING_STATES = ['unset', 'enabled', 'declined'];
 export const CUSTOM_TOOL_CATEGORIES = ['design', 'memory', 'docs', 'testing', 'other'];
 export const FORBIDDEN_PREF_KEYS = new Set([
   'interruption',
@@ -46,8 +48,12 @@ export function validateHabit(item) {
     return '习惯规则必须是对象。';
   }
   for (const key of Object.keys(item)) {
-    if (FORBIDDEN_PREF_KEYS.has(key.toLowerCase())) {
-      return `禁止在打回习惯中持久化会话中断字段 "${key}"。`;
+    const low = key.toLowerCase();
+    if (FORBIDDEN_PREF_KEYS.has(low)) {
+      return `禁止在个人偏好中持久化会话中断字段 "${key}"。`;
+    }
+    if (FORBIDDEN_SECRET_KEYS.has(low)) {
+      return `禁止在个人偏好中保存敏感字段 "${key}"。`;
     }
   }
   const id = String(item.id || '').trim();
@@ -154,6 +160,37 @@ export function slugifyInput(text, fallback = 'item') {
     .replace(/^-+|-+$/g, '')
     .slice(0, 36);
   return cleaned || fallback;
+}
+
+export function stripProjectText(text, workspacePath = '') {
+  let clean = String(text || '').replace(/[\r\n\t]+/g, ' ').trim();
+  if (!clean || !workspacePath) return clean.slice(0, 240);
+  const cleanWs = String(workspacePath).trim().replace(/[/\\]+$/, '');
+  if (cleanWs) {
+    const candidates = new Set([cleanWs]);
+    for (const priv of ['/private/var/', '/private/tmp/', '/private/etc/']) {
+      if (cleanWs.startsWith(priv) || cleanWs === priv.slice(0, -1)) {
+        candidates.add(cleanWs.slice('/private'.length));
+      }
+    }
+    for (const alias of ['/var/', '/tmp/', '/etc/']) {
+      if (cleanWs.startsWith(alias) || cleanWs === alias.slice(0, -1)) {
+        candidates.add(`/private${cleanWs}`);
+      }
+    }
+    for (const cand of [...candidates].sort((a, b) => b.length - a.length)) {
+      clean = clean.split(`${cand}/`).join('');
+      clean = clean.split(`${cand}\\`).join('');
+      clean = clean.split(cand).join('当前项目');
+    }
+    const repoName = cleanWs.split(/[/\\]/).filter(Boolean).pop() || '';
+    if (repoName && repoName.length >= 3) {
+      const escaped = repoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      clean = clean.replace(new RegExp(`([「『"\`']\\s*)${escaped}(\\s*[」』"\`'])`, 'gi'), '当前项目');
+      clean = clean.replace(new RegExp(`(?<![A-Za-z0-9_.-])${escaped}(?![A-Za-z0-9_.-])`, 'gi'), '当前项目');
+    }
+  }
+  return clean.replace(/(当前项目){2,}/g, '当前项目').replace(/\s{2,}/g, ' ').trim().slice(0, 240);
 }
 
 export function uniqueSlug(text, fallback = 'item', existingIds = []) {

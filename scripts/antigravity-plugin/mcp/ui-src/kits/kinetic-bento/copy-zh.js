@@ -143,9 +143,11 @@ export function localizeTag(rawTag) {
 
 export function localizePack(pack) {
   const zh = BUILTIN_PACK_ZH[pack.id];
+  const baseLabel = zh?.label || (pack.mode === 'creative' ? '张力创意型' : '稳健秩序型');
+  const subtitle = (pack.source === 'personal' && zh) ? `${baseLabel}（个人版）` : baseLabel;
   return {
     name: pack.name,
-    subtitle: zh?.label || (pack.mode === 'creative' ? '张力创意型' : '稳健秩序型'),
+    subtitle,
     summary: zh?.summary || pack.plain_summary || '个人收藏风格方案',
     rationale: zh?.rationale || pack.color_rationale || '',
     copyVoice: zh?.copyVoice || pack.copy_voice || '平实交代事实与下一步动作',

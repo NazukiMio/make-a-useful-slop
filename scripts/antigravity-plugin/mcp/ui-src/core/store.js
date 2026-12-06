@@ -2,6 +2,7 @@ import {
   isSafeHttpsUrl,
   sanitizeDraftCount,
   slugifyInput,
+  stripProjectText,
   validateCustomTool,
   validateDesignLibrary,
   validateHabit,
@@ -50,6 +51,7 @@ export function createStudioStore(adapter) {
     specimenTheme: 'light',
     activeSkin: 'kinetic',
     activeKitId: 'kinetic-bento',
+    spokespersonScope: 'global',
     statusText: '就绪',
     errorMessage: '',
     toastText: '',
@@ -57,7 +59,7 @@ export function createStudioStore(adapter) {
     pendingScrollTarget: '',
     busy: false,
     data: {
-      prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, updated_at: '' },
+      prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, preference_learning: 'unset', updated_at: '' },
       taste_profile: {
         schema: 'ui-taste-1',
         default_mode: 'standard',
@@ -68,7 +70,19 @@ export function createStudioStore(adapter) {
         copy_voice: '',
         updated_at: '',
       },
-      habits: { schema: 'maus-habits-1', habits: [], updated_at: '' },
+      habits: {
+        schema: 'maus-habits-1',
+        memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
+        habits: [],
+        updated_at: '',
+      },
+      project_habits: { schema: 'maus-project-prefs-1', habits: [], updated_at: '' },
+      spokesperson: {
+        preference_learning: 'unset',
+        memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
+        detected_memory_tools: [],
+        project_prefs_path: '',
+      },
       custom_tools: { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
       design_libraries: { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
       tools_registry_dir: '',
@@ -107,11 +121,13 @@ export function createStudioStore(adapter) {
       advancedFilterDrawer: false,
       addStyleDrawer: false,
       linkLibraryDrawer: false,
+      memoryContractDrawer: false,
     },
     uiDrafts: {
       prefs: null,
       taste: null,
-      habitForm: { editingId: '', trigger: 'report', rule: '', user_phrase_hint: '' },
+      habitForm: { editingId: '', editingScope: '', trigger: 'report', rule: '', user_phrase_hint: '' },
+      promoteDraft: null,
       habitsJson: '',
       bundleImport: '',
       newStyleUrl: '',
@@ -122,7 +138,7 @@ export function createStudioStore(adapter) {
         id: '',
         name: '',
         category: 'memory',
-        pricing: 'custom',
+        pricing: '自定义',
         mcpKeywords: '',
         officialUrl: '',
         quickPrompt: '',
@@ -133,7 +149,7 @@ export function createStudioStore(adapter) {
   };
 
   function emptyHabitForm() {
-    return { editingId: '', trigger: 'report', rule: '', user_phrase_hint: '' };
+    return { editingId: '', editingScope: '', trigger: 'report', rule: '', user_phrase_hint: '' };
   }
 
   function emptyCustomToolForm() {
@@ -170,10 +186,32 @@ export function createStudioStore(adapter) {
       };
     }
     if (!state.uiDrafts.habitsJson) {
-      state.uiDrafts.habitsJson = JSON.stringify(state.data.habits || { schema: 'maus-habits-1', habits: [] }, null, 2);
+      const activeDoc = state.spokespersonScope === 'project'
+        ? (state.data.project_habits || { schema: 'maus-project-prefs-1', habits: [] })
+        : (state.data.habits || { schema: 'maus-habits-1', habits: [] });
+      state.uiDrafts.habitsJson = JSON.stringify(activeDoc, null, 2);
     }
     if (!state.uiDrafts.workspacePath && state.data.project?.workspace_path) {
       state.uiDrafts.workspacePath = state.data.project.workspace_path;
+    }
+  }
+
+  let toastTimer = null;
+  function setAutoToast(msg) {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    state.toastText = String(msg || '');
+    if (state.toastText && !adapter.isTest) {
+      const snap = state.toastText;
+      toastTimer = setTimeout(() => {
+        if (state.toastText === snap) {
+          state.toastText = '';
+          emit();
+        }
+      }, 3600);
+      if (typeof toastTimer?.unref === 'function') toastTimer.unref();
     }
   }
 
@@ -283,10 +321,24 @@ export function createStudioStore(adapter) {
     if (!serverData || typeof serverData !== 'object') return;
     if (serverData.version) state.version = serverData.version;
     if (serverData.title) state.title = serverData.title;
+    const habitsDoc = serverData.habits || {
+      schema: 'maus-habits-1',
+      memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
+      habits: [],
+      updated_at: '',
+    };
+    const prefsDoc = serverData.prefs || state.data.prefs;
     state.data = {
-      prefs: serverData.prefs || state.data.prefs,
+      prefs: prefsDoc,
       taste_profile: serverData.taste_profile || state.data.taste_profile,
-      habits: serverData.habits || { schema: 'maus-habits-1', habits: [], updated_at: '' },
+      habits: habitsDoc,
+      project_habits: serverData.project_habits || state.data.project_habits || { schema: 'maus-project-prefs-1', habits: [], updated_at: '' },
+      spokesperson: serverData.spokesperson || {
+        preference_learning: prefsDoc?.preference_learning || state.data.spokesperson?.preference_learning || 'unset',
+        memory_provider: habitsDoc?.memory_provider || state.data.spokesperson?.memory_provider || { mode: 'builtin', tool_id: '', tool_name: '' },
+        detected_memory_tools: state.data.spokesperson?.detected_memory_tools || [],
+        project_prefs_path: state.data.spokesperson?.project_prefs_path || '',
+      },
       custom_tools: serverData.custom_tools || { schema: 'maus-custom-tools-1', tools: [], updated_at: '' },
       design_libraries: serverData.design_libraries || state.data.design_libraries || { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
       tools_registry_dir: serverData.tools_registry_dir || state.data.tools_registry_dir || '',
@@ -380,6 +432,7 @@ export function createStudioStore(adapter) {
       state.toastText = '';
       state.copyFallbackModal = null;
       state.confirmDeletePackId = '';
+      state.uiDrafts.promoteDraft = null;
       if (opts && opts.openDrawer && Object.prototype.hasOwnProperty.call(state.openDrawers, opts.openDrawer)) {
         state.openDrawers[opts.openDrawer] = true;
       }
@@ -434,19 +487,53 @@ export function createStudioStore(adapter) {
       emit();
     },
 
-    editHabitIntoForm(habit) {
+    editHabitIntoForm(habit, scope = '') {
       if (!habit) {
         state.uiDrafts.habitForm = emptyHabitForm();
         state.pendingScrollTarget = '';
       } else {
+        state.uiDrafts.promoteDraft = null;
         state.uiDrafts.habitForm = {
           editingId: habit.id || '',
+          editingScope: scope || state.spokespersonScope || 'global',
           trigger: habit.trigger || 'report',
           rule: habit.rule || '',
           user_phrase_hint: habit.user_phrase_hint || '',
         };
         state.pendingScrollTarget = 'habit-form';
       }
+      emit();
+    },
+
+    setSpokespersonScope(scope) {
+      const next = scope === 'project' ? 'project' : 'global';
+      state.spokespersonScope = next;
+      state.uiDrafts.promoteDraft = null;
+      state.uiDrafts.habitForm = emptyHabitForm();
+      const activeDoc = next === 'project'
+        ? (state.data.project_habits || { schema: 'maus-project-prefs-1', habits: [] })
+        : (state.data.habits || { schema: 'maus-habits-1', habits: [] });
+      state.uiDrafts.habitsJson = JSON.stringify(activeDoc, null, 2);
+      emit();
+    },
+
+    startPromoteProjectHabit(habit) {
+      if (!habit || !habit.id) return;
+      const ws = state.data.project?.workspace_path || '';
+      state.uiDrafts.habitForm = emptyHabitForm();
+      state.uiDrafts.promoteDraft = {
+        habitId: habit.id,
+        originalRule: habit.rule || '',
+        rule: stripProjectText(habit.rule || '', ws),
+        hint: stripProjectText(habit.user_phrase_hint || '', ws),
+        removeFromProject: false,
+      };
+      state.pendingScrollTarget = 'promote-box';
+      emit();
+    },
+
+    cancelPromoteProjectHabit() {
+      state.uiDrafts.promoteDraft = null;
       emit();
     },
 
@@ -598,7 +685,7 @@ export function createStudioStore(adapter) {
     },
 
     showToast(msg) {
-      state.toastText = String(msg || '');
+      setAutoToast(msg);
       emit();
     },
 
@@ -627,7 +714,7 @@ export function createStudioStore(adapter) {
           if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
           if (hostRes && hostRes.ok) {
             state.copyFallbackModal = null;
-            state.toastText = `已直接发送「${label}」到当前对话。`;
+            setAutoToast(`已直接发送「${label}」到当前对话。`);
             emit();
             return { ok: true, method: 'host' };
           }
@@ -641,7 +728,7 @@ export function createStudioStore(adapter) {
           if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
           if (copied) {
             state.copyFallbackModal = null;
-            state.toastText = `已复制「${label}」，可直接在对话中粘贴发送。`;
+            setAutoToast(`已复制「${label}」，可直接在对话中粘贴发送。`);
             emit();
             return { ok: true, method: 'clipboard' };
           }
@@ -717,8 +804,10 @@ export function createStudioStore(adapter) {
           : await adapter.getState(targetWs);
         if (res && res.state) applyServerState(res.state);
         state.uiDrafts.workspacePath = state.data.project?.workspace_path || targetWs;
+        state.uiDrafts.promoteDraft = null;
+        state.uiDrafts.habitsJson = '';
         state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
-        state.toastText = `已切换到项目「${state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || targetWs}」`;
+        setAutoToast(`已切换到项目「${state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || targetWs}」`);
         emit();
         return { ok: true };
       } catch (err) {
@@ -739,8 +828,10 @@ export function createStudioStore(adapter) {
         const res = await adapter.removeProject(targetWs);
         if (res && res.state) applyServerState(res.state);
         state.uiDrafts.workspacePath = state.data.project?.workspace_path || '';
+        state.uiDrafts.promoteDraft = null;
+        state.uiDrafts.habitsJson = '';
         state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
-        state.toastText = '已从已登记项目列表中移除。';
+        setAutoToast('已从已登记项目列表中移除。');
         emit();
         return { ok: true };
       } catch (err) {
@@ -852,6 +943,100 @@ export function createStudioStore(adapter) {
       return res;
     },
 
+    async saveProjectHabits(nextHabitsList, { resetForm = false } = {}) {
+      const ws = state.data.project?.workspace_path || '';
+      if (!ws) {
+        state.errorMessage = '请先去「当前项目」关联一个工作区，再保存项目专属偏好。';
+        emit();
+        return { ok: false, error: state.errorMessage };
+      }
+      for (const h of nextHabitsList) {
+        const err = validateHabit(h);
+        if (err) {
+          state.errorMessage = err;
+          emit();
+          return { ok: false, error: err };
+        }
+      }
+      const res = await runOptimistic(
+        () => {
+          state.data.project_habits = { ...state.data.project_habits, habits: nextHabitsList };
+        },
+        () => adapter.saveProjectHabits(ws, nextHabitsList),
+        '项目专属偏好已保存',
+      );
+      if (res.ok) {
+        state.uiDrafts.habitsJson = JSON.stringify(state.data.project_habits, null, 2);
+        if (resetForm) state.uiDrafts.habitForm = emptyHabitForm();
+        emit();
+      }
+      return res;
+    },
+
+    async confirmPromoteProjectHabit() {
+      const draft = state.uiDrafts.promoteDraft;
+      const ws = state.data.project?.workspace_path || '';
+      if (!draft || !draft.habitId || !ws || typeof adapter.promoteProjectHabit !== 'function') {
+        return { ok: false };
+      }
+      const cleanRule = String(draft.rule || '').trim();
+      if (!cleanRule) {
+        state.errorMessage = '升级为全局通用时，规则内容不能为空。';
+        emit();
+        return { ok: false, error: state.errorMessage };
+      }
+      const res = await runOptimistic(
+        null,
+        () =>
+          adapter.promoteProjectHabit({
+            workspace_path: ws,
+            habit_id: draft.habitId,
+            rule: cleanRule.slice(0, 240),
+            user_phrase_hint: String(draft.hint || '').trim().slice(0, 160),
+            remove_from_project: Boolean(draft.removeFromProject),
+          }),
+        '已升级为全局通用偏好',
+      );
+      if (res.ok) {
+        state.uiDrafts.promoteDraft = null;
+        state.uiDrafts.habitsJson = JSON.stringify(
+          state.spokespersonScope === 'project' ? state.data.project_habits : state.data.habits,
+          null,
+          2,
+        );
+        setAutoToast('已升级到「全局偏好」，之后新项目也会自动继承这条习惯。');
+        emit();
+      }
+      return res;
+    },
+
+    async saveSpokespersonConfig(patch = {}) {
+      if (typeof adapter.saveSpokespersonConfig !== 'function') return { ok: false };
+      const payload = {
+        ...patch,
+        workspace_path: state.data.project?.workspace_path || '',
+      };
+      const res = await runOptimistic(
+        () => {
+          if (patch.preference_learning) {
+            state.data.prefs = { ...state.data.prefs, preference_learning: patch.preference_learning };
+            state.data.spokesperson = { ...state.data.spokesperson, preference_learning: patch.preference_learning };
+          }
+          if (patch.memory_provider) {
+            state.data.habits = { ...state.data.habits, memory_provider: patch.memory_provider };
+            state.data.spokesperson = { ...state.data.spokesperson, memory_provider: patch.memory_provider };
+          }
+        },
+        () => adapter.saveSpokespersonConfig(payload),
+        '代言人学习与记忆配置已更新',
+      );
+      if (res.ok) {
+        setAutoToast('配置已保存。');
+        emit();
+      }
+      return res;
+    },
+
     async saveCustomTools(nextToolsList, { resetForm = false } = {}) {
       for (const t of nextToolsList) {
         const err = validateCustomTool(t);
@@ -869,7 +1054,7 @@ export function createStudioStore(adapter) {
         '工具已保存到你的清单',
       );
       if (res.ok) {
-        state.toastText = '工具已保存，在上方「已安装并可调用的工具」里可直接点击使用。';
+        setAutoToast('工具已保存到你的清单，在上方「已安装并可调用的工具」里可直接点击使用。');
         if (resetForm) state.uiDrafts.customToolForm = emptyCustomToolForm();
         emit();
       }
@@ -892,7 +1077,7 @@ export function createStudioStore(adapter) {
 
       const currentTools = (state.data.custom_tools?.tools || []).filter((t) => !t.registry_file);
       if ((state.data.custom_tools?.tools || []).some((t) => t.id === id)) {
-        state.toastText = `「${name}」已在工具列表里了。`;
+        setAutoToast(`「${name}」已在工具列表里了。`);
         emit();
         return { ok: true, alreadyRegistered: true };
       }
@@ -947,7 +1132,7 @@ export function createStudioStore(adapter) {
           state.uiDrafts.libraryForm = { toolId: '', name: '', location: '', tags: '', note: '' };
           state.openDrawers.linkLibraryDrawer = false;
         }
-        state.toastText = '已登记外部设计库快捷路径，助手出稿时可直接读取，不搬运你的原文件。';
+        setAutoToast('已登记外部设计库快捷路径，助手出稿时可直接读取，不搬运你的原文件。');
         emit();
       }
       return res;
@@ -978,7 +1163,7 @@ export function createStudioStore(adapter) {
       );
       if (res.ok) {
         state.uiDrafts.newPackTag = '';
-        state.toastText = '已更新风格标签，并自动同步到「前端风格」筛选列表。';
+        setAutoToast('已更新风格标签，并自动同步到「前端风格」筛选列表。');
         emit();
       }
       return res;
@@ -996,7 +1181,7 @@ export function createStudioStore(adapter) {
         if (imp && imp.state) applyServerState(imp.state);
         state.selectedPackId = `personal:${pack.id}`;
         state.statusText = adapter.isStandalone ? '独立预览' : '已收藏';
-        state.toastText = '已另存为你的「个人收藏」，现在可以直接在右侧自由添加标签。';
+        setAutoToast('已另存为你的「个人收藏」，现在可以直接在右侧自由添加标签。');
         emit();
         return { ok: true };
       } catch (err) {
@@ -1041,7 +1226,7 @@ export function createStudioStore(adapter) {
       );
       if (res.ok) {
         state.uiDrafts.bundleImport = '';
-        state.toastText = '已成功存入个人风格库，点上面「个人收藏」即可看到。';
+        setAutoToast('已成功存入个人风格库，点上面「个人收藏」即可看到。');
         emit();
       }
       return res;
@@ -1059,7 +1244,7 @@ export function createStudioStore(adapter) {
         state.openDrawers.bundleDrawer = true;
         state.pendingScrollTarget = 'bundle-drawer';
         state.statusText = '已导出';
-        state.toastText = '已导出风格档案到下方输入框，你可以直接复制或微调后存成个人风格。';
+        setAutoToast('已导出风格档案到下方输入框，你可以直接复制或微调后存成个人风格。');
         emit();
         return state.lastExportBundleJson;
       } catch (err) {
@@ -1088,7 +1273,7 @@ export function createStudioStore(adapter) {
       );
       if (res.ok) {
         delete state.packDetails[delKey];
-        state.toastText = '已从个人风格库永久移除。';
+        setAutoToast('已从个人风格库永久移除。');
         emit();
       }
       return res;

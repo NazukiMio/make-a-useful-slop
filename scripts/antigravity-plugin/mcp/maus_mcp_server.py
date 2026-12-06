@@ -14,7 +14,12 @@ sys.dont_write_bytecode = True
 
 SUPPORTED_TOOLS = ('ui', 'prompt', 'security:light', 'security:full')
 HABIT_TRIGGERS = frozenset({'report', 'ui', 'code', 'scope'})
-HABIT_SOURCES = frozenset({'manual', 'captured_from_rejection'})
+HABIT_SOURCES = frozenset({
+    'manual',
+    'captured_from_rejection',
+    'learned_in_chat',
+    'promoted_from_project',
+})
 CUSTOM_TOOL_CATEGORIES = frozenset({'design', 'memory', 'docs', 'testing', 'other'})
 SECRET_LIKE_KEYS = frozenset({
     'api_key', 'apikey', 'token', 'secret', 'password',
@@ -48,24 +53,25 @@ def _find_repo_or_plugin_root():
     return None, repo_root
 
 
-def _load_ui_taste():
+def _load_skill_tool(module_name, filename):
     plugin_root, repo_root = _find_repo_or_plugin_root()
     candidates = []
     if plugin_root is not None:
         for skill_dir in sorted((plugin_root / 'skills').glob('make-a-useful-slop*')):
-            candidates.append(skill_dir / 'tools' / 'ui_taste.py')
+            candidates.append(skill_dir / 'tools' / filename)
     if repo_root is not None:
-        candidates.append(repo_root / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_taste.py')
+        candidates.append(repo_root / 'skills' / 'make-a-useful-slop' / 'tools' / filename)
     for path in candidates:
         if path.is_file():
-            spec = importlib.util.spec_from_file_location('maus_ui_taste', str(path))
+            spec = importlib.util.spec_from_file_location(module_name, str(path))
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return mod
-    raise FileNotFoundError('Could not locate skills/make-a-useful-slop/tools/ui_taste.py')
+    raise FileNotFoundError(f'Could not locate skills/make-a-useful-slop/tools/{filename}')
 
 
-UI_TASTE = _load_ui_taste()
+UI_TASTE = _load_skill_tool('maus_ui_taste', 'ui_taste.py')
+SPOKESPERSON = _load_skill_tool('maus_spokesperson', 'spokesperson.py')
 
 
 def _resolve_builtin_dir(explicit):
@@ -141,7 +147,14 @@ def _atomic_write_text(path, text):
 
 
 def _read_prefs(prefs_path):
-    base = {'report': 'plain', 'ask': 'brief', 'lang': '', 'lang_auto': False, 'updated_at': ''}
+    base = {
+        'report': 'plain',
+        'ask': 'brief',
+        'lang': '',
+        'lang_auto': False,
+        'preference_learning': 'unset',
+        'updated_at': '',
+    }
     if not prefs_path.is_file():
         return base
     try:
@@ -159,6 +172,8 @@ def _read_prefs(prefs_path):
         out['lang'] = data['lang']
     if data.get('lang_auto') is True:
         out['lang_auto'] = True
+    if data.get('preference_learning') in SPOKESPERSON.LEARNING_STATES:
+        out['preference_learning'] = data['preference_learning']
     if data.get('studio_theme') in ('light', 'dark'):
         out['studio_theme'] = data['studio_theme']
     if isinstance(data.get('updated_at'), str):
@@ -309,74 +324,40 @@ def _summarize_design_brief(repo_root):
 
 
 def _read_habits(habits_path):
-    base = {'schema': 'maus-habits-1', 'habits': [], 'updated_at': ''}
-    if not habits_path.is_file() or habits_path.is_symlink():
-        return base
-    try:
-        data = json.loads(habits_path.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError):
-        return base
-    if not isinstance(data, dict):
-        return base
-    valid, _err = _validate_habits_list(data.get('habits', []))
-    if valid is None:
-        return base
-    out = dict(base)
-    out['habits'] = valid
-    if isinstance(data.get('updated_at'), str):
-        out['updated_at'] = data['updated_at']
-    return out
+    return SPOKESPERSON.read_global_doc(habits_path)
 
 
 def _validate_habits_list(raw_habits):
-    if not isinstance(raw_habits, list):
-        return None, 'habits 必须是数组。'
-    if len(raw_habits) > 40:
-        return None, '打回底线规则最多保存 40 条。'
-    cleaned = []
-    seen_ids = set()
-    for item in raw_habits:
-        if not isinstance(item, dict):
-            return None, '每条打回规则必须是对象。'
-        bad_keys = [k for k in item if k in FORBIDDEN_PREF_KEYS]
-        if bad_keys:
-            return None, f'禁止在打回习惯中持久化会话中断字段: {", ".join(sorted(bad_keys))}'
-        hid = str(item.get('id', '')).strip()
-        if not UI_TASTE.SLUG_RE.fullmatch(hid):
-            return None, f'非法的习惯规则 ID "{hid}"（仅允许小写字母、数字和连字符）。'
-        if hid in seen_ids:
-            return None, f'重复的习惯规则 ID "{hid}"。'
-        seen_ids.add(hid)
-        trigger = str(item.get('trigger', '')).strip()
-        if trigger not in HABIT_TRIGGERS:
-            return None, f'无效的触发阶段 "{trigger}"（允许 report/ui/code/scope）。'
-        rule = item.get('rule')
-        if not isinstance(rule, str) or not rule.strip():
-            return None, f'规则 "{hid}" 缺少具体规则说明。'
-        rule_clean = re.sub(r'[\r\n\t]+', ' ', rule).strip()[:240]
-        hint = item.get('user_phrase_hint', '')
-        if not isinstance(hint, str):
-            return None, f'规则 "{hid}" 的口癖提示必须是字符串。'
-        hint_clean = re.sub(r'[\r\n\t]+', ' ', hint).strip()[:160]
-        action = str(item.get('action', 'auto_precheck_rework')).strip()
-        if action != 'auto_precheck_rework':
-            return None, f'规则 "{hid}" 只支持 action=auto_precheck_rework。'
-        enabled = item.get('enabled', True)
-        if not isinstance(enabled, bool):
-            return None, f'规则 "{hid}" 的 enabled 必须是布尔值。'
-        source = str(item.get('source', 'manual')).strip()
-        if source not in HABIT_SOURCES:
-            return None, f'规则 "{hid}" 的 source 无效。'
-        cleaned.append({
-            'id': hid,
-            'trigger': trigger,
-            'rule': rule_clean,
-            'user_phrase_hint': hint_clean,
-            'action': action,
-            'enabled': enabled,
-            'source': source,
+    return SPOKESPERSON.validate_entries(raw_habits)
+
+
+def _collect_detected_memory_tools(custom_tools_doc, host_plugins):
+    tools = []
+    seen = set()
+    for t in (custom_tools_doc or {}).get('tools', []):
+        if t.get('category') != 'memory' or not t.get('id'):
+            continue
+        seen.add(t['id'])
+        tools.append({
+            'id': t['id'],
+            'name': t.get('name') or t['id'],
+            'source': 'custom',
+            'detected_via': list(t.get('detected_via') or []),
         })
-    return cleaned, ''
+    for p in host_plugins or []:
+        pid = str(p.get('id', '')).strip()
+        if not pid or pid in seen:
+            continue
+        hay = f"{pid} {p.get('name', '')} {p.get('description', '')}".lower()
+        if 'valise' in hay or 'memory' in hay or re.search(r'(?:^|[-_ ])memo(?:$|[-_ ])', hay):
+            seen.add(pid)
+            tools.append({
+                'id': pid,
+                'name': p.get('name') or pid,
+                'source': 'host-plugin',
+                'detected_via': [f'host-plugin:{pid}'],
+            })
+    return tools
 
 
 def _clean_str_list(raw, max_items=12, max_len=200):
@@ -1101,12 +1082,22 @@ class MausStudioServer:
                 merged_custom.append(reg_tool)
         custom_doc['tools'] = merged_custom
         custom_tools = _enrich_custom_tools_detection(custom_doc, host_tokens, plugins_by_id)
+        prefs_doc = _read_prefs(self.prefs_path)
+        habits_doc = _read_habits(self.habits_path)
+        proj_prefs_file = SPOKESPERSON.project_prefs_path(eff_ws)
         return {
             'version': self.version,
             'title': self.title,
-            'prefs': _read_prefs(self.prefs_path),
+            'prefs': prefs_doc,
             'taste_profile': taste_profile,
-            'habits': _read_habits(self.habits_path),
+            'habits': habits_doc,
+            'project_habits': SPOKESPERSON.read_project_doc(eff_ws),
+            'spokesperson': {
+                'preference_learning': prefs_doc.get('preference_learning', 'unset'),
+                'memory_provider': habits_doc.get('memory_provider', SPOKESPERSON.default_provider()),
+                'detected_memory_tools': _collect_detected_memory_tools(custom_tools, host_plugins),
+                'project_prefs_path': str(proj_prefs_file) if proj_prefs_file else '',
+            },
             'custom_tools': custom_tools,
             'design_libraries': _read_design_libraries(self.design_libraries_path),
             'tools_registry_dir': str(self.tools_registry_dir),
@@ -1352,6 +1343,51 @@ class MausStudioServer:
                 },
                 '_meta': app_only,
             },
+            {
+                'name': 'app_save_project_habits',
+                'description': 'Save project-scoped My Spokesperson preferences into <repo>/.maus/preferences.json.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'workspace_path': {'type': 'string'},
+                        'habits': {'type': 'array', 'items': {'type': 'object'}},
+                    },
+                    'required': ['workspace_path', 'habits'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_promote_project_habit',
+                'description': 'Promote a project-scoped preference rule into global habits.json with project details stripped.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'workspace_path': {'type': 'string'},
+                        'habit_id': {'type': 'string'},
+                        'rule': {'type': 'string'},
+                        'user_phrase_hint': {'type': 'string'},
+                        'remove_from_project': {'type': 'boolean'},
+                    },
+                    'required': ['workspace_path', 'habit_id'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_save_spokesperson_config',
+                'description': 'Update Spokesperson preference_learning opt-in state and external memory_provider backend.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'preference_learning': {'type': 'string', 'enum': ['unset', 'enabled', 'declined']},
+                        'memory_provider': {'type': 'object'},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
         ]
 
     def _ok(self, text, payload):
@@ -1436,6 +1472,11 @@ class MausStudioServer:
                 if st_theme not in ('light', 'dark'):
                     return self._err('界面主题仅支持 light 或 dark。')
                 raw_existing['studio_theme'] = st_theme
+            if 'preference_learning' in args:
+                pl_val = args.get('preference_learning')
+                if pl_val not in SPOKESPERSON.LEARNING_STATES:
+                    return self._err('偏好学习开关仅支持 unset、enabled 或 declined。')
+                raw_existing['preference_learning'] = pl_val
             if 'lang' in args:
                 lang_val = args.get('lang')
                 if not isinstance(lang_val, str):
@@ -1454,16 +1495,10 @@ class MausStudioServer:
             return self._ok('通用偏好已保存。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_habits':
-            cleaned, err = _validate_habits_list(args.get('habits'))
-            if cleaned is None:
+            saved, err = SPOKESPERSON.write_global_doc(self.habits_path, args.get('habits'))
+            if saved is None:
                 return self._err(err)
-            payload = {
-                'schema': 'maus-habits-1',
-                'habits': cleaned,
-                'updated_at': datetime.date.today().isoformat(),
-            }
-            _atomic_write_text(self.habits_path, json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
-            return self._ok(f'已保存 {len(cleaned)} 条打回底线规则。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok(f'已保存 {len(saved["habits"])} 条全局个人偏好规则。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_custom_tools':
             raw_list = args.get('tools')
@@ -1699,6 +1734,85 @@ class MausStudioServer:
             manifest['tags'] = tags_obj
             _atomic_write_text(mf_path, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
             return self._ok('已更新风格自定义标签。', {'ok': True, 'state': self.build_state(ws)})
+
+        if name == 'app_save_project_habits':
+            if not ws:
+                return self._err('请先关联一个项目工作区，再保存当前项目专属偏好。')
+            saved, err = SPOKESPERSON.write_project_doc(ws, args.get('habits'))
+            if saved is None:
+                return self._err(err)
+            return self._ok(
+                f'已保存 {len(saved["habits"])} 条当前项目偏好到 .maus/preferences.json。',
+                {'ok': True, 'state': self.build_state(ws)},
+            )
+
+        if name == 'app_promote_project_habit':
+            if not ws:
+                return self._err('缺少项目工作区路径，无法读取项目内偏好。')
+            habit_id = args.get('habit_id', '')
+            if not isinstance(habit_id, str) or not UI_TASTE.SLUG_RE.fullmatch(habit_id.strip()):
+                return self._err('非法的偏好规则 ID。')
+            rule_arg = args.get('rule')
+            hint_arg = args.get('user_phrase_hint')
+            if rule_arg is not None and not isinstance(rule_arg, str):
+                return self._err('规则内容必须是字符串。')
+            if hint_arg is not None and not isinstance(hint_arg, str):
+                return self._err('补充说明必须是字符串。')
+            remove_flag = args.get('remove_from_project', False)
+            if not isinstance(remove_flag, bool):
+                return self._err('remove_from_project 必须是布尔值。')
+            res, err = SPOKESPERSON.promote_to_global(
+                self.habits_path,
+                ws,
+                habit_id.strip(),
+                rule=rule_arg,
+                user_phrase_hint=hint_arg,
+                remove_from_project=remove_flag,
+            )
+            if res is None:
+                return self._err(err)
+            return self._ok(
+                f'已升级为全局偏好「{res["promoted_id"]}」。',
+                {'ok': True, 'promoted_id': res['promoted_id'], 'state': self.build_state(ws)},
+            )
+
+        if name == 'app_save_spokesperson_config':
+            has_pl = 'preference_learning' in args
+            has_mp = 'memory_provider' in args
+            if not has_pl and not has_mp:
+                return self._err('请提供要更新的偏好学习开关或记忆后端配置。')
+            pl_val = args.get('preference_learning')
+            if has_pl and pl_val not in SPOKESPERSON.LEARNING_STATES:
+                return self._err('偏好学习开关仅支持 unset、enabled 或 declined。')
+            norm_prov = None
+            if has_mp:
+                norm_prov, p_err = SPOKESPERSON.normalize_memory_provider(args.get('memory_provider'))
+                if norm_prov is None:
+                    return self._err(p_err)
+            if has_pl:
+                if self.prefs_path.is_symlink():
+                    return self._err('拒绝写入符号链接 prefs.json。')
+                raw_existing = {}
+                if self.prefs_path.is_file():
+                    try:
+                        loaded = json.loads(self.prefs_path.read_text(encoding='utf-8'))
+                        if isinstance(loaded, dict):
+                            raw_existing = {k: v for k, v in loaded.items() if k not in FORBIDDEN_PREF_KEYS}
+                    except (OSError, json.JSONDecodeError):
+                        raw_existing = {}
+                raw_existing['preference_learning'] = pl_val
+                raw_existing['updated_at'] = datetime.date.today().isoformat()
+                _atomic_write_text(self.prefs_path, json.dumps(raw_existing, ensure_ascii=False, indent=2) + '\n')
+            if has_mp:
+                cur_global = SPOKESPERSON.read_global_doc(self.habits_path)
+                saved, g_err = SPOKESPERSON.write_global_doc(
+                    self.habits_path,
+                    cur_global['habits'],
+                    memory_provider=norm_prov,
+                )
+                if saved is None:
+                    return self._err(g_err)
+            return self._ok('已更新「我的代言人」学习与记忆配置。', {'ok': True, 'state': self.build_state(ws)})
 
         return self._err(f'未知工具: {name}')
 

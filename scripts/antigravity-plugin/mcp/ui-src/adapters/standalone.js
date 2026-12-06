@@ -13,7 +13,7 @@ export function createStandaloneAdapter() {
   const fixture = {
     version: '0.8.0-beta',
     title: 'MAUS Studio (独立预览)',
-    prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, updated_at: '2026-12-05' },
+    prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, preference_learning: 'unset', updated_at: '2026-12-05' },
     taste_profile: {
       schema: 'ui-taste-1',
       default_mode: 'creative',
@@ -26,6 +26,7 @@ export function createStandaloneAdapter() {
     },
     habits: {
       schema: 'maus-habits-1',
+      memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
       habits: [
         {
           id: 'require-real-verify',
@@ -47,6 +48,29 @@ export function createStandaloneAdapter() {
         },
       ],
       updated_at: '2026-12-05',
+    },
+    project_habits: {
+      schema: 'maus-project-prefs-1',
+      habits: [
+        {
+          id: 'keep-billing-decimal',
+          trigger: 'code',
+          rule: '账单金额在 my-app 结算模块一律保留两位小数，不做四舍五入偷懒',
+          user_phrase_hint: '账单页计算规则',
+          action: 'auto_precheck_rework',
+          enabled: true,
+          source: 'learned_in_chat',
+        },
+      ],
+      updated_at: '2026-12-06',
+    },
+    spokesperson: {
+      preference_learning: 'unset',
+      memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
+      detected_memory_tools: [
+        { id: 'valise-memo', name: 'ValiseMemo', source: 'custom', detected_via: ['custom-config'] },
+      ],
+      project_prefs_path: '/workspace/MakeAUsefulSlop/.maus/preferences.json',
     },
     custom_tools: {
       schema: 'maus-custom-tools-1',
@@ -71,9 +95,9 @@ export function createStandaloneAdapter() {
     design_libraries: { schema: 'maus-design-libraries-1', libraries: [], updated_at: '' },
     tools_registry_dir: '~/.config/make-a-useful-slop/tools',
     saved_projects: [
-      { workspace_path: '/Users/demo/my-app', name: 'my-app', last_used: '2026-12-06' },
+      { workspace_path: '/workspace/MakeAUsefulSlop', name: 'MakeAUsefulSlop', last_used: '2026-12-06' },
     ],
-    active_workspace: '/Users/demo/my-app',
+    active_workspace: '/workspace/MakeAUsefulSlop',
     design_tools: [
       {
         id: 'figma-mcp',
@@ -260,7 +284,56 @@ export function createStandaloneAdapter() {
       return { ok: true, state: clone() };
     },
     async saveHabits(habits) {
-      fixture.habits = { schema: 'maus-habits-1', habits, updated_at: '2026-12-05' };
+      fixture.habits = {
+        schema: 'maus-habits-1',
+        memory_provider: fixture.habits.memory_provider || { mode: 'builtin', tool_id: '', tool_name: '' },
+        habits,
+        updated_at: '2026-12-06',
+      };
+      return { ok: true, state: clone() };
+    },
+    async saveProjectHabits(workspacePath, habits) {
+      if (!workspacePath) throw new Error('请先关联项目工作区');
+      fixture.project_habits = {
+        schema: 'maus-project-prefs-1',
+        habits,
+        updated_at: '2026-12-06',
+      };
+      return { ok: true, state: clone() };
+    },
+    async promoteProjectHabit({ habit_id, rule, user_phrase_hint, remove_from_project = false }) {
+      const target = (fixture.project_habits?.habits || []).find((h) => h.id === habit_id);
+      if (!target) throw new Error(`未找到项目偏好 "${habit_id}"`);
+      const used = new Set((fixture.habits?.habits || []).map((h) => h.id));
+      let newId = target.id;
+      let idx = 2;
+      while (used.has(newId)) {
+        newId = `${target.id.slice(0, 34)}-${idx}`;
+        idx += 1;
+      }
+      const nextRule = typeof rule === 'string' && rule.trim() ? rule.trim() : target.rule;
+      const nextHint = typeof user_phrase_hint === 'string' ? user_phrase_hint.trim() : (target.user_phrase_hint || '');
+      fixture.habits.habits = [
+        ...(fixture.habits?.habits || []),
+        { ...target, id: newId, rule: nextRule, user_phrase_hint: nextHint, source: 'promoted_from_project' },
+      ];
+      if (remove_from_project) {
+        fixture.project_habits.habits = fixture.project_habits.habits.filter((h) => h.id !== habit_id);
+      }
+      return { ok: true, promoted_id: newId, state: clone() };
+    },
+    async saveSpokespersonConfig({ preference_learning, memory_provider }) {
+      if (preference_learning) {
+        fixture.prefs.preference_learning = preference_learning;
+        fixture.spokesperson.preference_learning = preference_learning;
+      }
+      if (memory_provider) {
+        const prov = memory_provider.mode === 'external'
+          ? { mode: 'external', tool_id: memory_provider.tool_id || '', tool_name: memory_provider.tool_name || memory_provider.tool_id || '' }
+          : { mode: 'builtin', tool_id: '', tool_name: '' };
+        fixture.habits.memory_provider = prov;
+        fixture.spokesperson.memory_provider = prov;
+      }
       return { ok: true, state: clone() };
     },
     async saveCustomTools(tools) {

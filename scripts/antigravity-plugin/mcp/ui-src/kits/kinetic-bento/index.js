@@ -273,7 +273,39 @@ export const kineticBentoKit = {
       const modalLayer = buildModal(state.copyFallbackModal);
 
       rootEl.classList.toggle('studio-picker-mode', state.route === 'styles');
-      rootEl.replaceChildren(...[chrome, main, floatingStack, modalLayer].filter(Boolean));
+      const prevPicker = rootEl.querySelector(':scope > .studio-main > .picker-view');
+      const nextPicker = main.firstElementChild?.classList?.contains('picker-view') ? main.firstElementChild : null;
+      const activeKey = document.activeElement?.dataset?.focusKey || '';
+
+      if (state.route === 'styles' && prevPicker && nextPicker && activeKey === 'styles-search') {
+        const prevScrollTop = prevPicker.querySelector('.picker-scroll-zone')?.scrollTop || 0;
+        const oldChips = prevPicker.querySelector('.picker-top-zone .chip-group');
+        const newChips = nextPicker.querySelector('.picker-top-zone .chip-group');
+        if (oldChips && newChips) oldChips.replaceWith(newChips);
+        const oldScroll = prevPicker.querySelector('.picker-scroll-zone');
+        const newScroll = nextPicker.querySelector('.picker-scroll-zone');
+        if (oldScroll && newScroll) {
+          oldScroll.replaceWith(newScroll);
+          newScroll.scrollTop = prevScrollTop;
+        }
+        const oldFooter = prevPicker.querySelector('.picker-footer');
+        const newFooter = nextPicker.querySelector('.picker-footer');
+        if (oldFooter && newFooter) oldFooter.replaceWith(newFooter);
+        for (const oldOverlay of rootEl.querySelectorAll(':scope > .floating-stack, :scope > .modal-backdrop')) {
+          oldOverlay.remove();
+        }
+        if (floatingStack) rootEl.appendChild(floatingStack);
+        if (modalLayer) rootEl.appendChild(modalLayer);
+      } else {
+        const prevScrollTop = (state.route === 'styles' && prevPicker)
+          ? (prevPicker.querySelector('.picker-scroll-zone')?.scrollTop || 0)
+          : 0;
+        rootEl.replaceChildren(...[chrome, main, floatingStack, modalLayer].filter(Boolean));
+        if (prevScrollTop > 0 && state.route === 'styles' && !state.pendingScrollTarget) {
+          const restoredScroll = rootEl.querySelector('.picker-scroll-zone');
+          if (restoredScroll) restoredScroll.scrollTop = prevScrollTop;
+        }
+      }
 
       if (state.pendingScrollTarget) {
         const targetKey = state.pendingScrollTarget;

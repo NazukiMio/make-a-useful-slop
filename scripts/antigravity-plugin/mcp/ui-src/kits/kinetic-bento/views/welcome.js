@@ -14,6 +14,8 @@ export function renderWelcomeView(state, actions) {
     prefs,
     taste_profile: taste = {},
     habits,
+    project_habits: projectHabitsDoc,
+    spokesperson: spkMeta,
     custom_tools: customTools,
     design_tools: designTools = [],
     host_plugins: hostPlugins = [],
@@ -22,7 +24,10 @@ export function renderWelcomeView(state, actions) {
   } = state.data;
   const designLibraries = designLibrariesDoc?.libraries || [];
 
-  const enabledHabits = (habits?.habits || []).filter((h) => h.enabled);
+  const enabledGlobalHabits = (habits?.habits || []).filter((h) => h.enabled);
+  const enabledProjectHabits = (projectHabitsDoc?.habits || []).filter((h) => h.enabled);
+  const learningMode = spkMeta?.preference_learning || prefs?.preference_learning || 'unset';
+  const memProv = spkMeta?.memory_provider || habits?.memory_provider || { mode: 'builtin', tool_name: '' };
   const connectedBuiltins = designTools.filter((t) => (t.detected_via || []).length > 0);
   const allCustom = customTools?.tools || [];
   const unmatchedPlugins = hostPlugins.filter(
@@ -195,6 +200,9 @@ export function renderWelcomeView(state, actions) {
   // Spokesperson Tile 4: Dev Style & My Spokesperson
   const reportMap = { plain: '大白话汇报', balanced: '均衡汇报', technical: '技术术语' };
   const askMap = { brief: '最多 3 问先动手', thorough: '先全对齐再动手' };
+  const learningBadge = learningMode === 'enabled' ? '学习已开' : (learningMode === 'declined' ? '静默模式' : '首次待询问');
+  const firstRule = enabledGlobalHabits[0]?.rule || enabledProjectHabits[0]?.rule || '';
+  const memLabel = memProv.mode === 'external' ? `外接 ${memProv.tool_name || memProv.tool_id}` : '内置本地记忆';
   const tileInteraction = el(
     'article',
     { className: 'bento-tile bento-tile-wide' },
@@ -202,15 +210,21 @@ export function renderWelcomeView(state, actions) {
       'div',
       { className: 'tile-head' },
       el('span', { className: 'tile-kicker' }, '04 · 开发风格与我的代言人'),
-      el('span', { className: 'badge' }, `${enabledHabits.length} 条生效`),
+      el('span', { className: 'badge' }, `全局 ${enabledGlobalHabits.length} · 项目 ${enabledProjectHabits.length}`),
     ),
     el('p', { className: 'tile-strong' }, `${reportMap[prefs.report] || prefs.report} · ${askMap[prefs.ask] || prefs.ask}`),
     el(
+      'div',
+      { className: 'chip-row' },
+      el('span', { className: `chip ${learningMode === 'enabled' ? 'chip-ok' : ''}` }, learningBadge),
+      el('span', { className: `chip ${memProv.mode === 'external' ? 'chip-ink' : ''}` }, memLabel),
+    ),
+    el(
       'p',
       { className: 'tile-copy' },
-      enabledHabits[0]
-        ? `当前首位习惯：${enabledHabits[0].rule}`
-        : '还没有记录个人偏好规则；可在「开发风格」写一条，后续还将支持自动总结沉淀与 ValiseMemo 对接。',
+      firstRule
+        ? `优先复核习惯：${firstRule}`
+        : '还没有启用的偏好规则；可前往「开发风格」按全局或当前项目添加，也可开启日常改稿自动学习。',
     ),
     el(
       'div',

@@ -12,6 +12,7 @@ import {
   isSafeHttpsUrl,
   parseSpecimenSlides,
   sanitizeDraftCount,
+  stripProjectText,
   uniqueSlug,
   validateCustomTool,
   validateDesignLibrary,
@@ -339,4 +340,45 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
     assert.ok(nextId.length <= 40);
     used.push(nextId);
   }
+
+  // 11. Wave 3: stripProjectText, secret key rejection in habits, project-scoped habits & global promotion, spokesperson config
+  assert.equal(validateHabit({ id: 'sec-habit', trigger: 'code', rule: 'x', api_key: 'bad' }) !== '', true);
+  assert.equal(
+    stripProjectText('在 /Users/demo/billing-app/src/calc.js 保留两位小数（billing-app专用）', '/Users/demo/billing-app'),
+    '在 src/calc.js 保留两位小数（当前项目专用）',
+  );
+  assert.equal(
+    stripProjectText('修改 /var/folders/39/tmp/my-demo-app/calc.py 运行检查', '/private/var/folders/39/tmp/my-demo-app'),
+    '修改 calc.py 运行检查',
+  );
+
+  const w3Adapter = createStandaloneAdapter();
+  const w3Initial = await w3Adapter.connect();
+  const w3Store = createStudioStore(w3Adapter);
+  await w3Store.actions.init(w3Initial);
+
+  const cfgRes = await w3Store.actions.saveSpokespersonConfig({
+    preference_learning: 'enabled',
+    memory_provider: { mode: 'external', tool_id: 'valise-memo', tool_name: 'ValiseMemo' },
+  });
+  assert.equal(cfgRes.ok, true);
+  assert.equal(w3Store.getState().data.spokesperson.preference_learning, 'enabled');
+  assert.equal(w3Store.getState().data.spokesperson.memory_provider.tool_id, 'valise-memo');
+
+  w3Store.actions.setSpokespersonScope('project');
+  assert.equal(w3Store.getState().spokespersonScope, 'project');
+  const saveProjRes = await w3Store.actions.saveProjectHabits([
+    { id: 'proj-round', trigger: 'code', rule: '在 /workspace/MakeAUsefulSlop/app.js 里保持整数', user_phrase_hint: 'MakeAUsefulSlop 规则', enabled: true, source: 'manual' },
+  ]);
+  assert.equal(saveProjRes.ok, true);
+  assert.equal(w3Store.getState().data.project_habits.habits.length, 1);
+
+  w3Store.actions.startPromoteProjectHabit(w3Store.getState().data.project_habits.habits[0]);
+  assert.ok(w3Store.getState().uiDrafts.promoteDraft);
+  assert.equal(w3Store.getState().uiDrafts.promoteDraft.rule.includes('/workspace/MakeAUsefulSlop'), false);
+  w3Store.actions.setUiDraft('promoteDraft', { removeFromProject: true });
+  const promRes = await w3Store.actions.confirmPromoteProjectHabit();
+  assert.equal(promRes.ok, true);
+  assert.equal(w3Store.getState().data.project_habits.habits.length, 0);
+  assert.ok(w3Store.getState().data.habits.habits.some((h) => h.source === 'promoted_from_project'));
 });

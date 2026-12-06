@@ -85,6 +85,9 @@ need skills/make-a-useful-slop/procedures/onboarding.md thorough
 need skills/make-a-useful-slop/procedures/onboarding.md lite\.md
 need skills/make-a-useful-slop/procedures/onboarding.md prompt-check\.md
 need skills/make-a-useful-slop/procedures/onboarding.md frontend\.md
+need skills/make-a-useful-slop/procedures/spokesperson.md preference_learning
+need skills/make-a-useful-slop/procedures/spokesperson.md memory_provider
+need skills/make-a-useful-slop/procedures/spokesperson.md preferences\.json
 need skills/make-a-useful-slop/procedures/frontend.md 03-frontend-pack\.md
 need skills/make-a-useful-slop/procedures/frontend.md ui_artboard\.py
 need skills/make-a-useful-slop/procedures/frontend.md frontend-craft\.md

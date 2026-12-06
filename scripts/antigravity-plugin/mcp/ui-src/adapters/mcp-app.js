@@ -76,6 +76,10 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       callTool('app_save_design_libraries', { libraries, workspace_path: workspacePath }),
     updatePackTags: (packId, customTags, workspacePath = '') =>
       callTool('app_update_pack_tags', { pack_id: packId, custom_tags: customTags, workspace_path: workspacePath }),
+    saveProjectHabits: (workspacePath, habits) =>
+      callTool('app_save_project_habits', { workspace_path: workspacePath, habits }),
+    promoteProjectHabit: (payload) => callTool('app_promote_project_habit', payload),
+    saveSpokespersonConfig: (payload) => callTool('app_save_spokesperson_config', payload),
     async sendMessage(text) {
       if (!canSendMessage) {
         return { ok: false, reason: 'host-no-conversation' };
