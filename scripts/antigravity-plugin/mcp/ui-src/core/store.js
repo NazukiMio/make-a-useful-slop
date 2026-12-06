@@ -1,10 +1,18 @@
 import {
   isSafeHttpsUrl,
   sanitizeDraftCount,
+  slugifyInput,
   validateCustomTool,
   validateHabit,
 } from './validators.js';
 import { REQUIRED_VIEWS } from './kit-contract.js';
+
+const PACK_ZH_SEARCH = {
+  'editorial-paper': '刊物账本风 报纸 纸张 记账 阅读 温暖',
+  'utilitarian-grid': '高效工作台风 表格 紧凑 工具 后台 效率',
+  'warm-studio': '工作室留白风 温和 留白 卡片 清爽',
+  'kinetic-poster': '纸墨海报风 海报 粗野 印刷 黑线 朱红 青柠 醒目',
+};
 
 export const CATEGORY_LABELS = Object.freeze({
   all: '全部',
@@ -35,12 +43,14 @@ export function createStudioStore(adapter) {
     draftPackIds: [],
     draftCount: 3,
     previewTheme: 'light',
+    specimenTheme: 'light',
     activeSkin: 'kinetic',
     activeKitId: 'kinetic-bento',
     statusText: '就绪',
     errorMessage: '',
     toastText: '',
     copyFallbackModal: null,
+    pendingScrollTarget: '',
     busy: false,
     data: {
       prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, updated_at: '' },
@@ -76,10 +86,15 @@ export function createStudioStore(adapter) {
     },
     packDetails: {},
     lastExportBundleJson: '',
+    lastExportPackKey: '',
     confirmDeletePackId: '',
     openDrawers: {
       bundleDrawer: false,
       habitsJsonDrawer: false,
+      customToolDrawer: false,
+      appearanceDrawer: false,
+      projectPreviewDrawer: false,
+      tokensDrawer: false,
     },
     uiDrafts: {
       prefs: null,
@@ -112,7 +127,7 @@ export function createStudioStore(adapter) {
       id: '',
       name: '',
       category: 'memory',
-      pricing: 'custom',
+      pricing: '自定义',
       mcpKeywords: '',
       officialUrl: '',
       quickPrompt: '',
@@ -165,6 +180,13 @@ export function createStudioStore(adapter) {
     };
   }
 
+  let deliverSeq = 0;
+
+  function packKeyOf(pack) {
+    if (!pack || !pack.id) return '';
+    return `${pack.source || 'builtin'}:${pack.id}`;
+  }
+
   function computeFilteredPacks() {
     const q = state.searchQuery.trim().toLowerCase();
     return (state.data.packs || []).filter((pack) => {
@@ -174,10 +196,13 @@ export function createStudioStore(adapter) {
         if (!cats.includes(state.categoryFilter)) return false;
       }
       if (q) {
+        const catsZh = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c).join(' ');
         const hay = [
           pack.id,
           pack.name,
           pack.plain_summary,
+          PACK_ZH_SEARCH[pack.id] || '',
+          catsZh,
           ...(pack.tags?.category || []),
           ...(pack.tags?.vibe || []),
         ]
@@ -203,8 +228,9 @@ export function createStudioStore(adapter) {
       packs: Array.isArray(serverData.packs) ? serverData.packs : [],
       project: serverData.project || state.data.project,
     };
+    const validKeys = new Set(state.data.packs.map((p) => packKeyOf(p)));
     const packIds = new Set(state.data.packs.map((p) => p.id));
-    state.draftPackIds = state.draftPackIds.filter((id) => packIds.has(id));
+    state.draftPackIds = state.draftPackIds.filter((k) => validKeys.has(k) || packIds.has(k));
     if (state.selectedPackId && !packIds.has(state.selectedPackId)) {
       state.selectedPackId = '';
       if (state.route === 'styleDetail') state.route = 'styles';
@@ -269,11 +295,22 @@ export function createStudioStore(adapter) {
       }
     },
 
-    navigate(route, packId = '') {
+    navigate(route, packId = '', opts = {}) {
       if (!REQUIRED_VIEWS.includes(route)) return;
+      deliverSeq += 1;
       state.route = route;
       state.errorMessage = '';
+      state.toastText = '';
+      state.copyFallbackModal = null;
       state.confirmDeletePackId = '';
+      if (opts && opts.openDrawer && Object.prototype.hasOwnProperty.call(state.openDrawers, opts.openDrawer)) {
+        state.openDrawers[opts.openDrawer] = true;
+      }
+      if (opts && opts.scrollTo) {
+        state.pendingScrollTarget = String(opts.scrollTo);
+      } else {
+        state.pendingScrollTarget = '__TOP__';
+      }
       if (packId) {
         state.selectedPackId = packId;
         state.slideIndex = 0;
@@ -282,6 +319,10 @@ export function createStudioStore(adapter) {
       if (route === 'styleDetail' && state.selectedPackId) {
         actions.loadPackDetail(state.selectedPackId);
       }
+    },
+
+    clearPendingScroll() {
+      state.pendingScrollTarget = '';
     },
 
     setUiDraft(section, patch) {
@@ -312,6 +353,7 @@ export function createStudioStore(adapter) {
     editHabitIntoForm(habit) {
       if (!habit) {
         state.uiDrafts.habitForm = emptyHabitForm();
+        state.pendingScrollTarget = '';
       } else {
         state.uiDrafts.habitForm = {
           editingId: habit.id || '',
@@ -319,6 +361,7 @@ export function createStudioStore(adapter) {
           rule: habit.rule || '',
           user_phrase_hint: habit.user_phrase_hint || '',
         };
+        state.pendingScrollTarget = 'habit-form';
       }
       emit();
     },
@@ -326,6 +369,7 @@ export function createStudioStore(adapter) {
     editCustomToolIntoForm(tool) {
       if (!tool) {
         state.uiDrafts.customToolForm = emptyCustomToolForm();
+        state.pendingScrollTarget = '';
       } else {
         state.uiDrafts.customToolForm = {
           editingId: tool.id || '',
@@ -338,6 +382,8 @@ export function createStudioStore(adapter) {
           quickPrompt: (tool.quick_prompts || [])[0] || '',
           onboardingHint: tool.onboarding_hint || '',
         };
+        state.openDrawers.customToolDrawer = true;
+        state.pendingScrollTarget = 'custom-tool-form';
       }
       emit();
     },
@@ -354,6 +400,11 @@ export function createStudioStore(adapter) {
 
     setPreviewTheme(theme) {
       state.previewTheme = theme === 'dark' ? 'dark' : 'light';
+      emit();
+    },
+
+    setSpecimenTheme(theme) {
+      state.specimenTheme = theme === 'dark' ? 'dark' : 'light';
       emit();
     },
 
@@ -428,10 +479,12 @@ export function createStudioStore(adapter) {
     async deliverPrompt(text, label = '指令') {
       const content = String(text || '').trim();
       if (!content) return { ok: false, method: 'empty' };
+      const mySeq = ++deliverSeq;
       state.errorMessage = '';
       if (typeof adapter.sendMessage === 'function') {
         try {
           const hostRes = await adapter.sendMessage(content);
+          if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
           if (hostRes && hostRes.ok) {
             state.copyFallbackModal = null;
             state.toastText = `已直接发送「${label}」到当前对话。`;
@@ -439,12 +492,13 @@ export function createStudioStore(adapter) {
             return { ok: true, method: 'host' };
           }
         } catch {
-          // Fall back to clipboard below
+          if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
         }
       }
       if (typeof adapter.copyText === 'function') {
         try {
           const copied = await adapter.copyText(content);
+          if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
           if (copied) {
             state.copyFallbackModal = null;
             state.toastText = `已复制「${label}」，可直接在对话中粘贴发送。`;
@@ -452,13 +506,14 @@ export function createStudioStore(adapter) {
             return { ok: true, method: 'clipboard' };
           }
         } catch {
-          // Fall back to selectable in-viewport modal
+          if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
         }
       }
+      if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
       state.copyFallbackModal = {
         label: String(label || '指令'),
         text: content,
-        reason: '当前窗口不允许自动发消息或写入剪贴板，请直接全选复制下方内容后发给助手：',
+        reason: '当前面板无法自动发送或写入剪贴板，请复制下方内容发给助手：',
       };
       emit();
       return { ok: false, method: 'modal' };
@@ -618,13 +673,50 @@ export function createStudioStore(adapter) {
           state.data.custom_tools = { ...state.data.custom_tools, tools: nextToolsList };
         },
         () => adapter.saveCustomTools(nextToolsList, state.data.project.workspace_path || ''),
-        '自定义工具已保存',
+        '工具已保存到你的清单',
       );
-      if (res.ok && resetForm) {
-        state.uiDrafts.customToolForm = emptyCustomToolForm();
+      if (res.ok) {
+        state.toastText = '工具已保存，在上方「已安装并可调用的工具」里可直接点击使用。';
+        if (resetForm) state.uiDrafts.customToolForm = emptyCustomToolForm();
         emit();
       }
       return res;
+    },
+
+    async quickRegisterHostPlugin(plugin) {
+      if (!plugin || typeof plugin !== 'object' || !plugin.id) {
+        return { ok: false, error: '无效的插件信息。' };
+      }
+      const rawId = String(plugin.id).trim();
+      const id = slugifyInput(rawId, 'host-plugin');
+      const name = String(plugin.displayName || plugin.name || rawId).trim().slice(0, 80) || id;
+      const lower = `${rawId} ${plugin.name || ''} ${plugin.description || ''}`.toLowerCase();
+      let category = 'other';
+      if (/devtools|test|playwright|qa|lint/.test(lower)) category = 'testing';
+      else if (/memo|memory|valise/.test(lower)) category = 'memory';
+      else if (/obsidian|drive|doc|note|notion/.test(lower)) category = 'docs';
+      else if (/figma|stitch|penpot|canva|design/.test(lower)) category = 'design';
+
+      const currentTools = state.data.custom_tools?.tools || [];
+      if (currentTools.some((t) => t.id === id)) {
+        state.toastText = `「${name}」已在工具列表里了。`;
+        emit();
+        return { ok: true, alreadyRegistered: true };
+      }
+      const hintText = String(plugin.displayDesc || plugin.description || '').trim().slice(0, 120);
+      const entry = {
+        id,
+        name,
+        category,
+        pricing: '软件已装扩展',
+        probe_mcp_keywords: [rawId.toLowerCase()],
+        probe_bins: [],
+        capabilities: [category],
+        quick_prompts: [`请结合已安装的「${name}」插件来辅助处理当前项目`],
+        onboarding_hint: hintText || '已从软件里自动识别，可随时让助手配合调用',
+        official_url: '',
+      };
+      return actions.saveCustomTools([...currentTools, entry]);
     },
 
     async toggleProjectModule(moduleName, enabled) {
@@ -657,10 +749,11 @@ export function createStudioStore(adapter) {
       const res = await runOptimistic(
         null,
         () => adapter.importPackBundle(bundleJson, state.data.project.workspace_path || ''),
-        '风格包已导入',
+        '已存入个人风格库',
       );
       if (res.ok) {
         state.uiDrafts.bundleImport = '';
+        state.toastText = '已成功存入个人风格库，点上面「个人收藏」即可看到。';
         emit();
       }
       return res;
@@ -673,15 +766,17 @@ export function createStudioStore(adapter) {
       try {
         const res = await adapter.exportPackBundle(packId, source);
         state.lastExportBundleJson = res?.bundle_json || '';
+        state.lastExportPackKey = `${source || 'builtin'}:${packId}`;
         state.uiDrafts.bundleImport = state.lastExportBundleJson;
         state.openDrawers.bundleDrawer = true;
-        state.statusText = '已导出 JSON';
-        state.toastText = '已导出风格包 JSON，请在下方「导入 / 导出便携风格包 JSON」区域查看或复制。';
+        state.pendingScrollTarget = 'bundle-drawer';
+        state.statusText = '已导出';
+        state.toastText = '已导出风格档案到下方输入框，你可以直接复制或微调后存成个人风格。';
         emit();
         return state.lastExportBundleJson;
       } catch (err) {
         state.statusText = '导出失败';
-        state.errorMessage = err?.message || '导出风格包失败。';
+        state.errorMessage = err?.message || '导出风格档案失败。';
         emit();
         return '';
       }

@@ -1,134 +1,229 @@
-import { el } from '../dom.js';
+import { SECTION_TITLE_ZH } from '../copy-zh.js';
+import { deliverAction, el } from '../dom.js';
 
 const MODULE_GROUPS = [
   {
-    title: '前端与体验模块',
+    title: '体验与边界保护',
     items: [
-      { id: 'ui', label: '前端设计契约与验收门禁 (ui)', desc: '启用立项单、4 件套风格档案、隔离抽卡画板、对比度与实机巡检。', editable: true },
+      { id: 'ui', label: '前端设计与视觉检查', desc: '写界面前先定风格契约，写完查对比度与真人体验。', editable: true },
+      { id: 'prompt', label: '文档与提示词体积检查', desc: '限制说明文字长度，防止重要规则被稀释。', editable: true },
     ],
   },
   {
-    title: '提示词与交互边界',
+    title: '代码交付与安全保护',
     items: [
-      { id: 'prompt', label: 'AI 提示词与说明文档检查 (prompt)', desc: '限制技能与说明行数体积，拦截模型/客户端泄密和黑话。', editable: true },
-    ],
-  },
-  {
-    title: '后端工程门禁与架构',
-    items: [
-      { id: 'delivery', label: '交付真实性底线 (delivery)', desc: '要求真测试与命令行输出证据，拦截跳过钩子的篡改。', editable: false },
-      { id: 'review', label: '独立代码与产品评审 (review)', desc: '交付前调用独立评审检查返工点与可用性缺陷。', editable: false },
-      { id: 'structure', label: '架构独立性与环依赖检查 (structure)', desc: '按 MIT 公理检验模块拆分与循环依赖。', editable: false },
-      { id: 'security:light', label: '轻量敏感信息扫描 (security:light)', desc: '提交前拦截疑似密钥和私密文件外泄。', editable: true },
-      { id: 'security:full', label: '完整安全审计 (security:full)', desc: '触及鉴权、资金或隐私时强制全量核查（开启后自动联动开启评审）。', editable: true },
+      { id: 'delivery', label: '真实运行验证', desc: '交付前要求跑真实测试，不拿口头保证当完成。', editable: false },
+      { id: 'review', label: '独立评审把关', desc: '用干净视角挑出返工点和不好用的地方。', editable: false },
+      { id: 'structure', label: '模块边界检查', desc: '防止模块互相缠死、后期改不动。', editable: false },
+      { id: 'security:light', label: '敏感密钥拦截（基础）', desc: '提交前拦住疑似密码、密钥和私密文件外泄。', editable: true },
+      { id: 'security:full', label: '完整安全核查（严格）', desc: '涉及账号、资金或隐私数据时触发全量安全检查。', editable: true },
     ],
   },
 ];
+
+function summarizeLocalizedSections(sectionsObj = {}) {
+  return Object.entries(sectionsObj).map(([k, v]) => [SECTION_TITLE_ZH[k] || k, v]);
+}
 
 export function renderProjectView(state, actions) {
   const { project } = state.data;
   const activeSet = new Set(project.modules || []);
   let wsInputEl;
 
+  const projBadge = !project.loaded
+    ? (project.package_label || '未打开目录')
+    : (project.profile_exists ? (project.package_label || '已开启') : '未开启保护');
+
   const wsBar = el(
     'article',
     { className: 'panel-box' },
-    el('div', { className: 'block-head' }, el('h2', {}, '当前仓库与套餐状态'), el('span', { className: `badge ${project.sealed ? 'badge-warn' : 'badge-ink'}` }, project.package_label || '未加载')),
+    el(
+      'div',
+      { className: 'block-head' },
+      el('h2', {}, '当前项目目录'),
+      el('span', { className: `badge ${project.sealed ? 'badge-warn' : 'badge-ink'}` }, projBadge),
+    ),
     el(
       'div',
       { className: 'inline-add-row' },
       (wsInputEl = el('input', {
         type: 'text',
         className: 'input-field',
-        value: state.uiDrafts?.workspacePath || project.workspace_path || '',
-        placeholder: '输入项目根目录路径，例如 /Users/you/repo',
-        'aria-label': '项目工作区路径',
+        'data-focus-key': 'ws-path',
+        value: state.uiDrafts?.workspacePath ?? project.workspace_path ?? '',
+        placeholder: '输入项目文件夹路径，例如 /Users/you/my-app',
+        'aria-label': '项目目录路径',
         onInput: (e) => actions.setUiDraft('workspacePath', e.target.value),
       })),
-      el('button', { type: 'button', className: 'btn btn-ink', onClick: () => actions.refreshWorkspace(wsInputEl.value) }, '加载 / 刷新'),
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-ink',
+          onClick: () => {
+            const val = wsInputEl.value.trim();
+            if (!val) {
+              actions.reportValidationError('请先填写项目文件夹完整路径再加载。');
+              return;
+            }
+            actions.refreshWorkspace(val);
+          },
+        },
+        '加载目录',
+      ),
     ),
     project.error ? el('p', { className: 'warn-inline' }, project.error) : null,
     project.sealed
-      ? el('div', { className: 'sealed-banner' }, el('strong', {}, '只读锁已触发：'), el('span', {}, `${project.seal_reason || '严格封存项目'} —— 面板严禁修改已密封门禁配置，如需调整请在终端运行授权解封。`))
+      ? el('div', { className: 'sealed-banner' }, el('strong', {}, '严格防篡改锁定：'), el('span', {}, '已密封的项目不能从面板直接改动，如需调整请让助手在终端走人类授权解封。'))
       : null,
   );
 
-  const moduleTables = MODULE_GROUPS.map((group) =>
-    el(
-      'article',
-      { className: 'panel-box' },
-      el('h3', { className: 'group-title' }, group.title),
+  // Case 1: Not initialized yet -> Show actionable Setup CTA instead of dead grey badges!
+  let bodyBlocks = [];
+  if (!project.loaded) {
+    bodyBlocks = [
       el(
-        'div',
-        { className: 'rule-table' },
-        ...group.items.map((mod) => {
-          const isOn = activeSet.has(mod.id);
-          const canEdit = mod.editable && project.editable && !project.sealed;
-          let stateText = isOn ? '已开启' : '未开启';
-          let stateCls = isOn ? 'chip-ok' : '';
-          if (project.sealed) {
-            stateText = isOn ? '已锁定开启' : '锁定只读';
-            stateCls = 'chip-warn';
-          } else if (!mod.editable) {
-            stateText = isOn ? '随套餐内置' : '随严格档开启';
-          }
-          return el(
+        'article',
+        { className: 'panel-box empty-state' },
+        el('h3', { className: 'group-title' }, '还没有打开项目目录'),
+        el('p', { className: 'help-note' }, '如果你是直接从助手对话里打开本面板，可以让助手帮你查看并初始化当前项目。'),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-accent',
+            onClick: () => deliverAction('请检查我当前项目的 MAUS 保护规则配置，并告诉我现在开启了哪些功能。', '查看项目状态指令', actions),
+          },
+          '让助手帮我看当前项目',
+        ),
+      ),
+    ];
+  } else if (!project.profile_exists) {
+    const initPrompt = `请在项目目录「${project.workspace_path}」帮我开启 MAUS 项目保护（推荐标准档，如果涉及界面开发请一并开启前端设计与视觉检查）。`;
+    bodyBlocks = [
+      el(
+        'article',
+        { className: 'panel-box editorial-block' },
+        el('h3', { className: 'group-title' }, '这个项目还没有开启保护规则'),
+        el('p', { className: 'card-summary' }, '目录已经找到了，点下面按钮就可以让助手一键替你建好保护；建好后就能直接在这里单独开关每一项。'),
+        el(
+          'div',
+          { className: 'btn-row' },
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-accent',
+              onClick: () => deliverAction(initPrompt, '开启项目保护指令', actions),
+            },
+            '让助手帮我开启项目保护',
+          ),
+        ),
+        el(
+          'details',
+          {
+            className: 'disclosure-inline',
+            open: Boolean(state.openDrawers?.projectPreviewDrawer),
+            onToggle: (e) => actions.setDrawerOpen('projectPreviewDrawer', e.target.open),
+          },
+          el('summary', {}, '展开查看开启后能获得哪些保护'),
+          el(
             'div',
-            { className: `rule-row ${isOn ? 'rule-active' : ''}` },
-            el(
-              'div',
-              { className: 'rule-info' },
-              el('div', { className: 'rule-title-line' }, el('strong', {}, mod.label), el('span', { className: `chip ${stateCls}` }, stateText)),
-              el('p', { className: 'help-note' }, mod.desc),
+            { className: 'rule-table' },
+            ...MODULE_GROUPS.flatMap((g) => g.items).map((mod) =>
+              el(
+                'div',
+                { className: 'rule-row' },
+                el('div', { className: 'rule-info' }, el('strong', {}, mod.label), el('p', { className: 'help-note' }, mod.desc)),
+                el('span', { className: 'chip' }, '初始化后可配'),
+              ),
             ),
-            el(
+          ),
+        ),
+      ),
+    ];
+  } else {
+    bodyBlocks = MODULE_GROUPS.map((group) =>
+      el(
+        'article',
+        { className: 'panel-box' },
+        el('h3', { className: 'group-title' }, group.title),
+        el(
+          'div',
+          { className: 'rule-table' },
+          ...group.items.map((mod) => {
+            const isOn = activeSet.has(mod.id);
+            const canEdit = mod.editable && project.editable && !project.sealed;
+            let stateText = isOn ? '已开启' : '未开启';
+            let stateCls = isOn ? 'chip-ok' : '';
+            if (project.sealed) {
+              stateText = isOn ? '锁定开启' : '锁定关闭';
+              stateCls = 'chip-warn';
+            } else if (!mod.editable) {
+              stateText = isOn ? '随档位自动开启' : '需严格档开启';
+            }
+            return el(
               'div',
-              { className: 'rule-control' },
-              canEdit
-                ? el(
-                    'button',
-                    {
-                      type: 'button',
-                      className: `btn ${isOn ? 'btn-ink' : 'btn-outline'}`,
-                      onClick: () => actions.toggleProjectModule(mod.id, !isOn),
-                    },
-                    isOn ? '点击关闭' : '点击开启',
-                  )
-                : el('span', { className: 'badge' }, project.sealed ? '只读' : '套餐托管'),
-            ),
-          );
-        }),
+              { className: `rule-row ${isOn ? 'rule-active' : ''}` },
+              el(
+                'div',
+                { className: 'rule-info' },
+                el('div', { className: 'rule-title-line' }, el('strong', {}, mod.label), el('span', { className: `chip ${stateCls}` }, stateText)),
+                el('p', { className: 'help-note' }, mod.desc),
+              ),
+              el(
+                'div',
+                { className: 'rule-control' },
+                canEdit
+                  ? el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: `btn ${isOn ? 'btn-ink' : 'btn-outline'}`,
+                        onClick: () => actions.toggleProjectModule(mod.id, !isOn),
+                      },
+                      isOn ? '关闭此项' : '开启此项',
+                    )
+                  : el('span', { className: 'mono-sm' }, project.sealed ? '已锁定' : '基础默认'),
+              ),
+            );
+          }),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
-  const briefSections = Object.entries(project.design_brief?.sections || {});
-  const packSections = Object.entries(project.frontend_pack?.sections || {});
-  const artifactsCard = el(
-    'article',
-    { className: 'panel-box' },
-    el('h3', { className: 'group-title' }, '项目前端契约摘要'),
-    el(
-      'div',
-      { className: 'form-grid-2' },
-      el(
-        'div',
-        { className: 'artifact-col' },
-        el('strong', {}, project.design_brief?.present ? '✓ 已建 docs/design/brief.md' : '未建 docs/design/brief.md'),
-        briefSections.length
-          ? el('ul', { className: 'plain-list' }, ...briefSections.map(([k, v]) => el('li', {}, `${k}：${v}`)))
-          : el('p', { className: 'help-note' }, '开启 ui 模块后可通过 ui_brief.py init 生成项目立项单。'),
-      ),
-      el(
-        'div',
-        { className: 'artifact-col' },
-        el('strong', {}, project.frontend_pack?.present ? '✓ 已建 docs/spec/03-frontend-pack.md' : '未建 docs/spec/03-frontend-pack.md'),
-        packSections.length
-          ? el('ul', { className: 'plain-list' }, ...packSections.map(([k, v]) => el('li', {}, `${k}：${v}`)))
-          : el('p', { className: 'help-note' }, '抽卡拍板确认风格后，会把不可越界的设计契约落在这里。'),
-      ),
-    ),
-  );
+  const briefSections = summarizeLocalizedSections(project.design_brief?.sections || {});
+  const packSections = summarizeLocalizedSections(project.frontend_pack?.sections || {});
+  const hasContracts = project.design_brief?.present || project.frontend_pack?.present;
 
-  return el('section', { className: 'stack-view' }, wsBar, ...moduleTables, artifactsCard);
+  const artifactsCard = hasContracts
+    ? el(
+        'details',
+        { className: 'panel-box disclosure-box' },
+        el('summary', { className: 'disclosure-summary' }, '查看当前项目已生成的设计立项与约定'),
+        el(
+          'div',
+          { className: 'disclosure-body form-grid-2' },
+          el(
+            'div',
+            { className: 'artifact-col' },
+            el('strong', {}, project.design_brief?.present ? '✓ 已有项目立项记录' : '尚未建立项目立项'),
+            briefSections.length
+              ? el('ul', { className: 'plain-list' }, ...briefSections.map(([k, v]) => el('li', {}, `${k}：${v}`)))
+              : el('p', { className: 'help-note' }, '开始做新前端界面时会自动生成。'),
+          ),
+          el(
+            'div',
+            { className: 'artifact-col' },
+            el('strong', {}, project.frontend_pack?.present ? '✓ 已有界面风格契约' : '尚未拍板风格契约'),
+            packSections.length
+              ? el('ul', { className: 'plain-list' }, ...packSections.map(([k, v]) => el('li', {}, `${k}：${v}`)))
+              : el('p', { className: 'help-note' }, '在风格库挑选并拍板风格后会记录到这里。'),
+          ),
+        ),
+      )
+    : null;
+
+  return el('section', { className: 'stack-view' }, wsBar, ...bodyBlocks, artifactsCard);
 }

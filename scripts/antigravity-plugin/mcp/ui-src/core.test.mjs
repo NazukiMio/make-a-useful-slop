@@ -205,4 +205,45 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.deepEqual(await modalStore.actions.openExternalUrl('https://figma.com'), { ok: false, method: 'modal' });
   assert.equal(modalStore.getState().copyFallbackModal.text, 'https://figma.com');
   modalStore.actions.closeCopyFallbackModal();
+
+  // 4. specimenTheme isolation, route navigation cleanup, openDrawer, and quickRegisterHostPlugin
+  modalStore.actions.setPreviewTheme('light');
+  modalStore.actions.setSpecimenTheme('dark');
+  assert.equal(modalStore.getState().previewTheme, 'light');
+  assert.equal(modalStore.getState().specimenTheme, 'dark');
+
+  modalStore.actions.showToast('stale toast');
+  modalStore.actions.navigate('styles', '', { openDrawer: 'bundleDrawer' });
+  assert.equal(modalStore.getState().toastText, '');
+  assert.equal(modalStore.getState().openDrawers.bundleDrawer, true);
+
+  modalStore.actions.editCustomToolIntoForm({ id: 'figma-custom', name: 'Figma Custom', category: 'design' });
+  assert.equal(modalStore.getState().openDrawers.customToolDrawer, true);
+  assert.equal(modalStore.getState().pendingScrollTarget, 'custom-tool-form');
+  modalStore.actions.clearPendingScroll();
+  assert.equal(modalStore.getState().pendingScrollTarget, '');
+
+  const regRes = await modalStore.actions.quickRegisterHostPlugin({
+    id: 'chrome-devtools-plugin',
+    name: 'chrome-devtools-plugin',
+    description: 'Chrome DevTools MCP',
+  });
+  assert.equal(regRes.ok, true);
+  const savedTools = modalStore.getState().data.custom_tools.tools;
+  assert.ok(savedTools.some((t) => t.id === 'chrome-devtools-plugin' && t.category === 'testing'));
+
+  // 5. Chinese search query matches localized pack names & in-flight deliverPrompt cancels on navigation
+  modalStore.actions.setSearchQuery('海报');
+  assert.ok(modalStore.getState().filteredPacks.some((p) => p.id === 'kinetic-poster'));
+  let resolveSlow;
+  const slowStore = createStudioStore({
+    ...baseAdapter,
+    sendMessage: () => new Promise((r) => { resolveSlow = r; }),
+  });
+  await slowStore.actions.init(initial);
+  const pSlow = slowStore.actions.deliverPrompt('hello', '慢响应');
+  slowStore.actions.navigate('project');
+  resolveSlow({ ok: false });
+  assert.deepEqual(await pSlow, { ok: false, method: 'cancelled' });
+  assert.equal(slowStore.getState().copyFallbackModal, null);
 });

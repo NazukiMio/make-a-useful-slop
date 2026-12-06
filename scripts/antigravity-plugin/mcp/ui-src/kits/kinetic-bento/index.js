@@ -7,23 +7,17 @@ import { renderToolsView } from './views/tools.js';
 import { renderProjectView } from './views/project.js';
 
 const TABS = [
-  { id: 'welcome', label: '00 总览' },
-  { id: 'styles', label: '01 风格库' },
-  { id: 'interaction', label: '02 交互习惯' },
-  { id: 'tools', label: '03 工具接入' },
-  { id: 'project', label: '04 项目门禁' },
-];
-
-const SKINS = [
-  { id: 'kinetic', label: '纸墨海报' },
-  { id: 'editorial', label: '校样' },
-  { id: 'workbench', label: '工作台' },
+  { id: 'welcome', label: '总览' },
+  { id: 'styles', label: '风格库' },
+  { id: 'interaction', label: '沟通与底线' },
+  { id: 'tools', label: '工具接入' },
+  { id: 'project', label: '项目规则' },
 ];
 
 export const kineticBentoKit = {
   id: 'kinetic-bento',
   name: 'Kinetic Bento (03-beta-v2-creative)',
-  description: '03-beta-v2-creative ink-and-paper tokens with functional Bento hub, 4-slide specimen deck, Editorial habits, and Workbench connectors.',
+  description: '03-beta-v2-creative ink-and-paper tokens with L0/L1/L2 progressive disclosure, sticky navigation, in-viewport feedback, and isolated specimen previews.',
 
   renderView(viewId, state, actions) {
     switch (viewId) {
@@ -46,12 +40,125 @@ export const kineticBentoKit = {
 
   mount(rootEl, getState, actions) {
     let keyListenerBound = false;
+
     function syncDomAttributes(state) {
       document.documentElement.dataset.theme = state.previewTheme === 'dark' ? 'dark' : 'light';
       document.documentElement.dataset.studioSkin = state.activeSkin || 'kinetic';
     }
 
+    function captureFocusState() {
+      const active = document.activeElement;
+      if (!active || !rootEl.contains(active)) return null;
+      const focusKey = active.dataset?.focusKey || '';
+      if (!focusKey) return null;
+      let start = null;
+      let end = null;
+      try {
+        if (typeof active.selectionStart === 'number') {
+          start = active.selectionStart;
+          end = active.selectionEnd;
+        }
+      } catch {
+        // Inputs like search/select may reject selectionStart on some types
+      }
+      return { focusKey, start, end };
+    }
+
+    function restoreFocusState(snap) {
+      if (!snap) return;
+      const target = rootEl.querySelector(`[data-focus-key="${CSS.escape(snap.focusKey)}"]`);
+      if (!target || typeof target.focus !== 'function') return;
+      target.focus({ preventScroll: true });
+      if (snap.start !== null && typeof target.setSelectionRange === 'function') {
+        try {
+          target.setSelectionRange(snap.start, snap.end);
+        } catch {
+          // Ignore unsupported input types
+        }
+      }
+    }
+
+    function buildModal(modal) {
+      if (!modal) return null;
+      let taEl;
+      let localStatusEl;
+      const card = el(
+        'div',
+        {
+          className: 'modal-card',
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': modal.label || '手动复制内容',
+          onClick: (e) => e.stopPropagation(),
+        },
+        el(
+          'div',
+          { className: 'card-head-row' },
+          el('h2', { className: 'section-heading' }, modal.label || '手动复制内容'),
+          el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.closeCopyFallbackModal() }, '关闭'),
+        ),
+        el('p', { className: 'help-note' }, modal.reason || '请全选复制以下内容：'),
+        (taEl = el('textarea', {
+          className: 'textarea-code',
+          rows: 6,
+          readOnly: true,
+          value: modal.text || '',
+          onFocus: (e) => e.target.select(),
+        })),
+        (localStatusEl = el('p', { className: 'modal-copy-status' }, '提示：已自动全选下方文本，可直接按 Cmd+C / Ctrl+C。')),
+        el(
+          'div',
+          { className: 'btn-row' },
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-accent',
+              onClick: async () => {
+                taEl.focus();
+                taEl.select();
+                let ok = false;
+                try {
+                  if (navigator?.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(taEl.value);
+                    ok = true;
+                  }
+                } catch {
+                  ok = false;
+                }
+                if (!ok && typeof document.execCommand === 'function') {
+                  try {
+                    ok = document.execCommand('copy');
+                  } catch {
+                    ok = false;
+                  }
+                }
+                localStatusEl.textContent = ok
+                  ? '已写入系统剪贴板，可以直接回到对话框粘贴。'
+                  : '当前窗口拦截了自动复制，请直接按键盘 Cmd+C / Ctrl+C 复制上方已选中的文本。';
+              },
+            },
+            '尝试复制',
+          ),
+          el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.closeCopyFallbackModal() }, '完成'),
+        ),
+      );
+      queueMicrotask(() => {
+        taEl.focus({ preventScroll: true });
+        taEl.select();
+      });
+      return el(
+        'div',
+        {
+          className: 'modal-backdrop',
+          onClick: () => actions.closeCopyFallbackModal(),
+        },
+        card,
+      );
+    }
+
     function render() {
+      const focusSnap = captureFocusState();
       const state = getState();
       syncDomAttributes(state);
 
@@ -60,44 +167,24 @@ export const kineticBentoKit = {
         { className: 'studio-header' },
         el(
           'div',
-          { className: 'brand-group' },
-          el(
-            'div',
-            { className: 'brand-title-row' },
-            el('h1', { className: 'brand-title', id: 'studio-title' }, state.title || 'MAUS Studio'),
-            el('span', { className: 'version-pill', id: 'studio-version' }, state.version || '0.8.0-beta'),
-          ),
-          el('p', { className: 'brand-subtitle' }, '集中管理你的风格档案、沟通与打回底线、外部工具与工程门禁'),
+          { className: 'brand-title-row' },
+          el('h1', { className: 'brand-title', id: 'studio-title' }, state.title || 'MAUS Studio'),
+          el('span', { className: 'version-pill', id: 'studio-version' }, state.version || '0.8.0-beta'),
         ),
         el(
           'div',
           { className: 'header-actions' },
-          el(
-            'div',
-            { className: 'skin-switch', role: 'group', 'aria-label': '配色皮肤微调' },
-            ...SKINS.map((sk) =>
-              el(
-                'button',
-                {
-                  type: 'button',
-                  className: `skin-btn ${state.activeSkin === sk.id ? 'active' : ''}`,
-                  onClick: () => actions.setSkin(sk.id),
-                },
-                sk.label,
-              ),
-            ),
-          ),
           el('span', { className: 'status-pill', id: 'save-status', role: 'status', 'aria-live': 'polite' }, state.statusText || '就绪'),
           el(
             'button',
             {
               type: 'button',
-              className: 'btn btn-outline',
+              className: 'btn btn-outline btn-compact',
               id: 'theme-toggle-btn',
-              'aria-label': '切换亮暗主题',
+              'aria-label': '切换面板亮暗色',
               onClick: () => actions.setPreviewTheme(state.previewTheme === 'dark' ? 'light' : 'dark'),
             },
-            state.previewTheme === 'dark' ? '亮色' : '暗色',
+            state.previewTheme === 'dark' ? '亮色面板' : '暗色面板',
           ),
         ),
       );
@@ -105,7 +192,7 @@ export const kineticBentoKit = {
       const activeTabId = state.route === 'styleDetail' ? 'styles' : state.route;
       const nav = el(
         'nav',
-        { className: 'tab-bar', role: 'tablist', 'aria-label': 'MAUS Studio 功能分区' },
+        { className: 'tab-bar', role: 'tablist', 'aria-label': 'MAUS Studio 功能导航' },
         ...TABS.map((t) =>
           el(
             'button',
@@ -121,33 +208,66 @@ export const kineticBentoKit = {
         ),
       );
 
+      const chrome = el('div', { className: 'studio-chrome' }, header, nav);
+      const main = el('main', { className: 'studio-main' }, kineticBentoKit.renderView(state.route, state, actions));
+
       const alertBanner = state.errorMessage
         ? el(
             'div',
-            { className: 'alert-banner', role: 'alert' },
-            el('span', {}, state.errorMessage),
-            el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.clearError() }, '关闭'),
+            { className: 'alert-banner floating-notice', role: 'alert' },
+            el('span', { className: 'notice-text' }, state.errorMessage),
+            el('button', { type: 'button', className: 'btn btn-outline btn-compact notice-close', onClick: () => actions.clearError() }, '关闭'),
           )
         : null;
 
       const toastBanner = state.toastText
         ? el(
             'div',
-            { className: 'toast-banner', role: 'status' },
-            el('span', {}, state.toastText),
-            el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.showToast('') }, '知道了'),
+            { className: 'toast-banner floating-notice', role: 'status' },
+            el('span', { className: 'notice-text' }, state.toastText),
+            el('button', { type: 'button', className: 'btn btn-outline btn-compact notice-close', onClick: () => actions.showToast('') }, '知道了'),
           )
         : null;
 
-      const main = el('main', { className: 'studio-main' }, kineticBentoKit.renderView(state.route, state, actions));
+      const floatingStack = (alertBanner || toastBanner)
+        ? el('div', { className: 'floating-stack' }, alertBanner, toastBanner)
+        : null;
 
-      rootEl.replaceChildren(...[header, nav, alertBanner, toastBanner, main].filter(Boolean));
+      const modalLayer = buildModal(state.copyFallbackModal);
+
+      rootEl.replaceChildren(...[chrome, main, floatingStack, modalLayer].filter(Boolean));
+
+      if (state.pendingScrollTarget) {
+        const targetKey = state.pendingScrollTarget;
+        actions.clearPendingScroll();
+        if (targetKey === '__TOP__') {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        } else {
+          requestAnimationFrame(() => {
+            const target = rootEl.querySelector(`[data-scroll-target="${CSS.escape(targetKey)}"]`);
+            if (target) {
+              target.scrollIntoView({ behavior: 'auto', block: 'center' });
+              const firstField = target.querySelector('input, select, textarea');
+              if (firstField && typeof firstField.focus === 'function') {
+                firstField.focus({ preventScroll: true });
+              }
+            }
+          });
+        }
+      } else {
+        restoreFocusState(focusSnap);
+      }
     }
 
     if (!keyListenerBound) {
       keyListenerBound = true;
       window.addEventListener('keydown', (e) => {
         const cur = getState();
+        if (e.key === 'Escape' && cur.copyFallbackModal) {
+          e.preventDefault();
+          actions.closeCopyFallbackModal();
+          return;
+        }
         if (cur.route !== 'styleDetail') return;
         const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;

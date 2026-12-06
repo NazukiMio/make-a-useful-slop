@@ -45,15 +45,10 @@ export function safeSwatch(color, fallback = '#ebe6d7') {
   return isSafeColor(color) ? color.trim() : fallback;
 }
 
-export async function copyTextWithToast(text, label, actions) {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(text);
-      actions.showToast(`已复制${label}，可直接粘贴发给助手。`);
-      return;
-    }
-  } catch {
-    // Fallback below
-  }
-  actions.showToast(`${label}：${text}`);
+export function deliverAction(text, label, actions) {
+  return actions.deliverPrompt(text, label);
+}
+
+export function copyTextWithToast(text, label, actions) {
+  return actions.deliverPrompt(text, label);
 }

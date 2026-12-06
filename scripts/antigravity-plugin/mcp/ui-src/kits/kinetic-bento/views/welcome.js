@@ -1,78 +1,125 @@
-import { CATEGORY_LABELS } from '../../../core/store.js';
+import { localizeDesignTool, localizePack } from '../copy-zh.js';
 import { el, safeSwatch } from '../dom.js';
 
-function countModuleGroups(modules = []) {
-  const mods = new Set(modules);
-  const backend = ['delivery', 'review', 'structure', 'security:light', 'security:full'].filter((m) => mods.has(m)).length;
-  const frontend = mods.has('ui') ? 1 : 0;
-  const interaction = mods.has('prompt') ? 1 : 0;
-  return { backend, frontend, interaction };
-}
+const SKINS = [
+  { id: 'kinetic', label: '纸墨海报' },
+  { id: 'editorial', label: '刊物校样' },
+  { id: 'workbench', label: '冷灰工作台' },
+];
 
 export function renderWelcomeView(state, actions) {
-  const { project, packs, prefs, habits, custom_tools: customTools, design_tools: designTools } = state.data;
-  const counts = countModuleGroups(project.modules || []);
-  const enabledHabits = (habits.habits || []).filter((h) => h.enabled);
-  const personalPacks = packs.filter((p) => p.source === 'personal');
-  const connectedBuiltins = (designTools || []).filter((t) => (t.detected_via || []).length > 0);
-  const allCustom = customTools.tools || [];
+  const {
+    project,
+    packs = [],
+    prefs,
+    habits,
+    custom_tools: customTools,
+    design_tools: designTools = [],
+    host_plugins: hostPlugins = [],
+  } = state.data;
 
-  const categorySummary = ['workbench', 'ledger', 'reading', 'landing'].map((cat) => {
-    const n = packs.filter((p) => (p.tags?.category || []).includes(cat)).length;
-    return `${CATEGORY_LABELS[cat] || cat} ${n}`;
-  });
+  const enabledHabits = (habits?.habits || []).filter((h) => h.enabled);
+  const connectedBuiltins = designTools.filter((t) => (t.detected_via || []).length > 0);
+  const allCustom = customTools?.tools || [];
+  const unmatchedPlugins = hostPlugins.filter(
+    (p) => !(p.matched_tool_ids || []).length && !allCustom.some((c) => c.id === p.id),
+  );
 
-  // Tile A (Large 2x2): Active Project & 3-Module Breakdown
+  // Tile 1: Current Project Status & Next Step
+  let projStatusBadge = '尚未选择目录';
+  let projBadgeCls = 'badge';
+  let projSummary = '填入项目文件夹路径即可查看保护状态；在项目里打开面板会自动带出。';
+  let projCtaLabel = '查看或设置项目';
+
+  if (project.loaded && project.sealed) {
+    projStatusBadge = '已严格锁定（只读）';
+    projBadgeCls = 'badge badge-warn';
+    projSummary = '已开启防篡改锁定，面板不能直接改，需让助手走授权流程调整。';
+    projCtaLabel = '查看项目规则';
+  } else if (project.loaded && project.profile_exists) {
+    const modCount = (project.modules || []).length;
+    projStatusBadge = `${project.package_label || '标准'}档保护（已开 ${modCount} 项）`;
+    projBadgeCls = 'badge badge-ink';
+    projSummary = project.design_brief?.present
+      ? '项目保护与设计要求已就绪，可以直接继续开发或做界面对比。'
+      : '已开启基础保护，需要做前端时可顺手打开视觉检查。';
+    projCtaLabel = '管理项目规则';
+  } else if (project.loaded) {
+    projStatusBadge = '未开启保护';
+    projBadgeCls = 'badge badge-warn';
+    projSummary = '目录已识别，还没有开启保护规则，点下方即可让助手一键建好。';
+    projCtaLabel = '开启项目保护';
+  }
+
+  const repoDisplay = project.workspace_path
+    ? project.workspace_path.split('/').filter(Boolean).slice(-2).join('/') || project.workspace_path
+    : '未加载工作区';
+
   const tileProject = el(
     'article',
-    { className: 'bento-tile bento-tile-lg' },
+    { className: 'bento-tile bento-tile-wide' },
     el(
       'div',
       { className: 'tile-head' },
-      el('span', { className: 'tile-kicker' }, '01 · 当前项目与三组门禁'),
-      el(
-        'span',
-        { className: `badge ${project.sealed ? 'badge-warn' : 'badge-ink'}` },
-        project.sealed ? '严格封存 (只读)' : project.loaded ? `${project.package_label || '标准'}档` : '未加载仓库',
-      ),
+      el('span', { className: 'tile-kicker' }, '01 · 当前项目'),
+      el('span', { className: projBadgeCls }, projStatusBadge),
     ),
-    el('h2', { className: 'tile-title-lg' }, project.workspace_path || '尚未选择项目路径'),
-    el(
-      'div',
-      { className: 'module-trio' },
-      el('div', { className: 'trio-cell' }, el('span', { className: 'trio-num' }, String(counts.backend)), el('span', { className: 'trio-label' }, '后端门禁')),
-      el('div', { className: 'trio-cell' }, el('span', { className: 'trio-num' }, String(counts.frontend)), el('span', { className: 'trio-label' }, '前端模块')),
-      el('div', { className: 'trio-cell' }, el('span', { className: 'trio-num' }, String(counts.interaction)), el('span', { className: 'trio-label' }, '提示与交互')),
-    ),
-    el(
-      'div',
-      { className: 'chip-row' },
-      el('span', { className: `chip ${project.design_brief?.present ? 'chip-ok' : ''}` }, project.design_brief?.present ? '已有 brief.md' : '未建 brief.md'),
-      el('span', { className: `chip ${project.frontend_pack?.present ? 'chip-ok' : ''}` }, project.frontend_pack?.present ? '已有 03-frontend-pack.md' : '未建 03-frontend-pack'),
-    ),
+    el('h2', { className: 'tile-title-lg' }, repoDisplay),
+    el('p', { className: 'tile-copy' }, projSummary),
     el(
       'div',
       { className: 'tile-foot' },
       el(
         'button',
         { type: 'button', className: 'btn btn-accent', onClick: () => actions.navigate('project') },
-        '管理项目与门禁',
+        projCtaLabel,
       ),
     ),
   );
 
-  // Tile B (Medium): Style Library Snapshot
+  // Tile 2: Real Tools & Host Plugins Detected
+  const totalConnected = connectedBuiltins.length + allCustom.length;
+  const tileTools = el(
+    'article',
+    { className: 'bento-tile bento-tile-wide' },
+    el(
+      'div',
+      { className: 'tile-head' },
+      el('span', { className: 'tile-kicker' }, '02 · 已连通工具'),
+      el('span', { className: totalConnected ? 'badge badge-ink' : 'badge' }, totalConnected ? `可用 ${totalConnected} 个` : '内置模式可用'),
+    ),
+    el(
+      'div',
+      { className: 'chip-row' },
+      ...(totalConnected
+        ? [
+            ...connectedBuiltins.map((t) => el('span', { className: 'chip chip-ok' }, localizeDesignTool(t).name)),
+            ...allCustom.slice(0, 3).map((c) => el('span', { className: 'chip chip-ink' }, c.name)),
+          ]
+        : [el('span', { className: 'chip' }, '未检测到外部设计插件，可直接使用内置方案')]),
+      unmatchedPlugins.length
+        ? el('span', { className: 'chip' }, `另发现 ${unmatchedPlugins.length} 个软件内已装插件`)
+        : null,
+    ),
+    el(
+      'div',
+      { className: 'tile-foot' },
+      el('button', { type: 'button', className: 'btn btn-ink', onClick: () => actions.navigate('tools') }, '打开工具接入'),
+    ),
+  );
+
+  // Tile 3: Style Library Quick Entry
   const samplePacks = packs.slice(0, 4);
+  const personalCount = packs.filter((p) => p.source === 'personal').length;
   const tileStyles = el(
     'article',
     { className: 'bento-tile bento-tile-wide' },
     el(
       'div',
       { className: 'tile-head' },
-      el('span', { className: 'tile-kicker' }, '02 · 风格库与活标本'),
-      el('span', { className: 'badge' }, `共 ${packs.length} 套 · 个人 ${personalPacks.length}`),
+      el('span', { className: 'tile-kicker' }, '03 · 界面风格库'),
+      el('span', { className: 'badge' }, `共 ${packs.length} 套 · 自存 ${personalCount}`),
     ),
-    el('p', { className: 'tile-copy' }, categorySummary.join(' / ')),
     el(
       'div',
       { className: 'mini-deck-strip' },
@@ -88,95 +135,89 @@ export function renderWelcomeView(state, actions) {
             className: 'swatch-dot',
             style: { backgroundColor: safeSwatch(p.tokens?.light?.['--ui-accent']) },
           }),
-          el('span', {}, p.name),
+          el('span', {}, localizePack(p).subtitle),
         ),
       ),
     ),
     el(
       'div',
       { className: 'tile-foot' },
-      el('button', { type: 'button', className: 'btn btn-ink', onClick: () => actions.navigate('styles') }, '打开风格库与抽卡'),
+      el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.navigate('styles') }, '浏览与挑选风格'),
     ),
   );
 
-  // Tile C: Interaction & Habits Pulse
-  const reportMap = { plain: '大白话', balanced: '均衡', technical: '专业术语' };
-  const askMap = { brief: '最多 3 问先动手', thorough: '先一次对齐再动手' };
+  // Tile 4: Communication & Habits Summary
+  const reportMap = { plain: '大白话汇报', balanced: '均衡汇报', technical: '技术术语' };
+  const askMap = { brief: '最多 3 问先动手', thorough: '先全对齐再动手' };
   const tileInteraction = el(
     'article',
-    { className: 'bento-tile' },
+    { className: 'bento-tile bento-tile-wide' },
     el(
       'div',
       { className: 'tile-head' },
-      el('span', { className: 'tile-kicker' }, '03 · 交互与打回底线'),
+      el('span', { className: 'tile-kicker' }, '04 · 沟通方式与打回底线'),
       el('span', { className: 'badge' }, `${enabledHabits.length} 条启用`),
     ),
     el('p', { className: 'tile-strong' }, `${reportMap[prefs.report] || prefs.report} · ${askMap[prefs.ask] || prefs.ask}`),
     el(
       'p',
       { className: 'tile-copy' },
-      enabledHabits[0] ? `重点底线：${enabledHabits[0].rule}` : '尚未设定自动打回底线，可前往新增。',
+      enabledHabits[0] ? `首条底线：${enabledHabits[0].rule}` : '还没有设置个人返工底线，可前往一句添加。',
     ),
     el(
       'div',
       { className: 'tile-foot' },
-      el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.navigate('interaction') }, '编辑偏好与底线'),
+      el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.navigate('interaction') }, '设置沟通与底线'),
     ),
   );
 
-  // Tile D: Connected Tools Radar
-  const tileTools = el(
-    'article',
-    { className: 'bento-tile' },
+  // L2 Collapsed Bar: Panel Appearance & JSON Transfer
+  const barExtra = el(
+    'details',
+    {
+      className: 'panel-box disclosure-box bento-tile-bar-wrap',
+      open: Boolean(state.openDrawers?.appearanceDrawer),
+      onToggle: (e) => actions.setDrawerOpen('appearanceDrawer', e.target.open),
+    },
+    el('summary', { className: 'disclosure-summary' }, '更多设置：切换面板配色皮肤 / 导入导出风格档案'),
     el(
       'div',
-      { className: 'tile-head' },
-      el('span', { className: 'tile-kicker' }, '04 · 工具与接入'),
-      el('span', { className: 'badge' }, `已接 ${connectedBuiltins.length} · 自定义 ${allCustom.length}`),
-    ),
-    el(
-      'div',
-      { className: 'chip-row' },
-      ...(connectedBuiltins.length
-        ? connectedBuiltins.map((t) => el('span', { className: 'chip chip-ok' }, t.name))
-        : [el('span', { className: 'chip' }, '零外部工具兜底模式')]),
-      ...allCustom.slice(0, 2).map((c) => el('span', { className: 'chip chip-ink' }, c.name)),
-    ),
-    el(
-      'div',
-      { className: 'tile-foot' },
-      el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.navigate('tools') }, '工具快捷与插件槽'),
-    ),
-  );
-
-  // Tile E: Utility Quick Bar
-  const tileQuick = el(
-    'article',
-    { className: 'bento-tile bento-tile-bar' },
-    el('span', { className: 'tile-kicker' }, '05 · 面板外观与套件模式'),
-    el(
-      'div',
-      { className: 'quick-actions' },
+      { className: 'disclosure-body' },
       el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-outline',
-          onClick: () => actions.setPreviewTheme(state.previewTheme === 'dark' ? 'light' : 'dark'),
-        },
-        state.previewTheme === 'dark' ? '切回亮色纸底' : '预览暗色炭墨',
-      ),
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-outline',
-          onClick: () => actions.navigate('styles'),
-        },
-        '导入 / 导出风格 JSON',
+        'div',
+        { className: 'quick-actions' },
+        el(
+          'div',
+          { className: 'skin-switch', role: 'group', 'aria-label': '面板外观皮肤' },
+          ...SKINS.map((sk) =>
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `skin-btn ${state.activeSkin === sk.id ? 'active' : ''}`,
+                onClick: () => actions.setSkin(sk.id),
+              },
+              sk.label,
+            ),
+          ),
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-outline',
+            onClick: () => actions.navigate('styles', '', { openDrawer: 'bundleDrawer' }),
+          },
+          '打开风格导入 / 导出区',
+        ),
       ),
     ),
   );
 
-  return el('section', { className: 'bento-grid', 'aria-label': 'MAUS Studio 总览入口' }, tileProject, tileStyles, tileInteraction, tileTools, tileQuick);
+  return el(
+    'section',
+    { className: 'stack-view' },
+    el('div', { className: 'bento-grid', 'aria-label': 'MAUS Studio 功能总览' }, tileProject, tileTools, tileStyles, tileInteraction),
+    barExtra,
+  );
 }

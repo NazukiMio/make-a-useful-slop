@@ -66,12 +66,15 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
         return { ok: false, reason: 'host-unsupported' };
       }
       try {
-        const res = await app.sendMessage({
-          role: 'user',
-          content: [{ type: 'text', text: String(text || '') }],
-        });
-        if (res && res.isError) {
-          return { ok: false, reason: 'host-rejected' };
+        const res = await Promise.race([
+          app.sendMessage({
+            role: 'user',
+            content: [{ type: 'text', text: String(text || '') }],
+          }),
+          new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 250)),
+        ]);
+        if (!res || res.__timeout || res.isError) {
+          return { ok: false, reason: res?.__timeout ? 'host-timeout' : 'host-rejected' };
         }
         return { ok: true };
       } catch (err) {
@@ -97,9 +100,12 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
         return { ok: false, reason: 'host-unsupported' };
       }
       try {
-        const res = await app.openLink({ url: url.trim() });
-        if (res && res.isError) {
-          return { ok: false, reason: 'host-rejected' };
+        const res = await Promise.race([
+          app.openLink({ url: url.trim() }),
+          new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 250)),
+        ]);
+        if (!res || res.__timeout || res.isError) {
+          return { ok: false, reason: res?.__timeout ? 'host-timeout' : 'host-rejected' };
         }
         return { ok: true };
       } catch (err) {

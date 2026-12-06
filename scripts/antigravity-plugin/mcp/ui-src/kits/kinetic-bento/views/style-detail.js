@@ -1,12 +1,13 @@
-import { parseSpecimenSlides } from '../../../core/validators.js';
+import { isSafeColor, parseSpecimenSlides } from '../../../core/validators.js';
 import { CATEGORY_LABELS } from '../../../core/store.js';
+import { localizePack } from '../copy-zh.js';
 import { el, safeSwatch } from '../dom.js';
 
 const SLIDES = [
-  { key: 'tokens', title: '1/4 · 色盘占比与字阶' },
-  { key: 'workbench', title: '2/4 · 工作台与表单态' },
-  { key: 'showcase', title: '3/4 · 展示与视觉锚点' },
-  { key: 'mobile', title: '4/4 · 390px 窄屏与禁忌清单' },
+  { key: 'overview', title: '1/4 · 整体画面与配色' },
+  { key: 'workbench', title: '2/4 · 表单与交互态' },
+  { key: 'mobile', title: '3/4 · 窄屏与适用范围' },
+  { key: 'tokens', title: '4/4 · 色彩与参考参数' },
 ];
 
 function wrapSandboxSlide(innerHtml, cssVars = {}) {
@@ -31,14 +32,16 @@ export function renderStyleDetailView(state, actions) {
     return el(
       'section',
       { className: 'panel-box empty-state' },
-      el('p', {}, '未选择风格档案，请先从风格库挑选一套。'),
+      el('p', {}, '还没有选定风格方案，请先从风格库挑选一套。'),
       el('button', { type: 'button', className: 'btn btn-ink', onClick: () => actions.navigate('styles') }, '返回风格库'),
     );
   }
 
+  const zh = localizePack(pack);
   const detail = state.packDetails[pack.id] || { design_md: '', specimen_html: '' };
   const parsed = parseSpecimenSlides(detail.specimen_html);
-  const mode = state.previewTheme;
+  // Isolated specimen theme: NEVER mutates global shell previewTheme
+  const mode = state.specimenTheme || 'light';
   const tokens = mode === 'dark' ? (pack.tokens?.dark || pack.tokens?.light || {}) : (pack.tokens?.light || {});
   const slideIdx = Math.max(0, Math.min(3, state.slideIndex || 0));
   const activeSlide = SLIDES[slideIdx];
@@ -51,8 +54,8 @@ export function renderStyleDetailView(state, actions) {
       'div',
       { className: 'deck-header-left' },
       el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.navigate('styles') }, '← 返回风格库'),
-      el('h2', { className: 'deck-title' }, pack.name),
-      el('span', { className: 'badge' }, `${pack.source === 'personal' ? '个人收藏' : '内置原型'} · ${pack.layout_archetype || 'custom'}`),
+      el('h2', { className: 'deck-title' }, zh.subtitle),
+      el('span', { className: 'badge' }, pack.source === 'personal' ? '个人收藏' : '官方内置'),
     ),
     el(
       'div',
@@ -62,9 +65,9 @@ export function renderStyleDetailView(state, actions) {
         {
           type: 'button',
           className: 'btn btn-outline',
-          onClick: () => actions.setPreviewTheme(mode === 'dark' ? 'light' : 'dark'),
+          onClick: () => actions.setSpecimenTheme(mode === 'dark' ? 'light' : 'dark'),
         },
-        mode === 'dark' ? '预览切换：暗色' : '预览切换：亮色',
+        mode === 'dark' ? '样张切换：当前暗色' : '样张切换：当前亮色',
       ),
       el(
         'button',
@@ -73,7 +76,7 @@ export function renderStyleDetailView(state, actions) {
           className: `btn ${isDraftSelected ? 'btn-ink' : 'btn-accent'}`,
           onClick: () => actions.toggleDraftPack(pack.id),
         },
-        isDraftSelected ? '已选入抽卡' : '选入本次抽卡',
+        isDraftSelected ? '已选入对比' : '选入本次对比',
       ),
       el(
         'button',
@@ -82,10 +85,10 @@ export function renderStyleDetailView(state, actions) {
           className: 'btn btn-outline',
           onClick: async () => {
             await actions.exportPackBundle(pack.id, pack.source);
-            actions.navigate('styles');
+            actions.navigate('styles', '', { openDrawer: 'bundleDrawer' });
           },
         },
-        '导出 JSON',
+        '导出风格档案',
       ),
       pack.source === 'personal'
         ? (state.confirmDeletePackId === pack.id
@@ -118,7 +121,7 @@ export function renderStyleDetailView(state, actions) {
                   className: 'btn btn-danger',
                   onClick: () => actions.setConfirmDeletePack(pack.id),
                 },
-                '删除个人档案',
+                '删除个人风格',
               ))
         : null,
     ),
@@ -126,8 +129,8 @@ export function renderStyleDetailView(state, actions) {
 
   const slideNav = el(
     'div',
-    { className: 'deck-nav', role: 'tablist', 'aria-label': '风格切面幻灯片' },
-    el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.stepSlide(-1), 'aria-label': '上一页切面' }, '‹ 上一页'),
+    { className: 'deck-nav', role: 'tablist', 'aria-label': '风格切面预览' },
+    el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.stepSlide(-1), 'aria-label': '上一页切面' }, '‹ 上一页'),
     ...SLIDES.map((s, idx) =>
       el(
         'button',
@@ -141,7 +144,7 @@ export function renderStyleDetailView(state, actions) {
         s.title,
       ),
     ),
-    el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.stepSlide(1), 'aria-label': '下一页切面' }, '下一页 ›'),
+    el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.stepSlide(1), 'aria-label': '下一页切面' }, '下一页 ›'),
   );
 
   const stageStyle = buildTokenVarsStyle(pack, mode);
@@ -153,108 +156,94 @@ export function renderStyleDetailView(state, actions) {
   const accentInk = safeSwatch(tokens['--ui-accent-contrast'], mode === 'dark' ? '#111110' : '#fffdf7');
 
   let slideBody;
-  if (activeSlide.key === 'tokens') {
-    const tokenRows = Object.entries(tokens);
-    slideBody = el(
-      'div',
-      { className: 'specimen-stage', style: stageStyle },
-      el('h3', { className: 'stage-heading' }, '60-30-10 面积配比与字阶标本'),
-      el(
-        'div',
-        { className: 'ratio-bar-lg' },
-        el('div', { className: 'ratio-seg r60', style: { backgroundColor: stageStyle.backgroundColor, color: stageStyle.color, borderColor: borderCol } }, '60% 主画布底色'),
-        el('div', { className: 'ratio-seg r30', style: { backgroundColor: mutedBg, color: stageStyle.color, borderColor: borderCol } }, '30% 次表面层级'),
-        el('div', { className: 'ratio-seg r10', style: { backgroundColor: accentBg, color: accentInk } }, '10% 主动作焦点'),
-      ),
-      el(
-        'div',
-        { className: 'type-scale-demo', style: { backgroundColor: surfaceBg, borderColor: borderCol } },
-        el('div', { className: 'type-display' }, `${pack.name} · 大号主标题 (28px)`),
-        el('div', { className: 'type-body' }, pack.plain_summary || '正文阅读层级保持 >= 4.5:1 对比度与清晰行高。'),
-        el('div', { className: 'type-meta', style: { color: textMuted } }, `元信息与辅助说明 · Density ${pack.dials?.density ?? '-'}/10 · Motion ${pack.dials?.motion ?? '-'}/10`),
-      ),
-      el(
-        'div',
-        { className: 'token-grid' },
-        ...tokenRows.map(([k, v]) =>
-          el(
-            'div',
-            { className: 'token-chip', style: { backgroundColor: surfaceBg, borderColor: borderCol } },
-            el('span', { className: 'swatch-dot', style: { backgroundColor: safeSwatch(v, surfaceBg) } }),
-            el('code', {}, `${k}: ${v}`),
-          ),
-        ),
-      ),
-    );
-  } else if (activeSlide.key === 'workbench') {
-    if (parsed.mode === 'multi' && parsed.slides.workbench) {
-      slideBody = el('iframe', {
-        className: 'specimen-frame',
-        sandbox: '',
-        title: `${pack.name} 工作台切面标本`,
-        srcdoc: wrapSandboxSlide(parsed.slides.workbench, tokens),
-      });
-    } else {
-      slideBody = el(
-        'div',
-        { className: 'specimen-stage', style: stageStyle },
-        el('h3', { className: 'stage-heading' }, '工作台控制件与校验态预览'),
-        el(
-          'div',
-          { className: 'mock-workbench', style: { backgroundColor: surfaceBg, borderColor: borderCol } },
-          el('div', { className: 'mock-field' }, el('label', {}, '规则名称'), el('div', { className: 'mock-input', style: { borderColor: borderCol, backgroundColor: stageStyle.backgroundColor } }, '高风险路径守护')),
-          el('div', { className: 'mock-error', style: { borderColor: accentBg } }, '校验提醒：该字段不能为空，你已填写的内容仍安全保留。'),
-          el(
-            'div',
-            { className: 'mock-btn-row' },
-            el('span', { className: 'mock-btn', style: { backgroundColor: accentBg, color: accentInk } }, '确认保存'),
-            el('span', { className: 'mock-btn', style: { border: `1.5px solid ${borderCol}` } }, '取消重填'),
-          ),
-        ),
-      );
-    }
-  } else if (activeSlide.key === 'showcase') {
+  if (activeSlide.key === 'overview') {
     if (parsed.mode === 'multi' && parsed.slides.showcase) {
       slideBody = el('iframe', {
         className: 'specimen-frame',
         sandbox: '',
-        title: `${pack.name} 展示锚点标本`,
+        title: `${pack.name} 整体界面切面`,
         srcdoc: wrapSandboxSlide(parsed.slides.showcase, tokens),
       });
     } else if (parsed.mode === 'legacy' && parsed.fullHtml) {
       slideBody = el('iframe', {
         className: 'specimen-frame',
         sandbox: '',
-        title: `${pack.name} 活页标本`,
+        title: `${pack.name} 整页样张`,
         srcdoc: parsed.fullHtml,
       });
     } else {
       slideBody = el(
         'div',
         { className: 'specimen-stage', style: stageStyle },
-        el('h3', { className: 'stage-heading' }, '结构张力与视觉锚点预览'),
+        el('h3', { className: 'stage-heading' }, `${pack.name} · 画面质感与色彩比例`),
         el(
           'div',
           { className: 'mock-showcase-split' },
-          el('div', { className: 'mock-hero-card', style: { backgroundColor: surfaceBg, borderColor: borderCol } }, el('strong', { style: { fontSize: '26px' } }, '60/40 主视觉锚点'), el('p', {}, pack.tension_hint || pack.color_rationale || '保持核心区稳定，仅在视觉锚点释放表现力。')),
-          el('div', { className: 'mock-side-card', style: { backgroundColor: mutedBg, borderColor: borderCol } }, el('span', { className: 'chip', style: { backgroundColor: accentBg, color: accentInk } }, pack.copy_voice || '真实数据与简明动作')),
+          el(
+            'div',
+            { className: 'mock-hero-card', style: { backgroundColor: surfaceBg, borderColor: borderCol } },
+            el('div', { className: 'type-display' }, `${zh.subtitle} · 大标题示例`),
+            el('p', { className: 'type-body' }, zh.summary),
+            el('span', { className: 'mock-btn', style: { backgroundColor: accentBg, color: accentInk, alignSelf: 'flex-start' } }, '主要动作按钮'),
+          ),
+          el(
+            'div',
+            { className: 'mock-side-card', style: { backgroundColor: mutedBg, borderColor: borderCol } },
+            el('strong', {}, '为什么这样配色'),
+            el('p', { style: { margin: 0, color: textMuted } }, zh.rationale || '主底色占 60% 保持耐看，次级面板 30% 拉开层次，强调色控制在 10% 以内。'),
+            el('span', { className: 'chip', style: { backgroundColor: surfaceBg, borderColor: borderCol, color: stageStyle.color } }, zh.tensionHint || zh.copyVoice),
+          ),
+        ),
+        el(
+          'div',
+          { className: 'ratio-bar-lg' },
+          el('div', { className: 'ratio-seg r60', style: { backgroundColor: stageStyle.backgroundColor, color: stageStyle.color, borderColor: borderCol } }, '60% 主背景'),
+          el('div', { className: 'ratio-seg r30', style: { backgroundColor: mutedBg, color: stageStyle.color, borderColor: borderCol } }, '30% 卡片层次'),
+          el('div', { className: 'ratio-seg r10', style: { backgroundColor: accentBg, color: accentInk } }, '10% 重点动作'),
         ),
       );
     }
-  } else {
+  } else if (activeSlide.key === 'workbench') {
+    if (parsed.mode === 'multi' && parsed.slides.workbench) {
+      slideBody = el('iframe', {
+        className: 'specimen-frame',
+        sandbox: '',
+        title: `${pack.name} 表单与工作台样张`,
+        srcdoc: wrapSandboxSlide(parsed.slides.workbench, tokens),
+      });
+    } else {
+      slideBody = el(
+        'div',
+        { className: 'specimen-stage', style: stageStyle },
+        el('h3', { className: 'stage-heading' }, '日常列表、输入框与报错提示样式'),
+        el(
+          'div',
+          { className: 'mock-workbench', style: { backgroundColor: surfaceBg, borderColor: borderCol } },
+          el('div', { className: 'mock-field' }, el('label', {}, '项目名称'), el('div', { className: 'mock-input', style: { borderColor: borderCol, backgroundColor: stageStyle.backgroundColor } }, '个人记账工具')),
+          el('div', { className: 'mock-error', style: { borderColor: accentBg } }, '校验提示：输入出错时保留已填内容，只在附近明确说明怎么改。'),
+          el(
+            'div',
+            { className: 'mock-btn-row' },
+            el('span', { className: 'mock-btn', style: { backgroundColor: accentBg, color: accentInk } }, '保存设定'),
+            el('span', { className: 'mock-btn', style: { border: `1.5px solid ${borderCol}` } }, '取消'),
+          ),
+        ),
+      );
+    }
+  } else if (activeSlide.key === 'mobile') {
     const mobileContent = parsed.mode === 'multi' && parsed.slides.mobile
       ? el('iframe', {
           className: 'specimen-frame-390',
           sandbox: '',
-          title: `${pack.name} 390px 窄屏标本`,
+          title: `${pack.name} 390px 窄屏样张`,
           srcdoc: wrapSandboxSlide(parsed.slides.mobile, tokens),
         })
       : el(
           'div',
           { className: 'phone-390-box', style: stageStyle },
-          el('div', { className: 'phone-bar', style: { borderColor: borderCol } }, `${pack.name} · 390px 首屏`),
-          el('div', { className: 'phone-card', style: { backgroundColor: surfaceBg, borderColor: borderCol } }, el('strong', {}, '核心状态与主操作置顶'), el('p', { style: { color: textMuted } }, '次要筛选与导入导出折叠在后，保证窄侧栏一眼可操作。')),
-          el('div', { className: 'mock-btn', style: { backgroundColor: accentBg, color: accentInk, textAlign: 'center' } }, '主要动作'),
+          el('div', { className: 'phone-bar', style: { borderColor: borderCol } }, `${pack.name} · 手机/窄侧栏首屏`),
+          el('div', { className: 'phone-card', style: { backgroundColor: surfaceBg, borderColor: borderCol } }, el('strong', {}, '核心状态与主要操作优先可见'), el('p', { style: { color: textMuted, margin: '4px 0 0' } }, '次要配置默认收起，保证窄屏幕打开就能直接办事。')),
+          el('div', { className: 'mock-btn', style: { backgroundColor: accentBg, color: accentInk, textAlign: 'center' } }, '立即开始'),
         );
 
     slideBody = el(
@@ -264,12 +253,64 @@ export function renderStyleDetailView(state, actions) {
       el(
         'div',
         { className: 'panel-box mobile-meta-col' },
-        el('h3', {}, '适用边界、文案口径与 DESIGN.md'),
-        el('p', {}, `适用场景：${(pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c).join('、') || '通用'}`),
-        el('p', {}, `禁用警示：${(pack.not_for || []).join('、') || '暂无特别禁忌'}`),
-        el('p', {}, `文案口径：${pack.copy_voice || '平实交代事实与动作'}`),
-        pack.anti_slop?.length ? el('ul', { className: 'plain-list' }, ...pack.anti_slop.map((a) => el('li', {}, a))) : null,
-        detail.design_md ? el('pre', { className: 'design-md-pre' }, detail.design_md) : el('p', { className: 'help-note' }, '（内置快速原型无额外 DESIGN.md，导入或提取 4 件套后将在此完整显示）'),
+        el('h3', { className: 'group-title' }, '适用范围与避坑清单'),
+        el('p', {}, `适合用来做：${(pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c).join('、') || '通用界面'}`),
+        el('p', {}, `不建议用于：${zh.notFor.join('、') || '暂无特别限制'}`),
+        el('p', {}, `文案口径：${zh.copyVoice}`),
+        zh.antiSlop.length ? el('ul', { className: 'plain-list' }, ...zh.antiSlop.map((a) => el('li', {}, a))) : null,
+        detail.design_md
+          ? el(
+              'details',
+              { className: 'disclosure-inline' },
+              el('summary', {}, '查看完整设计规格文本'),
+              el('pre', { className: 'design-md-pre' }, detail.design_md),
+            )
+          : null,
+      ),
+    );
+  } else {
+    const friendlyColors = [
+      ['主背景底色', tokens['--ui-bg']],
+      ['卡片底色', tokens['--ui-surface']],
+      ['边框主色', tokens['--ui-border']],
+      ['主动作强调色', tokens['--ui-accent']],
+      ['正文文字颜色', tokens['--ui-text']],
+    ].filter(([, val]) => isSafeColor(val));
+    const tokenRows = Object.entries(tokens);
+    slideBody = el(
+      'div',
+      { className: 'specimen-stage', style: stageStyle },
+      el('h3', { className: 'stage-heading' }, '这套风格的核心配色（无需记代码）'),
+      el(
+        'div',
+        { className: 'token-grid' },
+        ...friendlyColors.map(([label, val]) =>
+          el(
+            'div',
+            { className: 'token-chip', style: { backgroundColor: surfaceBg, borderColor: borderCol } },
+            el('span', { className: 'swatch-dot', style: { backgroundColor: safeSwatch(val, surfaceBg) } }),
+            el('span', {}, `${label} · ${val}`),
+          ),
+        ),
+      ),
+      el(
+        'details',
+        { className: 'disclosure-inline' },
+        el('summary', {}, '展开给开发对齐的技术变量明细'),
+        el(
+          'div',
+          { className: 'token-grid', style: { marginTop: '8px' } },
+          ...tokenRows.map(([k, v]) =>
+            el(
+              'div',
+              { className: 'token-chip', style: { backgroundColor: surfaceBg, borderColor: borderCol } },
+              isSafeColor(v)
+                ? el('span', { className: 'swatch-dot', style: { backgroundColor: safeSwatch(v, surfaceBg) } })
+                : el('span', { className: 'badge' }, '参数'),
+              el('code', {}, `${k}: ${v}`),
+            ),
+          ),
+        ),
       ),
     );
   }

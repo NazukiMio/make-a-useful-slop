@@ -1,8 +1,54 @@
 import { CATEGORY_LABELS } from '../../../core/store.js';
-import { copyTextWithToast, el, safeSwatch } from '../dom.js';
+import { localizePack } from '../copy-zh.js';
+import { deliverAction, el, safeSwatch } from '../dom.js';
+
+function buildMiniWireframe(pack) {
+  const light = pack.tokens?.light || {};
+  const bg = safeSwatch(light['--ui-bg'], '#f6f4ec');
+  const surface = safeSwatch(light['--ui-surface'], '#ffffff');
+  const muted = safeSwatch(light['--ui-surface-muted'], '#ebe6d7');
+  const border = safeSwatch(light['--ui-border'], '#141413');
+  const accent = safeSwatch(light['--ui-accent'], '#d9381e');
+  const accentInk = safeSwatch(light['--ui-accent-contrast'], '#fffdf7');
+  const isSingle = pack.layout_archetype === 'single-column-ledger';
+
+  return el(
+    'div',
+    {
+      className: 'mini-wireframe',
+      'aria-hidden': 'true',
+      style: { backgroundColor: bg, borderColor: border },
+    },
+    el(
+      'div',
+      { className: 'mw-topbar', style: { backgroundColor: surface, borderColor: border } },
+      el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
+      el('span', { className: 'mw-bar-dot', style: { backgroundColor: accent } }),
+    ),
+    el(
+      'div',
+      { className: `mw-body ${isSingle ? 'single' : ''}` },
+      isSingle
+        ? null
+        : el(
+            'div',
+            { className: 'mw-side', style: { backgroundColor: muted, borderColor: border } },
+            el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
+            el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
+          ),
+      el(
+        'div',
+        { className: 'mw-main', style: { backgroundColor: surface, borderColor: border } },
+        el('span', { className: 'mw-bar-dot', style: { backgroundColor: border } }),
+        el('span', { className: 'mw-cta', style: { backgroundColor: accent, color: accentInk } }, '主操作'),
+      ),
+    ),
+  );
+}
 
 export function renderStylesView(state, actions) {
   const { filteredPacks, categoryFilter, sourceFilter, searchQuery, draftPackIds, draftCount, diminishingReturnsNote, uiDrafts, openDrawers } = state;
+  const allPacks = state.data.packs || [];
 
   const filterBar = el(
     'div',
@@ -12,7 +58,7 @@ export function renderStylesView(state, actions) {
       { className: 'filter-row' },
       el(
         'div',
-        { className: 'chip-group', role: 'group', 'aria-label': '按产品品类筛选' },
+        { className: 'chip-group', role: 'group', 'aria-label': '按用途筛选' },
         ...Object.entries(CATEGORY_LABELS).map(([key, label]) =>
           el(
             'button',
@@ -31,7 +77,7 @@ export function renderStylesView(state, actions) {
         ...[
           ['all', '全部来源'],
           ['builtin', '内置原型'],
-          ['personal', '个人风格库'],
+          ['personal', '个人收藏'],
         ].map(([key, label]) =>
           el(
             'button',
@@ -51,54 +97,47 @@ export function renderStylesView(state, actions) {
       el('input', {
         type: 'search',
         className: 'input-field',
-        placeholder: '按风格名、氛围关键词或适用场景搜索…',
+        'data-focus-key': 'styles-search',
+        placeholder: '输入风格名或用途关键词搜索…',
         value: searchQuery,
-        'aria-label': '搜索风格档案',
+        'aria-label': '搜索界面风格',
         onInput: (e) => actions.setSearchQuery(e.target.value),
       }),
       (categoryFilter !== 'all' || sourceFilter !== 'all' || searchQuery)
-        ? el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.resetFilters() }, '重置筛选')
+        ? el('button', { type: 'button', className: 'btn btn-outline', onClick: () => actions.resetFilters() }, '重置')
         : null,
     ),
   );
 
   const cards = filteredPacks.length
     ? filteredPacks.map((pack) => {
-        const light = pack.tokens?.light || {};
-        const dark = pack.tokens?.dark || {};
-        const isChecked = draftPackIds.includes(pack.id);
+        const packKey = `${pack.source || 'builtin'}:${pack.id}`;
+        const isChecked = draftPackIds.includes(packKey) || draftPackIds.includes(pack.id);
         const cats = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c);
+        const zh = localizePack(pack);
         return el(
           'article',
           { className: `style-card ${isChecked ? 'selected' : ''}` },
-          el(
-            'div',
-            { className: 'swatch-ribbon', 'aria-hidden': 'true' },
-            el('span', { className: 'sr-seg sr-60', style: { backgroundColor: safeSwatch(light['--ui-bg'], '#f6f4ec') } }),
-            el('span', { className: 'sr-seg sr-30', style: { backgroundColor: safeSwatch(light['--ui-surface-muted'], '#ebe6d7') } }),
-            el('span', { className: 'sr-seg sr-10', style: { backgroundColor: safeSwatch(light['--ui-accent'], '#d9381e') } }),
-            el('span', { className: 'sr-seg sr-dark', style: { backgroundColor: safeSwatch(dark['--ui-bg'], '#111110') } }),
-          ),
+          buildMiniWireframe(pack),
           el(
             'div',
             { className: 'style-card-body' },
             el(
               'div',
               { className: 'card-head-row' },
-              el('h3', { className: 'card-title' }, pack.name),
-              el('span', { className: 'badge' }, pack.mode === 'creative' ? 'Creative' : 'Standard'),
+              el('h3', { className: 'card-title' }, zh.subtitle),
+              el('span', { className: 'badge' }, pack.mode === 'creative' ? '视觉张力' : '秩序稳健'),
             ),
-            el('p', { className: 'card-summary' }, pack.plain_summary || '无简介'),
+            el('p', { className: 'card-summary' }, zh.summary),
             el(
               'div',
               { className: 'chip-row' },
-              el('span', { className: 'chip' }, pack.source === 'personal' ? '个人库' : '内置'),
+              el('span', { className: 'chip' }, pack.source === 'personal' ? '个人收藏' : '官方内置'),
               ...cats.map((c) => el('span', { className: 'chip chip-ink' }, c)),
-              el('span', { className: `chip ${pack.contrast_ok ? 'chip-ok' : 'chip-warn'}` }, pack.contrast_ok ? '对比度合格' : '对比度待修'),
-              pack.has_specimen ? el('span', { className: 'chip' }, '含活页标本') : null,
+              el('span', { className: `chip ${pack.contrast_ok ? 'chip-ok' : 'chip-warn'}` }, pack.contrast_ok ? '对比度清晰' : '对比度偏低'),
             ),
-            pack.not_for?.length
-              ? el('p', { className: 'not-for-note' }, `慎用场景：${pack.not_for.join('、')}`)
+            zh.notFor.length
+              ? el('p', { className: 'not-for-note' }, `慎用：${zh.notFor.join('、')}`)
               : null,
             el(
               'div',
@@ -109,9 +148,9 @@ export function renderStylesView(state, actions) {
                 el('input', {
                   type: 'checkbox',
                   checked: isChecked,
-                  onChange: () => actions.toggleDraftPack(pack.id),
+                  onChange: () => actions.toggleDraftPack(packKey),
                 }),
-                el('span', {}, isChecked ? '已加入抽卡' : '选入抽卡'),
+                el('span', {}, isChecked ? '已选入对比' : '选入生成对比'),
               ),
               el(
                 'button',
@@ -120,7 +159,7 @@ export function renderStylesView(state, actions) {
                   className: 'btn btn-ink',
                   onClick: () => actions.navigate('styleDetail', pack.id),
                 },
-                '查看 4 页幻灯片',
+                '查看详情',
               ),
             ),
           ),
@@ -130,12 +169,20 @@ export function renderStylesView(state, actions) {
         el(
           'div',
           { className: 'panel-box empty-state' },
-          el('p', {}, '当前筛选条件下没有匹配的风格档案。'),
-          el('button', { type: 'button', className: 'btn btn-accent', onClick: () => actions.resetFilters() }, '显示全部风格'),
+          el('p', {}, '当前筛选条件下没有匹配的风格方案。'),
+          el('button', { type: 'button', className: 'btn btn-accent', onClick: () => actions.resetFilters() }, '查看全部风格'),
         ),
       ];
 
-  const draftPrompt = `请使用已选风格 [${(draftPackIds.length ? draftPackIds : ['按项目品类自动匹配']).join(', ')}] 在隔离上下文中生成 ${draftCount} 套独立页面初稿，并用 ui_artboard.py --drafts-dir 汇总为带圈选批注的对比画板。`;
+  const chosenNames = Array.from(new Set(draftPackIds.map((k) => {
+    const cleanId = k.includes(':') ? k.split(':', 2)[1] : k;
+    const found = allPacks.find((p) => p.id === cleanId);
+    return found ? `${localizePack(found).subtitle}(${found.id})` : cleanId;
+  })));
+  const chosenDesc = chosenNames.length
+    ? chosenNames.join('、')
+    : '请按项目用途搭配结构不同的风格';
+  const draftPrompt = `请使用我选中的风格 [${chosenDesc}]，为当前项目分别生成 ${draftCount} 套布局不同的界面初稿，并汇总到可批注的对比画板里供我挑选。`;
 
   const launcher = el(
     'div',
@@ -143,10 +190,10 @@ export function renderStylesView(state, actions) {
     el(
       'div',
       { className: 'launcher-main' },
-      el('strong', {}, `隔离抽卡启动条（已选 ${draftPackIds.length} 套风格）`),
+      el('strong', {}, `方案对比生成（已选 ${draftPackIds.length} 套）`),
       el(
         'div',
-        { className: 'count-group', role: 'group', 'aria-label': '抽卡数量' },
+        { className: 'count-group', role: 'group', 'aria-label': '生成数量' },
         ...[3, 5].map((n) =>
           el(
             'button',
@@ -163,8 +210,9 @@ export function renderStylesView(state, actions) {
           min: 1,
           max: 30,
           className: 'input-num',
+          'data-focus-key': 'draft-count',
           value: draftCount,
-          'aria-label': '自定义抽卡数量',
+          'aria-label': '自定义生成数量',
           onInput: (e) => actions.setDraftCount(e.target.value),
         }),
       ),
@@ -173,31 +221,68 @@ export function renderStylesView(state, actions) {
         {
           type: 'button',
           className: 'btn btn-accent',
-          onClick: () => copyTextWithToast(draftPrompt, '隔离抽卡指令', actions),
+          onClick: () => deliverAction(draftPrompt, `生成 ${draftCount} 套对比初稿指令`, actions),
         },
-        `复制 ${draftCount} 套隔离抽卡指令`,
+        `让助手生成 ${draftCount} 套方案`,
       ),
     ),
     diminishingReturnsNote ? el('p', { className: 'warn-inline' }, diminishingReturnsNote) : null,
   );
 
+  // L2: Export & Import Bundle Drawer
   let importInputEl;
+  let exportSelectEl;
   const bundleDrawer = el(
     'details',
     {
       className: 'panel-box disclosure-box',
+      'data-scroll-target': 'bundle-drawer',
       open: Boolean(openDrawers?.bundleDrawer),
       onToggle: (e) => actions.setDrawerOpen('bundleDrawer', e.target.open),
     },
-    el('summary', { className: 'disclosure-summary' }, '导入 / 导出便携风格包 JSON（折叠工具区）'),
+    el('summary', { className: 'disclosure-summary' }, '导入或导出风格档案'),
     el(
       'div',
       { className: 'disclosure-body' },
-      el('p', { className: 'help-note' }, '支持安全校验后的 ui-pack-bundle-1 JSON（自动拦截外部链接和脚本标签）。'),
+      allPacks.length
+        ? el(
+            'div',
+            { className: 'inline-add-row' },
+            (exportSelectEl = el(
+              'select',
+              {
+                className: 'input-field',
+                'aria-label': '选择要导出的风格档案',
+                value: state.lastExportPackKey || `${allPacks[0].source}:${allPacks[0].id}`,
+              },
+              ...allPacks.map((p) => {
+                const k = `${p.source}:${p.id}`;
+                return el(
+                  'option',
+                  { value: k, selected: state.lastExportPackKey ? state.lastExportPackKey === k : false },
+                  `${localizePack(p).subtitle}（${p.source === 'personal' ? '个人收藏' : '官方内置'}）`,
+                );
+              }),
+            )),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-outline',
+                onClick: async () => {
+                  const [src, pid] = String(exportSelectEl.value || '').split(':');
+                  if (pid) await actions.exportPackBundle(pid, src || 'builtin');
+                },
+              },
+              '导出选中风格到下方',
+            ),
+          )
+        : null,
       (importInputEl = el('textarea', {
         className: 'textarea-code',
+        'data-focus-key': 'bundle-import',
         rows: 5,
-        placeholder: '把导出的 ui-pack-bundle-1 JSON 粘贴到这里…',
+        placeholder: '把导出的风格档案内容粘贴到这里…',
         value: uiDrafts?.bundleImport ?? '',
         onInput: (e) => actions.setUiDraft('bundleImport', e.target.value),
       })),
@@ -212,14 +297,25 @@ export function renderStylesView(state, actions) {
             onClick: () => {
               const raw = importInputEl.value;
               if (!raw.trim()) {
-                actions.reportValidationError('请先粘贴风格包 JSON 内容再导入。');
+                actions.reportValidationError('请先粘贴风格档案内容再导入。');
                 return;
               }
               actions.importPackBundle(raw);
             },
           },
-          '校验并导入到个人库',
+          '校验并存入个人风格库',
         ),
+        (uiDrafts?.bundleImport || '').trim()
+          ? el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-outline',
+                onClick: () => deliverAction(importInputEl.value, '导出的风格档案内容', actions),
+              },
+              '复制当前导出内容',
+            )
+          : null,
       ),
     ),
   );
