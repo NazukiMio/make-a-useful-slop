@@ -282,6 +282,18 @@ runtime_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_runtime_ch
 res = run([sys.executable, '-I', '-B', str(ui_check_bin), '--target', 'templates/ui-presets'], cwd=repo)
 assert res.returncode == 0, res.stderr
 
+# Git-ignored files inside a scanned folder are skipped
+scan_dir = r_on / 'scan'
+(scan_dir / 'proto').mkdir(parents=True)
+(scan_dir / 'proto' / 'raw.css').write_text('.x { color: #ff0; }\n', encoding='utf-8')
+(scan_dir / '.gitignore').write_text('proto/\n', encoding='utf-8')
+res = run([sys.executable, '-I', '-B', str(ui_check_bin), '--target', 'scan'], cwd=r_on)
+assert res.returncode == 0, res.stderr
+(scan_dir / '.gitignore').unlink()
+res = run([sys.executable, '-I', '-B', str(ui_check_bin), '--target', 'scan'], cwd=r_on)
+assert res.returncode != 0 and '[raw-color]' in res.stderr, res.stderr
+shutil.rmtree(scan_dir)
+
 # Low contrast token block is rejected
 (r_on / 'low-contrast.css').write_text(':root { --ui-bg: #999999; --ui-text: #888888; }\n', encoding='utf-8')
 subprocess.run(['git', 'add', 'low-contrast.css'], cwd=r_on, check=True)
