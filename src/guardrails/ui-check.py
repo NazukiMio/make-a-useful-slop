@@ -158,7 +158,20 @@ def walk_ui_files(scan_dir, root, explicit_target):
         if is_skipped_path(rel, explicit_target):
             continue
         out.append(rel)
-    return out
+    if not out:
+        return out
+    ignored = git_ignored(root, out)
+    return [rel for rel in out if rel not in ignored]
+
+
+def git_ignored(root, rels):
+    res = subprocess.run(
+        ['git', '-c', 'core.quotePath=false', 'check-ignore', '-z', '--stdin'],
+        cwd=root, input='\x00'.join(rels).encode('utf-8') + b'\x00', capture_output=True, check=False,
+    )
+    if res.returncode not in (0, 1):
+        return set()
+    return {raw.decode('utf-8', errors='replace') for raw in res.stdout.split(b'\x00') if raw}
 
 
 def validate_pack(pack_path, rel_label):

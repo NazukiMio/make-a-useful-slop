@@ -10,6 +10,18 @@ docs/research/Jev-Engineering-for-Coding-Agents.pdf
 
 # Third-party UI preset (local reference only)
 templates/ui-presets/ParticleEffectsButtons-master/
+templates/ui-presets/particles4.html
+skills/make-a-useful-slop/resources/templates/ui-presets/ParticleEffectsButtons-master/
+skills/make-a-useful-slop/resources/templates/ui-presets/particles4.html
+
+# Local maintainer notes and scratch work
+lab/
+.oil-ui/
+docs/design/studio-v2-handoff.md
+docs/research/ai_3.md
+docs/research/discussion.md
+docs/research/frontend-research-01.md
+docs/research/frontend-research-02.md
 
 # MAUS-START (managed by MakeAUsefulSlop)
 artifacts/
