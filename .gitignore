@@ -1,4 +1,3 @@
-artifacts/
 .ruff_cache/
 .mypy_cache/
 __pycache__/
@@ -8,3 +7,11 @@ node_modules/
 # Original Conversation
 docs/archive/source/梦开始的地方.md
 docs/research/Jev-Engineering-for-Coding-Agents.pdf
+
+# Third-party UI preset (local reference only)
+templates/ui-presets/ParticleEffectsButtons-master/
+
+# MAUS-START (managed by MakeAUsefulSlop)
+artifacts/
+.maus/preferences.json
+# MAUS-END

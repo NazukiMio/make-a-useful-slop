@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ for pdir, expected_title in ((agy_dir, 'MAUS Studio'), (agy_off_dir, 'MAUS Studi
     html_text = html_file.read_text(encoding='utf-8')
     assert len(html_text.encode('utf-8')) < 1024 * 1024, 'studio.html exceeds 1 MiB'
     assert 'ui/initialize' in html_text
+    assert 'upgrade-banner' in html_text and '-upgrade' in html_text
     assert not re.search(r'<link\b|<script\s+src\s*=', html_text, re.IGNORECASE)
     assert not re.search(r'url\(\s*["\']?https?://', html_text)
     assert 'fetch(' not in html_text
@@ -80,14 +82,18 @@ for app_tool in (
     'app_delete_personal_pack', 'app_toggle_project_module',
     'app_select_project', 'app_remove_project', 'app_remove_registry_tool',
     'app_save_design_libraries', 'app_update_pack_tags',
+    'app_resolve_habit_candidate', 'app_export_maus_profile', 'app_import_maus_profile',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
+
+for model_tool in ('record_engineering_habit', 'set_learning_mode'):
+    assert '_meta' not in tools[model_tool], f'{model_tool} must be model-facing (not app-only)'
 
 open_sc = lines[5]['result']['structuredContent']
 assert len(open_sc['packs']) == 4
 assert open_sc['prefs']['report'] == 'plain'
 assert open_sc['taste_profile']['schema'] == 'ui-taste-1'
-assert open_sc['taste_profile']['studio_skin'] == 'editorial'
+assert open_sc['taste_profile']['studio_skin'] == 'mineral'
 assert open_sc['habits']['schema'] == 'maus-habits-1'
 assert open_sc['custom_tools']['schema'] == 'maus-custom-tools-1'
 assert len(open_sc['design_tools']) >= 5
@@ -95,8 +101,9 @@ assert all(isinstance(p.get('tags'), dict) and isinstance(p.get('not_for'), list
 
 # Prepare two test workspaces: unsealed medium vs sealed heavy vs broken-symlink manifest
 ws_med = sandbox / 'mcp-ws-medium'
-(ws_med / '.guardrails').mkdir(parents=True)
-(ws_med / '.guardrails' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_med / '.maus').mkdir(parents=True)
+(ws_med / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_med / '.maus' / 'preferences.json').write_text('{"schema":"maus-project-prefs-1","habits":[]}\n', encoding='utf-8')
 (ws_med / 'docs' / 'spec').mkdir(parents=True)
 (ws_med / 'docs' / 'spec' / '03-frontend-pack.md').write_text('# Pack\n## Aesthetic Dials & Memorability\nQuiet ledger\n', encoding='utf-8')
 (ws_med / 'docs' / 'design').mkdir(parents=True)
@@ -108,9 +115,9 @@ ws_heavy = sandbox / 'mcp-ws-heavy'
 (ws_heavy / '.guardrails' / 'manifest.sha256').write_text('deadbeef  .guardrails/profile\n', encoding='utf-8')
 
 ws_sym = sandbox / 'mcp-ws-symlink'
-(ws_sym / '.guardrails').mkdir(parents=True)
-(ws_sym / '.guardrails' / 'profile').write_text('preset=medium\n', encoding='utf-8')
-os.symlink('/nonexistent/target/manifest.sha256', ws_sym / '.guardrails' / 'manifest.sha256')
+(ws_sym / '.maus').mkdir(parents=True)
+(ws_sym / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+os.symlink('/nonexistent/target/manifest.sha256', ws_sym / '.maus' / 'manifest.sha256')
 
 prefs_file = xdg_home / 'make-a-useful-slop' / 'prefs.json'
 prefs_file.parent.mkdir(parents=True, exist_ok=True)
@@ -159,7 +166,7 @@ bad_slug_bundle = json.dumps({
 
 round2 = [
     {'jsonrpc': '2.0', 'id': 10, 'method': 'tools/call', 'params': {'name': 'app_save_taste_profile', 'arguments': {
-        'default_mode': 'creative', 'whitespace_pref': 'airy', 'studio_skin': 'workbench', 'copy_voice': 'Direct prose only',
+        'default_mode': 'creative', 'whitespace_pref': 'airy', 'studio_skin': 'kinetic', 'copy_voice': 'Direct prose only',
         'liked_traits': ['wide margins', 'wide margins'], 'disliked_traits': ['promo slogans'],
     }}},
     {'jsonrpc': '2.0', 'id': 11, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {
@@ -205,7 +212,7 @@ for raw_obj in (json.loads(l) for l in proc2.stdout.splitlines() if l.strip()):
 
 # Taste save
 tp = by_id[10]['structuredContent']['state']['taste_profile']
-assert tp['default_mode'] == 'creative' and tp['whitespace_pref'] == 'airy' and tp['studio_skin'] == 'workbench'
+assert tp['default_mode'] == 'creative' and tp['whitespace_pref'] == 'airy' and tp['studio_skin'] == 'kinetic'
 assert tp['liked_traits'] == ['wide margins']
 
 # Interruption rejection + valid prefs update clearing lang_auto
@@ -236,9 +243,34 @@ assert not (xdg_home / 'make-a-useful-slop' / 'ui-taste' / 'packs' / 'clean-ink'
 
 # Project toggles: medium allowed, sealed heavy & symlink manifest refused
 assert by_id[20].get('isError') is not True
+assert by_id[20]['structuredContent']['state']['project'].get('legacy_layout') is False
+gi_default = by_id[20]['structuredContent']['state']['project'].get('gitignore', {})
+assert gi_default.get('present') is False and gi_default.get('ignore_artifacts') is True and gi_default.get('ignore_preferences') is True
+(ws_med / '.gitignore').write_text('node_modules/\n', encoding='utf-8')
+gi_reqs = [
+    {'jsonrpc': '2.0', 'id': 25, 'method': 'tools/call', 'params': {'name': 'app_sync_gitignore', 'arguments': {
+        'workspace_path': str(ws_med),
+        'ignore_artifacts': True,
+        'ignore_preferences': False,
+        'ignore_deferred': True,
+        'custom_entries': ['.maus/tmp/', '*.local'],
+    }}},
+]
+gi_proc = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input=json.dumps(gi_reqs[0]) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+gi_res = json.loads(gi_proc.stdout.splitlines()[0])['result']
+assert gi_res.get('isError') is not True, gi_res
+gi_state = gi_res['structuredContent']['state']['project']['gitignore']
+assert gi_state['present'] is True and gi_state['ignore_preferences'] is False and gi_state['ignore_deferred'] is True
+assert gi_state['custom_entries'] == ['.maus/tmp/', '*.local']
+gi_text = (ws_med / '.gitignore').read_text(encoding='utf-8')
+assert 'node_modules/' in gi_text and '# MAUS-START' in gi_text and 'docs/spec/deferred.md' in gi_text and '.maus/preferences.json' not in gi_text
 assert 'ui' in by_id[20]['structuredContent']['state']['project']['modules']
 assert by_id[21].get('isError') is not True
-med_profile = (ws_med / '.guardrails' / 'profile').read_text(encoding='utf-8')
+med_profile = (ws_med / '.maus' / 'profile').read_text(encoding='utf-8')
 assert 'ui' in med_profile and 'security:full' in med_profile and 'security:light' not in med_profile
 assert by_id[22].get('isError') is True and by_id[22]['structuredContent'].get('sealed') is True
 assert 'ui' not in (ws_heavy / '.guardrails' / 'profile').read_text(encoding='utf-8')
@@ -286,6 +318,8 @@ fake_mcp_cfg.write_text(
     }),
     encoding='utf-8',
 )
+fake_toml_cfg = sandbox / 'codex-config.toml'
+fake_toml_cfg.write_text('[mcp_servers.figma]\ncommand = "npx"\n[mcp_servers.other.env]\nTOKEN = "SECRET_TOML_DO_NOT_LEAK"\n', encoding='utf-8')
 probe_reqs = [
     {'jsonrpc': '2.0', 'id': 31, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_med)}}},
 ]
@@ -294,6 +328,7 @@ proc3 = subprocess.run(
         'python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py'),
         '--plugins-dir', str(fake_plugins),
         '--mcp-config', str(fake_mcp_cfg),
+        '--mcp-config', str(fake_toml_cfg),
     ],
     input='\n'.join(json.dumps(r) for r in probe_reqs) + '\n',
     text=True,
@@ -304,9 +339,10 @@ proc3 = subprocess.run(
 probe_line = json.loads(proc3.stdout.splitlines()[0])['result']
 probe_sc = probe_line['structuredContent']['state']
 raw_probe_json = json.dumps(probe_sc, ensure_ascii=False)
-assert 'DO_NOT_LEAK_SECRET' not in raw_probe_json, 'MCP env secrets must never leak into studio state'
+assert 'DO_NOT_LEAK_SECRET' not in raw_probe_json and 'SECRET_TOML_DO_NOT_LEAK' not in raw_probe_json, 'MCP env secrets must never leak into studio state'
 by_tool = {t['id']: t for t in probe_sc['design_tools']}
 assert 'host-plugin:figma' in by_tool['figma-mcp']['detected_via'], by_tool['figma-mcp']
+assert 'host-mcp:figma' in by_tool['figma-mcp']['detected_via'], by_tool['figma-mcp']
 assert 'host-plugin:stitch-design' in by_tool['stitch-mcp']['detected_via'], by_tool['stitch-mcp']
 by_plugin = {p['id']: p for p in probe_sc['host_plugins']}
 assert set(by_plugin.keys()) == {'figma', 'obsidian-prism', 'stitch-design'}, by_plugin
@@ -575,7 +611,7 @@ if node_bin:
     core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'
     subprocess.run([node_bin, '--test', str(core_test)], check=True)
 
-ui_check = repo_root / '.guardrails' / 'ui-check.py'
+ui_check = repo_root / 'src' / 'guardrails' / 'ui-check.py'
 if ui_check.is_file():
     subprocess.run(
         [sys.executable, '-I', '-B', str(ui_check), '--target', str(repo_root / 'scripts/antigravity-plugin/mcp/ui-src'), '--root', str(repo_root)],
@@ -722,5 +758,636 @@ assert len(sres[102]['state']['saved_projects']) == 2
 pinned_list = sres[103]['state']['saved_projects']
 assert pinned_list[0]['workspace_path'] == str(unguarded_repo.resolve()), pinned_list
 assert pinned_list[0]['name'] == '主测试仓' and pinned_list[0]['note'] == 'Hook 自动抓取' and pinned_list[0]['pinned'] is True
+
+# Auto-follow session precedence: newer hook timestamp overrides manual selection when enabled, disabled locks manual
+af_reqs = [
+    {'jsonrpc': '2.0', 'id': 110, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 111, 'method': 'tools/call', 'params': {'name': 'app_select_project', 'arguments': {'workspace_path': str(second_repo)}}},
+    {'jsonrpc': '2.0', 'id': 112, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}},
+]
+proc_af1 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in af_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+af1 = {obj['id']: obj['result']['structuredContent'] for obj in (json.loads(l) for l in proc_af1.stdout.splitlines() if l.strip())}
+assert af1[112]['state']['project']['workspace_path'] == str(second_repo.resolve()), af1[112]
+assert af1[112]['state']['auto_follow_session'] is True
+
+# Bump active-session.json timestamp past manual active_updated_at (simulate new message in unguarded_repo)
+sess_json = sess_xdg / 'make-a-useful-slop' / 'active-session.json'
+sess_obj = json.loads(sess_json.read_text(encoding='utf-8'))
+sess_obj['workspace_path'] = str(unguarded_repo.resolve())
+sess_obj['updated_at'] = '2099-01-01T00:00:00Z'
+sess_json.write_text(json.dumps(sess_obj), encoding='utf-8')
+
+af_reqs2 = [
+    {'jsonrpc': '2.0', 'id': 113, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 114, 'method': 'tools/call', 'params': {'name': 'app_set_auto_follow', 'arguments': {'enabled': False, 'workspace_path': str(second_repo)}}},
+    {'jsonrpc': '2.0', 'id': 115, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 116, 'method': 'tools/call', 'params': {'name': 'app_set_auto_follow', 'arguments': {'enabled': True}}},
+]
+proc_af2 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in af_reqs2) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+af2 = {obj['id']: obj['result']['structuredContent'] for obj in (json.loads(l) for l in proc_af2.stdout.splitlines() if l.strip())}
+assert af2[113]['state']['auto_followed'] is True and af2[113]['state']['project']['workspace_path'] == str(unguarded_repo.resolve()), af2[113]
+assert af2[114]['state']['auto_follow_session'] is False
+assert af2[115]['state']['auto_followed'] is False and af2[115]['state']['project']['workspace_path'] == str(second_repo.resolve()), af2[115]
+assert af2[116]['state']['auto_followed'] is True and af2[116]['state']['project']['workspace_path'] == str(unguarded_repo.resolve()), af2[116]
+
+# save_style_pack (model-visible), @media dark extraction isolation, <link rel="stylesheet"> handling, nested <section>, and app_rename_personal_pack
+assert '_meta' not in tools['save_style_pack'] or 'visibility' not in tools['save_style_pack'].get('_meta', {}).get('ui', {}), tools['save_style_pack']
+assert tools['app_rename_personal_pack']['_meta']['ui']['visibility'] == ['app']
+assert tools['app_set_auto_follow']['_meta']['ui']['visibility'] == ['app']
+
+bad_pack_css = ':root { --bg: #ffffff; } @media (prefers-color-scheme: dark) { :root { --ui-bg: #111111; } }'
+bad_pack_design = (
+    '## Category Fit\nworkbench\n## Spatial & Grid Ratios\n1:1\n## Typography Scale\n32/14\n'
+    '## Color Area & Surface\n60/30/10\n## Component Grammar\npill\n## Signature Anchors\nring\n'
+)
+good_css = (
+    ':root { --bg-canvas: linear-gradient(125deg, #6e6c8f, #b88c92); --ui-bg: #5c5a7a; --ui-surface: #6e6c8f; '
+    '--ui-text: #ffffff; --ui-text-muted: #edeaf6; --ui-accent: #f2b8a2; --ui-accent-contrast: #1f1d2b; }\n'
+    '@media (prefers-color-scheme: dark) { :root { --ui-bg: #191726; --ui-surface: #241f33; --ui-text: #f7f6fb; '
+    '--ui-text-muted: #c9c4da; --ui-accent: #f2b8a2; --ui-accent-contrast: #191726; } }\n'
+)
+good_spec = (
+    '<!DOCTYPE html><html><head><style>body{margin:0;background:var(--bg-canvas);color:var(--ui-text)}</style></head>'
+    '<body><section data-slide="showcase"><section class="inner">Ring</section><footer>Footer</footer></section></body></html>\n'
+)
+save_reqs = [
+    {'jsonrpc': '2.0', 'id': 120, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        'id': 'bad-missing-tokens', 'name': 'Bad Tokens', 'design_md': bad_pack_design,
+        'theme_css': bad_pack_css, 'specimen_html': good_spec,
+    }}},
+    {'jsonrpc': '2.0', 'id': 121, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        'id': 'bad-link-spec', 'name': 'Bad Link', 'design_md': bad_pack_design,
+        'theme_css': good_css, 'specimen_html': '<head><link rel="stylesheet" href="theme.css"></head><body>Hi</body>',
+    }}},
+    {'jsonrpc': '2.0', 'id': 122, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        'id': 'silv-reproducted', 'name': 'Silv Reproducted', 'mode': 'creative', 'category': ['workbench'],
+        'design_md': bad_pack_design, 'theme_css': good_css, 'specimen_html': good_spec,
+    }}},
+    {'jsonrpc': '2.0', 'id': 123, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 124, 'method': 'tools/call', 'params': {'name': 'app_rename_personal_pack', 'arguments': {
+        'pack_id': 'silv-reproducted', 'name': '我的 Silv 记忆卡片',
+    }}},
+    {'jsonrpc': '2.0', 'id': 125, 'method': 'tools/call', 'params': {'name': 'app_rename_personal_pack', 'arguments': {
+        'pack_id': 'kinetic-poster', 'name': 'Builtin Denied',
+    }}},
+    {'jsonrpc': '2.0', 'id': 126, 'method': 'tools/call', 'params': {'name': 'app_get_pack_detail', 'arguments': {
+        'pack_id': 'silv-reproducted', 'source': 'personal',
+    }}},
+]
+proc_save = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in save_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+sv = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_save.stdout.splitlines() if l.strip())}
+assert sv[120].get('isError') is True, sv[120]
+assert sv[121].get('isError') is True, sv[121]
+assert sv[122]['structuredContent']['ok'] is True, sv[122]
+silv_pack = next(p for p in sv[123]['structuredContent']['packs'] if p['id'] == 'silv-reproducted')
+assert silv_pack['tokens']['light']['--ui-bg'] == '#5c5a7a', silv_pack['tokens']
+assert silv_pack['tokens']['dark']['--ui-bg'] == '#191726', silv_pack['tokens']
+assert '--bg-canvas' in silv_pack['card_preview_html'] and 'Footer' in silv_pack['card_preview_html'], silv_pack['card_preview_html']
+assert sv[124]['structuredContent']['ok'] is True and sv[124]['structuredContent']['name'] == '我的 Silv 记忆卡片'
+assert sv[125].get('isError') is True
+assert 'data-maus-theme="inlined"' in sv[126]['structuredContent']['specimen_html']
+assert '[data-theme="dark"]' in sv[126]['structuredContent']['specimen_html']
+
+# Legacy broken pack on disk (<link rel="stylesheet" href="theme.css">) still renders inlined preview via card_preview_html & app_get_pack_detail
+legacy_dir = sess_xdg / 'make-a-useful-slop' / 'ui-taste' / 'packs' / 'legacy-linked'
+legacy_dir.mkdir(parents=True, exist_ok=True)
+(legacy_dir / 'theme.css').write_text(good_css, encoding='utf-8')
+(legacy_dir / 'DESIGN.md').write_text(bad_pack_design, encoding='utf-8')
+(legacy_dir / 'specimen.html').write_text(
+    '<!DOCTYPE html><html><head><link rel="stylesheet" href="theme.css"><style>body{background:var(--bg-canvas)}</style></head><body><div>Legacy Body</div></body></html>\n',
+    encoding='utf-8',
+)
+(legacy_dir / 'manifest.json').write_text(json.dumps({'id': 'legacy-linked', 'name': 'Legacy Linked', 'css_file': 'theme.css', 'design_file': 'DESIGN.md', 'specimen_file': 'specimen.html'}), encoding='utf-8')
+proc_leg = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input=json.dumps({'jsonrpc': '2.0', 'id': 130, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}}) + '\n'
+    + json.dumps({'jsonrpc': '2.0', 'id': 131, 'method': 'tools/call', 'params': {'name': 'app_get_pack_detail', 'arguments': {'pack_id': 'legacy-linked', 'source': 'personal'}}}) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+leg_res = {obj['id']: obj['result']['structuredContent'] for obj in (json.loads(l) for l in proc_leg.stdout.splitlines() if l.strip())}
+leg_pack = next(p for p in leg_res[130]['packs'] if p['id'] == 'legacy-linked')
+assert '--bg-canvas' in leg_pack['card_preview_html'] and '<link' not in leg_pack['card_preview_html'], leg_pack['card_preview_html']
+assert '--bg-canvas' in leg_res[131]['specimen_html'] and '<link' not in leg_res[131]['specimen_html'], leg_res[131]['specimen_html']
+
+# Board-first extraction_mode & design_library_ref auto-linking + re-sync dedup + security validation
+board_reqs = [
+    {'jsonrpc': '2.0', 'id': 140, 'method': 'tools/call', 'params': {'name': 'app_save_taste_profile', 'arguments': {
+        'extraction_mode': 'maus_light',
+    }}},
+    {'jsonrpc': '2.0', 'id': 141, 'method': 'tools/call', 'params': {'name': 'app_save_taste_profile', 'arguments': {
+        'extraction_mode': 'invalid_mode',
+    }}},
+    {'jsonrpc': '2.0', 'id': 142, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        'id': 'bad-board-url', 'name': 'Bad Board', 'design_md': bad_pack_design, 'theme_css': good_css, 'specimen_html': good_spec,
+        'design_library_ref': {'tool_id': 'figma-mcp', 'location': 'http://insecure.figma.test/file/1'},
+    }}},
+    {'jsonrpc': '2.0', 'id': 143, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        'id': 'bad-board-secret', 'name': 'Bad Secret', 'design_md': bad_pack_design, 'theme_css': good_css, 'specimen_html': good_spec,
+        'design_library_ref': {'tool_id': 'figma-mcp', 'location': 'https://www.figma.com/design/abc', 'api_key': 'secret'},
+    }}},
+    {'jsonrpc': '2.0', 'id': 144, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        'id': 'board-repro', 'name': 'Linear Reproducted', 'mode': 'standard', 'category': ['workbench'],
+        'design_md': bad_pack_design, 'theme_css': good_css, 'specimen_html': good_spec,
+        'design_library_ref': {
+            'tool_id': 'figma-mcp', 'tool_name': 'Figma 官方连接器',
+            'location': 'https://www.figma.com/design/abc123/Linear-Repro',
+            'node_id': '12:34', 'visibility': 'private',
+        },
+    }}},
+    {'jsonrpc': '2.0', 'id': 145, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        'id': 'board-repro', 'name': 'Linear Reproducted', 'mode': 'standard', 'category': ['workbench'],
+        'design_md': bad_pack_design, 'theme_css': good_css, 'specimen_html': good_spec,
+    }}},
+    {'jsonrpc': '2.0', 'id': 146, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+]
+proc_board = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in board_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+br = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_board.stdout.splitlines() if l.strip())}
+assert br[140]['structuredContent']['state']['taste_profile']['extraction_mode'] == 'maus_light'
+assert br[141].get('isError') is True
+assert br[142].get('isError') is True
+assert br[143].get('isError') is True
+assert br[144]['structuredContent']['ok'] is True and br[144]['structuredContent']['linked_library'] is True
+# Re-saving without passing design_library_ref preserves it and deduplicates design-libraries.json
+assert br[145]['structuredContent']['manifest']['design_library_ref']['location'] == 'https://www.figma.com/design/abc123/Linear-Repro'
+repro_pack = next(p for p in br[146]['structuredContent']['packs'] if p['id'] == 'board-repro')
+assert repro_pack['design_library_ref']['visibility'] == 'private'
+libs = [l for l in br[146]['structuredContent']['design_libraries']['libraries'] if l['location'] == 'https://www.figma.com/design/abc123/Linear-Repro']
+assert len(libs) == 1 and libs[0]['tool_id'] == 'figma-mcp', libs
+
+# Antigravity host _meta conversation auto-focus (no message required) & stale-tab write guard
+meta_xdg = sandbox / 'meta-xdg'
+meta_xdg.mkdir(parents=True, exist_ok=True)
+meta_env = {**os.environ, 'XDG_CONFIG_HOME': str(meta_xdg), 'PLUGIN_DATA': str(sandbox / 'meta-pdata')}
+mock_gemini = sandbox / 'mock-gemini'
+mock_app_data = mock_gemini / 'antigravity'
+mock_proj_cfg = mock_gemini / 'config' / 'projects'
+mock_app_data.mkdir(parents=True, exist_ok=True)
+mock_proj_cfg.mkdir(parents=True, exist_ok=True)
+
+ws_alpha = sandbox / 'ws-alpha'
+ws_beta = sandbox / 'ws-beta'
+(ws_alpha / '.maus').mkdir(parents=True, exist_ok=True)
+(ws_alpha / '.maus' / 'profile').write_text('preset=medium\nmodules=review\n', encoding='utf-8')
+ws_beta.mkdir(parents=True, exist_ok=True)
+
+(mock_proj_cfg / 'proj-alpha.json').write_text(
+    json.dumps({
+        'id': 'proj-alpha',
+        'name': 'AlphaRepo',
+        'projectResources': {'resources': [{'gitFolder': {'folderUri': ws_alpha.resolve().as_uri()}}]},
+    }),
+    encoding='utf-8',
+)
+(mock_proj_cfg / 'proj-beta.json').write_text(
+    json.dumps({
+        'id': 'proj-beta',
+        'name': 'BetaRepo',
+        'projectResources': {'resources': [{'folderUri': ws_beta.resolve().as_uri()}]},
+    }),
+    encoding='utf-8',
+)
+mock_db = mock_app_data / 'conversation_summaries.db'
+with sqlite3.connect(mock_db) as db_conn:
+    db_conn.execute('CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, project_id TEXT)')
+    db_conn.execute('INSERT INTO conversation_summaries VALUES (?, ?, ?)', ('conv-alpha', 'Alpha Feature Chat', 'proj-alpha'))
+    db_conn.execute('INSERT INTO conversation_summaries VALUES (?, ?, ?)', ('conv-beta', 'Beta Bugfix Chat', 'proj-beta'))
+    db_conn.execute('INSERT INTO conversation_summaries VALUES (?, ?, ?)', ('conv-scratch', 'Temporary Style Scratch', ''))
+    db_conn.commit()
+
+meta_reqs = [
+    {'jsonrpc': '2.0', 'id': 150, 'method': 'tools/call', 'params': {
+        'name': 'app_get_state',
+        'arguments': {},
+        '_meta': {'antigravity.google/conversation_id': 'conv-alpha'},
+    }},
+    {'jsonrpc': '2.0', 'id': 151, 'method': 'tools/call', 'params': {
+        'name': 'app_get_state',
+        'arguments': {},
+        '_meta': {'antigravity.google/conversation_id': 'conv-beta'},
+    }},
+    {'jsonrpc': '2.0', 'id': 152, 'method': 'tools/call', 'params': {
+        'name': 'app_get_state',
+        'arguments': {},
+        '_meta': {'antigravity.google/conversation_id': 'conv-scratch'},
+    }},
+    # Manual select on conv-beta stays pinned for conv-beta, then clears when switching to another conversation or re-enabling auto-follow
+    {'jsonrpc': '2.0', 'id': 153, 'method': 'tools/call', 'params': {
+        'name': 'app_select_project',
+        'arguments': {'workspace_path': str(ws_alpha)},
+        '_meta': {'antigravity.google/conversation_id': 'conv-beta'},
+    }},
+    {'jsonrpc': '2.0', 'id': 154, 'method': 'tools/call', 'params': {
+        'name': 'app_get_state',
+        'arguments': {},
+        '_meta': {'antigravity.google/conversation_id': 'conv-beta'},
+    }},
+    {'jsonrpc': '2.0', 'id': 155, 'method': 'tools/call', 'params': {
+        'name': 'app_set_auto_follow',
+        'arguments': {'enabled': True},
+        '_meta': {'antigravity.google/conversation_id': 'conv-beta'},
+    }},
+    # Stale-tab write guard: expected conv-alpha while host switched to conv-beta must fail without modifying profile
+    {'jsonrpc': '2.0', 'id': 156, 'method': 'tools/call', 'params': {
+        'name': 'app_toggle_project_module',
+        'arguments': {
+            'workspace_path': str(ws_alpha),
+            'module': 'ui',
+            'enabled': True,
+            'expected_conversation_id': 'conv-alpha',
+        },
+        '_meta': {'antigravity.google/conversation_id': 'conv-beta'},
+    }},
+    # Matching expected_conversation_id succeeds
+    {'jsonrpc': '2.0', 'id': 157, 'method': 'tools/call', 'params': {
+        'name': 'app_toggle_project_module',
+        'arguments': {
+            'workspace_path': str(ws_alpha),
+            'module': 'ui',
+            'enabled': True,
+            'expected_conversation_id': 'conv-alpha',
+        },
+        '_meta': {'antigravity.google/conversation_id': 'conv-alpha'},
+    }},
+]
+proc_meta = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py'), '--app-data-dir', str(mock_app_data)],
+    input='\n'.join(json.dumps(r) for r in meta_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=meta_env,
+    check=True,
+)
+mr = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_meta.stdout.splitlines() if l.strip())}
+st_alpha = mr[150]['structuredContent']['state']
+assert st_alpha['project']['workspace_path'] == str(ws_alpha.resolve()), st_alpha['project']
+assert st_alpha['auto_followed'] is True
+assert st_alpha['focused_conversation']['title'] == 'Alpha Feature Chat'
+assert st_alpha['live_session']['source'] == 'antigravity_host_meta'
+
+st_beta = mr[151]['structuredContent']['state']
+assert st_beta['project']['workspace_path'] == str(ws_beta.resolve()), st_beta['project']
+assert st_beta['focused_conversation']['project_name'] == 'BetaRepo'
+
+st_scratch = mr[152]['structuredContent']['state']
+assert st_scratch['project']['workspace_path'] == '', st_scratch['project']
+assert st_scratch['focused_conversation']['has_project'] is False
+assert st_scratch['focused_conversation']['in_index'] is True
+assert st_scratch['live_session'] == {}
+
+st_pinned_beta = mr[154]['structuredContent']['state']
+assert st_pinned_beta['project']['workspace_path'] == str(ws_alpha.resolve()), st_pinned_beta['project']
+assert st_pinned_beta['auto_followed'] is False
+
+st_re_follow = mr[155]['structuredContent']['state']
+assert st_re_follow['project']['workspace_path'] == str(ws_beta.resolve()), st_re_follow['project']
+assert st_re_follow['auto_followed'] is True
+
+assert mr[156].get('isError') is True
+assert mr[156]['structuredContent'].get('stale_conversation') is True
+assert mr[157]['structuredContent']['ok'] is True
+assert 'ui' in (ws_alpha / '.maus' / 'profile').read_text(encoding='utf-8')
+
+# Companion skill probing (--skills-dir) & companion_skill_mode persistence in MAUS Studio
+comp_skills = sandbox / 'comp-skills'
+(comp_skills / 'oil-ui-pro').mkdir(parents=True)
+(comp_skills / 'oil-motion-effect').mkdir(parents=True)
+comp_reqs = [
+    {'jsonrpc': '2.0', 'id': 160, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 161, 'method': 'tools/call', 'params': {
+        'name': 'app_save_taste_profile',
+        'arguments': {'companion_skill_mode': 'collaborate'},
+    }},
+    {'jsonrpc': '2.0', 'id': 162, 'method': 'tools/call', 'params': {
+        'name': 'app_save_taste_profile',
+        'arguments': {'companion_skill_mode': 'invalid_choice'},
+    }},
+]
+proc_comp = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py'), '--skills-dir', str(comp_skills)],
+    input='\n'.join(json.dumps(r) for r in comp_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=meta_env,
+    check=True,
+)
+cr = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_comp.stdout.splitlines() if l.strip())}
+dtools = {t['id']: t for t in cr[160]['structuredContent']['design_tools']}
+assert dtools['oil-ui']['is_pro'] is True and 'host-skill:oil-ui-pro' in dtools['oil-ui']['detected_via'], dtools['oil-ui']
+assert 'host-skill:oil-motion-effect' in dtools['oil-motion-effect']['detected_via'], dtools['oil-motion-effect']
+assert cr[161]['structuredContent']['state']['taste_profile']['companion_skill_mode'] == 'collaborate'
+assert cr[162].get('isError') is True
+
+# Wave 4 tests: MAUS_CONFIG_DIR override, 4 learning modes, tagged habits, 3-hit auto_promote, & candidate pool resolution
+portable_dir = sandbox / 'portable-maus-cfg'
+portable_ws = sandbox / 'portable-ws'
+portable_ws.mkdir(parents=True)
+(portable_ws / '.maus').mkdir()
+(portable_ws / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+env_portable = {**os.environ, 'MAUS_CONFIG_DIR': str(portable_dir), 'HOME': str(sandbox / 'empty-home')}
+w4_reqs = [
+    {'jsonrpc': '2.0', 'id': 200, 'method': 'tools/call', 'params': {'name': 'set_learning_mode', 'arguments': {'mode': 'off', 'workspace_path': str(portable_ws)}}},
+    {'jsonrpc': '2.0', 'id': 201, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {'action': 'observe', 'rule': 'Should be blocked when off', 'trigger': 'code'}}},
+    {'jsonrpc': '2.0', 'id': 202, 'method': 'tools/call', 'params': {'name': 'set_learning_mode', 'arguments': {'mode': 'silent_promote', 'workspace_path': str(portable_ws)}}},
+    {'jsonrpc': '2.0', 'id': 203, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
+        'action': 'observe', 'candidate_id': 'concise-readme', 'rule': '写 README 先列命令和对比表',
+        'trigger': 'code', 'tags': ['docs', 'cli'], 'scale': 'standard', 'evidence': 'hand edit #1',
+    }}},
+    {'jsonrpc': '2.0', 'id': 204, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
+        'action': 'observe', 'candidate_id': 'concise-readme', 'evidence': 'hand edit #2',
+    }}},
+    {'jsonrpc': '2.0', 'id': 205, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
+        'action': 'observe', 'candidate_id': 'concise-readme', 'evidence': 'hand edit #3',
+    }}},
+    {'jsonrpc': '2.0', 'id': 2055, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(portable_ws)}}},
+    # Preserving candidates & memory_provider across app_save_habits
+    {'jsonrpc': '2.0', 'id': 206, 'method': 'tools/call', 'params': {'name': 'set_learning_mode', 'arguments': {'mode': 'silent_wait', 'workspace_path': str(portable_ws)}}},
+    {'jsonrpc': '2.0', 'id': 207, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
+        'action': 'observe', 'candidate_id': 'no-fluff', 'rule': '禁用假概念词', 'trigger': 'ui', 'tags': ['frontend'], 'scale': 'any',
+    }}},
+    {'jsonrpc': '2.0', 'id': 208, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
+        'action': 'remember', 'id': 'short-api', 'rule': f'在 {portable_ws.name} 接口保持扁平', 'scope': 'project',
+        'workspace_path': str(portable_ws), 'trigger': 'code', 'tags': ['backend'], 'scale': 'standard',
+    }}},
+    {'jsonrpc': '2.0', 'id': 209, 'method': 'tools/call', 'params': {'name': 'app_save_habits', 'arguments': {
+        'workspace_path': str(portable_ws),
+        'habits': [{'id': 'plain-zh', 'trigger': 'report', 'rule': '始终使用大白话', 'tags': ['all'], 'scale': 'any', 'enabled': True, 'source': 'manual'}],
+    }}},
+    {'jsonrpc': '2.0', 'id': 210, 'method': 'tools/call', 'params': {'name': 'app_resolve_habit_candidate', 'arguments': {
+        'action': 'accept', 'candidate_id': 'no-fluff', 'workspace_path': str(portable_ws),
+    }}},
+    {'jsonrpc': '2.0', 'id': 211, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
+        'action': 'observe', 'candidate_id': 'temp-drop', 'rule': '待忽略候选', 'trigger': 'report',
+    }}},
+    {'jsonrpc': '2.0', 'id': 212, 'method': 'tools/call', 'params': {'name': 'app_resolve_habit_candidate', 'arguments': {
+        'action': 'dismiss', 'candidate_id': 'temp-drop', 'workspace_path': str(portable_ws),
+    }}},
+    {'jsonrpc': '2.0', 'id': 213, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
+        'action': 'forget', 'id': 'short-api', 'scope': 'project', 'workspace_path': str(portable_ws),
+    }}},
+]
+proc_w4 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in w4_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=env_portable,
+    check=True,
+)
+w4r = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_w4.stdout.splitlines() if l.strip())}
+assert w4r[200]['structuredContent']['learning_mode'] == 'off'
+assert w4r[201].get('isError') is True, 'observe must fail cleanly when mode is off'
+assert w4r[203]['structuredContent']['status'] == 'observed' and w4r[203]['structuredContent']['seen_count'] == 1
+assert w4r[204]['structuredContent']['status'] == 'observed' and w4r[204]['structuredContent']['seen_count'] == 2
+assert w4r[205]['structuredContent']['status'] == 'promoted' and w4r[205]['structuredContent']['id'] == 'concise-readme'
+assert (portable_dir / 'habits.json').is_file() and (portable_dir / 'prefs.json').is_file()
+promoted_state_habits = w4r[2055]['structuredContent']['state']['habits']['habits']
+assert any(h['id'] == 'concise-readme' and h['source'] == 'auto_promoted' and h['tags'] == ['docs', 'cli'] and h['scale'] == 'standard' for h in promoted_state_habits)
+assert w4r[208]['structuredContent']['scope'] == 'project'
+# 209 saved habits; 210 must still see 'no-fluff' preserved in candidates and accept it
+assert w4r[210]['structuredContent']['id'] == 'no-fluff'
+st212 = w4r[212]['structuredContent']['state']
+assert st212['spokesperson']['learning_mode'] == 'silent_wait'
+assert st212['spokesperson']['candidates'] == []
+assert any(h['id'] == 'plain-zh' for h in st212['habits']['habits'])
+assert any(h['id'] == 'no-fluff' for h in st212['habits']['habits'])
+assert w4r[213]['structuredContent']['removed_from'] == 'project'
+assert json.loads((portable_ws / '.maus' / 'preferences.json').read_text(encoding='utf-8'))['habits'] == []
+
+# Wave 4 Step 2 tests: Portable MAUS Profile export/import (packs round-trip, projects exclusion, secrets/symlinks blocked)
+p_pack_dir = portable_dir / 'ui-taste' / 'packs' / 'ledger-sample'
+p_pack_dir.mkdir(parents=True, exist_ok=True)
+(p_pack_dir / 'manifest.json').write_text(json.dumps({'id': 'ledger-sample', 'name': 'Ledger Sample', 'mode': 'creative'}), encoding='utf-8')
+(p_pack_dir / 'theme.css').write_text(':root { --ui-bg: #f6f4ee; --ui-text: #111111; --ui-accent: #1d4ed8; }\n', encoding='utf-8')
+(p_pack_dir / 'specimen.html').write_text('<!DOCTYPE html><html><body><section data-slide="showcase">Demo</section></body></html>', encoding='utf-8')
+(portable_dir / 'projects.json').write_text(json.dumps({'schema': 'maus-projects-1', 'projects': [{'workspace_path': '/secret/local/path'}]}), encoding='utf-8')
+
+exp_reqs = [
+    {'jsonrpc': '2.0', 'id': 220, 'method': 'tools/call', 'params': {'name': 'app_export_maus_profile', 'arguments': {'workspace_path': str(portable_ws)}}},
+]
+proc_exp = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input=json.dumps(exp_reqs[0]) + '\n',
+    text=True, capture_output=True, env=env_portable, check=True,
+)
+exp_res = json.loads(proc_exp.stdout.splitlines()[0])['result']
+assert exp_res.get('isError') is not True, exp_res
+bundle_text = exp_res['structuredContent']['bundle_json']
+bundle_obj = json.loads(bundle_text)
+assert bundle_obj['schema'] == 'maus-profile-bundle-1'
+assert 'projects' not in bundle_obj and '/secret/local/path' not in bundle_text
+assert bundle_obj['personal_packs'][0]['id'] == 'ledger-sample'
+
+# Import into fresh MAUS_CONFIG_DIR: dry_run leaves disk untouched, then merge writes everything cleanly
+fresh_dir = sandbox / 'fresh-maus-cfg'
+env_fresh = {**os.environ, 'MAUS_CONFIG_DIR': str(fresh_dir), 'HOME': str(sandbox / 'empty-home2')}
+bad_secret_bundle = json.dumps({'schema': 'maus-profile-bundle-1', 'prefs': {'report': 'plain'}, 'habits': {'habits': []}, 'custom_tools': [{'id': 'bad', 'name': 'Bad', 'category': 'other', 'official_url': '', 'api_key': 'sk-proj-secret1234567890'}]})  # gitleaks:allow (fake fixture: import must reject it)
+imp_reqs = [
+    {'jsonrpc': '2.0', 'id': 230, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bundle_text, 'mode': 'merge', 'dry_run': True}}},
+    {'jsonrpc': '2.0', 'id': 231, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bundle_text, 'mode': 'merge', 'dry_run': False}}},
+    {'jsonrpc': '2.0', 'id': 232, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bad_secret_bundle, 'mode': 'merge'}}},
+]
+proc_imp = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in imp_reqs) + '\n',
+    text=True, capture_output=True, env=env_fresh, check=True,
+)
+impr = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_imp.stdout.splitlines() if l.strip())}
+assert impr[230]['structuredContent']['summary']['dry_run'] is True
+assert impr[230]['structuredContent']['summary']['packs_added'] == 1
+assert impr[231]['structuredContent']['summary']['dry_run'] is False
+assert (fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'theme.css').is_file()
+assert any(h['id'] == 'no-fluff' for h in impr[231]['structuredContent']['state']['habits']['habits'])
+assert impr[232].get('isError') is True
+
+# Verify standalone profile_bundle.py CLI works from packaged skill dir
+pb_cli = agy_dir / 'skills' / 'make-a-useful-slop' / 'tools' / 'profile_bundle.py'
+assert pb_cli.is_file()
+pb_out = subprocess.run(['python3', '-I', '-B', str(pb_cli), 'export'], capture_output=True, text=True, env=env_fresh, check=True)
+assert json.loads(pb_out.stdout)['schema'] == 'maus-profile-bundle-1'
+
+# Canvas drafts, annotation basket, draft status flow, project health summary
+ws_cv = sandbox / 'mcp-ws-canvas'
+(ws_cv / '.maus').mkdir(parents=True)
+(ws_cv / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_cv / 'proto').mkdir()
+(ws_cv / 'proto' / 'settings-v1.html').write_text('<!DOCTYPE html><p>v1</p>', encoding='utf-8')
+(ws_cv / 'proto' / 'gallery-v1.html').write_text('<!DOCTYPE html><p>g</p>', encoding='utf-8')
+(sandbox / 'outside.html').write_text('x', encoding='utf-8')
+(ws_cv / 'proto' / 'link.html').symlink_to(sandbox / 'outside.html')
+(ws_cv / 'artifacts').mkdir()
+(ws_cv / 'artifacts' / 'verify-report.json').write_text(json.dumps({'schema_version': '0.5', 'timestamp_utc': '2026-12-10T01:00:00Z', 'manifest_ok': True, 'worktree_clean': True, 'gitleaks_exit': 0, 'comment_exit': 0, 'lint_exit': 0, 'test_exit': 1, 'overall_pass': False}), encoding='utf-8')
+(ws_cv / '.maus' / 'review-history.json').write_text(json.dumps({'rounds': [{'round': i, 'score': 6 + i * 0.3, 'track': 'fe', 'summary': f'r{i}'} for i in range(1, 8)] + [{'round': 8, 'score': float('nan')}]}), encoding='utf-8')
+(ws_cv / '.env').write_text('SECRET=1', encoding='utf-8')
+(ws_cv / 'proto' / 'shot.png').write_bytes(b'\x89PNG\r\n\x1a\nfake')
+W = str(ws_cv)
+def _call(i, name, arguments):
+    return {'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}
+pin = lambda aid, x, y, c: {'id': aid, 'type': 'pin', 'x_pct': x, 'y_pct': y, 'comment': c}
+cv_reqs = [
+    {'jsonrpc': '2.0', 'id': 300, 'method': 'tools/list'},
+    _call(301, 'push_canvas_draft', {'workspace_path': W, 'batch_title': '第 1 轮', 'drafts': [
+        {'id': 'set-a', 'title': '设置 A', 'page': '设置', 'path': 'proto/settings-v1.html', 'viewport': '1440x900'},
+        {'id': 'gal-a', 'title': '画廊 A', 'page': '风格画廊', 'path': str(ws_cv / 'proto' / 'gallery-v1.html'), 'viewport': '390x844'}]}),
+    _call(302, 'push_canvas_draft', {'workspace_path': W, 'drafts': [{'id': 'bad', 'path': '../outside.html'}]}),
+    _call(303, 'push_canvas_draft', {'workspace_path': W, 'drafts': [{'id': 'lnk', 'path': 'proto/link.html'}]}),
+    _call(304, 'app_save_canvas_annotations', {'workspace_path': W, 'draft_id': 'set-a', 'annotations': [pin('p1', 24, 36, '标题字号拉开'), {'id': 'b1', 'type': 'box', 'x_pct': 60, 'y_pct': 70, 'w_pct': 30, 'h_pct': 20, 'comment': '卡片去外框'}]}),
+    _call(305, 'app_save_canvas_annotations', {'workspace_path': W, 'draft_id': 'gal-a', 'annotations': [pin('p1', 140, 10, '越界')]}),
+    _call(306, 'app_save_canvas_annotations', {'workspace_path': W, 'draft_id': 'gal-a', 'annotations': [pin('g1', 50, 50, '缩略图放大')]}),
+    _call(307, 'app_list_pending_annotations', {'workspace_path': W}),
+    _call(308, 'app_send_annotations', {'workspace_path': W}),
+    _call(3081, 'app_list_pending_annotations', {'workspace_path': W}),
+    _call(3083, 'app_send_annotations', {'workspace_path': W, 'mark_sent': True}),
+    _call(309, 'app_send_annotations', {'workspace_path': W}),
+    _call(310, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'sent'}),
+    _call(311, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'ready'}),
+    _call(312, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'sent'}),
+    _call(313, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['gal-a'], 'status': 'archived'}),
+    _call(314, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['gal-a'], 'status': 'review'}),
+    _call(315, 'app_get_state', {'workspace_path': W}),
+    _call(316, 'app_get_canvas_state', {'workspace_path': str(sandbox / 'no-such-ws')}),
+    _call(317, 'push_canvas_draft', {'workspace_path': W, 'drafts': [{'id': 'env', 'path': '.env'}]}),
+    _call(318, 'push_canvas_draft', {'workspace_path': W, 'drafts': [{'id': 'set-a', 'path': 'proto/settings-v1.html'}]}),
+    _call(319, 'app_save_canvas_annotations', {'workspace_path': W, 'draft_id': 'gal-a', 'annotations': [{'id': 'b2', 'type': 'box', 'x_pct': 90, 'y_pct': 10, 'w_pct': 80, 'h_pct': 10, 'comment': '越界框'}]}),
+    _call(320, 'push_canvas_draft', {'workspace_path': W, 'drafts': [{'id': 'shot', 'kind': 'image', 'path': 'proto/shot.png'}]}),
+    _call(321, 'app_read_draft_preview', {'workspace_path': W, 'draft_id': 'shot'}),
+    _call(322, 'app_read_draft_preview', {'workspace_path': W, 'draft_id': 'gal-a'}),
+    _call(323, 'app_save_canvas_annotations', {'workspace_path': W, 'draft_id': 'gal-a', 'annotations': [pin('g2', 10, 10, '旧版批注')]}),
+    _call(324, 'push_canvas_draft', {'workspace_path': W, 'drafts': [{'id': 'gal-a', 'path': 'proto/gallery-v1.html', 'viewport': '390x844'}]}),
+    _call(325, 'app_list_pending_annotations', {'workspace_path': W}),
+    _call(326, 'app_get_state', {}),
+]
+proc_cv = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in cv_reqs) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+cvr = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_cv.stdout.splitlines() if l.strip())}
+def _run_cv(reqs):
+    pr = subprocess.run(['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')], input='\n'.join(json.dumps(r) for r in reqs) + '\n', text=True, capture_output=True, env=env, check=True)
+    return {obj['id']: obj['result'] for obj in (json.loads(l) for l in pr.stdout.splitlines() if l.strip())}
+cv_tools = {t['name']: t for t in cvr[300]['tools']}
+assert '_meta' not in cv_tools['push_canvas_draft'], 'push_canvas_draft must be model-facing'
+for t in ('app_get_canvas_state', 'app_save_canvas_annotations', 'app_set_draft_status', 'app_list_pending_annotations', 'app_send_annotations'):
+    assert cv_tools[t]['_meta']['ui']['visibility'] == ['app'], t
+assert cvr[301]['structuredContent']['pushed'] == ['set-a', 'gal-a']
+assert cvr[301]['structuredContent']['summary']['counts']['review'] == 2
+assert cvr[302].get('isError') is True and '项目目录内' in cvr[302]['structuredContent']['error']
+assert cvr[303].get('isError') is True and '符号链接' in cvr[303]['structuredContent']['error']
+assert cvr[304]['structuredContent']['summary']['pending_annotations'] == 2
+assert cvr[305].get('isError') is True
+assert sum(len(g['annotations']) for g in cvr[307]['structuredContent']['groups']) == 3
+msg = cvr[308]['structuredContent']['message']
+assert msg.startswith('[MAUS Studio 画板批注]') and '## 设置' in msg and '## 风格画廊' in msg and '(24%, 36%)' in msg and '框选 30%×20%' in msg
+assert cvr[308]['structuredContent']['count'] == 3 and cvr[308]['structuredContent']['marked_sent'] is False
+assert sum(len(g['annotations']) for g in cvr[3081]['structuredContent']['groups']) == 3, 'building the message must not mark sent'
+assert cvr[3083].get('isError') is True, 'confirm without annotation_ids is refused'
+assert cvr[309]['structuredContent']['count'] == 3, 'still pending until confirmed'
+assert cvr[310].get('isError') is True, 'review -> sent is not allowed'
+assert cvr[3081] and sorted(cvr[308]['structuredContent']['annotation_ids']) == ['gal-a', 'set-a']
+assert cvr[312]['structuredContent']['message'].startswith('[MAUS Studio 方案已通过]')
+assert cvr[314]['structuredContent']['summary']['counts'] == {'review': 1, 'ready': 0, 'sent': 1, 'archived': 0}
+st = cvr[315]['structuredContent']['state']
+proj = st['project']
+assert proj['verify_summary']['status'] == 'fail' and proj['verify_summary']['failed'] == 1 and proj['verify_summary']['top_failure'] == '测试'
+assert [r['round'] for r in proj['review_history']] == [3, 4, 5, 6, 7]
+assert proj['canvas_summary']['counts']['review'] == 1
+assert st['summary_counts']['pending_drafts'] == 1 and st['summary_counts']['pending_annotations'] == 1
+assert st['capabilities'] == {'inject_message': False}
+assert cvr[316].get('isError') is True
+assert cvr[317].get('isError') is True and '隐藏' in cvr[317]['structuredContent']['error']
+assert cvr[318].get('isError') is True and '换一个 id' in cvr[318]['structuredContent']['error']
+assert cvr[319].get('isError') is True and '超出' in cvr[319]['structuredContent']['error']
+assert cvr[321]['structuredContent']['data_url'].startswith('data:image/png;base64,')
+assert cvr[322]['structuredContent']['html'].startswith('<!DOCTYPE html>')
+assert cvr[325]['structuredContent']['groups'] == [], 're-push drops stale unsent annotations'
+assert all(p.get('verify_summary', {}).get('status') in ('pass', 'fail', 'unknown') for p in cvr[326]['structuredContent']['state']['saved_projects'])
+assert any(Path(p['workspace_path']).resolve() == ws_cv.resolve() and p['verify_summary']['status'] == 'fail' for p in cvr[326]['structuredContent']['state']['saved_projects'])
+assert 'NaN' not in proc_cv.stdout
+
+# Two-step send only marks the annotations that were in the packed message
+(ws_cv / 'proto' / 'list-v1.html').write_text('<!DOCTYPE html><p>l</p>', encoding='utf-8')
+r1 = _run_cv([
+    _call(340, 'push_canvas_draft', {'workspace_path': W, 'drafts': [{'id': 'list-a', 'page': '列表', 'path': 'proto/list-v1.html'}]}),
+    _call(341, 'app_save_canvas_annotations', {'workspace_path': W, 'draft_id': 'list-a', 'annotations': [pin('a1', 10, 10, '第一条')]}),
+    _call(342, 'app_send_annotations', {'workspace_path': W, 'draft_ids': ['list-a']}),
+])
+ids1 = r1[342]['structuredContent']['annotation_ids']
+assert ids1 == {'list-a': ['a1']}
+r2 = _run_cv([
+    _call(343, 'app_save_canvas_annotations', {'workspace_path': W, 'draft_id': 'list-a', 'annotations': [pin('a1', 10, 10, '第一条'), pin('a2', 20, 20, '后加的')]}),
+    _call(344, 'app_send_annotations', {'workspace_path': W, 'mark_sent': True, 'annotation_ids': ids1}),
+    _call(345, 'app_list_pending_annotations', {'workspace_path': W}),
+])
+assert r2[344]['structuredContent']['count'] == 1
+pend = {g['draft_id']: [a['id'] for a in g['annotations']] for g in r2[345]['structuredContent']['groups']}
+assert pend.get('list-a') == ['a2'], pend
+
+# Swapping a pushed preview for a symlink is caught at read time
+(ws_cv / 'proto' / 'list-v1.html').unlink()
+(ws_cv / 'proto' / 'list-v1.html').symlink_to(sandbox / 'outside.html')
+r3 = _run_cv([_call(346, 'app_read_draft_preview', {'workspace_path': W, 'draft_id': 'list-a'}), _call(347, 'app_get_canvas_state', {'workspace_path': W})])
+assert r3[346].get('isError') is True
+inv = [d for d in r3[347]['structuredContent']['drafts'] if d['id'] == 'list-a']
+assert inv and inv[0].get('invalid') is True and inv[0]['path'] == '', 'invalid previews keep the draft but drop the path'
+
+# Corrupted canvas files and symlinked config dirs never break state or escape the workspace
+(ws_cv / '.maus' / 'canvas' / 'annotations.json').write_text(json.dumps({'annotations': {'gal-a': [{'id': 'x', 'type': 'pin', 'comment': 'no coords'}], 'bad id!': []}}), encoding='utf-8')
+(ws_cv / '.maus' / 'canvas' / 'drafts.json').write_text(json.dumps({'drafts': [{'id': 'evil', 'path': '../../../etc/passwd'}, {'id': 'odd', 'path': 'proto/gallery-v1.html', 'status': 'weird'}]}), encoding='utf-8')
+ws_ln = sandbox / 'mcp-ws-canvas-link'
+ws_ln.mkdir()
+(ws_ln / '.maus').symlink_to(ws_cv / '.maus')
+ws_bare = sandbox / 'mcp-ws-bare'
+ws_bare.mkdir()
+cv2 = [
+    _call(330, 'app_get_canvas_state', {'workspace_path': W}),
+    _call(331, 'app_send_annotations', {'workspace_path': W}),
+    _call(332, 'push_canvas_draft', {'workspace_path': str(ws_ln), 'drafts': [{'id': 'z', 'path': 'a.html'}]}),
+    _call(333, 'app_get_state', {'workspace_path': str(ws_bare)}),
+]
+proc_cv2 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in cv2) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+cvr2 = {obj['id']: obj.get('result', obj.get('error')) for obj in (json.loads(l) for l in proc_cv2.stdout.splitlines() if l.strip())}
+cs = cvr2[330]['structuredContent']
+assert [d['id'] for d in cs['drafts']] == ['evil', 'odd'] and cs['drafts'][1]['status'] == 'review'
+assert cs['drafts'][0]['invalid'] is True and cs['drafts'][0]['path'] == '', 'tampered path never reaches the frontend'
+assert cs['annotations'] == {'gal-a': []}
+assert cvr2[331].get('isError') is True
+assert cvr2[332].get('isError') is True
+bare = cvr2[333]['structuredContent']['state']
+assert bare['project']['verify_summary']['status'] == 'unknown' and bare['project']['canvas_summary']['counts']['review'] == 0
 
 print('mcp-studio selftest passed')
