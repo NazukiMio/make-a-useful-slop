@@ -82,6 +82,8 @@ CMD_STOP = hooks_cfg[f'{hook_prefix}-handoff']['Stop'][0]['command']
 plain_repo = sandbox / f'agy-plain-repo-{edition}'
 plain_repo.mkdir()
 subprocess.run(['git', 'init', '-q'], cwd=plain_repo, check=True)
+for key, value in (('user.name', 'Selftest'), ('user.email', 'selftest@example.com'), ('commit.gpgsign', 'false')):
+    subprocess.run(['git', 'config', key, value], cwd=plain_repo, check=True)
 assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}
 (plain_repo / '.maus').mkdir()
 (plain_repo / '.maus/preferences.json').write_text('{"schema": "maus-project-prefs-1", "habits": []}\n', encoding='utf-8')
