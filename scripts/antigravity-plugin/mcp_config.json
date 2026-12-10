@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "studio": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "${PLUGIN_ROOT}/mcp/maus_mcp_server.py",
+        "--title",
+        "MAUS Studio"
+      ]
+    }
+  }
+}

@@ -138,7 +138,7 @@ assert '套餐=标准（preset=medium' in session_msg and 'high_risk_paths=inter
 assert f"Load skill '{expected_name}' (alias: '{expected_alias}')" in session_msg, session_msg
 assert '未定汇报档位' in session_msg
 agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
-agy_prefs.parent.mkdir(parents=True)
+agy_prefs.parent.mkdir(parents=True, exist_ok=True)
 agy_prefs.write_text('{"report": "plain", "ask": "thorough"}')
 plain_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg and '未记录回复语言' in plain_msg

@@ -1,4 +1,4 @@
-# MakeAUsefulSlop v0.7.1
+# MakeAUsefulSlop v0.8.0-beta
 
 English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Real-world case (zh)](docs/showcase/valisememo-one-prompt-frontend.zh-CN.md) · [For maintainers](docs/maintainer/README.md)
 

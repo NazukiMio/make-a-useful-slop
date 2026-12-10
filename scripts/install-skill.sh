@@ -97,6 +97,67 @@ Immediately read and follow \`../$target_name/SKILL.md\` in this plugin director
 EOF
 }
 
+write_shortcut_skills() {
+  local skills_root=$1 prefix=$2 target_name=$3 include_studio=${4:-false}
+  local d
+
+  d="$skills_root/${prefix}-new-style"
+  mkdir -p "$d"
+  cat >"$d/SKILL.md" <<EOF
+---
+name: ${prefix}-new-style
+description: Extract a URL, screenshot, design file, or local UI into a reusable MAUS personal style card — works standalone without a target repo.
+---
+# /${prefix}-new-style
+
+1. Immediately read \`../$target_name/procedures/frontend-extract.md\` inside this plugin directory (never search the user's target workspace for \`frontend-extract.md\`).
+2. **Standalone by default**: Do NOT require a git repository, target project, or \`.guardrails/profile\`. Run directly in an empty or scratch conversation.
+3. Ask the user for one input (reference URL, screenshot/design mockup, or current project) if not already provided, extract skeleton + 60/30/10 skin tokens + real specimen, and preview it for confirmation.
+4. Once confirmed, save directly into \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/packs/<id>/\` using \`python3 ../$target_name/tools/ui_taste.py save-dossier\` (from the plugin skill directory) so it appears immediately in MAUS Studio.
+EOF
+
+  d="$skills_root/${prefix}-onboarding"
+  mkdir -p "$d"
+  cat >"$d/SKILL.md" <<EOF
+---
+name: ${prefix}-onboarding
+description: Register the current repository into MAUS Studio and configure Light, Standard, or Strict guardrails.
+---
+# /${prefix}-onboarding
+
+1. If an active workspace exists, register and open it for the user via \`open_maus_studio\` (when available) or record the repository root in \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/projects.json\`.
+2. Immediately read and follow \`../$target_name/procedures/onboarding.md\` inside this plugin directory (never search the workspace for plugin procedures).
+EOF
+
+  d="$skills_root/${prefix}-tools"
+  mkdir -p "$d"
+  cat >"$d/SKILL.md" <<EOF
+---
+name: ${prefix}-tools
+description: Connect or register external design tools (Figma, Stitch) or memory plugins (e.g. ValiseMemo) into MAUS without editing repo configs.
+---
+# /${prefix}-tools
+
+1. **Standalone by default**: Works with or without a target project.
+2. Connect or register external tools as zero-secret JSON descriptors under \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/tools/<tool-id>.json\` (strictly forbid API keys, tokens, cookies, or passwords).
+3. If the user is connecting a memory plugin for "My Spokesperson" (\`category: "memory"\`), read \`../$target_name/procedures/spokesperson.md\` inside this plugin directory for capabilities (\`maus-spokesperson-read\`, \`maus-spokesperson-write\`) and namespaces (\`maus:global\`, \`maus:project:<repo>\`).
+EOF
+
+  if [ "$include_studio" = "true" ]; then
+    d="$skills_root/${prefix}-studio"
+    mkdir -p "$d"
+    cat >"$d/SKILL.md" <<EOF
+---
+name: ${prefix}-studio
+description: Bind the current conversation workspace into MAUS Studio and open the interactive panel.
+---
+# /${prefix}-studio
+
+Call \`open_maus_studio\` immediately and pass the current repository/workspace absolute path as \`workspace_path\` when inside a workspace (or \`{}\` otherwise) so this conversation's project is bound and remembered in MAUS Studio.
+EOF
+  fi
+}
+
 rebrand_official_skill() {
   python3 - "$1/SKILL.md" <<'PY'
 import sys
@@ -118,6 +179,21 @@ from pathlib import Path
 src = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
 renamed = {k.replace('maus-', 'maus-official-', 1): v for k, v in src.items()}
 Path(sys.argv[2]).write_text(json.dumps(renamed, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+PY
+}
+
+write_official_mcp_config() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+from pathlib import Path
+
+src = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+studio = src.get('mcpServers', {}).get('studio', {})
+args = studio.get('args', [])
+for i, item in enumerate(args):
+    if item == 'MAUS Studio':
+        args[i] = 'MAUS Studio (Official)'
+Path(sys.argv[2]).write_text(json.dumps(src, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 PY
 }
 
@@ -169,6 +245,7 @@ package_codex_plugin() (
   cp "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
   write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
+  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop false
   python3 "$source_dir/package_marketplace.py" publish "$dest" "$UPGRADE" "$stage"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Codex marketplace source -> %s\n' "$dest"
@@ -209,6 +286,7 @@ package_claude_plugin() (
   cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
   write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
+  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop false
   python3 "$source_dir/package.py" publish "$dest" "$UPGRADE" "$stage"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Claude marketplace source -> %s\n' "$dest"
@@ -372,6 +450,9 @@ install_one() {
       cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
       cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
       cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
+      cp "$agy_src/mcp_config.json" "$stage/mcp_config.json"
+      mkdir -p "$stage/mcp"
+      cp "$agy_src/mcp/maus_mcp_server.py" "$agy_src/mcp/studio.html" "$stage/mcp/"
     fi
     if [ "$link_mode" = "true" ]; then
       mkdir -p "$stage/skills"
@@ -380,6 +461,7 @@ install_one() {
       copy_filtered_skill "$stage/skills/make-a-useful-slop" "$adapter" "$md_only"
     fi
     write_alias_skill "$stage/skills/maus" maus make-a-useful-slop
+    write_shortcut_skills "$stage/skills" maus make-a-useful-slop true
   elif [ "$target" = "antigravity-official" ]; then
     write_plugin_json "$stage" make-a-useful-slop-official
     if [ "$md_only" != "true" ]; then
@@ -389,6 +471,9 @@ install_one() {
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
       cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
       cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
+      write_official_mcp_config "$agy_src/mcp_config.json" "$stage/mcp_config.json"
+      mkdir -p "$stage/mcp"
+      cp "$agy_src/mcp/maus_mcp_server.py" "$agy_src/mcp/studio.html" "$stage/mcp/"
     fi
     if [ "$link_mode" = "true" ]; then
       mkdir -p "$stage/skills"
@@ -398,6 +483,7 @@ install_one() {
       rebrand_official_skill "$stage/skills/make-a-useful-slop-official"
     fi
     write_alias_skill "$stage/skills/maus-o" maus-o make-a-useful-slop-official
+    write_shortcut_skills "$stage/skills" maus-o make-a-useful-slop-official true
   else
     if [ "$link_mode" = "true" ]; then
       rm -rf "$stage"

@@ -26,7 +26,7 @@ validate_high_risk_paths() {
   return 0
 }
 
-MODULES_KNOWN="delivery review structure prompt critique:brief critique:full security:light security:full"
+MODULES_KNOWN="delivery review structure prompt ui critique:brief critique:full security:light security:full"
 
 preset_modules() {
   case "$1" in
@@ -226,7 +226,7 @@ manifest_tracks_profile() {
 }
 
 manifest_missing_core() {
-  local f
+  local f mods="${1:-${PROFILE_MODULES:-}}"
   local -a req=(
     .guardrails/profile
     .guardrails/commit-gate.sh
@@ -241,6 +241,9 @@ manifest_missing_core() {
   [ -f .guardrails/lang-rules.sh ] && req+=(.guardrails/lang-rules.sh)
   [ -f .guardrails/prompt-budget ] && req+=(.guardrails/prompt-budget)
   [ -f .guardrails/linter-exceptions ] && req+=(.guardrails/linter-exceptions)
+  if has_module ui "$mods" && [ -f .guardrails/ui-check.py ]; then
+    req+=(.guardrails/ui-check.py)
+  fi
   for f in "${req[@]}"; do
     manifest_tracks_file "$f" || printf '%s\n' "$f"
   done

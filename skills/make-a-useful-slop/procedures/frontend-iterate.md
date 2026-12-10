@@ -1,0 +1,35 @@
+# frontend-iterate
+
+Polish loop for module `ui` after a UI or prototype is delivered: load when the user returns feedback on it (screenshots, issue lists, "still not right"), and skip §1–§3 of `frontend.md`. A new page, or feedback that changes the palette, layout skeleton, or hero visual, goes back to `frontend.md` §3 instead.
+
+## 1. One Round = One Version
+- Prototypes: copy to the next version file (`-v<N+1>`) before editing and keep the previous one for side-by-side comparison. App code: one round per commit.
+- Port a prototype into product code only after the user confirms its direction.
+
+## 2. Sort Every Feedback Item Before Editing
+- **Bug** (broken, overlapping, jumping, flashing): fix at the cause.
+- **Stated change** (the user named what to change): do it.
+- **Open direction** (taste, naming, product scope): offer 2–3 options with a recommendation, wait for the choice, then build; never guess and build. Questions follow the 1–3 limit in `product-critique.md`; park the rest as pending in `docs/spec/decisions.md` instead of half-building them.
+- When feedback implies something is missing, check the code and backend first; it may exist and only be unwired in the UI.
+
+## 3. Record Each Round
+- Settled decisions go to `docs/spec/decisions.md`; per-round notes and open threads may go to `docs/design/iterations.md`.
+- New state, fields, or APIs the UI now implies: list them, then run `product-critique.md` scope checks before building them.
+
+## 4. Verify the Extremes Each Round
+- Run `python3 <skill-dir>/tools/ui_runtime_check.py --strict-visual --capture-dark`; its hard failures must be fixed, never waived. Capture a mid width (~1000px) and mobile dark by hand.
+- Also check the real empty cold start and overloaded data (names over 60 characters, 50+ items). Reach those states with dev-only toggles kept out of product commits.
+- Layout or direction changed this round: rerun both isolated reviews (`frontend-visual-review.md`, `peo-walkthrough.md`). Small fixes: self-check the captures; the profile's review rules still apply.
+
+## 5. Motion Timing
+- Feedback starts within 100 ms of input; eased motion must reach its target before it reads as lag (most UI transitions under 400 ms). View changes overlap outgoing and incoming views so no blank frame appears. Reduced motion keeps fades only.
+- Decorative demos play on user action, not in endless loops.
+
+## 6. Checker Warnings
+- Reproduce each warning; fix real ones at the root cause instead of hiding the symptom. Only warnings may be judged false positives, with the reason logged in `artifacts/iterate-notes.md`; if another implementation keeps the effect and removes the ambiguity, switch to it.
+
+## 7. Copy Pass Every Round
+- Re-read every visible string against `frontend-craft.md` §7: cut explanatory filler, move explanations into an info drawer or tap-to-open tip, rename coined or meme labels to plain terms, and fold advanced settings behind progressive disclosure.
+
+## 8. Round Report
+- Use the 3-item delivery report in the user's report tier: under "what works now", one line per feedback item (done, changed, or waiting on the user), then what was and was not verified. Never name internal files or tools to the user.

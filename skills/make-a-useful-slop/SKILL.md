@@ -1,8 +1,8 @@
 ---
 name: make-a-useful-slop
-description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.7.1 (short alias: maus) — product critique, scope control, evidence-first review, and on-demand security.
+description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v0.8.0-beta (short alias: maus) — product critique, scope control, evidence-first review, and on-demand security.
 ---
-# MakeAUsefulSlop v0.7.1
+# MakeAUsefulSlop v0.8.0-beta
 
 Packages: Light (`light`, no `.guardrails/profile`, recorded in `docs/spec/decisions.md`, runs `procedures/lite.md`), Standard (`medium`/`standard`), Strict (`heavy`/`strict`). Always call them Light / Standard / Strict (translated into the user's language) when speaking to the user. First read `.guardrails/profile` (`preset=medium|heavy`, optional `modules=`, `high_risk_paths=`; absent `modules=` uses preset defaults), `docs/spec/decisions.md`, and user `prefs.json`. If profile is missing/invalid or report tier is unset, run `procedures/onboarding.md` (for read-only audits, proceed with recommended package and ask in Decisions; read-only reviewers/subagents never run onboarding).
 
@@ -22,7 +22,7 @@ Packages: Light (`light`, no `.guardrails/profile`, recorded in `docs/spec/decis
 | Delivery / wrap-up | Run verification directly in main session; if code changed in a `.guardrails/` repo, commit and run `.guardrails/verify.sh` before claiming done (`delivery` plugin auto-checks and bounces once; `review` checks independent review on feature-sized work); report the 3 delivery items below |
 
 - If `adapters/` inside this skill contains a file, read that single file directly (do not guess by client name). Minimal diff; prefer deleting over wrapping; write zero narration/filler comments.
-- Module -> file (load only if subscribed): `critique` -> `product-critique.md`; `review` -> `slop-audit.md`; `security:light` -> `security-check.md` Light Checklist, `security:full` -> full file; `delivery` -> plugin-enforced; `structure` -> `structure-check.md`; `prompt` -> `prompt-check.md` (load only when subscribed, editing `prompt-budget`-limited files, or blocked by it). On-demand: `onboarding.md`, `lite.md`, `bootstrap.md`, `guardrail-forger.md`, `lang-forge.md`, `verify-forge.md`; read `team.md` before delegating subagents, verifying, or reviewing; load `plugin-forge.md` and `model-routing.md` only when user explicitly asks.
+- Module -> file (load only if subscribed): `critique` -> `product-critique.md`; `review` -> `slop-audit.md`; `security:light` -> `security-check.md` Light Checklist, `security:full` -> full file; `delivery` -> plugin-enforced; `structure` -> `structure-check.md`; `ui` -> `frontend.md` (feedback on delivered UI: `frontend-iterate.md`); `prompt` -> `prompt-check.md` (load only when subscribed, editing `prompt-budget`-limited files, or blocked by it). On-demand: `onboarding.md`, `frontend-extract.md` (standalone style extraction; works with no target repo), `spokesperson.md` (if preference learning enabled or preferences configured), `lite.md`, `bootstrap.md`, `guardrail-forger.md`, `lang-forge.md`, `verify-forge.md`; read `team.md` before delegating subagents, verifying, or reviewing; load `plugin-forge.md` and `model-routing.md` only when user explicitly asks.
 
 ## Implementation & Delivery
 - Apply security per subscribed tier (never obscure normal validation errors); if unsubscribed yet touching auth/money/privacy, remind once per `onboarding.md`. Standard local small fixes skip review.

@@ -4,6 +4,9 @@
 # Skill & reviewer text (token-based caps: limit <glob> <lines|-> <chars|-> <tokens|->).
 limit skills/make-a-useful-slop/SKILL.md 32 - 1400
 limit skills/make-a-useful-slop/procedures/*.md 35 - 1400
+limit skills/make-a-useful-slop/procedures/frontend.md 60 - 1800
+limit skills/make-a-useful-slop/procedures/frontend-craft.md 120 - 2600
+limit skills/make-a-useful-slop/procedures/frontend-extract.md 80 - 2200
 limit skills/make-a-useful-slop/profiles/*.md 35 - 450
 limit skills/make-a-useful-slop/adapters/*.md 35 - 700
 limit scripts/*/agents/maus-reviewer.md - - 650
@@ -50,6 +53,7 @@ need skills/make-a-useful-slop/SKILL.md prefs\.json
 need skills/make-a-useful-slop/SKILL.md plain words
 need skills/make-a-useful-slop/SKILL.md procedures/lite\.md
 need skills/make-a-useful-slop/SKILL.md `prompt` -> `prompt-check\.md`
+need skills/make-a-useful-slop/SKILL.md `ui` -> `frontend\.md`
 need skills/make-a-useful-slop/procedures/product-critique.md Existing Project
 need skills/make-a-useful-slop/procedures/product-critique.md After First Working Version
 need skills/make-a-useful-slop/procedures/product-critique.md Scope Creep
@@ -66,6 +70,7 @@ need skills/make-a-useful-slop/procedures/slop-audit.md Edit & undo
 need skills/make-a-useful-slop/procedures/slop-audit.md Sustained / repeat use
 need skills/make-a-useful-slop/procedures/slop-audit.md artifacts/verify-output\.log
 need skills/make-a-useful-slop/procedures/slop-audit.md prompt-check\.md
+need skills/make-a-useful-slop/procedures/slop-audit.md ui_audit_board\.py
 need skills/make-a-useful-slop/procedures/security-check.md applies strictly to
 need skills/make-a-useful-slop/procedures/team.md ## Cheap-Model Delegation
 need skills/make-a-useful-slop/procedures/team.md Model Tier
@@ -79,6 +84,36 @@ need skills/make-a-useful-slop/procedures/onboarding.md Never persist interrupti
 need skills/make-a-useful-slop/procedures/onboarding.md thorough
 need skills/make-a-useful-slop/procedures/onboarding.md lite\.md
 need skills/make-a-useful-slop/procedures/onboarding.md prompt-check\.md
+need skills/make-a-useful-slop/procedures/onboarding.md frontend\.md
+need skills/make-a-useful-slop/procedures/spokesperson.md preference_learning
+need skills/make-a-useful-slop/procedures/spokesperson.md memory_provider
+need skills/make-a-useful-slop/procedures/spokesperson.md preferences\.json
+need skills/make-a-useful-slop/procedures/frontend.md 03-frontend-pack\.md
+need skills/make-a-useful-slop/procedures/frontend.md ui_artboard\.py
+need skills/make-a-useful-slop/procedures/frontend.md frontend-craft\.md
+need skills/make-a-useful-slop/procedures/frontend.md frontend-extract\.md
+need skills/make-a-useful-slop/procedures/frontend.md ui_taste\.py
+need skills/make-a-useful-slop/procedures/frontend.md ui_brief\.py
+need skills/make-a-useful-slop/procedures/frontend.md docs/design/brief\.md
+need skills/make-a-useful-slop/procedures/frontend-extract.md save-dossier
+need skills/make-a-useful-slop/procedures/frontend-extract.md validate-dossier
+need skills/make-a-useful-slop/procedures/frontend-extract.md DESIGN\.md
+need skills/make-a-useful-slop/procedures/frontend-extract.md specimen\.html
+need skills/make-a-useful-slop/procedures/frontend-extract.md Skeleton
+need skills/make-a-useful-slop/procedures/frontend-extract.md Anti-Reference
+need skills/make-a-useful-slop/procedures/peo-walkthrough.md \S
+need skills/make-a-useful-slop/procedures/peo-walkthrough.md decisions\.md
+need skills/make-a-useful-slop/procedures/frontend-craft.md 03-frontend-pack\.md
+need skills/make-a-useful-slop/procedures/frontend-craft.md prefers-reduced-motion
+need skills/make-a-useful-slop/procedures/frontend-craft.md Must Fold
+need skills/make-a-useful-slop/procedures/frontend-craft.md De-AI Audit
+need skills/make-a-useful-slop/procedures/frontend-craft.md Progressive Disclosure
+need skills/make-a-useful-slop/procedures/frontend-craft.md Product Experience Officer
+need skills/make-a-useful-slop/procedures/frontend-craft.md No Fixture-Only
+need skills/make-a-useful-slop/procedures/frontend.md peo-walkthrough\.md
+need skills/make-a-useful-slop/procedures/slop-audit.md frontend-craft\.md
+need skills/make-a-useful-slop/procedures/slop-audit.md peo-walkthrough\.md
+need skills/make-a-useful-slop/procedures/verify-forge.md cold-start
 deny skills/make-a-useful-slop/procedures/onboarding.md cadence|(?<!Never )persist.{0,12}interruption
 need skills/make-a-useful-slop/procedures/bootstrap.md brief
 need skills/make-a-useful-slop/procedures/bootstrap.md reseal\.sh

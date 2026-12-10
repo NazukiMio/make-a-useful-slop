@@ -1,0 +1,13 @@
+{
+  "name": "maus-studio-ui",
+  "private": true,
+  "version": "0.8.0-beta",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.0",
+    "esbuild": "^0.25.0"
+  }
+}
