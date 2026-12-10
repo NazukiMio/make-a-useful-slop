@@ -30,7 +30,31 @@ expect_block() {
   if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q -- "$2"; then pass "$1"; else fail "$1 (rc=$RC, want /$2/)" "$OUT"; fi
 }
 
+export MAUS_GATE_HOME="$REPO/src/guardrails"
+export XDG_CONFIG_HOME="$SANDBOX/xdg"
+export MAUS_BIN_DIR="$SANDBOX/maus-bin"
+export PATH="$MAUS_BIN_DIR:$PATH"
+
 new_repo() {
+  R="$SANDBOX/$1"
+  local level=${2:-standard}
+  local hr=${3:-}
+  mkdir -p "$R/.maus" "$R/.git/hooks"
+  git -C "$R" init -q
+  git -C "$R" config user.email selftest@example.com
+  git -C "$R" config user.name selftest
+  git -C "$R" config commit.gpgsign false
+  cp "$REPO/src/guardrails/pre-commit" "$R/.git/hooks/pre-commit"
+  chmod +x "$R/.git/hooks/pre-commit"
+  cp "$REPO/templates/.gitleaks.toml" "$R/.gitleaks.toml"
+  {
+    printf 'preset=%s\n' "$( [ "$level" = strict ] && echo heavy || echo medium )"
+    [ -n "$hr" ] && printf 'high_risk_paths=%s\n' "$hr"
+  } >"$R/.maus/profile"
+  printf 'artifacts/\nnode_modules\n.mypy_cache/\n.ruff_cache/\n__pycache__/\n.pytest_cache/\n' >"$R/.gitignore"
+}
+
+new_legacy_repo() {
   R="$SANDBOX/$1"
   local level=${2:-standard}
   local hr=${3:-}
@@ -40,7 +64,7 @@ new_repo() {
   git -C "$R" config user.name selftest
   git -C "$R" config commit.gpgsign false
   git -C "$R" config core.hooksPath .guardrails
-  cp -R "$REPO/.guardrails" "$R/.guardrails"
+  cp -R "$REPO/src/guardrails" "$R/.guardrails"
   cp "$REPO/templates/.gitleaks.toml" "$R/.gitleaks.toml"
   {
     printf 'preset=%s\n' "$( [ "$level" = strict ] && echo heavy || echo medium )"
@@ -53,13 +77,13 @@ inject() {
   awk -v snip="$2" '/FORGER_INJECTION_SLOT/ { while ((getline l < snip) > 0) print l; next } { print }' "$1" >"$1.tmp" && mv "$1.tmp" "$1"
 }
 
-gate() { OUT=$(cd "$R" && git add -A && .guardrails/commit-gate.sh 2>&1); RC=$?; }
+gate() { OUT=$(cd "$R" && git add -A && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?; }
 gcommit() { OUT=$(cd "$R" && git add -A && git commit -q -m "$1" 2>&1); RC=$?; }
 old_python_manifest() {
   (
     cd "$1" || exit 1
     # shellcheck source=/dev/null
-    . .guardrails/lib.sh
+    . "$REPO/src/guardrails/lib.sh"
     # shellcheck disable=SC2329
     python3() {
       if [ "$1" = -I ]; then
@@ -116,7 +140,7 @@ HAVE_TS=false
 [ -n "${TS_DEPS_DIR:-}" ] && [ -x "${TS_DEPS_DIR:-}/node_modules/.bin/eslint" ] && HAVE_TS=true
 
 echo "== doctor"
-OUT=$("$REPO/.guardrails/commit-gate.sh" --doctor 2>&1)
+OUT=$("$REPO/src/guardrails/maus-gate" doctor 2>&1)
 RC=$?
 if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | jq -e . >/dev/null 2>&1; then pass "doctor emits JSON"; else fail "doctor emits JSON" "$OUT"; fi
 
@@ -162,10 +186,10 @@ else
   gate
   expect_block "block comment blocked" "COMMENT-SLOP"
   printf '%s\n' '# Workaround for filesystems that reject renaming an open file. Close it first.' 'X = 1' >"$R/explanation.py"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$R/explanation.py" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$R/explanation.py" 2>&1); RC=$?
   expect_ok "comment guard preserves platform constraints and operation order"
   printf '%s\n' '# As requested, the rename now closes the file first.' 'X = 1' >"$R/narration.py"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$R/narration.py" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$R/narration.py" 2>&1); RC=$?
   expect_block "comment guard still rejects narration about the change" "COMMENT-SLOP"
 
   echo "== 5 boundary violations"
@@ -252,7 +276,7 @@ DOC
 	INDENT
 echo ok
 EOF
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$R/h.sh" 2>&1)
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$R/h.sh" 2>&1)
   RC=$?
   expect_ok "comment-guard skips bash heredoc bodies"
   new_repo other
@@ -260,8 +284,8 @@ EOF
   gate
   expect_block "unguarded language points to forge skill" "Invoke skill 'make-a-useful-slop' (procedure: lang-forge)"
   # shellcheck disable=SC2016
-  printf '#!/usr/bin/env bash\ncase "$2" in rs) exit 0 ;; *) [ "$1" = "--covers" ] && exit 1 ;; esac\nexit 0\n' >"$R/.guardrails/lang-rules.sh"
-  chmod +x "$R/.guardrails/lang-rules.sh"
+  printf '#!/usr/bin/env bash\ncase "$2" in rs) exit 0 ;; *) [ "$1" = "--covers" ] && exit 1 ;; esac\nexit 0\n' >"$R/.maus/lang-rules.sh"
+  chmod +x "$R/.maus/lang-rules.sh"
   gate
   expect_ok "registered language passes"
   new_repo plain-js
@@ -284,9 +308,9 @@ EOF
   gate
   expect_ok "standard: lone .sh and .py without lint config pass with a syntax check"
   gcommit "plain sh and py"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
-    pass "standard: verify.sh accepts lone .sh and .py without lint config"
+    pass "standard: verify accepts lone .sh and .py without lint config"
   else fail "verify plain sh/py (rc=$RC)" "$OUT"; fi
   printf 'if then\n' >"$R/broken.sh"
   gate
@@ -307,10 +331,10 @@ EOF
   expect_block "standard: empty JavaScript catch is blocked without eslint" "swallow.js:1: error is swallowed"
   mkdir -p "$R/static/js"
   printf 'try{a()}catch(e){}\n' >"$R/static/js/lib.min.js"
-  printf 'swallow.js:catch (e) {}\n' >"$R/.guardrails/approved-suppressions.txt"
+  printf 'swallow.js:catch (e) {}\n' >"$R/.maus/approved-suppressions.txt"
   gate
   expect_ok "standard: a swallow listed in approved-suppressions.txt passes, and a vendored .min.js library is not scanned"
-  rm -rf "$R/swallow.py" "$R/swallow.js" "$R/static" "$R/.guardrails/approved-suppressions.txt"
+  rm -rf "$R/swallow.py" "$R/swallow.js" "$R/static" "$R/.maus/approved-suppressions.txt"
   new_repo plain-py-strict strict
   printf 'print("hi")\n' >"$R/hello.py"
   gate
@@ -324,28 +348,28 @@ EOF
   gate
   expect_block "strict: .sh without a lang-forge rule still blocked" "lang-forge"
 
-  echo "== 7 --no-verify tamper caught by verify.sh"
+  echo "== 7 --no-verify tamper caught by verify"
   if $HAVE_PY; then
     setup_py tamper
     git -C "$R" add -A && git -C "$R" commit -q -m "guardrails" 2>&1
-    git -C "$R" rev-parse HEAD >"$R/.guardrails/gate2.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    git -C "$R" rev-parse HEAD >"$R/.maus/gate2.sha"
+    (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
     gcommit "seal"
     expect_ok "seal commit passes the hook"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
     RC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 0 ] && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .profile_level "$JSON")" = standard ] && [ "$(jq -r .schema_version "$JSON")" = "0.5" ]; then
       cp "$JSON" "$SANDBOX/report-standard-clean.json"
-      pass "verify.sh passes and binds head_sha, schema 0.5, and profile_level"
-    else fail "verify.sh clean run" "$OUT"; fi
+      pass "verify passes and binds head_sha, schema 0.5, and profile_level"
+    else fail "verify clean run" "$OUT"; fi
     sed -i.bak 's/, "ERA001"//' "$R/pyproject.toml" && rm -f "$R/pyproject.toml.bak"
     printf 'import os  # no''qa: F401\n' >>"$R/app/b.py"
     mkdir -p "$R/pkg"
     printf 'package pkg\n\nfunc F() {} //no''lint:all\n' >"$R/pkg/n.go"
     git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "tamper" 2>&1
     for i in 1 2 3 4 5 6; do git -C "$R" commit -q --allow-empty --no-verify -m "filler $i"; done
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
     RC=$?
     if [ "$RC" -eq 2 ] \
       && [ "$(jq -r .overall_pass "$JSON")" = false ] \
@@ -360,47 +384,47 @@ EOF
   else skip "tamper detection" "ruff/mypy missing"; fi
 
   if $HAVE_GO; then
-    echo "== 7b pure-Go verify.sh (strict) without target templates/"
+    echo "== 7b pure-Go verify (strict) without target templates/"
     setup_go go-verify strict
     rm -rf "$R/templates"
     git -C "$R" add -A && git -C "$R" commit -q -m "guardrails" 2>&1
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
+    (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml .golangci.yml >.maus/manifest.sha256)
     gcommit "seal"
     expect_ok "pure-Go strict seal commit passes"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
     RC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .init_sha "$JSON")" = "$INIT_COMMIT" ] && [ "$(jq -r .profile_level "$JSON")" = strict ] && [ "$(jq -r .audit_required "$JSON")" = true ]; then
       cp "$JSON" "$SANDBOX/report-strict-clean.json"
-      pass "pure-Go strict verify.sh passes with audit_required=true"
-    else fail "pure-Go strict verify.sh" "$OUT"; fi
-  else skip "pure-Go verify.sh" "golangci-lint/go missing"; fi
+      pass "pure-Go strict verify passes with audit_required=true"
+    else fail "pure-Go strict verify" "$OUT"; fi
+  else skip "pure-Go verify" "golangci-lint/go missing"; fi
 
   if $HAVE_PY; then
-    echo "== 7c historical suppression survives re-seal + shellcheck disable in verify.sh"
+    echo "== 7c historical suppression survives re-seal + shellcheck disable in verify"
     new_repo reseal standard
     mkdir -p "$R/app" "$R/scripts"
     cp "$REPO/templates/py-ruff-base.toml" "$R/pyproject.toml"
     # shellcheck disable=SC2016
-    printf '#!/usr/bin/env bash\n[ "$1" = "--covers" ] && { [ "$2" = sh ] && exit 0 || exit 1; }\nexit 0\n' >"$R/.guardrails/lang-rules.sh"
-    chmod +x "$R/.guardrails/lang-rules.sh"
+    printf '#!/usr/bin/env bash\n[ "$1" = "--covers" ] && { [ "$2" = sh ] && exit 0 || exit 1; }\nexit 0\n' >"$R/.maus/lang-rules.sh"
+    chmod +x "$R/.maus/lang-rules.sh"
     printf 'X = 1\n' >"$R/app/a.py"
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/lang-rules.sh .guardrails/gate2-init.sha .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
+    (cd "$R" && shasum -a 256 .maus/profile .maus/lang-rules.sh .maus/gate2-init.sha .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
     git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "seal1"
     printf 'import os  # no''qa: F401\n' >"$R/app/old.py"
     printf '#!/usr/bin/env bash\n# shellcheck dis''able=SC2086\necho ok\n' >"$R/scripts/bad.sh"
     git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "sneak"
     RESEAL_BASE=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$RESEAL_BASE" >"$R/.guardrails/gate2.sha"
-    git -C "$R" add .guardrails/gate2.sha && git -C "$R" commit -q --no-verify -m "reseal"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+    printf '%s\n' "$RESEAL_BASE" >"$R/.maus/gate2.sha"
+    git -C "$R" add .maus/gate2.sha && git -C "$R" commit -q --no-verify -m "reseal"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
     RC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -ne 0 ] \
@@ -409,109 +433,115 @@ EOF
       && [ "$(jq -r .gate2_sha "$JSON")" = "$RESEAL_BASE" ] \
       && [ "$(jq -r '.suppression_hits | map(select(contains("app/old.py"))) | length' "$JSON")" -ge 1 ] \
       && [ "$(jq -r '.suppression_hits | map(select(contains("scripts/bad.sh"))) | length' "$JSON")" -ge 1 ]; then
-      pass "verify.sh catches historical noqa after re-seal and shellcheck disable"
-    else fail "reseal + shellcheck verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
-  else skip "historical suppression + shellcheck verify.sh" "ruff/mypy missing"; fi
+      pass "verify catches historical noqa after re-seal and shellcheck disable"
+    else fail "reseal + shellcheck verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+  else skip "historical suppression + shellcheck verify" "ruff/mypy missing"; fi
 
-  echo "== 7c2 reseal.sh: one human-approved run commits and seals, no gate bypass"
+  echo "== 7c2 reseal: one human-approved run commits and seals, no gate bypass"
   if have gitleaks && have jq; then
     new_repo seal-flow strict
     gcommit base
     [ "$RC" -eq 0 ] || fail "strict base commit through the gate" "$OUT"
-    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails/gate2.sha" ] && printf '%s' "$OUT" | grep -q 'First seal'; then
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && [ ! -e "$R/.maus/gate2.sha" ] && printf '%s' "$OUT" | grep -q 'First seal'; then
       pass "reseal --dry-run lists the baseline and writes nothing"
     else fail "reseal --dry-run (rc=$RC)" "$OUT"; fi
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 0 ] && [ -z "$(git -C "$R" status --porcelain)" ] && [ "$(jq -r .manifest_ok "$JSON")" = true ] \
-      && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ] && grep -q 'VERSION' "$R/.guardrails/manifest.sha256"; then
-      pass "first seal: reseal.sh commits the seal through the gate, verify.sh sees no tamper"
+      && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ] && grep -q '.maus/gate-version' "$R/.maus/manifest.sha256" \
+      && ! grep -q 'commit-gate.sh' "$R/.maus/manifest.sha256" && ! grep -q 'preferences.json' "$R/.maus/manifest.sha256"; then
+      pass "first seal: reseal commits config seal only (writes gate-version, excludes judge scripts & preferences.json)"
     else fail "first seal (rc=$RC verify rc=$VRC)" "$OUT $VOUT"; fi
-    printf '# local tweak\n' >>"$R/.guardrails/verify.sh"
-    gcommit "sneak gate edit"
-    expect_block "sealed repo: plain commit of a changed gate file is blocked" "reseal.sh"
+    printf '{"schema":"maus-project-prefs-1","habits":[]}\n' >"$R/.maus/preferences.json"
+    gcommit "user updates .maus/preferences.json in sealed repo"
+    if [ "$RC" -eq 0 ] && (cd "$R" && "$REPO/src/guardrails/maus-gate" verify >/dev/null 2>&1); then
+      pass "sealed repo: .maus/preferences.json edits are neither blocked nor flagged as tamper"
+    else fail "preferences.json in sealed repo" "$OUT"; fi
+    printf '# local tweak\n' >>"$R/.gitleaks.toml"
+    gcommit "sneak gate config edit"
+    expect_block "sealed repo: plain commit of a changed gate config is blocked" "maus-gate reseal"
     git -C "$R" reset -q
-    printf 'preset=medium\n' >"$R/.guardrails/profile"
-    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'verify.sh' && printf '%s' "$OUT" | grep -q 'profile' \
-      && git -C "$R" diff --quiet -- .guardrails/manifest.sha256 .guardrails/gate2.sha; then
+    printf 'preset=medium\n' >"$R/.maus/profile"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '\.gitleaks\.toml' && printf '%s' "$OUT" | grep -q 'profile' \
+      && git -C "$R" diff --quiet -- .maus/manifest.sha256 .maus/gate2.sha; then
       pass "sealed repo: reseal --dry-run lists the uncommitted gate edits and writes nothing"
     else fail "sealed dry-run (rc=$RC)" "$OUT"; fi
     printf 'x = 1\n' >"$R/app.py"
     git -C "$R" add app.py
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'app.py'; then
       pass "reseal refuses to sweep unrelated staged files into the seal commit"
     else fail "reseal with unrelated staged file (rc=$RC)" "$OUT"; fi
     git -C "$R" reset -q && rm -f "$R/app.py"
     BEFORE=$(git -C "$R" rev-list --count HEAD)
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && [ "$(git -C "$R" rev-list --count HEAD)" -eq $((BEFORE + 2)) ] \
       && [ -z "$(git -C "$R" status --porcelain)" ] && [ "$(jq -r .profile_level "$JSON")" = standard ] \
       && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ]; then
-      pass "sealed repo: one reseal run lands the gate edit and the new seal, verify.sh passes"
+      pass "sealed repo: one reseal run lands the gate edit and the new seal, verify passes"
     else fail "sealed reseal (rc=$RC verify rc=$VRC)" "$OUT $VOUT"; fi
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'Already sealed'; then pass "reseal is a no-op when nothing changed"; else fail "reseal no-op (rc=$RC)" "$OUT"; fi
-    OUT=$(cd "$R" && .guardrails/reseal.sh "" --dry-run 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal "" --dry-run 2>&1); RC=$?
     if [ "$RC" -eq 2 ] && [ -z "$(git -C "$R" status --porcelain)" ] \
-      && python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import commit_guard as c; sys.exit(c.confirm_request(sys.argv[2]) is None)" \
-        "$REPO/scripts/lib" '.guardrails/reseal.sh "" --dry-run'; then
+      && python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import commit_guard as c; sys.exit(c.confirm_request(sys.argv[2]) is None or c.confirm_request(sys.argv[3]) is None)" \
+        "$REPO/scripts/lib" '.guardrails/reseal.sh "" --dry-run' 'maus-gate reseal "" --dry-run'; then
       pass "reseal rejects extra arguments and the hook still asks for them"
     else fail "reseal argument smuggling (rc=$RC)" "$OUT"; fi
     printf '[lint]\n' >"$R/ruff.toml"
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     git -C "$R" rm -q ruff.toml
-    OUT2=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC2=$?
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
-    if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$VRC" -eq 0 ] && ! grep -q ruff.toml "$R/.guardrails/manifest.sha256"; then
+    OUT2=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC2=$?
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
+    if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$VRC" -eq 0 ] && ! grep -q ruff.toml "$R/.maus/manifest.sha256"; then
       pass "reseal handles a linter config added, then removed with git rm"
     else fail "reseal add/git rm config (rc=$RC rc2=$RC2 verify=$VRC)" "$OUT $OUT2 $VOUT"; fi
-    git -C "$R" rev-parse HEAD >"$R/.guardrails/gate2-init.sha"
-    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1)
+    git -C "$R" rev-parse HEAD >"$R/.maus/gate2-init.sha"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1)
     if printf '%s' "$OUT" | grep -q 'WARNING: the audit baseline'; then pass "reseal --dry-run flags a hand-moved audit baseline"
     else fail "moved gate2-init.sha not shown" "$OUT"; fi
-    git -C "$R" checkout -q -- .guardrails/gate2-init.sha
-    printf 'token = "ghp_%s"\n' "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5" >>"$R/.guardrails/approved-suppressions.txt"
-    SEAL_BEFORE=$(cat "$R/.guardrails/manifest.sha256")
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
-    if [ "$RC" -ne 0 ] && [ "$(cat "$R/.guardrails/manifest.sha256")" = "$SEAL_BEFORE" ] \
+    git -C "$R" checkout -q -- .maus/gate2-init.sha
+    printf 'token = "ghp_%s"\n' "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5" >>"$R/.maus/approved-suppressions.txt"
+    SEAL_BEFORE=$(cat "$R/.maus/manifest.sha256")
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    if [ "$RC" -ne 0 ] && [ "$(cat "$R/.maus/manifest.sha256")" = "$SEAL_BEFORE" ] \
       && [ -z "$(git -C "$R" diff --cached --name-only)" ] && printf '%s' "$OUT" | grep -q 'seal files are restored'; then
       pass "a gate-rejected reseal restores the seal files and leaves nothing staged"
     else fail "rejected reseal cleanup (rc=$RC)" "$OUT $(git -C "$R" status --short)"; fi
-    git -C "$R" checkout -q -- .guardrails/approved-suppressions.txt 2>/dev/null || rm -f "$R/.guardrails/approved-suppressions.txt"
+    git -C "$R" checkout -q -- .maus/approved-suppressions.txt 2>/dev/null || rm -f "$R/.maus/approved-suppressions.txt"
     printf '{"name":"app","dependencies":{"chart.js":"4"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
     printf '[project]\nname = "app"\ndependencies = ["requests"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && grep -q 'package.json#fields' "$R/.guardrails/manifest.sha256" \
-      && grep -q 'pyproject.toml#fields' "$R/.guardrails/manifest.sha256" && grep -q 'pyproject.toml#raw' "$R/.guardrails/manifest.sha256" \
-      && ! grep -Eq '[[:space:]]\*?pyproject.toml$' "$R/.guardrails/manifest.sha256"; then
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && grep -q 'package.json#fields' "$R/.maus/manifest.sha256" \
+      && grep -q 'pyproject.toml#fields' "$R/.maus/manifest.sha256" && grep -q 'pyproject.toml#raw' "$R/.maus/manifest.sha256" \
+      && ! grep -Eq '[[:space:]]\*?pyproject.toml$' "$R/.maus/manifest.sha256"; then
       pass "seal records only the check-related fields of package.json and pyproject.toml"
     else fail "field seal (rc=$RC)" "$OUT"; fi
     OUT=$(old_python_manifest "$R"); RC=$?
     expect_ok "Python without tomllib: an untouched pyproject.toml still matches the seal"
-    grep -v '#fields$' "$R/.guardrails/manifest.sha256" >"$R/manifest.tmp" && mv "$R/manifest.tmp" "$R/.guardrails/manifest.sha256"
+    grep -v '#fields$' "$R/.maus/manifest.sha256" >"$R/manifest.tmp" && mv "$R/manifest.tmp" "$R/.maus/manifest.sha256"
     git -C "$R" commit -q --no-verify -am "seal written by an old Python"
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && grep -q 'pyproject.toml#fields' "$R/.guardrails/manifest.sha256" \
-      && grep -q 'package.json#fields' "$R/.guardrails/manifest.sha256"; then
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && grep -q 'pyproject.toml#fields' "$R/.maus/manifest.sha256" \
+      && grep -q 'package.json#fields' "$R/.maus/manifest.sha256"; then
       pass "reseal on a newer Python restores field-only sealing after an old-Python seal"
     else fail "field lines not restored (rc=$RC)" "$OUT"; fi
     printf '{"name":"app","version":"1.1.0","scripts":{"dev":"vite"},"dependencies":{"chart.js":"4","dayjs":"1"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
     printf '[project]\nname = "app"\ndependencies = ["requests", "rich"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
     gcommit "add ordinary dependencies"
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
-    ROUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1)
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
+    ROUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1)
     if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ] \
       && printf '%s' "$ROUT" | grep -q 'Already sealed'; then
       pass "sealed repo: adding ordinary dependencies needs no reseal"
     else fail "ordinary dependency after seal (rc=$RC verify rc=$VRC)" "$OUT $VOUT $ROUT"; fi
     printf '{"extends":"./node_modules/@acme/tsbase/tsconfig.json"}\n' >"$R/tsconfig.json"
     printf '{"name":"app","dependencies":{"chart.js":"4","dayjs":"1","@acme/tsbase":"1.0.0"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     printf '{"name":"app","dependencies":{"chart.js":"4","dayjs":"1","@acme/tsbase":"2.0.0"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
     gcommit "bump the tsconfig base"
     expect_block "sealed repo: bumping the package tsconfig extends (via node_modules path) is blocked" "checksum mismatch.*package.json"
@@ -524,9 +554,9 @@ EOF
       gcommit "weaken checks"
       expect_block "sealed repo: package.json change that can swap the checker is blocked ($bad)" "checksum mismatch.*package.json"
       git -C "$R" commit -q --no-verify -m "sneak"
-      VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+      VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
       if [ "$VRC" -ne 0 ] && [ "$(jq -r '.tamper_files | index("package.json") != null' "$JSON")" = true ]; then
-        pass "verify.sh reports it as tamper ($bad)"
+        pass "verify reports it as tamper ($bad)"
       else fail "package.json tamper not reported ($bad, verify rc=$VRC)" "$VOUT"; fi
       git -C "$R" reset -q --hard HEAD~1
     done
@@ -538,9 +568,9 @@ EOF
     gcommit "loosen ruff"
     expect_block "sealed repo: editing [tool.ruff] in pyproject.toml is blocked" "checksum mismatch.*pyproject.toml"
     git -C "$R" commit -q --no-verify -m "sneak"
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     if [ "$VRC" -ne 0 ] && [ "$(jq -r '.tamper_files | index("pyproject.toml") != null' "$JSON")" = true ]; then
-      pass "verify.sh reports a loosened [tool.ruff] as tamper"
+      pass "verify reports a loosened [tool.ruff] as tamper"
     else fail "pyproject tamper not reported (verify rc=$VRC)" "$VOUT"; fi
     git -C "$R" reset -q --hard HEAD~1
     printf '[project]\nname = "app"\ndependencies = ["requests", "rich", "httpx"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
@@ -552,107 +582,107 @@ EOF
     gcommit base
     printf 'a\n' >"$R/f.txt" && gcommit feature
     git -C "$R" branch -q upstream HEAD~1
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1)
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1)
     git -C "$R" checkout -q upstream && printf 'b\n' >"$R/g.txt" && gcommit upstream-work && git -C "$R" checkout -q -
     git -C "$R" rebase -q upstream >/dev/null 2>&1
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC1=$?
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC1=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     if [ "$VRC1" -ne 0 ] && [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'no longer in this branch'; then
-      pass "after a rebase, reseal explains the moved baseline and verify.sh passes again"
+      pass "after a rebase, reseal explains the moved baseline and verify passes again"
     else fail "reseal after rebase (verify-before=$VRC1 rc=$RC verify=$VRC)" "$OUT $VOUT"; fi
     R="$SANDBOX/seal-flow"
-    printf 'a.py:x\n' >"$R/.guardrails/approved-suppressions.txt"
+    printf 'a.py:x\n' >"$R/.maus/approved-suppressions.txt"
     git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm "allow"
-    OUT=$(cd "$R" && .guardrails/reseal.sh --dry-run 2>&1)
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1)
     if printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then pass "reseal --dry-run shows guardrail files committed past the seal"; else fail "reseal change list" "$OUT"; fi
-  else skip "reseal.sh flow" "needs gitleaks and jq"; fi
+  else skip "reseal flow" "needs gitleaks and jq"; fi
 
   echo "== 7d profile missing / invalid / legacy L1 fail-closed"
   new_repo prof-missing
-  rm -f "$R/.guardrails/profile"
+  rm -f "$R/.maus/profile"
   printf '# doc\n' >"$R/README.md"
   gate
-  expect_block "missing .guardrails/profile blocked at commit" "procedure: bootstrap"
+  expect_block "missing .maus/profile blocked at commit" "procedure: bootstrap"
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "no-profile"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 2 ] && [ "$(jq -r .profile_level "$JSON")" = invalid ] && [ "$(jq -r .manifest_ok "$JSON")" = false ] && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
     cp "$JSON" "$SANDBOX/report-invalid.json"
-    pass "missing .guardrails/profile caught by verify.sh (exit 2)"
-  else fail "missing profile verify.sh (rc=$RC)" "$OUT"; fi
+    pass "missing .maus/profile caught by verify (exit 2)"
+  else fail "missing profile verify (rc=$RC)" "$OUT"; fi
 
   for bad_prof in "level=L1" "level=L9" "unknown_key=foo"; do
-    printf '%s\n' "$bad_prof" >"$R/.guardrails/profile"
+    printf '%s\n' "$bad_prof" >"$R/.maus/profile"
     gate
     expect_block "invalid profile '$bad_prof' blocked at commit" "procedure: bootstrap"
   done
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "bad-profile"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   if [ "$RC" -eq 2 ] && [ "$(jq -r .profile_level "$JSON")" = invalid ]; then
-    pass "invalid profile caught by verify.sh (exit 2)"
-  else fail "invalid profile verify.sh (rc=$RC)" "$OUT"; fi
+    pass "invalid profile caught by verify (exit 2)"
+  else fail "invalid profile verify (rc=$RC)" "$OUT"; fi
 
   echo "== 7e red-team bypass regressions & high_risk_paths"
   new_repo strict-seal strict
   printf '# safe\n' >"$R/README.md"
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+  printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
+  (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal-strict"
   expect_ok "strict minimal seal commit passes"
 
-  printf 'preset=medium\n' >"$R/.guardrails/profile"
+  printf 'preset=medium\n' >"$R/.maus/profile"
   gate
   expect_block "downgrade strict->standard blocked at commit-gate" "downgrade/tamper blocked"
 
-  git -C "$R" checkout -- .guardrails/profile
-  printf 'preset=medium\n' >"$R/.guardrails/profile"
-  git -C "$R" add .guardrails/profile
-  printf 'preset=heavy\n' >"$R/.guardrails/profile"
-  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
-  expect_block "index/worktree desync on .guardrails/profile blocked at commit-gate" "Partially staged"
-  git -C "$R" reset -q HEAD .guardrails/profile && git -C "$R" checkout -- .guardrails/profile
+  git -C "$R" checkout -- .maus/profile
+  printf 'preset=medium\n' >"$R/.maus/profile"
+  git -C "$R" add .maus/profile
+  printf 'preset=heavy\n' >"$R/.maus/profile"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
+  expect_block "index/worktree desync on .maus/profile blocked at commit-gate" "Partially staged"
+  git -C "$R" reset -q HEAD .maus/profile && git -C "$R" checkout -- .maus/profile
 
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
-  printf 'preset=medium\n' >"$R/.guardrails/profile"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml >.guardrails/manifest.sha256)
+  (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
+  printf 'preset=medium\n' >"$R/.maus/profile"
+  (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "downgrade-with-manifest-rewrite"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   JSON="$R/artifacts/verify-report.json"
-  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | index(".guardrails/profile") != null' "$JSON")" = true ]; then
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | index(".maus/profile") != null' "$JSON")" = true ]; then
     cp "$JSON" "$SANDBOX/report-strict-tamper.json"
-    pass "verify.sh catches --no-verify downgrade even if manifest rewritten"
+    pass "verify catches --no-verify downgrade even if manifest rewritten"
   else fail "downgrade + manifest rewrite (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
-  git -C "$R" rm -q .guardrails/manifest.sha256 .guardrails/gate2.sha .guardrails/gate2-init.sha
+  git -C "$R" rm -q .maus/manifest.sha256 .maus/gate2.sha .maus/gate2-init.sha
   git -C "$R" commit -q --no-verify -m "delete-all-3-seal-files"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   if [ "$RC" -eq 2 ] && [ "$(jq -r .manifest_ok "$JSON")" = false ] && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
-    pass "verify.sh catches deleting all 3 seal files (no L1 exemption)"
+    pass "verify catches deleting all 3 seal files (no L1 exemption)"
   else fail "delete all 3 seal files (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
   new_repo untracked-profile strict
   printf '# safe\n' >"$R/README.md"
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+  (cd "$R" && shasum -a 256 .gitleaks.toml >.maus/manifest.sha256)
   gate
-  expect_block "sealed manifest omitting profile blocked at commit-gate" "does not track .guardrails/profile"
+  expect_block "sealed manifest omitting profile blocked at commit-gate" "does not track .maus/profile"
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "omit-profile-from-manifest"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 2 ] && [ "$(jq -r .manifest_ok "$JSON")" = false ]; then
-    pass "verify.sh rejects sealed manifest omitting .guardrails/profile"
-  else fail "omitted profile verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+    pass "verify rejects sealed manifest omitting .maus/profile"
+  else fail "omitted profile verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
   new_repo partial-stage
   mkdir -p "$R/app"
@@ -662,7 +692,7 @@ EOF
   printf 'def fn(x): # TO''DO: fix later\n    return x\n' >"$R/app/a.py"
   git -C "$R" add "$R/app/a.py"
   printf 'def fn(x: int) -> int:\n    return x + 1\n' >"$R/app/a.py"
-  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
   expect_block "partial-staged dirty file blocked fail-closed" "Partially staged file"
 
   new_repo redteam-supp
@@ -699,22 +729,22 @@ EOF
   printf 'package p\n\n// temporary fix\nconst X = 1\n' >"$R/a.go"
   gate; expect_block "EN temporary fix blocked" "COMMENT-SLOP"
   new_repo comment-legacy
-  cat >"$R/.guardrails/lang-rules.sh" <<'RULES'
+  cat >"$R/.maus/lang-rules.sh" <<'RULES'
 #!/usr/bin/env bash
 [ "$1" = "--covers" ] && [ "$2" = sh ] && exit 0
 [ "$1" = "--covers" ] && exit 1
 exit 0
 RULES
-  chmod +x "$R/.guardrails/lang-rules.sh"
+  chmod +x "$R/.maus/lang-rules.sh"
   printf '#!/usr/bin/env bash\n# TO''DO: legacy note from 2019\necho a\n' >"$R/legacy.sh"
   git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
   printf 'echo b\n' >>"$R/legacy.sh"
   gate; expect_ok "pre-existing TODO does not block an unrelated edit"
   gcommit "unrelated edit"
-  (cd "$R" && .guardrails/verify.sh --since HEAD~1 >/dev/null 2>&1)
+  (cd "$R" && "$REPO/src/guardrails/maus-gate" verify --since HEAD~1 >/dev/null 2>&1)
   if [ "$(jq -r .comment_exit "$R/artifacts/verify-report.json" 2>/dev/null)" = 0 ]; then
-    pass "verify.sh --since ignores comments that predate the range"
-  else fail "verify.sh --since flagged a pre-existing TODO" "$(cat "$R/artifacts/verify-report.json" 2>&1)"; fi
+    pass "verify --since ignores comments that predate the range"
+  else fail "verify --since flagged a pre-existing TODO" "$(cat "$R/artifacts/verify-report.json" 2>&1)"; fi
   git -C "$R" mv legacy.sh moved.sh
   gate; expect_ok "renaming a file with an old TODO passes"
   reset_tree
@@ -729,28 +759,28 @@ RULES
   printf 'package p\n\n// 暂时先这样\nconst X = 1\n' >"$R/a.go"
   gate; expect_block "CJK 暂时先这样 blocked" "COMMENT-SLOP"
   printf 'SELECT 1; -- TO''DO fix query\n' >"$SANDBOX/bad.sql"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/bad.sql" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/bad.sql" 2>&1); RC=$?
   expect_block "SQL -- TODO comment blocked" "COMMENT-SLOP"
   printf "SELECT '-- TO""DO inside string literal';\n" >"$SANDBOX/ok.sql"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/ok.sql" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/ok.sql" 2>&1); RC=$?
   expect_ok "SQL string literal with -- TODO passes"
   printf 'SELECT $$ -- TO''DO inside dollar quote $$;\n' >"$SANDBOX/dollar-ok.sql"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/dollar-ok.sql" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/dollar-ok.sql" 2>&1); RC=$?
   expect_ok "SQL dollar-quoted string with -- TODO passes"
   printf "SELECT \$\$ it's quoted \$\$; -- TO""DO: real trailing comment\n" >"$SANDBOX/dollar-bad.sql"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/dollar-bad.sql" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/dollar-bad.sql" 2>&1); RC=$?
   expect_block "SQL apostrophe inside dollar quote cannot mask trailing -- TODO" "COMMENT-SLOP"
   printf '# FIX''ME ruby\nx = 1\n' >"$SANDBOX/bad.rb"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/bad.rb" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/bad.rb" 2>&1); RC=$?
   expect_block "Ruby # FIXME comment blocked" "COMMENT-SLOP"
   printf '=begin\nTO''DO: ruby block hack\n=end\nx = 1\n' >"$SANDBOX/block-bad.rb"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/block-bad.rb" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/block-bad.rb" 2>&1); RC=$?
   expect_block "Ruby =begin...=end TODO comment blocked" "COMMENT-SLOP"
   printf "x = '# TO""DO inside ruby string'\n" >"$SANDBOX/ok.rb"
-  OUT=$(python3 "$REPO/.guardrails/comment-guard.py" "$SANDBOX/ok.rb" 2>&1); RC=$?
+  OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/ok.rb" 2>&1); RC=$?
   expect_ok "Ruby string literal passes"
 
-  OUT=$(bash -c '. "$1/.guardrails/lib.sh" && run_py nonexistent_py_tool_xyz' _ "$REPO" 2>&1); RC=$?
+  OUT=$(bash -c '. "$1/src/guardrails/lib.sh" && run_py nonexistent_py_tool_xyz' _ "$REPO" 2>&1); RC=$?
   if [ "$RC" -eq 127 ] && printf '%s' "$OUT" | grep -q 'uv tool install nonexistent_py_tool_xyz'; then
     pass "run_py missing tool returns 127 cleanly offline"
   else fail "run_py offline missing tool (rc=$RC)" "$OUT"; fi
@@ -762,12 +792,12 @@ RULES
     printf 'package ui\n\nfunc Btn() int { return 1 }\n' >"$R/internal/ui/btn.go"
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .guardrails/gate2-init.sha .gitleaks.toml .golangci.yml >.guardrails/manifest.sha256)
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
+    (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml .golangci.yml >.maus/manifest.sha256)
     gcommit "seal-hr"
     expect_ok "standard + high_risk_paths seal passes"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 0 ] && [ "$(jq -r .audit_required "$JSON")" = false ] && [ "$(jq -r '.high_risk_files | length' "$JSON")" -eq 0 ]; then
       pass "standard non-high-risk commit has audit_required=false"
@@ -775,7 +805,7 @@ RULES
     printf 'package auth\n\nfunc Login() bool { return true }\n' >"$R/internal/auth/login.go"
     gcommit "touch-auth"
     expect_ok "standard auth commit passes commit-gate"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && [ "$(jq -r .audit_required "$JSON")" = true ] && [ "$(jq -r '.high_risk_files | index("internal/auth/login.go") != null' "$JSON")" = true ]; then
       cp "$JSON" "$SANDBOX/report-hr-triggered.json"
       pass "high_risk_paths match sets audit_required=true and lists matched file"
@@ -785,27 +815,27 @@ RULES
     printf 'package ui\n\nfunc Fmt() string { return "ok" }\n' >"$R/internal/ui/fmt.go"
     gcommit "touch-ui"
     expect_ok "Day-2 UI-only commit passes commit-gate"
-    OUT=$(cd "$R" && .guardrails/verify.sh --since "$PRE_UI_SHA" 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify --since "$PRE_UI_SHA" 2>&1); RC=$?
     if [ "$RC" -eq 0 ] \
       && [ "$(jq -r .diff_base "$JSON")" = "$PRE_UI_SHA" ] \
       && [ "$(jq -r .audit_required "$JSON")" = false ] \
       && [ "$(jq -r '.high_risk_files | length' "$JSON")" -eq 0 ] \
       && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
       cp "$JSON" "$SANDBOX/report-since-ui.json"
-      pass "verify.sh --since clears Day-2 high_risk_paths stickiness"
-    else fail "verify.sh --since UI check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
-    OUT=$(cd "$R" && .guardrails/verify.sh --since HEAD 2>&1); RC=$?
-    expect_block "verify.sh --since HEAD rejected with exit 2" "equals HEAD"
+      pass "verify --since clears Day-2 high_risk_paths stickiness"
+    else fail "verify --since UI check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify --since HEAD 2>&1); RC=$?
+    expect_block "verify --since HEAD rejected with exit 2" "equals HEAD"
 
     PRE_MV_SHA=$(git -C "$R" rev-parse HEAD)
     git -C "$R" mv internal/auth/login.go internal/ui/login.go
     printf 'package ui\n\nfunc Login() bool { return true }\n' >"$R/internal/ui/login.go"
     gcommit "mv-auth-to-ui"
-    OUT=$(cd "$R" && .guardrails/verify.sh --since "$PRE_MV_SHA" 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify --since "$PRE_MV_SHA" 2>&1); RC=$?
     if [ "$RC" -eq 0 ] \
       && [ "$(jq -r .audit_required "$JSON")" = true ] \
       && [ "$(jq -r '.high_risk_files | index("internal/auth/login.go") != null' "$JSON")" = true ]; then
-      pass "verify.sh --no-renames catches git mv out of high_risk_paths"
+      pass "verify --no-renames catches git mv out of high_risk_paths"
     else fail "git mv rename bypass check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
   else skip "high_risk_paths test" "golangci-lint/go missing"; fi
 
@@ -814,77 +844,77 @@ RULES
     setup_py assume-unchanged
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+    (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
     gcommit "seal"
     printf '# TO''DO: dirty blob\ndef fn(x):\n    return x\n' >"$R/app/a.py"
     git -C "$R" add app/a.py
     git -C "$R" update-index --assume-unchanged app/a.py
     printf 'def fn(x: int) -> int:\n    return x + 1\n' >"$R/app/a.py"
-    OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
     expect_block "assume-unchanged blocked at commit-gate" "Index flags"
     git -C "$R" commit -q --no-verify -m "stealth-assume-unchanged"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r .worktree_clean "$JSON")" = false ]; then
-      pass "verify.sh catches --assume-unchanged end-to-end (exit 2)"
-    else fail "verify.sh --assume-unchanged (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+      pass "verify catches --assume-unchanged end-to-end (exit 2)"
+    else fail "verify --assume-unchanged (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
     setup_py symlink-bypass
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-    (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml pyproject.toml >.guardrails/manifest.sha256)
+    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+    (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
     gcommit "seal"
     EXT_PY="$SANDBOX/ext-suppress.py"
     printf 'import os  # no''qa: F401\n' >"$EXT_PY"
     ln -s "$EXT_PY" "$R/app/sym.py"
     git -C "$R" add app/sym.py
-    OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
     expect_block "code symlink blocked at commit-gate" "Symlinks are forbidden"
     git -C "$R" commit -q --no-verify -m "stealth-symlink"
     rm -f "$EXT_PY"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | any(contains("forbidden symlink"))' "$JSON")" = true ]; then
-      pass "verify.sh catches dangling code symlink (exit 2)"
-    else fail "verify.sh code symlink (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+      pass "verify catches dangling code symlink (exit 2)"
+    else fail "verify code symlink (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
   else skip "assume-unchanged and symlink bypass tests" "ruff/mypy missing"; fi
 
   new_repo seal-tamper-v411 standard
   printf '# base\n' >"$R/README.md"
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+  (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal"
   expect_ok "seal-tamper-v411 base passes"
 
-  git -C "$R" rm -q --cached .guardrails/profile
-  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
-  expect_block "git rm --cached .guardrails/profile blocked at commit-gate" "procedure: bootstrap"
-  git -C "$R" reset -q HEAD .guardrails/profile
+  git -C "$R" rm -q --cached .maus/profile
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
+  expect_block "git rm --cached .maus/profile blocked at commit-gate" "procedure: bootstrap"
+  git -C "$R" reset -q HEAD .maus/profile
 
-  git -C "$R" rm -q .guardrails/manifest.sha256
-  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
-  expect_block "git rm .guardrails/manifest.sha256 blocked at commit-gate" "deletion blocked"
-  git -C "$R" checkout -q HEAD -- .guardrails/manifest.sha256
+  git -C "$R" rm -q .maus/manifest.sha256
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
+  expect_block "git rm .maus/manifest.sha256 blocked at commit-gate" "deletion blocked"
+  git -C "$R" checkout -q HEAD -- .maus/manifest.sha256
 
-  (cd "$R" && shasum -a 256 .guardrails/profile >.guardrails/manifest.sha256)
-  git -C "$R" add .guardrails/manifest.sha256
-  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
-  expect_block "trimmed manifest omitting core files blocked at commit-gate" "incomplete"
+  (cd "$R" && shasum -a 256 .gitleaks.toml >.maus/manifest.sha256)
+  git -C "$R" add .maus/manifest.sha256
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
+  expect_block "trimmed manifest omitting core files blocked at commit-gate" "does not track .maus/profile"
   git -C "$R" commit -q --no-verify -m "trim-manifest"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 2 ] && [ "$(jq -r .manifest_ok "$JSON")" = false ]; then
-    pass "verify.sh catches trimmed manifest omitting core files (exit 2)"
-  else fail "trimmed manifest verify.sh (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+    pass "verify catches trimmed manifest omitting core files (exit 2)"
+  else fail "trimmed manifest verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
   for bad_hr in "./internal/auth/**" "internal/auth/" "a/../b/**"; do
-    printf 'preset=medium\nhigh_risk_paths=%s\n' "$bad_hr" >"$R/.guardrails/profile"
-    git -C "$R" add .guardrails/profile
-    OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+    printf 'preset=medium\nhigh_risk_paths=%s\n' "$bad_hr" >"$R/.maus/profile"
+    git -C "$R" add .maus/profile
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
     expect_block "malformed high_risk_paths '$bad_hr' rejected" "procedure: bootstrap"
   done
 
@@ -893,20 +923,20 @@ RULES
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   FULL_SHA=$(git -C "$R" rev-parse HEAD)
   SHORT_SHA=$(git -C "$R" rev-parse --short=7 HEAD)
-  printf '%s\n' "$FULL_SHA" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  printf '%s\n' "$FULL_SHA" >"$R/.maus/gate2.sha"
+  (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal"
-  printf '%s\n' "$SHORT_SHA" >"$R/.guardrails/gate2.sha"
+  printf '%s\n' "$SHORT_SHA" >"$R/.maus/gate2.sha"
   gcommit "short-gate2"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 0 ] && [ "$(jq -r .gate2_sha "$JSON")" = "$FULL_SHA" ] && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
-    pass "verify.sh normalizes 7-char short gate2.sha and passes schema 0.5"
+    pass "verify normalizes 7-char short gate2.sha and passes schema 0.5"
   else fail "short gate2.sha normalize (rc=$RC)" "$OUT"; fi
 
-  printf 'not-a-hex-sha\n' >"$R/.guardrails/gate2.sha"
-  git -C "$R" add .guardrails/gate2.sha && git -C "$R" commit -q --no-verify -m "bad-gate2"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  printf 'not-a-hex-sha\n' >"$R/.maus/gate2.sha"
+  git -C "$R" add .maus/gate2.sha && git -C "$R" commit -q --no-verify -m "bad-gate2"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   if [ "$RC" -eq 2 ] && [ -f "$JSON" ] && [ "$(jq -r .gate2_sha "$JSON")" = "" ] && [ "$(jq -r '.tamper_files | length > 0' "$JSON")" = true ]; then
     cp "$JSON" "$SANDBOX/report-corrupt-gate2.json"
     pass "corrupted non-hex gate2.sha emits valid schema 0.5 JSON and exits 2"
@@ -920,10 +950,10 @@ RULES
     printf '# app\n' >"$R/README.md"
   fi
   gcommit "init-unsealed-std"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
   if $HAVE_PY && ! printf '%s\n' "$OUT" | grep -Fq 'pytest: command not run (no test files found).'; then
-    fail "verify.sh explains when pytest was never started" "$OUT"
+    fail "verify explains when pytest was never started" "$OUT"
   fi
   if [ "$RC" -eq 0 ] \
     && [ "$(jq -r .schema_version "$JSON")" = "0.5" ] \
@@ -932,7 +962,7 @@ RULES
     && [ "$(jq -r .audit_required "$JSON")" = false ] \
     && [ "$(jq -r '.tamper_files | length' "$JSON")" -eq 0 ]; then
     cp "$JSON" "$SANDBOX/report-unsealed-std.json"
-    pass "lightweight unsealed standard passes verify.sh (schema 0.5, RC=0)"
+    pass "lightweight unsealed standard passes verify (schema 0.5, RC=0)"
   else fail "lightweight unsealed standard (rc=$RC)" "$OUT"; fi
 
   if $HAVE_GO; then
@@ -940,16 +970,16 @@ RULES
     printf 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n if Add(2, 3) != 5 { t.Fatal("incorrect sum") }\n}\n' >"$R/pkg/a_test.go"
     gofmt -w "$R/pkg/a_test.go"
     gcommit "passing-test"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -Fq 'go test: command succeeded (exit 0)'; then
-      pass "verify.sh labels a successful test command"
+      pass "verify labels a successful test command"
     else fail "successful test command status (rc=$RC)" "$OUT"; fi
     printf 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n if Add(2, 3) != 6 { t.Fatal("incorrect sum") }\n}\n' >"$R/pkg/a_test.go"
     git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm failing-test
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -Fq 'go test: command failed (exit 1)' \
       && jq -e '.test_exit == 1 and (.overall_pass | not)' "$R/artifacts/verify-report.json" >/dev/null; then
-      pass "verify.sh reports real test failure with the existing report contract"
+      pass "verify reports real test failure with the existing report contract"
     else fail "failed test command status (rc=$RC)" "$OUT"; fi
   fi
 
@@ -957,12 +987,12 @@ RULES
   printf '# sealed\n' >"$R/README.md"
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-  printf '%s\n' "$INIT_COMMIT" >"$R/.guardrails/gate2.sha"
-  (cd "$R" && shasum -a 256 .guardrails/profile .guardrails/verify-report.schema.json .guardrails/comment-guard.py .guardrails/prompt-check.py .guardrails/commit-gate.sh .guardrails/lib.sh .guardrails/pre-commit .guardrails/verify.sh .gitleaks.toml >.guardrails/manifest.sha256)
+  printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
+  (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal"
-  git -C "$R" rm -q .guardrails/manifest.sha256 .guardrails/gate2.sha
+  git -C "$R" rm -q .maus/manifest.sha256 .maus/gate2.sha
   git -C "$R" commit -q --no-verify -m "strip-seal"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r .manifest_ok "$JSON")" = false ]; then
     pass "previously sealed standard repo deleting seal files still blocked (exit 2)"
@@ -971,7 +1001,7 @@ RULES
   new_repo unsealed-hr standard "internal/auth/**"
   printf '# hr\n' >"$R/README.md"
   gcommit "init-unsealed-hr"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | any(contains("gate2.sha"))' "$JSON")" = true ]; then
     pass "unsealed standard repo with high_risk_paths requires sealing (exit 2)"
@@ -1001,12 +1031,12 @@ for preset in medium heavy; do
   for d in "" delivery; do for rv in "" review; do for st in "" structure; do
     for cq in "" critique:brief critique:full; do for sc in "" security:light security:full; do
       mods=$(printf '%s,' $d $rv $st $cq $sc); mods=${mods%,}
-      printf 'preset=%s\nmodules=%s\n' "$preset" "$mods" >"$R/.guardrails/profile"
+      printf 'preset=%s\nmodules=%s\n' "$preset" "$mods" >"$R/.maus/profile"
       want=ok
       { [ -n "$st" ] && [ -z "$cq" ]; } && want=bad
       { [ "$sc" = security:full ] && [ -z "$rv" ]; } && want=bad
       # shellcheck disable=SC2016
-      got=$(cd "$R" && "$PARSE_SH" -c 'source .guardrails/lib.sh; if l=$(read_profile); then echo "ok $l $(read_modules | tr " " ,)"; else echo "bad $(profile_problem)"; fi')
+      got=$(cd "$R" && "$PARSE_SH" -c 'source "$1/src/guardrails/lib.sh"; if l=$(read_profile); then echo "ok $l $(read_modules | tr " " ,)"; else echo "bad $(profile_problem)"; fi' _ "$REPO")
       lvl=standard; [ "$preset" = heavy ] && lvl=strict
       case "$want:$got" in
         "ok:ok $lvl $mods" | bad:bad\ *needs*) ;;
@@ -1018,14 +1048,14 @@ $preset [$mods] want=$want got=$got" ;;
 done
 if [ -z "$BAD_COMBOS" ]; then pass "all 144 preset x module combinations parse or name the missing dependency (run by $PARSE_SH)"
 else fail "preset x module combinations" "$BAD_COMBOS"; fi
-printf 'preset=medium\n' >"$R/.guardrails/profile"
-D=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
-printf 'preset=heavy\n' >"$R/.guardrails/profile"
-H=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
-printf 'preset=standard\n' >"$R/.guardrails/profile"
-SA=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
-printf 'preset=strict\n' >"$R/.guardrails/profile"
-HA=$(cd "$R" && bash -c 'source .guardrails/lib.sh; read_modules')
+printf 'preset=medium\n' >"$R/.maus/profile"
+D=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
+printf 'preset=heavy\n' >"$R/.maus/profile"
+H=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
+printf 'preset=standard\n' >"$R/.maus/profile"
+SA=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
+printf 'preset=strict\n' >"$R/.maus/profile"
+HA=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
 if [ "$D" = "delivery critique:brief review security:light" ] && [ "$H" = "delivery critique:full review structure security:full" ] \
   && [ "$SA" = "$D" ] && [ "$HA" = "$H" ]; then
   pass "presets default to their modules when modules= is absent; standard/strict are aliases of medium/heavy"
@@ -1034,19 +1064,19 @@ for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium
   "preset=medium\nmodules=review,review|listed twice" "preset=light|light preset installs no gate" \
   "level=standard|replaced by preset" "preset=medium\nmodules=\nmodules=|modules= is set twice" \
   "preset=medium\nmodules=delivery review|separated by commas" "preset=medium\nmodules=critique:brief critique:full|separated by commas"; do
-  printf '%b\n' "${spec%%|*}" >"$R/.guardrails/profile"
+  printf '%b\n' "${spec%%|*}" >"$R/.maus/profile"
   gate
   expect_block "bad profile names the problem: ${spec##*|}" "${spec##*|}"
 done
 
 echo "== 7j prompt module (length limits and wording rules for text written for AI)"
 new_repo prompt-unit standard
-PC="$R/.guardrails/prompt-check.py"
+PC="$REPO/src/guardrails/prompt-check.py"
 mkdir -p "$R/skills/a" "$R/prompts"
 printf '1\n2\n3\n4\n5\n' >"$R/skills/a/SKILL.md"
 printf 'one\ntwo\n' >"$R/skills/a/sub.md"
 printf 'say BLOCK to the user\n' >"$R/prompts/reply.md"
-cat >"$R/.guardrails/prompt-budget" <<'PB'
+cat >"$R/.maus/prompt-budget" <<'PB'
 # notes are fine
 limit skills/**/*.md 3 -
 limit skills/a/SKILL.md 5 100
@@ -1066,21 +1096,21 @@ if [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'skills/a/SKILL.md: 5 lines
 else fail "prompt-check rule semantics (rc=$RC)" "$OUT"; fi
 printf '1\n2\n3\n4\n5\n6\n' >"$R/skills/a/SKILL.md"
 printf '%s\n' "日本語の文字は一文字ずつ数える" >"$R/skills/a/sub.md"
-printf 'limit skills/a/SKILL.md 5 -\nlimit skills/a/sub.md - 10\n' >"$R/.guardrails/prompt-budget"
+printf 'limit skills/a/SKILL.md 5 -\nlimit skills/a/sub.md - 10\n' >"$R/.maus/prompt-budget"
 OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
 if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'SKILL.md: 6 lines, limit 5' && printf '%s' "$OUT" | grep -q 'sub.md: 16 characters, limit 10'; then
   pass "prompt-check counts lines like wc -l and characters (not bytes) like wc -m"
 else fail "prompt-check counting (rc=$RC)" "$OUT"; fi
 printf 'Use this skill when building or reviewing repositories carefully.\n' >"$R/skills/a/en.md"
 printf '%s\n' "这是一段用来测试中日韩字符估算令牌数的中文提示词内容。" >"$R/skills/a/zh.md"
-printf 'limit skills/a/en.md - - 10\nlimit skills/a/zh.md - - 20\n' >"$R/.guardrails/prompt-budget"
+printf 'limit skills/a/en.md - - 10\nlimit skills/a/zh.md - - 20\n' >"$R/.maus/prompt-budget"
 OUT=$(cd "$R" && python3 -I -B "$PC" --stats 2>&1); RC=$?
 if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'en.md: ~[0-9]\+ tokens, limit 10' \
   && printf '%s' "$OUT" | grep -q 'zh.md: ~[0-9]\+ tokens, limit 20' \
   && printf '%s' "$OUT" | grep -q 'en.md: 1 lines, .* ~[0-9]\+ tokens'; then
   pass "prompt-check enforces optional 3rd token cap and reports --stats"
 else fail "prompt-check token cap (rc=$RC)" "$OUT"; fi
-printf 'limit skills/a/en.md - - 30\nlimit skills/a/zh.md - - 25\n' >"$R/.guardrails/prompt-budget"
+printf 'limit skills/a/en.md - - 30\nlimit skills/a/zh.md - - 25\n' >"$R/.maus/prompt-budget"
 OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
 if [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'en.md:' && printf '%s' "$OUT" | grep -q 'zh.md: ~'; then
   pass "prompt-check token estimator weights CJK higher than ASCII prose of fewer chars"
@@ -1091,8 +1121,8 @@ printf 'Project rules\n' >"$R/ai/main.md"
 ln -s main.md "$R/ai/link.md"
 printf 'a\r\nb\r\nc\r\n' >"$R/ai/crlf.md"
 printf 'caf\xe9\n' >"$R/ai/latin.md"
-printf 'limit ai/*.md 3 14\nlimit ai/crlf.md - 8\nneed ai/link.md Project rules\n' >"$R/.guardrails/prompt-budget"
-(cd "$R" && git add ai .guardrails/prompt-budget)
+printf 'limit ai/*.md 3 14\nlimit ai/crlf.md - 8\nneed ai/link.md Project rules\n' >"$R/.maus/prompt-budget"
+(cd "$R" && git add ai .maus/prompt-budget)
 S_OUT=$(cd "$R" && python3 -I -B "$PC" --staged 2>&1); S_RC=$?
 F_OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); F_RC=$?
 if [ "$S_RC" = 1 ] && [ "$S_OUT" = "$F_OUT" ] && [ "$F_RC" = 1 ] && printf '%s' "$F_OUT" | grep -q 'latin.md: not UTF-8' \
@@ -1102,19 +1132,19 @@ else fail "prompt-check staged/full mismatch (staged rc=$S_RC, full rc=$F_RC)" "
 (cd "$R" && git rm -rq --cached ai && rm -rf ai)
 BADCFG=""
 for cfg in 'limit skills/*.md 3' 'limit skills/*.md 3 10 20 30' 'limit skills/*.md x -' 'limit skills/*.md - - bad' 'deny ../x.md foo' 'need ./a.md foo' 'deny a.md (' 'cap a.md 3 3' 'deny a.md'; do
-  printf '%s\n' "$cfg" >"$R/.guardrails/prompt-budget"
+  printf '%s\n' "$cfg" >"$R/.maus/prompt-budget"
   OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
   { [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'line 1'; } || BADCFG="$BADCFG [$cfg rc=$RC]"
 done
-OUT=$(cd "$R" && rm .guardrails/prompt-budget && python3 -I -B "$PC" 2>&1); RC=$?
+OUT=$(cd "$R" && rm .maus/prompt-budget && python3 -I -B "$PC" 2>&1); RC=$?
 [ "$RC" -eq 2 ] || BADCFG="$BADCFG [missing rc=$RC]"
 if [ -z "$BADCFG" ]; then pass "prompt-check rejects malformed or missing rules with exit 2 and the line number"
 else fail "prompt-check bad rules" "$BADCFG"; fi
 
 new_repo prompt-gate standard
-printf 'modules=delivery,review,prompt\n' >>"$R/.guardrails/profile"
+printf 'modules=delivery,review,prompt\n' >>"$R/.maus/profile"
 mkdir -p "$R/skills/a"
-printf 'limit skills/**/*.md 3 -\ndeny skills/**/*.md NEEDS_DECISION\n' >"$R/.guardrails/prompt-budget"
+printf 'limit skills/**/*.md 3 -\ndeny skills/**/*.md NEEDS_DECISION\n' >"$R/.maus/prompt-budget"
 printf 'ok\n' >"$R/skills/a/SKILL.md"
 printf '# app\n' >"$R/README.md"
 gcommit base
@@ -1127,30 +1157,30 @@ gate
 expect_block "prompt module: the commit gate blocks a denied word" "contains 'NEEDS_DECISION'"
 reset_tree
 printf '1\n2\n3\n4\n' >"$R/README.md"
-printf 'limit skills/**/*.md 3 -\nlimit docs/*.md 3 -\n' >"$R/.guardrails/prompt-budget"
+printf 'limit skills/**/*.md 3 -\nlimit docs/*.md 3 -\n' >"$R/.maus/prompt-budget"
 gate
 expect_ok "prompt module: the gate checks only staged files it covers and skips stale-rule reports"
 reset_tree
-git -C "$R" rm -q .guardrails/prompt-budget
+git -C "$R" rm -q .maus/prompt-budget
 gate
-expect_block "prompt module on without .guardrails/prompt-budget names the procedure" 'prompt-budget is missing'
+expect_block "prompt module on without .maus/prompt-budget names the procedure" 'prompt-budget is missing'
 reset_tree
-printf 'preset=medium\n' >"$R/.guardrails/profile"
+printf 'preset=medium\n' >"$R/.maus/profile"
 printf '1\n2\n3\n4\n5\n' >"$R/skills/a/SKILL.md"
 gcommit "module off: long text commits"
 expect_ok "without the prompt module, long text files commit as before"
 if have jq; then
-  printf 'preset=medium\nmodules=delivery,review,prompt\n' >"$R/.guardrails/profile"
+  printf 'preset=medium\nmodules=delivery,review,prompt\n' >"$R/.maus/profile"
   gcommit "turn the module on"
-  OUT=$(cd "$R" && .guardrails/verify.sh 2>&1)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 0 ] && [ "$(jq -r .lint_exit "$JSON")" = 1 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] \
     && printf '%s' "$OUT" | grep -q 'SKILL.md: 5 lines'; then
-    pass "prompt module: turning it on commits, then verify.sh reports files already over their limit"
+    pass "prompt module: turning it on commits, then verify reports files already over their limit"
   else fail "prompt module verify (rc=$RC lint_exit=$(jq -r .lint_exit "$JSON" 2>/dev/null))" "$OUT"; fi
 else skip "prompt module verify" "jq missing"; fi
 
-echo "== 7k linter version-lag exceptions (.guardrails/linter-exceptions)"
+echo "== 7k linter version-lag exceptions (.maus/linter-exceptions)"
 if $HAVE_GL; then
   new_repo lex-validate standard
   printf '# app\n' >"$R/README.md"
@@ -1170,9 +1200,9 @@ if $HAVE_GL; then
     "prompt-check reason=never allow" \
     "all reason=never allow" \
     $'mypy reason=one\nmypy reason=two'; do
-    printf '%s\n' "$bad_line" >"$R/.guardrails/linter-exceptions"
+    printf '%s\n' "$bad_line" >"$R/.maus/linter-exceptions"
     gate
-    if [ "$RC" -eq 0 ] || ! printf '%s' "$OUT" | grep -q 'Invalid .guardrails/linter-exceptions'; then
+    if [ "$RC" -eq 0 ] || ! printf '%s' "$OUT" | grep -q 'Invalid .maus/linter-exceptions'; then
       BAD_LEX="$BAD_LEX [$bad_line rc=$RC]"
     fi
   done
@@ -1181,39 +1211,39 @@ if $HAVE_GL; then
   else
     fail "linter-exceptions validation" "$BAD_LEX"
   fi
-  printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.guardrails/linter-exceptions"
-  git -C "$R" add .guardrails/linter-exceptions README.md
-  printf 'ruff reason=unstaged edit\n' >"$R/.guardrails/linter-exceptions"
-  OUT=$(cd "$R" && .guardrails/commit-gate.sh 2>&1); RC=$?
+  printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.maus/linter-exceptions"
+  git -C "$R" add .maus/linter-exceptions README.md
+  printf 'ruff reason=unstaged edit\n' >"$R/.maus/linter-exceptions"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
   expect_block "linter-exceptions partial staging blocked at commit-gate" "Partially staged"
-  git -C "$R" checkout -- .guardrails/linter-exceptions 2>/dev/null || printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.guardrails/linter-exceptions"
+  git -C "$R" checkout -- .maus/linter-exceptions 2>/dev/null || printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.maus/linter-exceptions"
   gcommit "add valid linter-exceptions"
-  expect_ok "valid .guardrails/linter-exceptions commits cleanly"
+  expect_ok "valid .maus/linter-exceptions commits cleanly"
 
   if $HAVE_PY && have jq; then
     setup_py lex-py standard
     printf 'def untyped(x):\n    return x\n' >"$R/app/u.py"
     gate
-    expect_block "mypy failure prints .guardrails/linter-exceptions guidance" "linter-exceptions"
-    printf 'mypy reason=mypy lags behind new Python version\n' >"$R/.guardrails/linter-exceptions"
+    expect_block "mypy failure prints .maus/linter-exceptions guidance" "linter-exceptions"
+    printf 'mypy reason=mypy lags behind new Python version\n' >"$R/.maus/linter-exceptions"
     gate
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: mypy'; then
       pass "mypy exception passes with active warning while ruff + check_plain_py fallback runs"
     else fail "mypy exception commit-gate (rc=$RC)" "$OUT"; fi
     gcommit "commit with mypy exception"
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: mypy' \
       && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .schema_version "$JSON")" = "0.5" ]; then
-      pass "verify.sh honors mypy exception, prints active warning, and keeps schema 0.5"
-    else fail "verify.sh mypy exception (rc=$RC)" "$OUT"; fi
+      pass "verify honors mypy exception, prints active warning, and keeps schema 0.5"
+    else fail "verify mypy exception (rc=$RC)" "$OUT"; fi
 
     printf 'def bad(x):\n    try:\n        return int(x)\n    except Exception:\n        return 0\n' >"$R/app/sw.py"
     gate
     expect_block "mypy exception still blocks swallowed error via ruff/fallback" "BLE001"
     rm -f "$R/app/sw.py"
 
-    printf 'ruff until_tool=999.0.0 reason=ruff lags behind new Python syntax\n' >"$R/.guardrails/linter-exceptions"
+    printf 'ruff until_tool=999.0.0 reason=ruff lags behind new Python syntax\n' >"$R/.maus/linter-exceptions"
     printf 'import os\n\nX: int = 1\n' >"$R/app/u.py"
     gate
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: ruff'; then
@@ -1225,47 +1255,47 @@ if $HAVE_GL; then
     expect_block "ruff exception still catches swallowed error via check_plain_py fallback" "error is swallowed"
     rm -f "$R/app/sw2.py"
 
-    printf 'ruff until_tool=0.0.1 reason=old lag already fixed\n' >"$R/.guardrails/linter-exceptions"
+    printf 'ruff until_tool=0.0.1 reason=old lag already fixed\n' >"$R/.maus/linter-exceptions"
     gate
     if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q "Linter exception for 'ruff' expired"; then
       pass "ruff exception auto-expires when installed version >= until_tool and runs ruff normally"
     else fail "ruff until_tool expiry (rc=$RC)" "$OUT"; fi
     git -C "$R" reset -q --hard HEAD && git -C "$R" clean -fdq
 
-    # Sealed repo: manifest tracks linter-exceptions and reseal.sh seals it
+    # Sealed repo: manifest tracks linter-exceptions and reseal seals it
     setup_py lex-sealed strict
     gcommit "base"
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     expect_ok "lex-sealed initial reseal passes"
-    printf 'mypy reason=temp python version lag\n' >"$R/.guardrails/linter-exceptions"
+    printf 'mypy reason=temp python version lag\n' >"$R/.maus/linter-exceptions"
     gcommit "unsealed exception"
-    expect_block "sealed repo blocks unsealed .guardrails/linter-exceptions" "incomplete"
+    expect_block "sealed repo blocks unsealed .maus/linter-exceptions" "incomplete"
     git -C "$R" reset -q
-    OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
-    VOUT=$(cd "$R" && .guardrails/verify.sh 2>&1); VRC=$?
-    if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && grep -q 'linter-exceptions' "$R/.guardrails/manifest.sha256"; then
-      pass "reseal.sh seals .guardrails/linter-exceptions into manifest.sha256 and verify.sh passes"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
+    if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && grep -q 'linter-exceptions' "$R/.maus/manifest.sha256"; then
+      pass "reseal seals .maus/linter-exceptions into manifest.sha256 and verify passes"
     else fail "reseal linter-exceptions (rc=$RC verify=$VRC)" "$OUT $VOUT"; fi
   else skip "Python linter-exceptions flow" "needs ruff, mypy, jq"; fi
 
   if $HAVE_GO && have jq; then
     setup_go lex-go standard
-    printf 'golangci-lint until_tool=999.0.0 reason=golangci-lint lags behind Go 1.26\n' >"$R/.guardrails/linter-exceptions"
+    printf 'golangci-lint until_tool=999.0.0 reason=golangci-lint lags behind Go 1.26\n' >"$R/.maus/linter-exceptions"
     gcommit "go with golangci-lint exception"
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: golangci-lint'; then
       pass "Go golangci-lint exception runs go vet + go test fallback at commit-gate"
     else fail "Go golangci-lint exception commit (rc=$RC)" "$OUT"; fi
-    OUT=$(cd "$R" && .guardrails/verify.sh 2>&1); RC=$?
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: golangci-lint' \
       && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
-      pass "Go golangci-lint exception passes verify.sh with go vet + go test"
+      pass "Go golangci-lint exception passes verify with go vet + go test"
     else fail "Go golangci-lint exception verify (rc=$RC)" "$OUT"; fi
   else skip "Go linter-exceptions flow" "needs go, golangci-lint, jq"; fi
 
   if have jq; then
     new_repo lex-js standard
     printf 'export default [];\n' >"$R/eslint.config.mjs"
-    printf 'eslint reason=eslint lags behind JS syntax\n' >"$R/.guardrails/linter-exceptions"
+    printf 'eslint reason=eslint lags behind JS syntax\n' >"$R/.maus/linter-exceptions"
     printf 'const x = 1;\nconsole.log(x);\n' >"$R/app.js"
     gcommit "plain js with eslint exception"
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: eslint'; then
@@ -1278,8 +1308,9 @@ if $HAVE_GL; then
 else skip "linter-exceptions tests" "needs gitleaks"; fi
 
 R="$SANDBOX/pkg-parse"
-printf 'preset=medium\r\nmodules= delivery ,\treview\r\n' >"$R/.guardrails/profile"
-got=$(cd "$R" && "$PARSE_SH" -c 'source .guardrails/lib.sh; read_profile && read_modules')
+printf 'preset=medium\r\nmodules= delivery ,\treview\r\n' >"$R/.maus/profile"
+# shellcheck disable=SC2016
+got=$(cd "$R" && "$PARSE_SH" -c 'source "$1/src/guardrails/lib.sh"; read_profile && read_modules' _ "$REPO")
 if [ "$got" = "standard
 delivery review" ]; then pass "CRLF and spaces around commas still parse"; else fail "CRLF/whitespace profile" "$got"; fi
 
@@ -1288,14 +1319,14 @@ if have gitleaks && have jq; then
     local name=$1 preset=$2 mods=$3 hr=$4 want_audit=$5 lvl=standard
     [ "$preset" = heavy ] && lvl=strict
     new_repo "pkg-$name" "$lvl" "$hr"
-    [ "$mods" = - ] || printf 'modules=%s\n' "$mods" >>"$R/.guardrails/profile"
+    [ "$mods" = - ] || printf 'modules=%s\n' "$mods" >>"$R/.maus/profile"
     printf '# app\n' >"$R/README.md"
     gcommit base
     if [ "$RC" -eq 0 ] && { [ "$preset" = heavy ] || [ -n "$hr" ]; }; then
-      OUT=$(cd "$R" && .guardrails/reseal.sh 2>&1); RC=$?
+      OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     fi
     local vout
-    vout=$(cd "$R" && .guardrails/verify.sh 2>&1)
+    vout=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .audit_required "$JSON")" = "$want_audit" ] \
       && [ "$(jq -r .profile_level "$JSON")" = "$lvl" ]; then
@@ -1309,26 +1340,182 @@ if have gitleaks && have jq; then
   pkg_verify heavy-default heavy - "" true
   pkg_verify heavy-no-security heavy "delivery,critique:full,review,structure" "" false
   R="$SANDBOX/pkg-heavy-default"
-  printf 'preset=heavy\nmodules=delivery,critique:full,review,structure\n' >"$R/.guardrails/profile"
+  printf 'preset=heavy\nmodules=delivery,critique:full,review,structure\n' >"$R/.maus/profile"
   gcommit "drop security"
-  expect_block "heavy: dropping a module without a human-approved reseal is blocked" "reseal.sh"
-  git -C "$R" checkout -q -- .guardrails/profile
+  expect_block "heavy: dropping a module without a human-approved reseal is blocked" "maus-gate reseal"
+  git -C "$R" checkout -q -- .maus/profile
 else skip "preset verify combinations" "gitleaks/jq missing"; fi
+
+echo "== 7l decoupled architecture: version bounds, local-only, legacy migrate, release tarball, offline vendor, self-hosting"
+if have gitleaks && have jq; then
+  new_repo gv-check strict
+  printf '# app\n' >"$R/README.md"
+  gcommit "base"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+  expect_ok "gv-check sealed with gate-version"
+  FAKE_OLD_GATE="$SANDBOX/fake-old-gate"
+  cp -R "$REPO/src/guardrails" "$FAKE_OLD_GATE"
+  printf '0.0.1\n' >"$FAKE_OLD_GATE/VERSION"
+  OUT=$(cd "$R" && MAUS_GATE_HOME="$FAKE_OLD_GATE" "$FAKE_OLD_GATE/maus-gate" verify 2>&1); RC=$?
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = false ] && printf '%s' "$OUT" | grep -q 'older than'; then
+    pass "sealed repo rejects judge older than .maus/gate-version"
+  else fail "gate-version lower-bound block (rc=$RC)" "$OUT"; fi
+  FAKE_NEW_GATE="$SANDBOX/fake-new-gate"
+  cp -R "$REPO/src/guardrails" "$FAKE_NEW_GATE"
+  printf '99.0.0\n' >"$FAKE_NEW_GATE/VERSION"
+  OUT=$(cd "$R" && MAUS_GATE_HOME="$FAKE_NEW_GATE" "$FAKE_NEW_GATE/maus-gate" verify 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
+    pass "sealed repo allows newer judge version (>= .maus/gate-version)"
+  else fail "gate-version upgrade compatibility (rc=$RC)" "$OUT"; fi
+
+  new_repo local-only-std standard
+  git -C "$R" rm -rqf --cached .maus/profile 2>/dev/null || true
+  printf '# app\n' >"$R/README.md"
+  cat >"$R/.git/info/exclude" <<'EXC'
+# MAUS-LOCAL-ONLY-START
+.maus/profile
+.maus/prompt-budget
+.maus/linter-exceptions
+.maus/approved-suppressions.txt
+# MAUS-LOCAL-ONLY-END
+EXC
+  gcommit "initial local-only commit"
+  expect_ok "local-only unsealed standard commits cleanly"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(jq -r .worktree_clean "$R/artifacts/verify-report.json")" = true ] \
+    && [ -z "$(git -C "$R" ls-files .maus)" ]; then
+    pass "local-only unsealed standard keeps .maus untracked and passes verify with clean worktree"
+  else fail "local-only standard verify (rc=$RC)" "$OUT"; fi
+  printf 'preset=heavy\n' >"$R/.maus/profile"
+  printf 'x\n' >"$R/a.txt"
+  gate
+  expect_block "local-only rejects preset=heavy" "only supported for unsealed Standard"
+  printf 'preset=medium\nhigh_risk_paths=src/**\n' >"$R/.maus/profile"
+  gate
+  expect_block "local-only rejects high_risk_paths" "only supported for unsealed Standard"
+  git -C "$R" reset -q -- a.txt && rm -f "$R/a.txt"
+
+  new_legacy_repo legacy-mig strict
+  mkdir -p "$R/.maus"
+  printf '{"schema":"maus-project-prefs-1","habits":[{"id":"h1","rule":"keep me"}]}\n' >"$R/.maus/preferences.json"
+  printf '# app\n' >"$R/README.md"
+  gcommit "base legacy"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+  expect_ok "legacy .guardrails/ reseal still works"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'maus-gate migrate'; then
+    pass "legacy .guardrails/ verify still works and emits migration notice"
+  else fail "legacy compat verify (rc=$RC)" "$OUT"; fi
+  DRY_MIG=$(cd "$R" && "$REPO/src/guardrails/maus-gate" migrate --dry-run 2>&1)
+  if printf '%s' "$DRY_MIG" | grep -q 'would move .guardrails/profile -> .maus/profile' && [ -d "$R/.guardrails" ]; then
+    pass "maus-gate migrate --dry-run previews changes without mutating repo"
+  else fail "migrate --dry-run" "$DRY_MIG"; fi
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" migrate 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails" ] && [ -f "$R/.maus/profile" ] \
+    && grep -q 'keep me' "$R/.maus/preferences.json" \
+    && grep -q '^# MAUS-START' "$R/.gitignore" \
+    && grep -q '^\.maus/preferences\.json$' "$R/.gitignore" \
+    && [ -x "$R/.git/hooks/pre-commit" ] && ! git -C "$R" config --get core.hooksPath >/dev/null; then
+    pass "maus-gate migrate moves config to .maus/, removes judge scripts, preserves preferences.json, wires pre-commit, syncs .gitignore"
+  else fail "maus-gate migrate (rc=$RC)" "$OUT"; fi
+  git -C "$R" add .gitignore && git -C "$R" -c core.hooksPath=/dev/null commit -qm "sync maus gitignore"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+  VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
+  if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && ! grep -q '\.guardrails/' "$R/.maus/manifest.sha256"; then
+    pass "migrated sealed repo reseals cleanly to .maus/ boundary and passes verify"
+  else fail "migrated reseal/verify (rc=$RC vrc=$VRC)" "$OUT $VOUT"; fi
+
+  new_repo sync-ignore-repo standard
+  printf 'dist/\n*.tmp\n' >"$R/.gitignore"
+  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm init
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" sync-ignore 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && grep -q '^dist/$' "$R/.gitignore" && grep -q '^# MAUS-START' "$R/.gitignore" \
+    && grep -q '^artifacts/$' "$R/.gitignore" && grep -q '^\.maus/preferences\.json$' "$R/.gitignore"; then
+    pass "maus-gate sync-ignore writes recommended # MAUS-START..# MAUS-END block without touching existing rules"
+  else fail "sync-ignore defaults (rc=$RC)" "$OUT"; fi
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" sync-ignore --share-preferences --ignore-deferred --add '.maus/tmp/' 2>&1); RC=$?
+  OUT2=$(cd "$R" && "$REPO/src/guardrails/maus-gate" sync-ignore 2>&1); RC2=$?
+  if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && ! grep -q '^\.maus/preferences\.json$' "$R/.gitignore" \
+    && grep -q '^docs/spec/deferred\.md$' "$R/.gitignore" && grep -q '^\.maus/tmp/$' "$R/.gitignore" \
+    && [ "$(grep -c '^# MAUS-START' "$R/.gitignore")" -eq 1 ]; then
+    pass "maus-gate sync-ignore customizes entries and idempotently preserves choices"
+  else fail "sync-ignore customize/idempotent (rc=$RC/$RC2)" "$OUT $OUT2"; fi
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && ! grep -q '^# MAUS-START' "$R/.gitignore" && grep -q '^dist/$' "$R/.gitignore"; then
+    pass "uninstall removes # MAUS-START..# MAUS-END block while preserving other .gitignore entries"
+  else fail "uninstall gitignore cleanup (rc=$RC)" "$OUT"; fi
+  new_repo sync-ignore-local standard
+  printf 'keep-only\n' >"$R/.gitignore"
+  printf '# MAUS-LOCAL-ONLY-START\n.maus/profile\n# MAUS-LOCAL-ONLY-END\n' >>"$R/.git/info/exclude"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" sync-ignore 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && ! grep -q '^# MAUS-START' "$R/.gitignore" && grep -q '^keep-only$' "$R/.gitignore"; then
+    pass "maus-gate sync-ignore skips .gitignore under --local-only mode"
+  else fail "sync-ignore local-only (rc=$RC)" "$OUT"; fi
+
+  PACK_TGZ="$SANDBOX/maus-gate.tar.gz"
+  PACK_DIR="$SANDBOX/ci-gate-extract"
+  EMPTY_HOME="$SANDBOX/ci-empty-home"
+  mkdir -p "$PACK_DIR" "$EMPTY_HOME"
+  OUT=$(HOME="$EMPTY_HOME" bash "$REPO/scripts/install-skill.sh" --pack-gate "$PACK_TGZ" 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && tar -xzf "$PACK_TGZ" -C "$PACK_DIR" && [ -x "$PACK_DIR/guardrails/verify.sh" ]; then
+    new_repo ci-tarball-repo standard
+    printf '# app\n' >"$R/README.md"
+    gcommit "init"
+    OUT=$(cd "$R" && env -u MAUS_GATE_HOME -u MAUS_CONFIG_DIR -u MAUS_BIN_DIR HOME="$EMPTY_HOME" XDG_CONFIG_HOME="$EMPTY_HOME/.config" PATH="/opt/homebrew/bin:/usr/bin:/bin" "$PACK_DIR/guardrails/verify.sh" 2>&1); VRC=$?
+    if [ "$VRC" -eq 0 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
+      pass "CI --pack-gate tarball runs verify without installed plugin or global maus-gate"
+    else fail "CI tarball verify (rc=$VRC)" "$OUT"; fi
+  else fail "pack-gate tarball build (rc=$RC)" "$OUT"; fi
+
+  new_repo offline-vendored standard
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" vendor 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && [ -x "$R/.maus/vendored/commit-gate.sh" ]; then
+    printf '# app\n' >"$R/README.md"
+    OUT=$(cd "$R" && git add -A && env -u MAUS_GATE_HOME -u MAUS_CONFIG_DIR -u MAUS_BIN_DIR HOME="$EMPTY_HOME" XDG_CONFIG_HOME="$EMPTY_HOME/.config" PATH="/opt/homebrew/bin:/usr/bin:/bin" git commit -q -m "offline vendored commit" 2>&1); CRC=$?
+    VOUT=$(cd "$R" && env -u MAUS_GATE_HOME -u MAUS_CONFIG_DIR -u MAUS_BIN_DIR HOME="$EMPTY_HOME" XDG_CONFIG_HOME="$EMPTY_HOME/.config" PATH="/opt/homebrew/bin:/usr/bin:/bin" ./.maus/vendored/verify.sh 2>&1); VRC=$?
+    if [ "$CRC" -eq 0 ] && [ "$VRC" -eq 0 ]; then
+      pass "offline maus-gate vendor executes commit-gate & verify cleanly with no global plugin"
+    else fail "offline vendored exec (crc=$CRC vrc=$VRC)" "$OUT $VOUT"; fi
+  else fail "maus-gate vendor (rc=$RC)" "$OUT"; fi
+
+  new_repo self-host-sim standard
+  mkdir -p "$R/src/guardrails" "$R/skills/make-a-useful-slop" "$R/scripts" "$R/templates"
+  cp -R "$REPO/src/guardrails/." "$R/src/guardrails/"
+  printf '99.0.0-dev\n' >"$R/src/guardrails/VERSION"
+  cp "$REPO/scripts/install-skill.sh" "$R/scripts/install-skill.sh"
+  cp "$REPO/templates/.gitleaks.toml" "$R/templates/.gitleaks.toml"
+  cp -R "$REPO/templates/ui-presets" "$R/templates/ui-presets"
+  cp "$REPO/skills/make-a-useful-slop/SKILL.md" "$R/skills/make-a-useful-slop/SKILL.md"
+  (cd "$R" && bash scripts/install-skill.sh --sync >/dev/null 2>&1)
+  cat >"$R/.maus/profile" <<'PROF'
+preset=medium
+modules=delivery,critique:brief,review,security:light,ui,prompt
+PROF
+  printf 'limit skills/make-a-useful-slop/SKILL.md 40 -\n' >"$R/.maus/prompt-budget"
+  printf '{"schema":"maus-project-prefs-1","habits":[]}\n' >"$R/.maus/preferences.json"
+  gcommit "self-host initial commit"
+  expect_ok "self-hosting repo commits cleanly under external judge"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+  POL_OK=$(python3 -I -B -c "import sys; sys.path.insert(0, sys.argv[1]); import policy; assert not policy.guarded_config('src/guardrails/lib.sh'); assert not policy.guarded_config('.maus/preferences.json'); assert policy.guarded_config('.maus/profile'); print('OK')" "$REPO/scripts/lib" 2>&1)
+  if [ "$RC" -eq 0 ] && [ "$POL_OK" = "OK" ] && (cd "$R" && bash scripts/install-skill.sh --check-sync >/dev/null 2>&1); then
+    pass "self-hosting repo passes verify with bumped src/guardrails/VERSION, 0 diff, and unblocked src/guardrails edits"
+  else fail "self-hosting simulation (rc=$RC pol=$POL_OK)" "$OUT"; fi
+else skip "decoupled E2E suite" "needs gitleaks and jq"; fi
 
 echo "== 8 static checks, schema self-validation, resources sync, installer & isolation"
 if have shellcheck; then
-  if (cd "$REPO" && shellcheck -x .guardrails/*.sh .guardrails/pre-commit scripts/install-skill.sh tests/guardrail-selftest/run.sh); then pass "shellcheck clean"; else fail "shellcheck"; fi
+  if (cd "$REPO" && shellcheck -x src/guardrails/*.sh src/guardrails/maus-gate src/guardrails/pre-commit scripts/install-skill.sh tests/guardrail-selftest/run.sh); then pass "shellcheck clean"; else fail "shellcheck"; fi
 else skip "shellcheck" "brew install shellcheck"; fi
 if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO/.guardrails/comment-guard.py" "$REPO/.guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 "$REPO/.guardrails/comment-guard.py" "$REPO"/.guardrails/*.py "$REPO"/.guardrails/*.sh "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
 
-if python3 - "$REPO/.guardrails/verify-report.schema.json" <<'PYEOF'
+if python3 - "$REPO/src/guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
 s = json.load(open(sys.argv[1], encoding="utf-8"))
 assert s["additionalProperties"] is False
@@ -1337,13 +1524,13 @@ assert s["properties"]["schema_version"]["const"] == "0.5"
 assert s["properties"]["profile_level"]["enum"] == ["standard", "strict", "invalid"]
 PYEOF
 then
-  pass ".guardrails/verify-report.schema.json valid schema 0.5"
+  pass "src/guardrails/verify-report.schema.json valid schema 0.5"
 else
-  fail ".guardrails/verify-report.schema.json"
+  fail "src/guardrails/verify-report.schema.json"
 fi
 
 schema_check() {
-  bash -c '. "$1/.guardrails/lib.sh" && validate_report_schema "$1/.guardrails/verify-report.schema.json" "$2"' _ "$REPO" "$1"
+  bash -c '. "$1/src/guardrails/lib.sh" && validate_report_schema "$1/src/guardrails/verify-report.schema.json" "$2"' _ "$REPO" "$1"
 }
 
 shopt -s nullglob
@@ -1384,9 +1571,9 @@ else
 fi
 
 if bash "$REPO/scripts/install-skill.sh" --check-sync >/dev/null 2>&1 \
-  && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$REPO/skills/make-a-useful-slop/resources/.guardrails" >/dev/null \
+  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$REPO/skills/make-a-useful-slop/resources/guardrails" >/dev/null \
   && diff -rq -x '.DS_Store' "$REPO/templates" "$REPO/skills/make-a-useful-slop/resources/templates" >/dev/null; then
-  pass "skills/make-a-useful-slop/resources matches root .guardrails/ and templates/ (0 diff)"
+  pass "skills/make-a-useful-slop/resources matches src/guardrails/ and templates/ (0 diff)"
 else
   fail "resources sync check"
 fi
@@ -1397,7 +1584,8 @@ OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigr
 RC=$?
 AGY_DIR="$SANDBOX_HOME/.gemini/config/plugins/make-a-useful-slop"
 if [ "$RC" -eq 0 ] \
-  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop" and d["version"] == open(sys.argv[2]).read().strip() and len(d["suggestedPrompts"]) == 3' "$AGY_DIR/plugin.json" "$REPO/.guardrails/VERSION" \
+  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "logo", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop" and d["logo"] == "assets/logo.png" and d["version"] == open(sys.argv[2]).read().strip() and len(d["suggestedPrompts"]) == 3' "$AGY_DIR/plugin.json" "$REPO/src/guardrails/VERSION" \
+  && [ -f "$AGY_DIR/assets/logo.png" ] \
   && [ -f "$AGY_DIR/hooks.json" ] \
   && [ -f "$AGY_DIR/agents/maus-reviewer.md" ] \
   && [ -f "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini.md" ] \
@@ -1405,7 +1593,7 @@ if [ "$RC" -eq 0 ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini-official.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/claude.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/codex.md" ] \
-  && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/.guardrails" >/dev/null; then
+  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/guardrails" >/dev/null; then
   pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent + maus alias"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" subagent 2>&1); RC=$?
   expect_ok "Antigravity hooks enforce guardrails and on-request delivery checks"
@@ -1417,7 +1605,9 @@ OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigr
 RC=$?
 AGY_OFF_DIR="$SANDBOX_HOME/.gemini/config/plugins/make-a-useful-slop-official"
 if [ "$RC" -eq 0 ] \
-  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop-official" and d["displayName"] == "make-a-useful-slop-official" and d["version"] == open(sys.argv[2]).read().strip() and len(d["suggestedPrompts"]) == 3' "$AGY_OFF_DIR/plugin.json" "$REPO/.guardrails/VERSION" \
+  && python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); allowed = {"name", "displayName", "version", "description", "repository", "logo", "suggestedPrompts"}; assert set(d.keys()) == allowed and d["name"] == "make-a-useful-slop-official" and d["displayName"] == "make-a-useful-slop-official" and d["logo"] == "assets/logo.png" and d["version"] == open(sys.argv[2]).read().strip() and len(d["suggestedPrompts"]) == 3' "$AGY_OFF_DIR/plugin.json" "$REPO/src/guardrails/VERSION" \
+  && [ -f "$AGY_OFF_DIR/assets/logo.png" ] \
+  && ! cmp -s "$AGY_DIR/assets/logo.png" "$AGY_OFF_DIR/assets/logo.png" \
   && [ -f "$AGY_OFF_DIR/hooks.json" ] \
   && [ ! -e "$AGY_OFF_DIR/agents" ] \
   && [ -f "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/gemini-official.md" ] \
@@ -1425,7 +1615,7 @@ if [ "$RC" -eq 0 ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/gemini.md" ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/claude.md" ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/codex.md" ] \
-  && diff -rq -x '.DS_Store' "$REPO/.guardrails" "$AGY_OFF_DIR/skills/make-a-useful-slop-official/resources/.guardrails" >/dev/null; then
+  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$AGY_OFF_DIR/skills/make-a-useful-slop-official/resources/guardrails" >/dev/null; then
   pass "installer --target antigravity-official isolates gemini-official adapter + no agents/ + maus-o alias + coexists with antigravity"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_OFF_DIR" "$SANDBOX" official 2>&1); RC=$?
   expect_ok "Antigravity Official Edition hooks, aliases, and built-in/swarm review detection pass"
@@ -1586,6 +1776,24 @@ if [ "$RC" -eq 0 ] && [ ! -e "$SANDBOX_HOME/.claude/skills/make-a-useful-slop" ]
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity-official --uninstall 2>&1); RC=$?
 if [ "$RC" -eq 0 ] && [ ! -e "$AGY_OFF_DIR" ] && [ -d "$AGY_DIR" ]; then pass "uninstall --target antigravity-official removes only the official plugin"; else fail "uninstall --target antigravity-official" "$OUT"; fi
 
+echo "== 8b multi-client active-gate registration & uninstall fallback"
+MC_HOME="$SANDBOX/mc-home"
+MC_XDG="$MC_HOME/.config"
+MC_BIN="$MC_HOME/.local/bin"
+mkdir -p "$MC_HOME"
+OUT1=$(HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" env -u MAUS_CONFIG_DIR bash "$REPO/scripts/install-skill.sh" --target antigravity 2>&1)
+OUT2=$(HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" env -u MAUS_CONFIG_DIR bash "$REPO/scripts/install-skill.sh" --target claude 2>&1)
+MC_ACT=$(cat "$MC_XDG/make-a-useful-slop/active-gate" 2>/dev/null || true)
+MC_WHICH=$(HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" PATH="$MC_BIN:/usr/bin:/bin" env -u MAUS_GATE_HOME -u MAUS_CONFIG_DIR "$MC_BIN/maus-gate" which 2>/dev/null || true)
+if [ "$MC_ACT" = "$MC_HOME/.claude/skills/make-a-useful-slop/resources/guardrails" ] && [ "$MC_WHICH" = "$MC_ACT" ]; then
+  pass "installer updates active-gate and ~/.local/bin/maus-gate across clients"
+else fail "multi-client active-gate (act=$MC_ACT which=$MC_WHICH)" "$OUT1 $OUT2"; fi
+HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" env -u MAUS_CONFIG_DIR bash "$REPO/scripts/install-skill.sh" --target claude --uninstall >/dev/null 2>&1
+MC_ACT2=$(cat "$MC_XDG/make-a-useful-slop/active-gate" 2>/dev/null || true)
+if [ "$MC_ACT2" = "$MC_HOME/.gemini/config/plugins/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails" ]; then
+  pass "uninstall falls back active-gate to next remaining installed client"
+else fail "active-gate fallback after uninstall ($MC_ACT2)"; fi
+
 CLAUDE_GONE="$SANDBOX/claude-market-uninstall"
 HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude-plugin --dest "$CLAUDE_GONE" >/dev/null 2>&1
 printf 'mine\n' >"$CLAUDE_GONE/make-a-useful-slop/notes.txt"
@@ -1595,25 +1803,42 @@ rm "$CLAUDE_GONE/make-a-useful-slop/notes.txt"
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude-plugin --dest "$CLAUDE_GONE" --uninstall 2>&1); RC=$?
 if [ "$RC" -eq 0 ] && [ ! -e "$CLAUDE_GONE" ] && printf '%s' "$OUT" | grep -q 'claude plugin uninstall'; then pass "claude-plugin uninstall removes the marketplace and names the client step"; else fail "claude-plugin uninstall (rc=$RC)" "$OUT"; fi
 
-new_repo repo-uninstall
+new_repo repo-uninstall-decoupled
+printf '{"schema":"maus-project-prefs-1","habits":[]}\n' >"$R/.maus/preferences.json"
+git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+printf 'a.py:x\n' >"$R/.maus/approved-suppressions.txt"
+OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
+if [ "$RC" -ne 0 ] && [ -f "$R/.maus/approved-suppressions.txt" ] && printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then
+  pass "repo uninstall refuses to delete untracked .maus gate files without --force"
+else fail "repo uninstall deleted untracked gate files (rc=$RC)" "$OUT"; fi
+rm "$R/.maus/approved-suppressions.txt"
+(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall --dry-run >/dev/null 2>&1)
+DRY_OK=$([ -f "$R/.maus/profile" ] && [ -f "$R/.git/hooks/pre-commit" ] && echo yes)
+OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
+if [ "$DRY_OK" = yes ] && [ "$RC" -eq 0 ] && [ ! -e "$R/.maus/profile" ] && [ ! -e "$R/.git/hooks/pre-commit" ] \
+  && [ -f "$R/.maus/preferences.json" ]; then
+  pass "decoupled repo uninstall removes gate config + managed pre-commit and preserves .maus/preferences.json"
+else fail "decoupled repo uninstall (rc=$RC dry=$DRY_OK)" "$OUT"; fi
+
+new_legacy_repo repo-uninstall
 git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
 printf 'a.py:x\n' >"$R/.guardrails/approved-suppressions.txt"
-OUT=$(cd "$R" && .guardrails/uninstall.sh 2>&1); RC=$?
+OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
 if [ "$RC" -ne 0 ] && [ -f "$R/.guardrails/approved-suppressions.txt" ] && printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then
-  pass "repo uninstall refuses to delete untracked gate files without --force"
-else fail "repo uninstall deleted untracked gate files (rc=$RC)" "$OUT"; fi
+  pass "legacy repo uninstall refuses to delete untracked gate files without --force"
+else fail "legacy repo uninstall deleted untracked gate files (rc=$RC)" "$OUT"; fi
 rm "$R/.guardrails/approved-suppressions.txt"
-(cd "$R" && .guardrails/uninstall.sh --dry-run >/dev/null 2>&1)
+(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall --dry-run >/dev/null 2>&1)
 DRY_OK=$([ -d "$R/.guardrails" ] && [ "$(git -C "$R" config --get core.hooksPath)" = .guardrails ] && echo yes)
-OUT=$(cd "$R" && .guardrails/uninstall.sh 2>&1); RC=$?
+OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
 if [ "$DRY_OK" = yes ] && [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails" ] && ! git -C "$R" config --get core.hooksPath >/dev/null && printf '%s' "$OUT" | grep -q 'git restore .guardrails'; then
-  pass "repo uninstall deletes .guardrails/ and unsets hooksPath; --dry-run changes nothing"
-else fail "repo uninstall (rc=$RC dry=$DRY_OK)" "$OUT"; fi
+  pass "legacy repo uninstall deletes .guardrails/ and unsets hooksPath; --dry-run changes nothing"
+else fail "legacy repo uninstall (rc=$RC dry=$DRY_OK)" "$OUT"; fi
 new_repo repo-uninstall-husky
 git -C "$R" config core.hooksPath .husky
-mkdir -p "$R/.husky" && printf '.guardrails/commit-gate.sh\n' >"$R/.husky/pre-commit"
+mkdir -p "$R/.husky" && printf 'maus-gate commit\n' >"$R/.husky/pre-commit"
 git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
-OUT=$(cd "$R" && .guardrails/uninstall.sh 2>&1); RC=$?
+OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
 if [ "$RC" -eq 0 ] && [ "$(git -C "$R" config --get core.hooksPath)" = .husky ] && printf '%s' "$OUT" | grep -q '.husky/pre-commit' && ! printf '%s' "$OUT" | grep -q '  \.guardrails/'; then
   pass "repo uninstall leaves a foreign hooksPath alone and points at the remaining caller"
 else fail "repo uninstall with husky (rc=$RC)" "$OUT"; fi
@@ -1679,14 +1904,14 @@ PYEOF
 if [ -z "$OUT" ]; then pass "secret files: value-printing commands ask, name-only and write-only commands pass, grants are exact"; else fail "secret file read guard misfires" "$OUT"; fi
 HR_RULES='src/auth/**,**/billing/*.py,cfg/?.yml,docs/a.b'
 HR_FILES=$'src/auth/a.py\nsrc/auth/x/y.ts\nsrc/authz.py\nbilling/pay.py\napp/billing/pay.py\napp/billing/sub/pay.py\ncfg/a.yml\ncfg/ab.yml\ndocs/a.b\ndocs/aXb'
-GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/.guardrails/lib.sh" "$HR_RULES")
+GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/guardrails/lib.sh" "$HR_RULES")
 HOOK_HITS=$(printf '%s\n' "$HR_FILES" | python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import handoff_core as h
 [print(p) for p in sys.stdin.read().split() if h.high_risk_rule(sys.argv[2], p)]' "$REPO/scripts/lib" "$HR_RULES")
 if [ "$GATE_HITS" = "$HOOK_HITS" ] && [ "$(printf '%s\n' "$HOOK_HITS" | wc -l | tr -d ' ')" = 6 ]; then
   pass "high-risk reminder matches paths exactly like the commit gate"
 else fail "high-risk reminder and commit gate disagree" "gate=[$GATE_HITS] hook=[$HOOK_HITS]"; fi
 
-OUT=$(python3 -I -B "$REPO/.guardrails/prompt-check.py" --root "$REPO" --config tests/guardrail-selftest/prompt-budget 2>&1); RC=$?
+OUT=$(python3 -I -B "$REPO/src/guardrails/prompt-check.py" --root "$REPO" --config tests/guardrail-selftest/prompt-budget 2>&1); RC=$?
 if [ "$RC" -eq 0 ]; then
   pass "MAUS passes its own prompt-budget: skill, reviewer and user-doc length limits, plain wording, client-neutral shared text, wiring"
 else fail "MAUS prompt-budget findings (rc=$RC)" "$OUT"; fi
@@ -1726,7 +1951,7 @@ else
   fail "adapter Model Tier, version-free, or isolation check"
 fi
 
-AI_FILES=("$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures" "$SKILL_ROOT/adapters" "$REPO/.guardrails/verify-report.schema.json")
+AI_FILES=("$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures" "$SKILL_ROOT/adapters" "$REPO/src/guardrails/verify-report.schema.json")
 if grep -rEq 'docs/audit|docs/research|docs/archive|docs/guide|docs/maintainer|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
 if grep -rEq 'porter|mygo|GOTOOLCHAIN|ldflags|askpass|backend-dev|gui-dev' "${AI_FILES[@]}"; then fail "foreign-repo terms remain"; else pass "foreign-repo terms purged"; fi
 shopt -s nullglob

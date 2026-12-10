@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check text files written for AI (skills, prompts, instruction files) against .guardrails/prompt-budget.
+"""Check text files written for AI (skills, prompts, instruction files) against .maus/prompt-budget (or .guardrails/prompt-budget).
 
 Rules, one per line ('#' starts a note line; a glob never contains spaces):
   limit <glob> <max_lines|-> <max_chars|-> [<max_tokens|->]  the last matching limit line wins for a file
@@ -17,7 +17,15 @@ import re
 import subprocess
 import sys
 
-DEFAULT_CONFIG = ".guardrails/prompt-budget"
+DEFAULT_CONFIGS = (".maus/prompt-budget", ".guardrails/prompt-budget")
+
+
+def resolve_default_config(root):
+    for rel in DEFAULT_CONFIGS:
+        path = os.path.join(root, rel)
+        if os.path.isfile(path):
+            return rel
+    return DEFAULT_CONFIGS[0]
 
 
 def is_cjk(code):
@@ -114,12 +122,14 @@ def parse_rules(text):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default=DEFAULT_CONFIG)
+    ap.add_argument("--config", default=None)
     ap.add_argument("--root", default=".")
     ap.add_argument("--staged", action="store_true", help="check staged files only, reading the index")
     ap.add_argument("--stats", action="store_true", help="print lines, chars, and estimated tokens for limited files")
     opts = ap.parse_args()
     root = opts.root
+    if opts.config is None:
+        opts.config = resolve_default_config(root)
 
     try:
         if opts.staged:

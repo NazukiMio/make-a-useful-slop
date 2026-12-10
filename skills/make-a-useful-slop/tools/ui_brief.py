@@ -84,7 +84,9 @@ def split_csv(raw):
 
 
 def read_profile_summary(repo_path):
-    prof_path = repo_path / '.guardrails' / 'profile'
+    prof_path = repo_path / '.maus' / 'profile'
+    if not prof_path.is_file():
+        prof_path = repo_path / '.guardrails' / 'profile'
     if not prof_path.is_file():
         return ''
     try:
@@ -149,29 +151,77 @@ def match_repo_glob(repo_path, pattern):
     return False
 
 
-def run_probe(catalog, category, host_mcps_csv='', repo_dir='.', custom_tools_path=None):
+def _default_skills_dirs(extra_dirs=None):
+    candidates = []
+    for d in (extra_dirs or []):
+        if isinstance(d, str) and d.strip():
+            candidates.append(Path(d).expanduser())
+    env_dirs = os.environ.get('MAUS_SKILLS_DIRS', '').strip()
+    if env_dirs:
+        for part in env_dirs.split(os.pathsep):
+            if part.strip():
+                candidates.append(Path(part).expanduser())
+    script_path = Path(__file__).resolve()
+    if len(script_path.parents) >= 3:
+        # Sibling directory where make-a-useful-slop itself is installed (client-neutral)
+        candidates.append(script_path.parents[2])
+    candidates.append(Path.home() / '.config' / 'skills')
+    out = []
+    seen = set()
+    for c in candidates:
+        key = os.path.abspath(str(c))
+        if key in seen:
+            continue
+        seen.add(key)
+        if c.is_dir():
+            out.append(c)
+    return out
+
+
+def run_probe(catalog, category, host_mcps_csv='', repo_dir='.', custom_tools_path=None, skills_dirs=None):
     if category not in VALID_CATEGORIES:
         raise ValueError(f'Invalid category "{category}". Choose from: {", ".join(VALID_CATEGORIES)}')
     repo_path = Path(repo_dir).resolve()
     host_tokens = [tok.lower() for tok in split_csv(host_mcps_csv)]
+    scan_skill_roots = _default_skills_dirs(skills_dirs)
 
     detected = []
     detected_ids = set()
+    detected_skills = []
     for tool in catalog.get('tools', []):
         via = []
         mcp_kws = [str(kw).lower() for kw in tool.get('probe_mcp_keywords', [])]
         if host_tokens and any(kw in tok for tok in host_tokens for kw in mcp_kws):
             via.append('host-mcp')
         for bin_name in tool.get('probe_bins', []):
-            if bin_name and shutil.which(bin_name):
+            if isinstance(bin_name, str) and bin_name and shutil.which(bin_name):
                 via.append(f'cli-bin:{bin_name}')
         if repo_path.is_dir():
             for pat in tool.get('probe_repo_globs', []):
                 if match_repo_glob(repo_path, pat):
                     via.append(f'repo-file:{pat}')
+        matched_skills = []
+        for sname in tool.get('probe_skill_names', []):
+            if not isinstance(sname, str) or not sname.strip():
+                continue
+            for sroot in scan_skill_roots:
+                cand_dir = sroot / sname
+                if cand_dir.is_dir():
+                    via.append(f'host-skill:{sname}')
+                    matched_skills.append(sname)
+                    break
         if via:
             entry = dict(tool)
             entry['detected_via'] = via
+            if matched_skills:
+                entry['matched_skills'] = matched_skills
+                entry['is_pro'] = any(s.endswith('-pro') for s in matched_skills)
+                detected_skills.append({
+                    'id': tool['id'],
+                    'name': tool['name'],
+                    'skills': matched_skills,
+                    'is_pro': entry['is_pro'],
+                })
             detected.append(entry)
             detected_ids.add(tool['id'])
 
@@ -213,7 +263,7 @@ def run_probe(catalog, category, host_mcps_csv='', repo_dir='.', custom_tools_pa
         if tid in detected_ids:
             continue
         t = tool_by_id.get(tid)
-        if not t:
+        if not t or t.get('pricing') == 'host-built-in':
             continue
         rec = dict(t)
         rec['requires_confirmation'] = True
@@ -232,6 +282,7 @@ def run_probe(catalog, category, host_mcps_csv='', repo_dir='.', custom_tools_pa
     return {
         'category': category,
         'detected_tools': detected,
+        'detected_skills': detected_skills,
         'recommended_tools': recommended,
         'custom_tools': custom_tools,
         'reference_guide': ref_guide,
@@ -310,6 +361,7 @@ def cmd_probe(args):
             host_mcps_csv=args.host_mcps or '',
             repo_dir=args.repo,
             custom_tools_path=args.custom_tools,
+            skills_dirs=args.skills_dir,
         )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f'[ui-brief] {exc}', file=sys.stderr)
@@ -342,6 +394,7 @@ def cmd_init(args):
             host_mcps_csv=args.host_mcps or '',
             repo_dir=str(repo_path),
             custom_tools_path=args.custom_tools,
+            skills_dirs=args.skills_dir,
         )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f'[ui-brief] {exc}', file=sys.stderr)
@@ -429,6 +482,12 @@ def cmd_init(args):
         f'- Draft count: {args.draft_count}' + (' (note: >10 has diminishing returns)' if args.draft_count > 10 else ''),
         '- Project folders: `docs/design/references/` (extracted dossiers), `docs/design/assets/` (shipping media), `docs/spec/03-frontend-pack.md` (final contract).',
         '',
+        '| Visual Slot | Required Asset or Rationale | Routed Tier / Tool | Target File in `docs/design/assets/` |',
+        '| --- | --- | --- | --- |',
+        '| Hero visual | Define subject/mood or pure-type rationale | open-assets / host-image-gen / flow | `hero.*` (or `none`) |',
+        '| Icons | Single consistent icon set | open-assets (Lucide / Phosphor / Tabler) | package or local SVG |',
+        '| Motion / poster | Key transition or static fallback poster | CSS cubic-bezier / flow | `poster.*` (if motion) |',
+        '',
     ])
 
     brief_path.write_text('\n'.join(lines), encoding='utf-8')
@@ -509,6 +568,7 @@ def build_parser():
     p_probe.add_argument('--repo', default='.')
     p_probe.add_argument('--catalog', default=None)
     p_probe.add_argument('--custom-tools', default=None)
+    p_probe.add_argument('--skills-dir', action='append', default=[], help='Additional skills directory to probe for installed companions')
 
     p_init = sub.add_parser('init', help='Create docs/design/{brief.md,references/,assets/} kickoff scaffold.')
     p_init.add_argument('--repo', required=True)
@@ -525,6 +585,7 @@ def build_parser():
     p_init.add_argument('--store', default='')
     p_init.add_argument('--catalog', default=None)
     p_init.add_argument('--custom-tools', default=None)
+    p_init.add_argument('--skills-dir', action='append', default=[], help='Additional skills directory to probe for installed companions')
     p_init.add_argument('--force', action='store_true')
 
     p_val = sub.add_parser('validate-brief', help='Validate a docs/design/brief.md kickoff brief.')

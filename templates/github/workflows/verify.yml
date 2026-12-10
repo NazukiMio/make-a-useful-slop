@@ -25,10 +25,23 @@ jobs:
           uv tool install mypy
       - run: |
           if [ -f package.json ]; then bun install --frozen-lockfile; fi
+          SINCE_ARGS=""
           if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.event.pull_request.base.sha }}" ]; then
-            .guardrails/verify.sh --since "${{ github.event.pull_request.base.sha }}"
+            SINCE_ARGS="--since ${{ github.event.pull_request.base.sha }}"
+          fi
+          if [ -x .maus/vendored/verify.sh ]; then
+            .maus/vendored/verify.sh $SINCE_ARGS
+          elif [ -x .guardrails/verify.sh ]; then
+            .guardrails/verify.sh $SINCE_ARGS
           else
-            .guardrails/verify.sh
+            VER=$(tr -d '[:space:]' <.maus/gate-version 2>/dev/null || true)
+            URL="https://github.com/NazukiMio/make-a-useful-slop/releases/latest/download/maus-gate.tar.gz"
+            if [ -n "$VER" ]; then
+              URL="https://github.com/NazukiMio/make-a-useful-slop/releases/download/v${VER#v}/maus-gate.tar.gz"
+            fi
+            GATE_TMP=$(mktemp -d)
+            curl -sSfL "$URL" | tar -xz -C "$GATE_TMP"
+            "$GATE_TMP/guardrails/verify.sh" $SINCE_ARGS
           fi
       - uses: actions/upload-artifact@v4
         if: always()

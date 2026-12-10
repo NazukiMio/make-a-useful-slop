@@ -13,6 +13,6 @@ Run ONLY when the user explicitly asks to "upgrade to plugin" or "build a plugin
    - If supported but only a standalone skill snapshot exists: guide user to fetch the source repo and install via `scripts/install-skill.sh`; never cobble together an incomplete bundle.
 2. **Probe real host capabilities when no official target exists**: Check official host docs for plugin manifests, lifecycle hooks (and whether pre-tool hooks can safely abstain without weakening host permissions), read-only subagents, persistent data dirs, native tools, and human-only slash commands. **Never fabricate capabilities**: if unsupported, recommend staying on the lightweight skill.
 3. **Minimal non-invasive design (approve before building)**:
-   - Prefix all IDs with `maus-`; stay completely silent outside MAUS repos (no `.guardrails/profile`).
+   - Prefix all IDs with `maus-`; stay completely silent outside MAUS-gated repos (no `.maus/profile` or `.guardrails/profile`).
    - Never weaken host/other-plugin permissions; reuse shared guardrails and verification core; never store personal state inside the package dir.
    - Include an in-place upgrade path preserving user prefs plus normal/edge end-to-end self-tests.

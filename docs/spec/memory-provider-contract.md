@@ -38,20 +38,22 @@ Global `habits.json` (`schema: maus-habits-1`) stores the active provider pointe
 
 When `mode == "builtin"`, MAUS reads only local `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/habits.json` and `<repo>/.maus/preferences.json`.
 
-## 3. Preference Entry Shape
-Every preference item exchanged between MAUS and an external memory plugin uses:
-
-- `id`: slug (`^[a-z0-9][a-z0-9-]{0,39}$`)
-- `scope`: `"global"` | `"project"`
-- `project_key`: normalized workspace path or repo slug when `scope == "project"`, empty when `"global"`
-- `trigger`: `"report"` | `"ui"` | `"code"` | `"scope"`
-- `rule`: concise instruction (`<= 240` chars); **when `scope == "global"`, must strip project paths, repo names, and feature-specific nouns**
-- `user_phrase_hint`: optional trigger cue (`<= 160` chars)
-- `enabled`: boolean
-- `source`: `"manual"` | `"captured_from_rejection"` | `"learned_in_chat"` | `"promoted_from_project"`
+## 3. Preference Entry Shape & Learning Modes
+- Learning modes in `prefs.json` `preference_learning`: `"unset"` | `"off"` (legacy `"declined"`) | `"ask"` (legacy `"enabled"`) | `"silent_promote"` (3-hit auto-promote) | `"silent_wait"` (queue candidates).
+- Every preference item exchanged between MAUS and an external memory plugin uses:
+  - `id`: slug (`^[a-z0-9][a-z0-9-]{0,39}$`)
+  - `scope`: `"global"` | `"project"`
+  - `project_key`: normalized workspace path or repo slug when `scope == "project"`, empty when `"global"`
+  - `trigger`: `"report"` | `"ui"` | `"code"` | `"scope"`
+  - `tags`: optional list of up to 6 lowercase category tags (e.g. `["docs", "frontend"]`)
+  - `scale`: `"any"` | `"light"` | `"standard"` | `"strict"`
+  - `rule`: concise instruction (`<= 240` chars); **when `scope == "global"`, must strip project paths, repo names, and feature-specific nouns**
+  - `user_phrase_hint`: optional trigger cue (`<= 160` chars)
+  - `enabled`: boolean
+  - `source`: `"manual"` | `"captured_from_rejection"` | `"learned_in_chat"` | `"promoted_from_project"` | `"auto_promoted"`
 
 ## 4. Lifecycle Hooks for AI Assistants
-1. **Read before planning & wrap-up**: Query the external memory provider using tag/namespace `maus:global` plus `maus:project:<repo-name>` (and merge with local `habits.json` / `<repo>/.maus/preferences.json`).
-2. **Respect opt-in gate**: Check `prefs.json` `preference_learning`. If `"declined"`, do not prompt the user to record new preferences during daily revisions.
-3. **Confirm before write-back**: Only record or promote a preference after the user explicitly chooses **Global** or **Current Project**.
+1. **Read once at session start**: Hooks inject enabled local rules once in `<maus-profile>`; when external provider (such as ValiseMemo) is active, query with `memory_search` (e.g. `MAUS偏好`, `<repo-name>`) and merge.
+2. **Respect learning mode**: If `"off"` / `"declined"`, do not observe or prompt; `"ask"` prompts once after a reusable correction/hand-edit; `"silent_promote"` / `"silent_wait"` observe quietly (`3` hits auto-promote in `silent_promote`).
+3. **Sync confirmed rules**: On confirmed save/promotion, call `memory_remember` with prefix `[MAUS全局偏好]` or `[MAUS项目偏好:<repo-name>]` when using standard natural-language MCP tools (or namespace tags if supported).
 4. **Silent fallback**: If the external MCP/tool is offline or unreachable, fall back to local JSON storage without blocking coding or delivery.

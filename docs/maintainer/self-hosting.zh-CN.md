@@ -9,7 +9,7 @@
 ## 1. 为什么全局版本必须是“独立复制副本”
 
 如果只有一份文件又当裁判又当选手，会立刻撞上两个问题：
-1. `SKILL.md` 里写着 `Coder MUST NOT 修改 .guardrails/`，但改 MakeAUsefulSlop 本身时，要改的偏偏就是 `.guardrails/`、`templates/`、`skills/` 和 `scripts/`。
+1. `SKILL.md` 里写着 `Coder MUST NOT 修改 .maus/`（除 `.maus/preferences.json`）。现在裁判脚本收回到全局冻结插件里，主仓的 `src/guardrails/`、`templates/`、`skills/` 和 `scripts/` 本身就是普通待测产品源码，目录彻底隔离、不再撞车。
 2. 如果你安装时加了 `--link` 建软链接，AI 改主仓的时候会顺手把正在约束自己的规则也改了，测试失去基准。
 
 ---
@@ -24,7 +24,7 @@ bash scripts/install-skill.sh --target antigravity   # 或 --target claude / --t
 git checkout -b iter/<topic>
 ```
 
-然后在 MakeAUsefulSlop 主仓（`iter/<topic>`）新开对话，调用全局已装好的 `make-a-useful-slop`（`v(N)`），告诉它把工作区里的 `.guardrails/`、`templates/`、`skills/`、`scripts/` 当作**普通的待测产品代码**（**不要**在主仓跑 `bootstrap` 去生成下游的 `.guardrails/profile` 或 `gate2.sha`）。
+然后在 MakeAUsefulSlop 主仓（`iter/<topic>`）新开对话，调用全局已装好的 `make-a-useful-slop`（`v(N)`），把工作区里的 `src/guardrails/`、`templates/`、`skills/`、`scripts/` 当作**普通的待测产品源码**。由于主仓只保存轻配置到 `.maus/`，已安装插件直接走标准 `/maus-onboarding` 开启本仓保护也不会污染打包产物。
 
 ---
 
@@ -58,8 +58,8 @@ git checkout -b iter/<topic>
 
 在 MakeAUsefulSlop 主仓（`iter/<topic>` 分支）开新对话发给 AI：
 
-> 请调用本机全局已安装的 `make-a-useful-slop` 技能（`v(N)`），帮我迭代当前 MakeAUsefulSlop 主仓（`v(N+1)`）。**不要改动全局技能目录里的任何文件，未经批准也不要改动人类锁定文档；不要对主仓跑 `bootstrap` 写入下游 `.guardrails/profile` 或 `gate2.sha`。**把工作区里的 `.guardrails/`、`templates/`、`skills/` 和 `scripts/` 当成普通产品源码来改。
+> 请调用本机全局已安装的 `make-a-useful-slop` 技能（`v(N)`），帮我迭代当前 MakeAUsefulSlop 主仓（`v(N+1)`）。**不要改动全局技能目录里的任何文件，未经批准也不要改动人类锁定文档。**把工作区里的 `src/guardrails/`、`templates/`、`skills/` 和 `scripts/` 当成普通产品源码来改。
 >
-> 要求：跨文件改动先走 `procedures/product-critique.md`（若需求有歧义先发 3–5 题短问卷，做五问检查并停在 Gate 1 等我决定）；**没有真实故障、UX 痛点或先红后绿复现用例撑腰的新规则一律 `[CUT]`**。验证时跑 `bash scripts/install-skill.sh --sync` 与 `bash tests/guardrail-selftest/run.sh`，并派独立只读审稿人按 `slop-audit.md`（先看运行证据与范围契约，禁假 Mock 过关；若改到 `.guardrails/` 安全逻辑则加 `security-check.md`）挑刺。
+> 要求：跨文件改动先走 `procedures/product-critique.md`（若需求有歧义先发 3–5 题短问卷，做五问检查并停在 Gate 1 等我决定）；**没有真实故障、UX 痛点或先红后绿复现用例撑腰的新规则一律 `[CUT]`**。验证时跑 `bash scripts/install-skill.sh --sync` 与 `bash tests/guardrail-selftest/run.sh`，并派独立只读审稿人按 `slop-audit.md`（先看运行证据与范围契约，禁假 Mock 过关；若改到 `src/guardrails/` 安全逻辑则加 `security-check.md`）挑刺。
 >
 > 本轮要解决的真实问题 / 实测反馈：`<在这里贴上具体问题、测试报告或复现现象>`。

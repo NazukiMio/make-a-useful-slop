@@ -9,7 +9,7 @@ Use this workflow when improving MakeAUsefulSlop (`v(N+1)`) **with an already in
 ## 1. Why the Installed Copy Must Stay Separate
 
 Editing a skill with the live copy it is currently reading causes two practical failures:
-1. `SKILL.md` forbids the coder from editing `.guardrails/`, yet inside MakeAUsefulSlop itself `.guardrails/`, `templates/`, `skills/`, and `scripts/` ARE the source code you want to change.
+1. `SKILL.md` forbids editing `.maus/` (except `.maus/preferences.json`), `.github/workflows/`, or linter configs. Keeping the judge scripts frozen inside the installed global plugin (`src/guardrails/` here is plain product source code under test) removes any self-editing collision.
 2. If you symlink (`--link`) your global skill back to the repo, the agent edits its own instructions mid-task and loses any objective baseline.
 
 ---
@@ -24,7 +24,7 @@ bash scripts/install-skill.sh --target antigravity   # or --target claude / --ta
 git checkout -b iter/<topic>
 ```
 
-Open a new session in the main MakeAUsefulSlop directory (`iter/<topic>`), invoke the globally installed `make-a-useful-slop` (`v(N)`), and tell the agent to treat `.guardrails/`, `templates/`, `skills/`, and `scripts/` here as **product source code under test** (do **not** run `bootstrap` to add downstream `.guardrails/profile` or `gate2.sha` to the blueprint repo).
+Open a new session in the main MakeAUsefulSlop directory (`iter/<topic>`), invoke the globally installed `make-a-useful-slop` (`v(N)`), and treat `src/guardrails/`, `templates/`, `skills/`, and `scripts/` here as **product source code under test**. Because judge scripts live in the frozen `v(N)` plugin and repo config lives in `.maus/`, MakeAUsefulSlop itself can run `/maus-onboarding` cleanly without polluting packaged assets.
 
 ---
 
@@ -58,8 +58,8 @@ Open a new session in the main MakeAUsefulSlop directory (`iter/<topic>`), invok
 
 Open a fresh chat in MakeAUsefulSlop on branch `iter/<topic>` and send:
 
-> Use your globally installed `make-a-useful-slop` skill (`v(N)`) to help improve this MakeAUsefulSlop repo (`v(N+1)`). **Do NOT edit the globally installed skill files, do NOT overwrite human-locked docs without approval, and do NOT run `bootstrap` or add `.guardrails/profile` / `gate2.sha` to this repo root.** Treat `.guardrails/`, `templates/`, `skills/`, and `scripts/` here as the source code under test.
+> Use your globally installed `make-a-useful-slop` skill (`v(N)`) to help improve this MakeAUsefulSlop repo (`v(N+1)`). **Do NOT edit the globally installed skill files or overwrite human-locked docs without approval.** Treat `src/guardrails/`, `templates/`, `skills/`, and `scripts/` here as normal product source code under test.
 >
-> Follow `procedures/product-critique.md` first (send a short 3–5 question intake quiz if requirements are ambiguous, run 5-part critique, and stop at Gate 1 before multi-file changes) and `[CUT]` any speculative rule that lacks a real reproduced problem or UX friction. Verify with `bash scripts/install-skill.sh --sync`, `bash tests/guardrail-selftest/run.sh`, and a fresh read-only `slop-audit` (runtime evidence first, no fake in-memory mocks; add `security-check` if touching `.guardrails/` security).
+> Follow `procedures/product-critique.md` first (send a short 3–5 question intake quiz if requirements are ambiguous, run 5-part critique, and stop at Gate 1 before multi-file changes) and `[CUT]` any speculative rule that lacks a real reproduced problem or UX friction. Verify with `bash scripts/install-skill.sh --sync`, `bash tests/guardrail-selftest/run.sh`, and a fresh read-only `slop-audit` (runtime evidence first, no fake in-memory mocks; add `security-check` if touching `src/guardrails/` security).
 >
 > Real friction / issue for this round: `<paste the real bug, UX issue, or benchmark finding>`.

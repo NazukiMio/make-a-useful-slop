@@ -14,7 +14,7 @@ Match Model Tier to host models, reasoning levels, delegation support, and quota
 | :--- | :--- |
 | Orchestrator (main session) | Standard (Deep for complex arch). Owns scope, decisions, verification, and evidence end-to-end |
 | Domain Coder | Standard (Deep for core/high-risk). Implements feature + tests only; disjoint file scopes when parallel |
-| Verification (main session) | Run tests, linters, `.guardrails/verify.sh`, and normal playbook flows **directly in the main session** (never spawn a subagent just to run tests/`verify.sh`). Truncate and start `artifacts/verify-output.log` with `HEAD <git rev-parse HEAD> clean\|dirty` for the current run (preventing multi-run bloat), append each command's output via `2>&1 \| tee -a artifacts/verify-output.log`, and inspect tail + `artifacts/verify-report.json`. Never fake E2E with in-memory mocks |
+| Verification (main session) | Run tests, linters, `maus-gate verify`, and normal playbook flows **directly in the main session** (never spawn a subagent just to run tests/`verify`). Truncate and start `artifacts/verify-output.log` with `HEAD <git rev-parse HEAD> clean\|dirty` for the current run (preventing multi-run bloat), append each command's output via `2>&1 \| tee -a artifacts/verify-output.log`, and inspect tail + `artifacts/verify-report.json`. Never fake E2E with in-memory mocks |
 | Independent Reviewer | Deep. Follow "Review Delegation" below and `slop-audit.md` |
 | Targeted Researcher | Light (Deep if complex). Read-only; stop once answered |
 

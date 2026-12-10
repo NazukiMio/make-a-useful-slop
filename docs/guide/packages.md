@@ -26,7 +26,7 @@ Any name works when you talk to the agent: Standard is also called Medium, Stric
 - **Changing parts**: just say "no independent review" or "add the full security check". Parts that depend on each other are added or dropped together, and the agent tells you. The plugin asks before the package changes; in Strict the gate settings must also be re-locked.
 - **Known gap**: the requirements check and the review are instructions to the agent; if it skips one, no code catches it.
 
-The package is stored in the project (`.guardrails/profile`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages.
+The package is stored in the project (`.maus/profile`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages.
 
 ## Report styles
 

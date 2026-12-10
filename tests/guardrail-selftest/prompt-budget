@@ -1,4 +1,4 @@
-# MAUS's own rules for .guardrails/prompt-check.py (same format as a user's .guardrails/prompt-budget).
+# MAUS's own rules for .maus/prompt-budget (same format as a user's .maus/prompt-budget).
 # Raising a limit is the maintainer's call; record it in docs/spec/decisions.md.
 
 # Skill & reviewer text (token-based caps: limit <glob> <lines|-> <chars|-> <tokens|->).
@@ -27,17 +27,18 @@ deny docs/guide/*.md Gate 1|NEEDS_DECISION|BLOCK|`standard`|`strict`|Day-2|决�
 deny START*.md v0\.[0-9]+\.[0-9]+
 deny skills/make-a-useful-slop/**/*.md 拐点|决策单|拍板|封存|Day-2|坏味道|happy-path|嘴炮|洁癖|ADHD|后悔药|冷存|环内|自闭环|Mode [AB]|实锤|首屏信噪比|自我感动|异想天开|假绿|刹车|仪式|快通道|探针|PM 决策
 deny scripts/*/agents/maus-reviewer.md 拐点|决策单|拍板|封存|Day-2|坏味道|happy-path|嘴炮|洁癖|ADHD|后悔药|冷存|环内|自闭环|Mode [AB]|实锤|首屏信噪比|自我感动|异想天开|假绿|刹车|仪式|快通道|探针|PM 决策
-deny .guardrails/*.sh guardrail-forger, Mode
+deny src/guardrails/*.sh guardrail-forger, Mode
 
 # Client-neutral shared text: only adapters may name a tool.
 deny skills/make-a-useful-slop/SKILL.md (?i)codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]
 deny skills/make-a-useful-slop/profiles/** (?i)codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]
 deny skills/make-a-useful-slop/procedures/** (?i)codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]
-deny .guardrails/** (?i)codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]
+deny src/guardrails/** (?i)codex|gemini|claude|swarm|\.harness/|\.(agents|codex|gemini|claude)/|(AGENTS|GEMINI|CLAUDE)\.md|gpt[- ]?[0-9]
 
 # Wiring: the entry and the files it routes to must keep pointing at each other.
 # A need rule names one file, so deleting that file fails as "matches no file".
 need skills/make-a-useful-slop/procedures/lite.md \S
+need skills/make-a-useful-slop/procedures/upgrade.md \S
 need skills/make-a-useful-slop/procedures/lang-forge.md \S
 need skills/make-a-useful-slop/procedures/structure-check.md \S
 need skills/make-a-useful-slop/profiles/standard.md \S
@@ -116,13 +117,13 @@ need skills/make-a-useful-slop/procedures/slop-audit.md peo-walkthrough\.md
 need skills/make-a-useful-slop/procedures/verify-forge.md cold-start
 deny skills/make-a-useful-slop/procedures/onboarding.md cadence|(?<!Never )persist.{0,12}interruption
 need skills/make-a-useful-slop/procedures/bootstrap.md brief
-need skills/make-a-useful-slop/procedures/bootstrap.md reseal\.sh
+need skills/make-a-useful-slop/procedures/bootstrap.md maus-gate reseal
 need skills/make-a-useful-slop/procedures/bootstrap.md onboarding\.md
 need skills/make-a-useful-slop/procedures/bootstrap.md prompt-budget
 need skills/make-a-useful-slop/procedures/bootstrap.md linter-exceptions
-need skills/make-a-useful-slop/procedures/guardrail-forger.md reseal\.sh
+need skills/make-a-useful-slop/procedures/guardrail-forger.md maus-gate reseal
 need skills/make-a-useful-slop/procedures/guardrail-forger.md linter-exceptions
-need skills/make-a-useful-slop/procedures/prompt-check.md \.guardrails/prompt-budget
+need skills/make-a-useful-slop/procedures/prompt-check.md \.maus/prompt-budget
 need skills/make-a-useful-slop/procedures/prompt-check.md Decisions
 need skills/make-a-useful-slop/procedures/prompt-check.md prompt-scenarios\.md
 deny skills/make-a-useful-slop/profiles/*.md plugin-forge

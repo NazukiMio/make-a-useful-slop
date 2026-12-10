@@ -21,7 +21,7 @@ _policy = importlib.import_module('policy')
 git_root = _core.git_root
 read_profile = _core.read_profile
 
-GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/.guardrails'
+GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/guardrails'
 
 
 def is_default_turn(event, submitted_at):
@@ -51,14 +51,22 @@ def is_default_turn(event, submitted_at):
 
 def pre_tool_use(event, data):
     tool_input = event.get('tool_input')
+    if not isinstance(tool_input, dict):
+        return None
     cwd = event.get('cwd')
     repo = _core.guarded_repo(Path(cwd)) if isinstance(cwd, str) and Path(cwd).is_dir() else None
-    if repo is None or not isinstance(tool_input, dict):
+    watch_repo = repo or (git_root(cwd) if isinstance(cwd, str) and Path(cwd).is_dir() else None)
+    name = event.get('tool_name')
+    command = tool_input.get('command')
+    if name != 'Bash' and watch_repo is not None:
+        raws_w = _policy.patch_paths(command) if name == 'apply_patch' else [
+            tool_input.get(key) for key in ('file_path', 'path', 'notebook_path') if tool_input.get(key)]
+        rels_w = [rel for raw in raws_w for rel in (_policy.repo_rel(watch_repo, raw, cwd) or [])]
+        _core.record_touched_files(data, event.get('session_id'), watch_repo, rels_w)
+    if repo is None:
         return None
     grants = _policy.load_grants(data, event.get('session_id'), repo)
     active = read_profile(repo, GUARDRAILS) is not None
-    name = event.get('tool_name')
-    command = tool_input.get('command')
     if name == 'Bash':
         decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
                                           config_active=active)
@@ -91,28 +99,34 @@ def handle(event):
     marker = Path(data) / 'handoff' / key
 
     if name == 'UserPromptSubmit':
-        if event.get('permission_mode') == 'plan':
-            return None
-        explicit = _core.wants_check(event.get('prompt'))
-        repo = git_root(event['cwd'])
-        if (repo is not None and read_profile(repo, GUARDRAILS) is not None
-                and (explicit or _core.checks_enabled(repo, GUARDRAILS))):
-            path = event.get('transcript_path')
-            try:
-                submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
-            except OSError:
-                submitted_at = 0
-            registration = {'repo': str(repo), 'submitted_at': submitted_at, 'explicit': explicit,
-                            'start': _core.code_state(repo)}
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent,
-                                             delete=False) as pending:
-                json.dump(registration, pending)
-            os.replace(pending.name, marker)
+        cwd_str = event.get('cwd')
+        cwd_path = Path(cwd_str) if isinstance(cwd_str, str) and Path(cwd_str).is_dir() else None
+        repo = git_root(cwd_path) if cwd_path else None
+        cue = _core.learning_turn_cue(data, session, repo, event.get('prompt'))
+        if event.get('permission_mode') != 'plan':
+            explicit = _core.wants_check(event.get('prompt'))
+            if (repo is not None and read_profile(repo, GUARDRAILS) is not None
+                    and (explicit or _core.checks_enabled(repo, GUARDRAILS))):
+                path = event.get('transcript_path')
+                try:
+                    submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
+                except OSError:
+                    submitted_at = 0
+                registration = {'repo': str(repo), 'submitted_at': submitted_at, 'explicit': explicit,
+                                'start': _core.code_state(repo)}
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent,
+                                                 delete=False) as pending:
+                    json.dump(registration, pending)
+                os.replace(pending.name, marker)
+        if cue:
+            return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': cue}}
         return None
 
     if name != 'Stop':
         return None
+    if isinstance(event.get('cwd'), str) and Path(event['cwd']).is_dir() and event.get('permission_mode') != 'plan':
+        _core.snapshot_touched_files(data, session, git_root(event['cwd']))
     try:
         contents = marker.read_text(encoding='utf-8')
         marker.unlink()

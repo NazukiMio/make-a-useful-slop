@@ -1,0 +1,51 @@
+name: verify
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install jq, shellcheck & gitleaks
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends jq shellcheck
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | sudo tar -xz -C /usr/local/bin gitleaks
+
+      - name: Run MAUS verify from frozen gate tarball
+        run: |
+          set -euo pipefail
+          GATE_TGZ="$(mktemp).tar.gz"
+          GATE_TMP="$(mktemp -d)"
+          trap 'rm -rf "$GATE_TGZ" "$GATE_TMP"' EXIT
+          bash scripts/install-skill.sh --pack-gate "$GATE_TGZ"
+          tar -xzf "$GATE_TGZ" -C "$GATE_TMP"
+          SINCE_ARGS=""
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            SINCE_ARGS="--since ${{ github.event.pull_request.base.sha }}"
+          fi
+          mkdir -p artifacts
+          "$GATE_TMP/guardrails/verify.sh" $SINCE_ARGS > artifacts/verify-report.json
+
+      - name: Upload verify report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-report
+          path: artifacts/verify-report.json

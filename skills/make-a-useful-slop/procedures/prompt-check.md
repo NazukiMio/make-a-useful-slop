@@ -2,8 +2,8 @@
 
 Prompt budget check (module `prompt`, opt-in on any package): for repos whose product is AI-facing text (skills, prompt libraries, persistent AI instruction files). Gate enforces size/token caps and wording rules at zero tokens; editing covered files adds a review checklist and smoke test. No numeric scoring.
 
-## 1. Initial Rules (`.guardrails/prompt-budget`, written after user approval)
-One rule per line: `limit <glob> <lines|-> <chars|-> [<tokens|->]` (last matching `limit` wins; `<tokens|->` uses the offline CJK+ASCII token estimator in `.guardrails/prompt-check.py`, optional 3rd cap for backward compatibility), `deny <glob> <regex>` (forbidden), `need <glob> <regex>` (required). Starting defaults:
+## 1. Initial Rules (`.maus/prompt-budget`, written after user approval)
+One rule per line: `limit <glob> <lines|-> <chars|-> [<tokens|->]` (last matching `limit` wins; `<tokens|->` uses the offline CJK+ASCII token estimator in `maus-gate prompt-check`, optional 3rd cap for backward compatibility), `deny <glob> <regex>` (forbidden), `need <glob> <regex>` (required). Starting defaults:
 
 | File type | Lines | Est. tokens |
 | :--- | :--- | :--- |
@@ -12,13 +12,13 @@ One rule per line: `limit <glob> <lines|-> <chars|-> [<tokens|->]` (last matchin
 | On-demand sub-file / procedure | 60–150 | 1200–2200 |
 | App runtime model prompt | 100–200 | 2000–3000 |
 
-- Run `python3 -I -B .guardrails/prompt-check.py --stats` to inspect current line/char/token counts. If an existing file exceeds defaults, add a temporary rounded per-file `limit` at the bottom so commits aren't blocked today, and flag oversized files for compression in Decisions.
+- Run `maus-gate prompt-check --stats` to inspect current line/char/token counts. If an existing file exceeds defaults, add a temporary rounded per-file `limit` at the bottom so commits aren't blocked today, and flag oversized files for compression in Decisions.
 - Add `deny` rules for internal labels in user-facing output or client-specific tool names in shared files; add `need` rules for critical cross-file wiring.
-- Gate runs `.guardrails/prompt-check.py --staged` on commit (staged files only); `verify.sh` checks all files and reports stale rules matching no file.
+- Gate runs `prompt-check.py --staged` on commit (staged files only); `maus-gate verify` checks all files and reports stale rules matching no file.
 
 ## 2. When Over Limit
 1. Compress first: delete repetition, move rare-branch prose into on-demand files, and state clearly in the entry when to load them.
-2. Raise cap only if irreducible (gate-blocked, may ask immediately; if unattended, compress only and stop uncommitted with a note): state which file, current vs proposed cap (typically <= +20%), and why it cannot shrink in Decisions. Edit `.guardrails/prompt-budget` only after user approval (plugin confirms again; reseal via `reseal.sh` if sealed) and log 1 row in `decisions.md`. Never silently raise limits or split into unread fragments.
+2. Raise cap only if irreducible (gate-blocked, may ask immediately; if unattended, compress only and stop uncommitted with a note): state which file, current vs proposed cap (typically <= +20%), and why it cannot shrink in Decisions. Edit `.maus/prompt-budget` only after user approval (plugin confirms again; reseal via `maus-gate reseal` if sealed) and log 1 row in `decisions.md`. Never silently raise limits or split into unread fragments.
 
 Sections 3–4 run only for new features, new sections, or restructuring; typos and 1–2 line tweaks rely on the gate alone.
 ## 3. Review Checklist (when editing `limit`-covered files; reviewer overlays under `review`, else main session self-checks)

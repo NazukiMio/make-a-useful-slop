@@ -46,9 +46,20 @@ def local_file(path):
     return path.is_file() and path.resolve() == path
 
 
-def prefs_path():
+def config_dir():
+    override = os.environ.get('MAUS_CONFIG_DIR', '').strip()
+    if override and os.path.isabs(override):
+        return Path(override)
     xdg = os.environ.get('XDG_CONFIG_HOME', '')
-    return (Path(xdg) if os.path.isabs(xdg) else Path.home() / '.config') / 'make-a-useful-slop/prefs.json'
+    return (Path(xdg) if os.path.isabs(xdg) else Path.home() / '.config') / 'make-a-useful-slop'
+
+
+def prefs_path():
+    return config_dir() / 'prefs.json'
+
+
+def habits_path():
+    return config_dir() / 'habits.json'
 
 
 def read_prefs():
@@ -131,7 +142,7 @@ def report_context():
 
 def bounce_reason(message):
     return (f'MakeAUsefulSlop：你说本轮已完成，但交付核对没通过：{message} '
-            '请先提交本轮改动并运行 .guardrails/verify.sh，通过后再向用户交付；确实做不到，就按用户的汇报档位说明原因。')
+            '请先提交本轮改动并运行 `maus-gate verify`（旧版仓运行 `.guardrails/verify.sh`），通过后再向用户交付；确实做不到，就按用户的汇报档位说明原因。')
 
 
 def still_failing_notice(message):
@@ -314,7 +325,7 @@ def turn_problem(repo, guardrails_dir, registration, final_text, records, *, bou
         return None
     details = read_profile_details(repo, guardrails_dir)
     if details is None:
-        return 'delivery', '当前仓库的 .guardrails/profile 缺失或无效。'
+        return 'delivery', '当前仓库的 .maus/profile（或 .guardrails/profile）缺失或无效。'
     if 'delivery' in details['modules']:
         message = check_report(repo, details['level'], guardrails_dir)
         if message:
@@ -367,8 +378,16 @@ def git_root(cwd):
     return None
 
 
+def repo_profile_path(repo):
+    for rel in ('.maus/profile', '.guardrails/profile'):
+        cand = repo / rel
+        if local_file(cand):
+            return cand
+    return None
+
+
 def read_profile(repo, guardrails_dir):
-    if not local_file(repo / '.guardrails/profile'):
+    if repo_profile_path(repo) is None:
         return None
     profile = run(repo, ['bash', '-c', 'source "$1" && read_profile', '_', guardrails_dir / 'lib.sh'])
     if profile.returncode == 0:
@@ -377,7 +396,7 @@ def read_profile(repo, guardrails_dir):
 
 
 def read_profile_details(repo, guardrails_dir):
-    if not local_file(repo / '.guardrails/profile'):
+    if repo_profile_path(repo) is None:
         return None
     script = ('source "$1" && parse_profile || exit 1; '
               'printf "%s\\n%s\\n%s\\n" "$PROFILE_PRESET" "$PROFILE_MODULES" "$PROFILE_HR"')
@@ -393,8 +412,17 @@ def guarded_repo(cwd):
     if cwd is None:
         return None
     repo = git_root(cwd)
-    guard = repo / '.guardrails' if repo else None
-    return repo if guard is not None and guard.is_dir() and not guard.is_symlink() else None
+    if repo is None:
+        return None
+    for rel in ('.maus/profile', '.maus/manifest.sha256', '.maus/gate2.sha'):
+        if os.path.lexists(repo / rel):
+            return repo
+    guard = repo / '.guardrails'
+    if guard.is_dir() and not guard.is_symlink():
+        return repo
+    if gate_wired(repo):
+        return repo
+    return None
 
 
 def delivery_enabled(repo, guardrails_dir):
@@ -410,7 +438,7 @@ def profile_summary(details):
     return text + '。未订的模块不要执行；用户要增减模块时按 onboarding.md 改 profile 并记进 decisions.md。'
 
 
-HIGH_RISK_NOTE = ('MakeAUsefulSlop：{rel} 在高风险路径（{rule}）里：只做最小改动，改完跑 .guardrails/verify.sh，'
+HIGH_RISK_NOTE = ('MakeAUsefulSlop：{rel} 在高风险路径（{rule}）里：只做最小改动，改完跑 maus-gate verify，'
                   '交付前派独立审稿；这一步只用官方直连模型，别派给第三方接口。')
 
 
@@ -435,26 +463,61 @@ def high_risk_rule(patterns, rel):
                  if rule and any(glob_to_re(rule).fullmatch(path) for path in (rel, rel.rstrip('/') + '/_'))), None)
 
 
-PROFILE_BROKEN = ('MakeAUsefulSlop：本仓库有 .guardrails/ 但 profile 缺失或无效，提交会被门禁拦下；'
-                  '先按技能 make-a-useful-slop 的 onboarding.md 修好 profile。')
+PROFILE_BROKEN = ('MakeAUsefulSlop：本仓库已接入门禁，但 profile 缺失或无效，提交会被门禁拦下；'
+                  '先按技能 make-a-useful-slop 的 onboarding.md 修好 .maus/profile。')
 
 
 def gate_wired(repo):
     hooks = git(repo, 'config', '--get', 'core.hooksPath')
-    if hooks.returncode != 0 or not hooks.stdout.strip():
-        return False
-    target = Path(hooks.stdout.strip()).expanduser()
-    try:
-        return (target if target.is_absolute() else repo / target).resolve() == (repo / '.guardrails').resolve()
-    except (OSError, RuntimeError):
-        return False
+    if hooks.returncode == 0 and hooks.stdout.strip():
+        target = Path(hooks.stdout.strip()).expanduser()
+        try:
+            resolved = (target if target.is_absolute() else repo / target).resolve()
+            if resolved in ((repo / '.guardrails').resolve(), (repo / '.maus').resolve(), (repo / '.maus/vendored').resolve()):
+                return True
+        except (OSError, RuntimeError):
+            pass
+    pre = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/pre-commit')
+    if pre.returncode == 0 and pre.stdout.strip():
+        pre_path = Path(pre.stdout.strip())
+        try:
+            if (local_file(pre_path) and os.access(pre_path, os.X_OK)
+                    and 'MAUS-MANAGED-PRE-COMMIT' in pre_path.read_text(encoding='utf-8', errors='replace')):
+                return True
+        except OSError:
+            pass
+    return False
 
 
 def profile_warning(repo):
-    # Silent where .guardrails/ is only present (MAUS source repo, half-done setup): nothing is blocked there.
-    if os.path.lexists(repo / '.guardrails/profile') or gate_wired(repo):
+    if (os.path.lexists(repo / '.maus/profile')
+            or os.path.lexists(repo / '.guardrails/profile')
+            or gate_wired(repo)):
         return PROFILE_BROKEN
     return None
+
+
+def _version_ge(have, need):
+    def parse(raw):
+        match = re.fullmatch(r'v?([0-9]+(?:\.[0-9]+)*)(?:-([0-9A-Za-z.-]+))?', raw.strip())
+        if not match:
+            return None
+        nums = tuple(int(x) for x in match.group(1).split('.'))
+        pre_raw = match.group(2)
+        if not pre_raw:
+            return nums, (1,)
+        pre = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pre_raw.split('.'))
+        return nums, (0, pre)
+
+    a, b = parse(have), parse(need)
+    if a is None or b is None:
+        return have.strip() == need.strip()
+    n = max(len(a[0]), len(b[0]))
+    na = a[0] + (0,) * (n - len(a[0]))
+    nb = b[0] + (0,) * (n - len(b[0]))
+    if na != nb:
+        return na > nb
+    return a[1] >= b[1]
 
 
 def schema_version(schema):
@@ -469,10 +532,18 @@ def gate_version(guardrails):
 
 
 def version_drift(repo, guardrails_dir):
-    ours, theirs = gate_version(guardrails_dir), gate_version(repo / '.guardrails')
-    if ours == theirs:
+    ours = gate_version(guardrails_dir)
+    gv = repo / '.maus/gate-version'
+    if local_file(gv):
+        req = gv.read_text(encoding='utf-8').strip()
+        if req and not _version_ge(ours, req):
+            return f'已安装插件门禁版本 {ours} 低于仓库要求版本 {req}，请先升级 MAUS 插件后重跑 maus-gate verify。'
         return ''
-    return f'仓库门禁版本 {theirs} 与插件版本 {ours} 不一致，请先按 bootstrap.md 更新 .guardrails/ 再重跑 verify.sh。'
+    if not os.path.lexists(repo / '.maus/profile') and local_file(repo / '.guardrails/VERSION'):
+        theirs = gate_version(repo / '.guardrails')
+        if ours != theirs:
+            return f'仓库门禁版本 {theirs} 与插件版本 {ours} 不一致，可运行 /maus-upgrade（或 maus-gate migrate）一键升级到外置裁判与 .maus/ 配置。'
+    return ''
 
 
 def accept_legacy_schema(contents, current):
@@ -521,6 +592,368 @@ def check_report(repo, profile, guardrails_dir):
     if not report['overall_pass'] or not report['worktree_clean']:
         return '当前提交的护栏验证未通过。'
     return None
+
+
+def learning_mode(prefs=None):
+    data = prefs if isinstance(prefs, dict) else read_prefs()
+    val = str(data.get('preference_learning', 'unset') or 'unset').strip()
+    if val == 'enabled':
+        return 'ask'
+    if val == 'declined':
+        return 'off'
+    return val if val in ('unset', 'off', 'ask', 'silent_promote', 'silent_wait') else 'unset'
+
+
+def _read_json_capped(path, max_bytes=262_144):
+    try:
+        if not path or not path.is_file() or path.is_symlink() or path.stat().st_size > max_bytes:
+            return None
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def read_habits_file(path=None):
+    target = path or habits_path()
+    data = _read_json_capped(target)
+    if data is None:
+        return {'habits': [], 'candidates': [], 'memory_provider': {'mode': 'builtin', 'tool_id': '', 'tool_name': ''}}
+    habits = [h for h in (data.get('habits') or []) if isinstance(h, dict) and isinstance(h.get('rule'), str)]
+    cands = [c for c in (data.get('candidates') or []) if isinstance(c, dict) and isinstance(c.get('rule'), str)]
+    prov = data.get('memory_provider') if isinstance(data.get('memory_provider'), dict) else {}
+    return {'habits': habits, 'candidates': cands, 'memory_provider': prov}
+
+
+def read_project_habits(repo):
+    if not repo:
+        return []
+    maus_dir = Path(repo) / '.maus'
+    if maus_dir.is_symlink() or not maus_dir.is_dir():
+        return []
+    data = _read_json_capped(maus_dir / 'preferences.json')
+    if data is None:
+        return []
+    return [h for h in (data.get('habits') or []) if isinstance(h, dict) and isinstance(h.get('rule'), str)]
+
+
+def format_habit_line(item, *, is_project=False):
+    tags = [str(t).strip() for t in (item.get('tags') or []) if isinstance(t, str) and t.strip()][:4]
+    scale = str(item.get('scale') or 'any').strip()
+    parts = ['本项目'] if is_project else []
+    if tags:
+        parts.append(','.join(tags))
+    elif item.get('trigger'):
+        parts.append(str(item['trigger']))
+    if scale and scale != 'any':
+        parts.append(scale)
+    label = '·'.join(parts) or '通用'
+    rule = re.sub(r'\s+', ' ', str(item.get('rule') or '')).strip()[:200]
+    return f'- [{label}] {rule}'
+
+
+def _learning_mode_line(mode):
+    if mode == 'unset':
+        return ('让 MAUS 更了解你（学习模式未设置）：本轮自然收尾时顺口问一次用户希望采用哪种模式——'
+                '完全不学习(off) / 主动提问(ask) / 静默+3次自动升级(silent_promote) / 静默+进待确认池(silent_wait)，'
+                '用户回答后立即调用 set_learning_mode（或 spokesperson.py set-learning）保存，之后不再重复询问。')
+    if mode == 'ask':
+        return ('学习模式=主动提问(ask)：仅在用户明确纠偏或手改你刚写的文件且看出可复用工程习惯时，'
+                "办完事顺口问一句是否记住；确认后调用 record_engineering_habit(action='remember') 落盘。")
+    if mode == 'silent_promote':
+        return ('学习模式=静默+升级(silent_promote)：不要打扰提问；发现可复用工程习惯时静默调用 '
+                "record_engineering_habit(action='observe') 计数，同类满 3 次自动转正生效。")
+    if mode == 'silent_wait':
+        return ('学习模式=静默+等待(silent_wait)：不要打扰提问；发现可复用工程习惯时静默调用 '
+                "record_engineering_habit(action='observe') 写入待确认候选池，等用户在面板审核。")
+    return ''
+
+
+def profile_context(repo=None, *, guarded=False):
+    prefs = read_prefs()
+    mode = learning_mode(prefs)
+    global_doc = read_habits_file()
+    enabled_global = [h for h in global_doc['habits'] if h.get('enabled', True)]
+    enabled_proj = [h for h in read_project_habits(repo) if h.get('enabled', True)]
+    prov = global_doc['memory_provider']
+
+    if not guarded and not enabled_global and not enabled_proj:
+        if mode == 'off':
+            return ''
+        if mode == 'unset' and not prefs.get('report'):
+            return ''
+
+    blocks = []
+    if enabled_global or enabled_proj:
+        lines = []
+        for item in enabled_proj[:10]:
+            lines.append(format_habit_line(item, is_project=True))
+        for item in enabled_global[:20]:
+            lines.append(format_habit_line(item, is_project=False))
+        joined = '\n'.join(lines)[:2000]
+        blocks.append('<maus-profile>\n以下为用户长期/项目工程习惯，请结合标签与项目量级自然遵守：\n' + joined + '\n</maus-profile>')
+
+    mode_line = _learning_mode_line(mode)
+    if mode_line:
+        blocks.append(mode_line)
+
+    if prov.get('mode') == 'external' and prov.get('tool_name'):
+        tname = str(prov['tool_name']).strip()[:60]
+        rname = Path(repo).name if repo else 'global'
+        blocks.append(
+            f'外接记忆插件={tname}：查偏好优先尝试 memory_search（关键词 MAUS偏好 / {rname}），'
+            f'确认写入后尝试用 memory_remember 同步（带 [MAUS全局偏好] 或 [MAUS项目偏好:{rname}] 前缀），不可用时静默回退本地 JSON。'
+        )
+    return (' ' if blocks else '') + '\n'.join(blocks)
+
+
+LEARNING_TEMP = re.compile(
+    r'这次|这回|今天|今晚|临时|暂时|仅限(?:本次|这次|今天)|只此一次|\b(?:this time|today|tonight|temporar(?:y|ily)|for now|one[- ]off|only this)\b',
+    re.IGNORECASE,
+)
+LEARNING_UNCERTAIN = re.compile(
+    r'^(?:如果|假设|假如|请问)|(?:可能|也许|不确定|是不是)\b|\b(?:what if|maybe|perhaps|not sure)\b',
+    re.IGNORECASE,
+)
+LEARNING_EXPLICIT_RE = re.compile(
+    r'(?:记住(?!了)|记一下|记下来|总结成记忆|记进记忆|存成记忆|长期原则|以后[^，。！？\n]{0,16}(?:都|别|不要|一律)|今后|往后|永远(?:别|不要)|每次(?:都|先)|不要再|别再|下次(?:都|记得|先)|'
+    r'\b(?:from now on|always\b|never again|remember (?:that|to)\b))',
+    re.IGNORECASE,
+)
+LEARNING_STYLE_RE = re.compile(
+    r'(?:太像\s*AI|太啰嗦|别写(?:这么|大段)|不要写(?:这么|大段)|我习惯|我更喜欢|换成大白话|废话太多|不要黑话|'
+    r'\b(?:too verbose|stop writing|stop using|i prefer)\b)',
+    re.IGNORECASE,
+)
+IGNORED_WATCH_EXTS = frozenset({
+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf', '.zip', '.tar', '.gz',
+    '.woff', '.woff2', '.ttf', '.otf', '.mp4', '.mov', '.lock', '.pyc',
+})
+IGNORED_WATCH_PREFIXES = ('.git/', 'artifacts/', 'node_modules/', '.venv/', '__pycache__/', 'dist/', 'build/')
+
+
+def _extract_user_prose(raw):
+    if not isinstance(raw, str):
+        return ''
+    match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL)
+    text = match.group(1) if match else raw
+    return INJECTED.sub(' ', text).strip()
+
+
+def detect_learning_signal(text):
+    clean = _extract_user_prose(text)
+    if not clean or clean.startswith('/') or re.match(r'^<(?:task|subagent)-notification\b', clean, re.IGNORECASE):
+        return None
+    if LEARNING_TEMP.search(clean) or LEARNING_UNCERTAIN.search(clean) or clean.endswith(('?', '？')):
+        sentences = [s.strip() for s in re.findall(r'[^。！？!?\n]+[。！？!?]?', clean) if s.strip()]
+    else:
+        sentences = [clean]
+    persistent = [
+        seg for seg in sentences
+        if not seg.endswith(('?', '？')) and not LEARNING_TEMP.search(seg) and not LEARNING_UNCERTAIN.search(seg)
+    ]
+    for seg in persistent:
+        if LEARNING_EXPLICIT_RE.search(seg):
+            return 'explicit_remember'
+    for seg in persistent:
+        if LEARNING_STYLE_RE.search(seg):
+            return 'style_correction'
+    return None
+
+
+def watch_path(data_dir, conv_id):
+    if not isinstance(data_dir, str) or not data_dir or not isinstance(conv_id, str) or not conv_id:
+        return None
+    key = hashlib.sha256(conv_id.encode('utf-8')).hexdigest()
+    return Path(data_dir) / 'profile-watch' / key
+
+
+def _write_json_safe(path, payload):
+    if path.is_symlink() or path.parent.is_symlink():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _is_watchable_rel(rel):
+    if not isinstance(rel, str):
+        return False
+    norm = rel.replace('\\', '/').lstrip('./')
+    if not norm or norm.startswith(('/', '..')):
+        return False
+    if any(norm.startswith(p) for p in IGNORED_WATCH_PREFIXES):
+        return False
+    return Path(norm).suffix.lower() not in IGNORED_WATCH_EXTS
+
+
+def _file_hashes(path):
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 204_800:
+            return None
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    nonws = re.sub(rb'\s+', b'', raw)
+    return {
+        'raw': hashlib.sha256(raw).hexdigest(),
+        'nonws': hashlib.sha256(nonws).hexdigest(),
+    }
+
+
+def record_touched_files(data_dir, conv_id, repo, rel_paths):
+    if repo is None or not rel_paths or learning_mode() not in ('ask', 'silent_promote', 'silent_wait'):
+        return
+    wp = watch_path(data_dir, conv_id)
+    if wp is None:
+        return
+    existing = _read_json_capped(wp, max_bytes=32_768) or {}
+    pending = list(existing.get('pending_files') or [])
+    for rel in rel_paths:
+        norm = str(rel).replace('\\', '/').lstrip('./')
+        if _is_watchable_rel(norm) and norm not in pending:
+            pending.append(norm)
+        if len(pending) >= 5:
+            break
+    if pending:
+        payload = {
+            'repo': str(repo),
+            'head': str(existing.get('head') or ''),
+            'files': existing.get('files') if isinstance(existing.get('files'), dict) else {},
+            'pending_files': pending[:5],
+            'cooldown': int(existing.get('cooldown') or 0),
+        }
+        _write_json_safe(wp, payload)
+
+
+def snapshot_touched_files(data_dir, conv_id, repo):
+    if repo is None or learning_mode() not in ('ask', 'silent_promote', 'silent_wait'):
+        return
+    wp = watch_path(data_dir, conv_id)
+    if wp is None or not wp.is_file():
+        return
+    existing = _read_json_capped(wp, max_bytes=32_768) or {}
+    pending = [p for p in (existing.get('pending_files') or []) if _is_watchable_rel(p)]
+    if not pending or str(existing.get('repo') or '') != str(repo):
+        return
+    head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
+    snaps = {}
+    for rel in pending[:5]:
+        h = _file_hashes(Path(repo) / rel)
+        if h is not None:
+            snaps[rel] = h
+    _write_json_safe(wp, {
+        'repo': str(repo),
+        'head': head,
+        'files': snaps,
+        'pending_files': [],
+        'cooldown': int(existing.get('cooldown') or 0),
+    })
+
+
+def detect_human_edits(data_dir, conv_id, repo):
+    if repo is None:
+        return [], 0
+    wp = watch_path(data_dir, conv_id)
+    if wp is None or not wp.is_file():
+        return [], 0
+    existing = _read_json_capped(wp, max_bytes=32_768) or {}
+    cooldown = max(0, int(existing.get('cooldown') or 0))
+    snaps = existing.get('files') if isinstance(existing.get('files'), dict) else {}
+    snap_repo = str(existing.get('repo') or '')
+    snap_head = str(existing.get('head') or '')
+    if not snaps:
+        return [], cooldown
+    # One-shot check: clear files immediately so we never re-trigger on the same edit.
+    _write_json_safe(wp, {
+        'repo': snap_repo,
+        'head': snap_head,
+        'files': {},
+        'pending_files': list(existing.get('pending_files') or []),
+        'cooldown': cooldown,
+    })
+    if snap_repo != str(repo):
+        return [], cooldown
+    cur_head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
+    if cur_head != snap_head:
+        return [], cooldown
+    changed = []
+    for rel, prev_hashes in snaps.items():
+        if not isinstance(prev_hashes, dict):
+            continue
+        cur_hashes = _file_hashes(Path(repo) / rel)
+        if cur_hashes is not None and cur_hashes.get('nonws') != prev_hashes.get('nonws'):
+            changed.append(rel)
+    if 1 <= len(changed) <= 3:
+        return changed, cooldown
+    return [], cooldown
+
+
+def _set_watch_cooldown(data_dir, conv_id, repo, next_cooldown):
+    wp = watch_path(data_dir, conv_id)
+    if wp is None:
+        return
+    existing = _read_json_capped(wp, max_bytes=32_768) or {}
+    if not existing and next_cooldown <= 0:
+        return
+    _write_json_safe(wp, {
+        'repo': str(repo or existing.get('repo') or ''),
+        'head': str(existing.get('head') or ''),
+        'files': existing.get('files') if isinstance(existing.get('files'), dict) else {},
+        'pending_files': list(existing.get('pending_files') or []),
+        'cooldown': max(0, int(next_cooldown)),
+    })
+
+
+def learning_turn_cue(data_dir, conv_id, repo, user_text):
+    mode = learning_mode()
+    if mode not in ('ask', 'silent_promote', 'silent_wait'):
+        return None
+    hand_edits, cooldown = detect_human_edits(data_dir, conv_id, repo)
+    text_sig = detect_learning_signal(user_text)
+    if not hand_edits and not text_sig:
+        if cooldown > 0:
+            _set_watch_cooldown(data_dir, conv_id, repo, cooldown - 1)
+        return None
+    if mode == 'ask' and text_sig != 'explicit_remember' and cooldown > 0:
+        _set_watch_cooldown(data_dir, conv_id, repo, cooldown - 1)
+        return None
+    if mode == 'ask':
+        _set_watch_cooldown(data_dir, conv_id, repo, 2)
+
+    reasons = []
+    if hand_edits:
+        reasons.append(f"用户刚才手动修改了你上一轮编辑的 {', '.join(hand_edits)}（可顺手对比写法差异）")
+    if text_sig == 'explicit_remember':
+        reasons.append('用户本轮明确表达了长期习惯/要求')
+    elif text_sig == 'style_correction':
+        reasons.append('用户对你的输出方式/风格作了纠偏')
+
+    reason_text = '；'.join(reasons)
+    cands = read_habits_file().get('candidates', [])[:10]
+    cand_text = ''
+    if cands:
+        cand_items = '; '.join(f"{c['id']}: {c['rule']} ({c.get('seen_count', 1)}/3)" for c in cands)
+        cand_text = f'\n已有待观察候选（若属同类请传对应 candidate_id 累加）：{cand_items}'
+
+    if mode == 'ask':
+        action_hint = ("请先解决用户本轮问题；若确实看出可复用的工程/沟通/文档/风格习惯，回复末尾轻声问一句是否要记住（全局或仅当前项目），"
+                       "用户确认后调用 record_engineering_habit(action='remember', tags=..., scale=...)。")
+    elif mode == 'silent_promote':
+        action_hint = ("当前为静默自动升级模式（不要打扰提问）：若看出可复用工程习惯，请静默调用 "
+                       "record_engineering_habit(action='observe', tags=..., scale=...)，同类累计满 3 次自动生效。")
+    else:
+        action_hint = ("当前为静默等待模式（不要打扰提问）：若看出可复用工程习惯，请静默调用 "
+                       "record_engineering_habit(action='observe', tags=..., scale=...) 放入待确认池。")
+    return f'MakeAUsefulSlop「让 MAUS 更了解你」提示：{reason_text}。{action_hint}{cand_text}'
 
 
 def wants_check(text):

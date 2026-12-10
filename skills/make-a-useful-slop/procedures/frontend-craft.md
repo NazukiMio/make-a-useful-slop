@@ -2,32 +2,26 @@
 
 On-demand visual, layout, copy, and modern CSS craft for module `ui`. Load ONLY after `docs/spec/03-frontend-pack.md` is confirmed and you are about to write or edit UI pages, components, or stylesheets. Skip during initial discovery or pure backend work.
 
-## 1. Layout Archetype, Whitespace & Anti-Crowding
-- Honor the `layout_archetype` and `Must Fold` list in `docs/spec/03-frontend-pack.md`; never flatten apps into "4 KPI cards + 50/50 2-col" clones.
-- Keep one clear visual focal point and deliberate whitespace: fold secondary utilities behind tabs, drawers, or quiet corners.
-- **Progressive Disclosure & Attention Flow**: Resist the AI "dump everything on screen 1" reflex. Design an explicit attention flow (primary status -> primary action) and enforce `03-frontend-pack.md` **L0/L1/L2 disclosure tiers** (`L0` screen-1 = status + 1–2 actions; `L1` = filters/details/inline edit; `L2` = drawers/modals). Let L0-subtraction cut clutter while PEO catches over-folding.
-- Keep primary heading, summary, and CTA above the fold on desktop (`1440px`), and show primary records on screen 1 on mobile (`390px`) via a compact strip or `2x2` grid.
-- **No redundant overview pages**: Overview screens must show live state, metrics, or quick actions—never mirror top navigation links as oversized cards.
-- **Viewport-locked pickers & collection escape hatches**: In browse-and-select galleries/filters, pin top filters and a bottom live-count action bar while only the middle list scrolls; every preset collection needs a clear "+ Add / Import / Learn New" exit.
-- **Creative mode self-driven divergence**: Break uniform grids with bold typographic hierarchy and asymmetric rhythm, and wire **1 genuine state-driven domain graphic** (scale, gauge, timeline, plot—never fake charts) while keeping contrast, hit targets, and zero overflow.
+## 1. Space-First Layout, Anchor Alignment & Progressive Disclosure
+- Honor `layout_archetype` and `Must Fold` in `docs/spec/03-frontend-pack.md`; never clone "4 KPI cards + 50/50 split".
+- **Space-first grouping & border restraint**: separate groups by spacing first, then font hierarchy, then subtle surface tone—use borders ONLY for clickable cards, inputs, or floating panels, forbidding card-inside-card nesting and double dividers. When structural lines/grids ARE part of the visual language (brutalist print, hardware consoles, dense data grids), keep intentional lines and delete only redundant duplicates.
+- **Shared vertical anchor discipline**: align left edges of titles, body blocks, and cards onto `<= 3` X-axis anchor lines per screen; keep L0/L1/L2 **Progressive Disclosure** tight (`L0` = sole status + 1–2 primary actions on screen 1; `L1` = on-demand filters/details; `L2` = drawers/modals).
+- **Affordance & accent exclusivity**: reserve the primary CTA accent strictly for the page's sole primary action—use neutral ink/graphite for static meters and read-only counts, mute mock buttons inside thumbnail previews so they never compete with real CTAs, match instruction copy to actual control shape, and hide selection-dependent floating docks when 0 items are selected.
+- Keep primary heading, summary, and CTA above the fold on desktop (`1440px`) and key records on screen 1 at `390px`; no overview pages mirroring top nav; viewport-lock picker filters/action bars (`+ Add/Learn New` exit); in Creative mode wire 1 real state-driven domain graphic.
 
-## 2. Typography & Readability
-- Cap total font families to `<= 2` per product matching `03-frontend-pack.md`.
-- Maintain distinct size, weight, and line-height steps across display title, section heading, body copy, and muted metadata.
-- Enable `font-variant-numeric: tabular-nums` on counters, prices, dates, and table columns so digits stay aligned.
-- Keep body text and form inputs `>= 16px` on mobile to prevent auto-zoom on focus; preserve one `<h1>` per view with non-skipping heading levels.
+## 2. Typography, CJK Craft & Realistic Data
+- Cap font families `<= 2`; set distinct size/weight/line-height steps and `font-variant-numeric: tabular-nums` on numbers/dates/tables. Preserve one `<h1>` per view and mobile inputs `>= 16px` to prevent focus zoom.
+- **CJK & bilingual legibility**: never chase "refinement" with `9–12px` muted micro-text or compressed leading. Use `14–16px` product body (`16–18px` reading) at `1.6–1.75` line-height, and `1.2–1.35` on multi-line CJK headings; never combine tight fixed `height` with heavy vertical padding on `<select>`/`<input>` (use `min-height >= 40px`, `height: auto`, `line-height >= 1.5`) so CJK strokes never clip vertically; keep compound units tight (`1,310°C`, never `° C`), wrap `number + unit` pairs (`38 秒`) with `nowrap`, and break short captions semantically to eliminate 1–2 character orphan trails.
+- **Realistic product content**: ban template numbers (`1,000`, `+10%`, `2 hours ago`, `Sample Title`, `Learn More`). Write irregular realistic metrics (`1,238`, `+1.83%`, `Yesterday 16:12`) and action verbs (`Save Draft`) grounded in one coherent domain scenario.
 
-## 3. Color & Surface Craft
-- Drive all component colors, surfaces, borders, radii, and shadows from semantic CSS variables declared in `docs/spec/03-frontend-pack.md` and the chosen preset CSS.
-- Respect the 60-30-10 balance and domain-derived color rationale; never introduce unregistered `#hex` / `rgb()` / `hsl()` or Tailwind arbitrary bracket values (`bg-[#...]`, `w-[...px]`).
-- Verify contrast in BOTH Light and Dark themes: body text `>= 4.5:1`, large headings and functional icons/borders `>= 3:1`.
-- **Dark-mode optical physics**: Never invert light-mode black hard-offset shadows into bright or neon solid offset shadows in dark themes (causes chromatic ghosting). In dark themes, convey elevation via surface lightness steps, restrained borders, and dark translucent shadows.
-- Avoid unmotivated purple-blue gradients and heavy glassmorphism; if translucent surfaces are explicitly approved, increase text weight and backdrop separation so legibility never drops.
+## 3. Color, Surfaces & Visual Asset Integration
+- Source all colors, radii, and shadows from semantic tokens in `docs/spec/03-frontend-pack.md` (`>= 4.5:1` body, `>= 3:1` large/icons; never unapproved `#hex`/Tailwind arbitrary brackets). In dark mode, step surface lightness + restrained borders—never bright/neon hard shadows.
+- **Asset-led surfaces & ground-blending**: when `brief.md` declares hero art/photography/texture/video, generate/fetch into `docs/design/assets/` BEFORE styling surrounding layout so palette and whitespace echo the asset. Match generated backdrops to `--ui-bg` or let clean alpha edges cross boundaries cleanly with low-frequency copy-safe zones (never trap hero art in thick pasted boxes or reuse the identical hero crop verbatim in the immediately adjacent section).
+- **Mandatory asset QA**: inspect every generated image for garbled text, anatomy/perspective glitches, or seams (regenerate up to 2x if flawed); optimize file weight, set explicit `width`/`height`, provide static `poster` images for video/motion, and record open-license sources in `docs/design/assets/ATTRIBUTION.md`.
 
-## 4. Motion with Purpose
-- Use motion strictly to communicate state changes (loading, saving, feedback, reveal), never as idle decoration.
-- Keep micro-interactions within `120–240ms` using `transform` and `opacity`; every stylesheet or component with transitions/animations MUST include a `@media (prefers-reduced-motion: reduce)` fallback.
-- Prefer native CSS Grid, container queries, `clamp()`, and View Transitions gated with `if (document.startViewTransition)` over heavy JS animation libraries.
+## 4. Motion Engineering & 6 Production Pitfalls
+- Lead with native CSS `@keyframes`/`transition` + domain-fit `cubic-bezier` (e.g., `cubic-bezier(0.22, 1, 0.36, 1)`, exits 30–40% faster than entries) rather than heavy animation libs or blanket zero-velocity springs.
+- Guard all 6 UI motion bugs: (1) cross-aspect containers animate uniform `scale` + `clip-path`, NEVER non-uniform `scale(sx, sy)` or large `width`/`height`; (2) collapsible sidebars fade/translate fixed-width inner content instead of squishing text via `grid-template-columns`; (3) overlay closes use interruptible `transitionend` + fallback rather than bare `setTimeout`; (4) modals lock background scroll, close on `Escape`, and restore trigger focus; (5) `@media (prefers-reduced-motion: reduce)` zeros movement/scale/loops while preserving `120–180ms` opacity fades (never `0.01ms !important` or `scale: 1`); (6) pre-hide scroll reveals synchronously before paint (zero flash-replay), load `iframe.src` immediately, and cross-slide galleries with zero blank frames.
 
 ## 5. Responsive & Accessible Interaction
 - Never disable user zoom (`user-scalable=no` and `maximum-scale=1` are forbidden); always include `width=device-width, initial-scale=1`.
@@ -48,8 +42,7 @@ On-demand visual, layout, copy, and modern CSS craft for module `ui`. Load ONLY 
 - **Audience-Matched & Concrete Copy**: Keep one coherent language matching the user (no leaked schemas/CLI flags for non-technical users). Use concrete domain labels ("Visual & Copy", "Code & Security") over vague buckets; showcase design items with previews/sliders and swatch strips rather than 4-part essays.
 - **Ban Defensive Compliance Copy & Redundant Card CTAs**: Never echo AI rules, persistence details, or negative constraints into UI headings/labels/buttons via parenthetical excuses (e.g. "(stores links only, does not host)", "(auto-added to filter)"). Make gallery preview thumbnails the direct click target without redundant "View Detail" buttons, and lead detail pages with real rendered canvases (`>= 80%` visual area) + oversized `Aa` swatch/type blocks + 1-sentence summary, hiding secondary tags/specs behind an `(i)` info drawer. Never put engineering rules inside sample previews as fake UI copy.
 
-## 8. Real-Host Verification & Product Experience Officer
-1. **No Fixture-Only Sign-off**: Mock previews are for local styling only. Verify against a real backend cold-start empty state and real host constraints (sandboxed iframe, narrow pane, desktop, and **dark-mode capture & inspection** when dark mode exists).
-2. **Verify Real Side Effects**: Confirm persisted state survives reload/reopen, clipboard/host actions or fallbacks work, installed tools are accurately detected across real profile/symlink setups, and controls have no dead stubs.
-3. **Real-Viewport Continuity & Feedback**: Verify task-fit navigation, in-viewport feedback/errors, continuous input focus, visible edit targets, and isolated local previews.
-4. **Product Experience Officer (Source-Blind Session)**: Run black-box UX tests in a separate session via `procedures/peo-walkthrough.md` (NEVER reading `frontend-craft.md`, `review-pack.md`, or `docs/spec/decisions.md`). Downstream review cross-checks PEO findings against `decisions.md` and embeds them into `artifacts/audit-board.html` via `ui_audit_board.py --novice-audit`. Any future Design Experience Officer stays session-isolated and advisory-only.
+## 8. Real-Host Verification, Visual Blind Review & PEO
+1. **Hard Visual Gate (`ui_runtime_check.py --strict-visual`)**: No Fixture-Only sign-off. Verify real cold-start state and real host constraints (sandboxed iframe, narrow pane, desktop, dark theme). `--strict-visual` fails non-zero on overflow, broken images, console errors, stuck `opacity: 0` regions, `< 16px` mobile inputs, or placeholder hero text, and outputs `480px`/`180px` thumbnails.
+2. **Real Side Effects & Focus Continuity**: Confirm persistence across reloads, clipboard/host actions or sandboxes, accurate tool detection, continuous input focus, task-fit navigation, and in-viewport feedback.
+3. **Dual Isolated Reviews**: Run (a) **Visual Blind Review** (`procedures/frontend-visual-review.md`, source-blind hard visual vetoes) and (b) **Product Experience Officer** (`procedures/peo-walkthrough.md`, source-blind UX walkthrough). Downstream engineering review filters both against `docs/spec/decisions.md` and renders `artifacts/audit-board.html` via `ui_audit_board.py --novice-audit`.

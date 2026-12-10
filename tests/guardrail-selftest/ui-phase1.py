@@ -7,7 +7,7 @@ repo = Path(sys.argv[1]).resolve()
 sandbox = Path(sys.argv[2]).resolve() / 'ui-phase1'
 sandbox.mkdir(parents=True, exist_ok=True)
 
-lib_sh = repo / '.guardrails' / 'lib.sh'
+lib_sh = repo / 'src' / 'guardrails' / 'lib.sh'
 tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_artboard.py'
 presets_dir = repo / 'templates' / 'ui-presets'
 
@@ -18,19 +18,19 @@ def run_bash(script, cwd):
 
 # 1. Profile parsing for optional `ui` module
 case_dir = sandbox / 'profile-repo'
-(case_dir / '.guardrails').mkdir(parents=True, exist_ok=True)
+(case_dir / '.maus').mkdir(parents=True, exist_ok=True)
 
-(case_dir / '.guardrails' / 'profile').write_text('preset=medium\nmodules=delivery,ui\n', encoding='utf-8')
+(case_dir / '.maus' / 'profile').write_text('preset=medium\nmodules=delivery,ui\n', encoding='utf-8')
 res = run_bash(f'source "{lib_sh}" && parse_profile && printf "%s" "$PROFILE_MODULES"', case_dir)
 assert res.returncode == 0, res.stderr
 assert 'ui' in res.stdout.split(), res.stdout
 
-(case_dir / '.guardrails' / 'profile').write_text('preset=medium\nmodules=ui,ui\n', encoding='utf-8')
+(case_dir / '.maus' / 'profile').write_text('preset=medium\nmodules=ui,ui\n', encoding='utf-8')
 res = run_bash(f'source "{lib_sh}" && parse_profile', case_dir)
 assert res.returncode != 0, 'duplicate ui module should fail'
 
 for preset in ('medium', 'heavy'):
-    (case_dir / '.guardrails' / 'profile').write_text(f'preset={preset}\n', encoding='utf-8')
+    (case_dir / '.maus' / 'profile').write_text(f'preset={preset}\n', encoding='utf-8')
     res = run_bash(f'source "{lib_sh}" && parse_profile && printf "%s" "$PROFILE_MODULES"', case_dir)
     assert res.returncode == 0, res.stderr
     assert 'ui' not in res.stdout.split(), f'default preset {preset} must not enable ui: {res.stdout}'

@@ -120,6 +120,10 @@ def record_grants(data_dir, session, repo, prompt):
 
 def guarded_config(rel):
     folded = rel.casefold()
+    if folded == '.maus/preferences.json':
+        return False
+    if folded == '.git/hooks/pre-commit' or folded == '.maus' or folded.startswith('.maus/'):
+        return True
     return (folded in CONFIG_FILES or CONFIG_PATTERN.match(folded) is not None
             or any(folded == d or folded.startswith(d + '/') for d in CONFIG_DIRS))
 

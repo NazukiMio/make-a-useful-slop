@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# MAUS-MANAGED-PRE-COMMIT
+PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+export PATH
+
+if command -v maus-gate >/dev/null 2>&1; then
+  exec maus-gate commit "$@"
+fi
+
+_maus_has_gate() {
+  [ -n "$1" ] && [ -x "$1/commit-gate.sh" ]
+}
+
+GATE_HOME=""
+if _maus_has_gate "${MAUS_GATE_HOME:-}"; then
+  GATE_HOME="$MAUS_GATE_HOME"
+else
+  CFG_BASE="${MAUS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/make-a-useful-slop}"
+  if [ -f "$CFG_BASE/active-gate" ] && [ ! -L "$CFG_BASE/active-gate" ]; then
+    CAND=$(head -n 1 "$CFG_BASE/active-gate" | tr -d '\r')
+    _maus_has_gate "$CAND" && GATE_HOME="$CAND"
+  fi
+  if [ -z "$GATE_HOME" ] && [ -f "$CFG_BASE/gates.list" ] && [ ! -L "$CFG_BASE/gates.list" ]; then
+    while IFS= read -r CAND || [ -n "$CAND" ]; do
+      CAND="${CAND%$'\r'}"
+      if _maus_has_gate "$CAND"; then
+        GATE_HOME="$CAND"
+        break
+      fi
+    done <"$CFG_BASE/gates.list"
+  fi
+  if [ -z "$GATE_HOME" ]; then
+    ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+    if _maus_has_gate "$ROOT/.maus/vendored"; then
+      GATE_HOME="$ROOT/.maus/vendored"
+    elif _maus_has_gate "$ROOT/.guardrails"; then
+      GATE_HOME="$ROOT/.guardrails"
+    fi
+  fi
+fi
+
+if [ -z "$GATE_HOME" ]; then
+  echo "[maus-pre-commit] Cannot find MAUS gate scripts. Reinstall the MAUS plugin/skill (or run 'maus-gate vendor' inside this repo)." >&2
+  exit 1
+fi
+
+exec "$GATE_HOME/commit-gate.sh" "$@"

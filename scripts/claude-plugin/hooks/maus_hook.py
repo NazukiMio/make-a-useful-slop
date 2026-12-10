@@ -14,7 +14,7 @@ _core = importlib.import_module('handoff_core')
 _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 
-GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/.guardrails'
+GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/guardrails'
 
 
 def event_cwd(event):
@@ -44,7 +44,11 @@ def session_start(event):
     cwd = event_cwd(event)
     repo = _core.guarded_repo(cwd)
     if repo is None:
-        return None
+        plain_repo = _core.git_root(cwd) if cwd else None
+        pctx = _core.profile_context(plain_repo, guarded=False)
+        if not pctx:
+            return None
+        return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': _core.language_line() + pctx}}
     details = _core.read_profile_details(repo, GUARDRAILS)
     if details is None:
         warning = _core.profile_warning(repo)
@@ -56,6 +60,7 @@ def session_start(event):
                    "Load skill 'make-a-useful-slop' for planning, coding, or review; "
                    "use the read-only 'maus-reviewer' agent for independent review.")
         context += _core.report_context()
+        context += _core.profile_context(repo, guarded=True)
     return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': context}}
 
 
@@ -144,6 +149,11 @@ def pre_tool_use(event):
         else:
             return None
         repo, rels = locate(raw, cwd)
+        if kind == 'write' and cwd is not None and isinstance(raw, str) and raw:
+            watch_repo = repo or _core.git_root(cwd)
+            if watch_repo is not None:
+                watch_rels = rels or _policy.repo_rel(watch_repo, raw, cwd) or []
+                _core.record_touched_files(plugin_data(), session, watch_repo, watch_rels)
         if repo is None and kind == 'read' and (_policy.secret_path(raw) or _policy.secret_path(tool_input.get('glob'))):
             repo = _core.guarded_repo(cwd)
         if repo is None:
@@ -170,34 +180,42 @@ def marker_path(event):
 
 
 def user_prompt_submit(event):
-    guarded = _core.guarded_repo(event_cwd(event))
+    cwd = event_cwd(event)
+    guarded = _core.guarded_repo(cwd)
     if guarded is not None:
         _policy.record_grants(plugin_data(), event.get('session_id'), guarded, event.get('prompt'))
         _core.remember_language(event.get('prompt'))
+    plain_repo = _core.git_root(cwd) if cwd else None
+    cue = None
+    if not event.get('agent_id'):
+        cue = _core.learning_turn_cue(plugin_data(), event.get('session_id'), plain_repo, event.get('prompt'))
     marker = marker_path(event)
-    if marker is None:
-        return
-    marker.unlink(missing_ok=True)
-    if event.get('permission_mode') == 'plan':
-        return
-    explicit = _core.wants_check(event.get('prompt'))
-    repo = maus_repo(event_cwd(event))
-    if repo is None or not (explicit or _core.checks_enabled(repo, GUARDRAILS)):
-        return
-    path = event.get('transcript_path')
-    try:
-        submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
-    except OSError:
-        submitted_at = 0
-    registration = {'repo': str(repo), 'explicit': explicit,
-                    'start': _core.code_state(repo), 'submitted_at': submitted_at}
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
-        json.dump(registration, pending)
-    os.replace(pending.name, marker)
+    if marker is not None:
+        marker.unlink(missing_ok=True)
+        if event.get('permission_mode') != 'plan':
+            explicit = _core.wants_check(event.get('prompt'))
+            repo = maus_repo(cwd)
+            if repo is not None and (explicit or _core.checks_enabled(repo, GUARDRAILS)):
+                path = event.get('transcript_path')
+                try:
+                    submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
+                except OSError:
+                    submitted_at = 0
+                registration = {'repo': str(repo), 'explicit': explicit,
+                                'start': _core.code_state(repo), 'submitted_at': submitted_at}
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
+                    json.dump(registration, pending)
+                os.replace(pending.name, marker)
+    if cue:
+        return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': cue}}
+    return None
 
 
 def stop(event):
+    cwd = event_cwd(event)
+    if cwd is not None and event.get('permission_mode') != 'plan':
+        _core.snapshot_touched_files(plugin_data(), event.get('session_id'), _core.git_root(cwd))
     marker = marker_path(event)
     if marker is None:
         return None
