@@ -19,4 +19,4 @@ If `artifacts/model-routing.md` exists, reuse it directly (treat unlabeled endpo
 ## Persistence & Security Rules
 1. Save confirmed routing table (with trust tiers) to `artifacts/model-routing.md` (gitignored, does not dirty worktree, isolated per repo).
 2. **NEVER** store API keys, bearer tokens, private relay URLs with credentials, or any secrets in `artifacts/model-routing.md`.
-3. **NEVER** edit `.guardrails/profile` or commit personal routing to Git; route subsequent subagents in this repo per table and disclose actual models + degradations in delivery.
+3. **NEVER** edit `.maus/profile` (or `.guardrails/profile`) or commit personal routing to Git; route subsequent subagents in this repo per table and disclose actual models + degradations in delivery.

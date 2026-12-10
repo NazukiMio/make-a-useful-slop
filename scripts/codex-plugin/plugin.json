@@ -3,5 +3,6 @@
   "description": "Evidence-first product review and an opt-in delivery check for Codex.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json",
   "interface": { "displayName": "MakeAUsefulSlop" }
 }

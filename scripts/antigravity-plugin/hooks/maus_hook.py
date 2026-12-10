@@ -29,7 +29,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 _OFFICIAL_SKILL = PLUGIN_ROOT / 'skills/make-a-useful-slop-official'
 SKILL_NAME = 'make-a-useful-slop-official' if _OFFICIAL_SKILL.is_dir() else 'make-a-useful-slop'
 SKILL_ALIAS = 'maus-o' if SKILL_NAME == 'make-a-useful-slop-official' else 'maus'
-GUARDRAILS = PLUGIN_ROOT / 'skills' / SKILL_NAME / 'resources/.guardrails'
+GUARDRAILS = PLUGIN_ROOT / 'skills' / SKILL_NAME / 'resources/guardrails'
 
 
 def resolve_cwd(event):
@@ -200,7 +200,11 @@ def handle_session_start(event, cwd):
     record_active_session(event, cwd)
     repo = _core.guarded_repo(cwd)
     if repo is None:
-        return {}
+        plain_repo = git_root(cwd) if cwd is not None else None
+        pctx = _core.profile_context(plain_repo, guarded=False)
+        if not pctx:
+            return {}
+        return {'injectSteps': [{'systemMessage': {'systemMessage': _core.language_line() + pctx}}]}
     details = read_profile_details(repo, GUARDRAILS)
     if details is None:
         warning = _core.profile_warning(repo)
@@ -211,6 +215,7 @@ def handle_session_start(event, cwd):
         msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
         msg += f" Load skill '{SKILL_NAME}' (alias: '{SKILL_ALIAS}') for planning, coding, or review."
         msg += _core.report_context()
+        msg += _core.profile_context(repo, guarded=True)
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}
 
 
@@ -221,13 +226,19 @@ PATH_KEYS = ('TargetFile', 'AbsolutePath', 'Path', 'FilePath', 'file_path', 'pat
 
 
 def handle_pre_tool_use(event, cwd):
-    repo = _core.guarded_repo(cwd)
-    if repo is None:
-        return {}
     tool_call = event.get('toolCall')
     if not isinstance(tool_call, dict) or not isinstance(tool_call.get('args'), dict):
         return {}
     name, args = tool_call.get('name'), tool_call['args']
+    if name in WRITE_TOOLS and cwd is not None:
+        watch_repo = git_root(cwd)
+        if watch_repo is not None:
+            watch_rels = [rel for key in PATH_KEYS if isinstance(args.get(key), str)
+                          for rel in (_policy.repo_rel(watch_repo, args[key], cwd) or [])]
+            _core.record_touched_files(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), watch_repo, watch_rels)
+    repo = _core.guarded_repo(cwd)
+    if repo is None:
+        return {}
     grants = _policy.load_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo)
     active = read_profile(repo, GUARDRAILS) is not None
     if name == 'run_command':
@@ -253,22 +264,22 @@ def handle_pre_invocation(event, cwd):
     guarded = _core.guarded_repo(cwd)
     raw = event.get('lastUserInput')
     match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL) if isinstance(raw, str) else None
-    explicit = _core.wants_check(match.group(1) if match else raw)
+    user_text = match.group(1) if match else (raw if isinstance(raw, str) else '')
+    explicit = _core.wants_check(user_text)
     if guarded is not None and match:
-        _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, match.group(1))
-        _core.remember_language(match.group(1))
+        _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, user_text)
+        _core.remember_language(user_text)
     repo = git_root(cwd)
-    if repo is None or read_profile(repo, GUARDRAILS) is None:
-        return {}
-    if not explicit and not _core.checks_enabled(repo, GUARDRAILS):
-        return {}
-    turn_info = inspect_transcript(event)
-    marker = marker_path(event, turn_info['turn_key'])
-    if marker is None or marker.exists():
-        return {}
-    prune_markers(marker.parent)
-    write_json_atomic(marker, {'repo': str(repo), 'explicit': explicit,
-                               'start': _core.code_state(repo), 'consumed': False})
+    cue = _core.learning_turn_cue(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo, user_text)
+    if repo is not None and read_profile(repo, GUARDRAILS) is not None and (explicit or _core.checks_enabled(repo, GUARDRAILS)):
+        turn_info = inspect_transcript(event)
+        marker = marker_path(event, turn_info['turn_key'])
+        if marker is not None and not marker.exists():
+            prune_markers(marker.parent)
+            write_json_atomic(marker, {'repo': str(repo), 'explicit': explicit,
+                                       'start': _core.code_state(repo), 'consumed': False})
+    if cue:
+        return {'injectSteps': [{'systemMessage': {'systemMessage': cue}}]}
     return {}
 
 
@@ -288,6 +299,8 @@ def user_note(text):
 
 def handle_post_invocation(event, cwd):
     turn_info = inspect_transcript(event)
+    if turn_info['is_ending'] and not turn_info['exited_plan'] and cwd is not None:
+        _core.snapshot_touched_files(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), git_root(cwd))
     marker = marker_path(event, turn_info['turn_key'])
     if marker is None:
         return {}
@@ -308,6 +321,8 @@ def handle_post_invocation(event, cwd):
 
 def handle_stop(event, cwd):
     turn_info = inspect_transcript(event)
+    if event.get('terminationReason') == 'NO_TOOL_CALL' and not turn_info['exited_plan'] and cwd is not None:
+        _core.snapshot_touched_files(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), git_root(cwd))
     marker = marker_path(event, turn_info['turn_key'])
     if marker is None:
         return {}

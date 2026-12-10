@@ -105,15 +105,16 @@ def is_skipped_path(rel_posix, explicit_target):
 
 
 def load_suppressions(root):
-    sup_file = root / '.guardrails' / 'approved-suppressions.txt'
     rules = []
-    if not sup_file.is_file():
-        return rules
-    for raw in sup_file.read_text(encoding='utf-8', errors='replace').splitlines():
-        line = raw.strip()
-        if not line or line.startswith('#'):
+    for rel in ('.maus', '.guardrails'):
+        sup_file = root / rel / 'approved-suppressions.txt'
+        if not sup_file.is_file() or sup_file.is_symlink():
             continue
-        rules.append(line)
+        for raw in sup_file.read_text(encoding='utf-8', errors='replace').splitlines():
+            line = raw.strip()
+            if not line or line.startswith('#'):
+                continue
+            rules.append(line)
     return rules
 
 
@@ -458,7 +459,7 @@ def main(argv=None):
             print(f"[ui-check] {f['file']}:{f['line']}: [{f['rule']}] {f['message']}", file=sys.stderr)
         print(
             '[ui-check] Fix hardcoded styles/a11y rules per procedures/frontend-craft.md, '
-            'or register unavoidable exceptions in .guardrails/approved-suppressions.txt.',
+            'or register unavoidable exceptions in .maus/approved-suppressions.txt.',
             file=sys.stderr,
         )
         return 1

@@ -13,10 +13,12 @@ expected_alias = 'maus-o' if is_official else 'maus'
 hook_prefix = 'maus-official' if is_official else 'maus'
 
 manifest = json.loads((plugin / 'plugin.json').read_text(encoding='utf-8'))
-allowed_manifest = {'name', 'displayName', 'version', 'description', 'repository', 'suggestedPrompts'}
+allowed_manifest = {'name', 'displayName', 'version', 'description', 'repository', 'logo', 'suggestedPrompts'}
 assert set(manifest.keys()) == allowed_manifest
 assert manifest['name'] == expected_name
 assert manifest['displayName'] == expected_name
+assert manifest['logo'] == 'assets/logo.png'
+assert (plugin / 'assets/logo.png').read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
 
 hooks_cfg = json.loads((plugin / 'hooks.json').read_text(encoding='utf-8'))
 assert set(hooks_cfg.keys()) == {f'{hook_prefix}-session', f'{hook_prefix}-guard', f'{hook_prefix}-handoff'}
@@ -30,6 +32,8 @@ assert not (plugin / 'hooks/handoff-mode.txt').exists()
 
 alias_skill = (plugin / 'skills' / expected_alias / 'SKILL.md').read_text(encoding='utf-8')
 assert f'name: {expected_alias}' in alias_skill and f'../{expected_name}/SKILL.md' in alias_skill
+upgrade_skill = (plugin / 'skills' / f'{expected_alias}-upgrade' / 'SKILL.md').read_text(encoding='utf-8')
+assert f'name: {expected_alias}-upgrade' in upgrade_skill and f'../{expected_name}/procedures/upgrade.md' in upgrade_skill
 
 if is_official:
     assert not (plugin / 'agents').exists()
@@ -78,13 +82,25 @@ CMD_STOP = hooks_cfg[f'{hook_prefix}-handoff']['Stop'][0]['command']
 plain_repo = sandbox / f'agy-plain-repo-{edition}'
 plain_repo.mkdir()
 subprocess.run(['git', 'init', '-q'], cwd=plain_repo, check=True)
+for key, value in (('user.name', 'Selftest'), ('user.email', 'selftest@example.com'), ('commit.gpgsign', 'false')):
+    subprocess.run(['git', 'config', key, value], cwd=plain_repo, check=True)
 assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}
+(plain_repo / '.maus').mkdir()
+(plain_repo / '.maus/preferences.json').write_text('{"schema": "maus-project-prefs-1", "habits": []}\n', encoding='utf-8')
+assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}, 'only preferences.json: stay quiet'
+(plain_repo / '.maus/preferences.json').unlink()
+(plain_repo / '.maus').rmdir()
 (plain_repo / '.guardrails').mkdir()
 assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}, 'gate not wired, no profile: stay quiet'
 subprocess.run(['git', 'config', 'core.hooksPath', '.guardrails'], cwd=plain_repo, check=True)
 assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 subprocess.run(['git', 'config', '--unset', 'core.hooksPath'], cwd=plain_repo, check=True)
 (plain_repo / '.guardrails').rmdir()
+(plain_repo / '.git/hooks').mkdir(parents=True, exist_ok=True)
+(plain_repo / '.git/hooks/pre-commit').write_text('#!/usr/bin/env bash\n# MAUS-MANAGED-PRE-COMMIT\n', encoding='utf-8')
+(plain_repo / '.git/hooks/pre-commit').chmod(0o755)
+assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+(plain_repo / '.git/hooks/pre-commit').unlink()
 assert run_hook_raw(CMD_PRE_TOOL, {
     'hookEventName': 'PreToolUse',
     'cwd': str(plain_repo),
@@ -126,8 +142,8 @@ git('config', 'core.hooksPath', '/dev/null')
 git('config', 'user.name', 'Selftest')
 git('config', 'user.email', 'selftest@example.com')
 git('config', 'commit.gpgsign', 'false')
-(repo / '.guardrails').mkdir()
-(repo / '.guardrails/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
+(repo / '.maus').mkdir()
+(repo / '.maus/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
 (repo / 'README.md').write_text('# app\n', encoding='utf-8')
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
@@ -160,7 +176,9 @@ def guard(name, args, conversation='conv-guard'):
 
 
 assert guard('view_file', {'AbsolutePath': str(repo / 'docs/spec/deferred.md')}).get('decision') == 'force_ask'
-assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/profile'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/preferences.json'), 'CodeContent': '{}'}) == {}
+assert guard('write_to_file', {'TargetFile': str(repo / 'src/guardrails/lib.sh'), 'CodeContent': 'x'}) == {}
 assert guard('replace_file_content', {'TargetFile': str(repo / 'src/app.py')}) == {}
 assert guard('view_file', {'AbsolutePath': str(repo / '.env')}).get('decision') == 'force_ask'
 assert guard('read_file', {'Path': str(sandbox / 'home/.ssh/id_rsa')}).get('decision') == 'force_ask'
@@ -168,12 +186,14 @@ assert guard('read_file', {'Path': str(sandbox / 'home/.ssh/config')}) == {}
 assert guard('view_file', {'AbsolutePath': str(repo / '.env.sample')}) == {}
 assert guard('run_command', {'CommandLine': 'head -3 .env'}).get('decision') == 'force_ask'
 assert guard('run_command', {'CommandLine': 'cut -s -d= -f1 .env'}) == {}
-assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .guardrails/profile'}).get('decision') == 'force_ask'
+assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .maus/profile'}).get('decision') == 'force_ask'
+assert guard('run_command', {'CommandLine': 'maus-gate reseal'}).get('decision') == 'force_ask'
+assert guard('run_command', {'CommandLine': 'maus-gate reseal --dry-run'}) == {}
 assert run_hook(CMD_PRE_INV, {'hookEventName': 'PreInvocation', 'cwd': str(repo), 'conversationId': 'conv-guard',
                               'lastUserInput': '<USER_REQUEST>这次允许你改门禁配置</USER_REQUEST>'}) == {}
 assert json.loads(agy_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
-assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile'), 'CodeContent': 'x'}) == {}
-assert guard('write_to_file', {'TargetFile': str(repo / '.guardrails/profile')}, 'conv-other').get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/profile'), 'CodeContent': 'x'}) == {}
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/profile')}, 'conv-other').get('decision') == 'force_ask'
 for protected in ('docs/spec/Deferred.md', 'docs/spec/deferred.md', 'docs/human/../spec/deferred.md'):
     res = run_hook(CMD_PRE_TOOL, {
         'hookEventName': 'PreToolUse',
@@ -187,11 +207,11 @@ assert run_hook_raw(CMD_PRE_TOOL, {
     'cwd': str(repo),
     'toolCall': {'name': 'read_file', 'args': {'Path': 'README.md'}},
 }).stdout == ''
-(repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n', encoding='utf-8')
+(repo / '.maus/profile').write_text('preset=medium\nmodules=bogus\n', encoding='utf-8')
 assert run_hook(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
                                'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/spec/deferred.md'}}}).get('decision') == 'force_ask'
 assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
-(repo / '.guardrails/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
+(repo / '.maus/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
 
 for bad_cmd in (
     'git commit --no-verify -m x',
@@ -329,10 +349,10 @@ assert '补救过一次' in notice and 'verify.sh' not in notice, notice
 assert run_auto_turn(210, '再改一下', lambda: auto_code.write_text('V = 2\n'), '想先问你：按钮用哪个颜色？') == ('', '')
 assert run_auto_turn(220, '只改文档', lambda: (repo / 'notes.md').write_text('docs\n'), 'done') == ('', '')
 assert run_auto_turn(230, '改样式', lambda: (repo / 'style.css').write_text('a{}\n'), '已完成')[0]
-profile_text = (repo / '.guardrails/profile').read_text(encoding='utf-8')
-(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief\n', encoding='utf-8')
+profile_text = (repo / '.maus/profile').read_text(encoding='utf-8')
+(repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief\n', encoding='utf-8')
 assert run_auto_turn(240, '再修一次', lambda: auto_code.write_text('V = 3\n'), '已修好') == ('', '')
-(repo / '.guardrails/profile').write_text(profile_text, encoding='utf-8')
+(repo / '.maus/profile').write_text(profile_text, encoding='utf-8')
 auto_code.unlink()
 (repo / 'notes.md').unlink()
 (repo / 'style.css').unlink()
@@ -399,5 +419,80 @@ for step_base, tool_call in (
         {'content': '已完成。'},
     ])
     assert run_hook(CMD_STOP, {**base_event('Stop', '再加一个大改动'), 'terminationReason': 'NO_TOOL_CALL'}) == {}
+
+# Verify "Get to Know You" SessionStart full-profile injection, legacy unset trigger, & human hand-edit diff sensing
+agy_xdg_prof = sandbox / f'agy-xdg-prof-{edition}'
+prof_data = sandbox / f'agy-prof-data-{edition}'
+prof_cfg_dir = agy_xdg_prof / 'make-a-useful-slop'
+prof_cfg_dir.mkdir(parents=True, exist_ok=True)
+(prof_cfg_dir / 'prefs.json').write_text('{"report": "balanced", "ask": "brief", "lang": "zh"}', encoding='utf-8')
+
+
+def run_hook_prof(command, event):
+    env = {**os.environ, 'PLUGIN_ROOT': str(plugin), 'PLUGIN_DATA': str(prof_data), 'XDG_CONFIG_HOME': str(agy_xdg_prof)}
+    res = subprocess.run(['bash', '-c', command], cwd=plugin, env=env, input=json.dumps(event, ensure_ascii=False), capture_output=True, text=True, check=True)
+    return json.loads(res.stdout) if res.stdout.strip() else {}
+
+
+# Legacy user (prefs.json missing preference_learning) gets one-time learning mode question even in plain_repo
+legacy_start = run_hook_prof(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})
+legacy_msg = legacy_start['injectSteps'][0]['systemMessage']['systemMessage']
+assert '学习模式未设置' in legacy_msg and 'silent_promote' in legacy_msg, legacy_msg
+
+# With enabled habit & silent_promote mode: plain_repo injects full tagged <maus-profile> + tracks human hand-edit diffs
+(prof_cfg_dir / 'prefs.json').write_text('{"report": "plain", "lang": "zh", "preference_learning": "silent_promote"}', encoding='utf-8')
+(prof_cfg_dir / 'habits.json').write_text(json.dumps({
+    'schema': 'maus-habits-1',
+    'habits': [{'id': 'doc-concise', 'trigger': 'code', 'rule': '写 README 直接放命令与表格', 'tags': ['docs'], 'scale': 'standard', 'enabled': True, 'source': 'learned_in_chat'}],
+    'candidates': [{'id': 'drop-jargon', 'trigger': 'ui', 'rule': '禁用概念词', 'tags': ['frontend'], 'scale': 'any', 'scope': 'global', 'workspace_path': '', 'seen_count': 2, 'evidence': []}],
+}, ensure_ascii=False), encoding='utf-8')
+
+plain_start = run_hook_prof(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})
+plain_msg = plain_start['injectSteps'][0]['systemMessage']['systemMessage']
+assert '<maus-profile>' in plain_msg and '[docs·standard] 写 README 直接放命令与表格' in plain_msg, plain_msg
+
+(plain_repo / 'README.md').write_text('# Demo\n', encoding='utf-8')
+subprocess.run(['git', 'add', 'README.md'], cwd=plain_repo, check=True)
+subprocess.run(['git', 'commit', '-qm', 'seed readme'], cwd=plain_repo, check=True)
+assert run_hook_prof(CMD_PRE_TOOL, {
+    'hookEventName': 'PreToolUse', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
+    'toolCall': {'name': 'write_to_file', 'args': {'TargetFile': str(plain_repo / 'README.md')}},
+}) == {}
+(plain_repo / 'README.md').write_text('# Demo\n\nAI drafted long intro.\n', encoding='utf-8')
+assert run_hook_prof(CMD_STOP, {
+    'hookEventName': 'Stop', 'cwd': str(plain_repo), 'conversationId': 'conv-hand', 'terminationReason': 'NO_TOOL_CALL',
+}) == {}
+
+# Human edits README.md substantially before next prompt -> cue mentions README.md & existing candidate drop-jargon
+(plain_repo / 'README.md').write_text('# Demo\n\nConcise user edit.\n', encoding='utf-8')
+cue_out = run_hook_prof(CMD_PRE_INV, {
+    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
+    'lastUserInput': '<USER_REQUEST>继续开发下一步</USER_REQUEST>',
+})
+cue_msg = cue_out['injectSteps'][0]['systemMessage']['systemMessage']
+assert 'README.md' in cue_msg and 'drop-jargon' in cue_msg and '静默自动升级模式' in cue_msg, cue_msg
+
+# Explicit enduring correction works without hand-edit; temporary phrasing & question do not trigger
+exp_out = run_hook_prof(CMD_PRE_INV, {
+    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
+    'lastUserInput': '<USER_REQUEST>以后都不要在文档里写空话</USER_REQUEST>',
+})
+assert '明确表达了长期习惯' in exp_out['injectSteps'][0]['systemMessage']['systemMessage']
+mixed_out = run_hook_prof(CMD_PRE_INV, {
+    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
+    'lastUserInput': '<USER_REQUEST>我们这次先用方案A。但以后总览页都要遵循渐进式披露原则。</USER_REQUEST>',
+})
+assert '明确表达了长期习惯' in mixed_out['injectSteps'][0]['systemMessage']['systemMessage']
+assert run_hook_prof(CMD_PRE_INV, {
+    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
+    'lastUserInput': '<USER_REQUEST>这次临时先保留旧格式，可以吗？</USER_REQUEST>',
+}) == {}
+
+# off mode stays quiet even on hand-edits
+(prof_cfg_dir / 'prefs.json').write_text('{"report": "plain", "lang": "zh", "preference_learning": "off"}', encoding='utf-8')
+assert run_hook_prof(CMD_PRE_INV, {
+    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
+    'lastUserInput': '<USER_REQUEST>以后都用单行日志</USER_REQUEST>',
+}) == {}
 
 assert not (plugin / 'hooks/__pycache__').exists()

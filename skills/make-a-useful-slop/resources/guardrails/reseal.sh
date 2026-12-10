@@ -3,14 +3,23 @@ set -euo pipefail
 
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 cd "$ROOT"
+GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
-. "$ROOT/.guardrails/lib.sh"
+. "$GATE_HOME/lib.sh"
+resolve_config_dir
 DRY_RUN=false
 if [ "$#" -eq 1 ] && [ "$1" = --dry-run ]; then
   DRY_RUN=true
 elif [ "$#" -ne 0 ]; then
-  echo "Usage: .guardrails/reseal.sh [--dry-run]" >&2
+  echo "Usage: maus-gate reseal [--dry-run]" >&2
   exit 2
+fi
+
+emit_legacy_migration_notice
+
+if is_local_only_file "$PROFILE_FILE"; then
+  echo "[reseal] $PROFILE_FILE is local-only (.git/info/exclude). Remove it from .git/info/exclude and commit it before sealing." >&2
+  exit 1
 fi
 
 git rev-parse --verify -q HEAD >/dev/null || {
@@ -19,15 +28,19 @@ git rev-parse --verify -q HEAD >/dev/null || {
 }
 HEAD_SHA=$(git rev-parse HEAD)
 
-WATCHED=(.guardrails/ .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json pyproject.toml ruff.toml .ruff.toml
+WATCHED=("$CONFIG_DIR/" .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json pyproject.toml ruff.toml .ruff.toml
   mypy.ini package.json .github/workflows/)
-NOT_WATCHED=(':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha'
-  ':(exclude).guardrails/manifest.sha256')
-SEAL_FILES=(.guardrails/gate2.sha .guardrails/gate2-init.sha .guardrails/manifest.sha256)
+if [ "$LEGACY_CONFIG" -eq 0 ] && { [ -n "$(git ls-files .guardrails 2>/dev/null)" ] || [ -n "$(git ls-tree -r --name-only HEAD -- .guardrails 2>/dev/null)" ]; }; then
+  WATCHED+=(.guardrails/)
+fi
+NOT_WATCHED=(":(exclude)$GATE2_FILE" ":(exclude)$GATE2_INIT_FILE" ":(exclude)$MANIFEST_FILE")
+[ "$LEGACY_CONFIG" -eq 0 ] && NOT_WATCHED+=(":(exclude).maus/preferences.json")
+SEAL_FILES=("$GATE2_FILE" "$GATE2_INIT_FILE" "$MANIFEST_FILE")
 
 watched() {
   case "$1" in
-    .guardrails/* | .gitleaks.toml | .golangci.* | eslint.config.* | tsconfig.json | pyproject.toml | ruff.toml | \
+    .maus/preferences.json) [ "$LEGACY_CONFIG" -eq 1 ] && return 0 || return 1 ;;
+    "$CONFIG_DIR"/* | .guardrails/* | .gitleaks.toml | .golangci.* | eslint.config.* | tsconfig.json | pyproject.toml | ruff.toml | \
       .ruff.toml | mypy.ini | package.json | .github/workflows/*) return 0 ;;
   esac
   return 1
@@ -42,18 +55,26 @@ indent() { sed 's/^/  /'; }
 write_manifest() {
   local f
   local -a sealed=()
-  for f in .guardrails/* .gitleaks.toml .golangci.* eslint.config.* tsconfig.json ruff.toml .ruff.toml mypy.ini; do
+  for f in "$CONFIG_DIR"/* .gitleaks.toml .golangci.* eslint.config.* tsconfig.json ruff.toml .ruff.toml mypy.ini; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     case "$f" in
-      .guardrails/gate2.sha | .guardrails/manifest.sha256 | .guardrails/gate2-init.sha) continue ;;
+      "$GATE2_FILE" | "$MANIFEST_FILE" | "$GATE2_INIT_FILE") continue ;;
+      .maus/preferences.json) [ "$LEGACY_CONFIG" -eq 0 ] && continue ;;
     esac
     git check-ignore -q -- "$f" && continue
     sealed+=("$f")
   done
+  if [ "$LEGACY_CONFIG" -eq 0 ] && [ -d "$CONFIG_DIR/vendored" ]; then
+    for f in "$CONFIG_DIR/vendored"/*; do
+      [ -f "$f" ] && [ ! -L "$f" ] && [ "${f##*/}" != ".DS_Store" ] || continue
+      git check-ignore -q -- "$f" && continue
+      sealed+=("$f")
+    done
+  fi
   {
-    shasum -a 256 "${sealed[@]}" .guardrails/gate2-init.sha
+    shasum -a 256 "${sealed[@]}" "$GATE2_INIT_FILE"
     manifest_field_lines
-  } >.guardrails/manifest.sha256
+  } >"$MANIFEST_FILE"
 }
 
 others=()
@@ -67,12 +88,12 @@ if [ "${#others[@]}" -gt 0 ]; then
 fi
 
 OLD_GATE2=""
-[ -f .guardrails/gate2.sha ] && OLD_GATE2=$(tr -d '[:space:]' <.guardrails/gate2.sha)
+[ -f "$GATE2_FILE" ] && OLD_GATE2=$(tr -d '[:space:]' <"$GATE2_FILE")
 CUR_INIT=""
-[ -f .guardrails/gate2-init.sha ] && CUR_INIT=$(tr -d '[:space:]' <.guardrails/gate2-init.sha)
-LAST_SEAL=$(git log -n 1 --format=%H -- .guardrails/manifest.sha256)
+[ -f "$GATE2_INIT_FILE" ] && CUR_INIT=$(tr -d '[:space:]' <"$GATE2_INIT_FILE")
+LAST_SEAL=$(git log -n 1 --format=%H -- "$MANIFEST_FILE")
 SEALED_INIT=""
-[ -n "$LAST_SEAL" ] && SEALED_INIT=$(git show "$LAST_SEAL:.guardrails/gate2-init.sha" 2>/dev/null | tr -d '[:space:]' || true)
+[ -n "$LAST_SEAL" ] && SEALED_INIT=$(git show "$LAST_SEAL:$GATE2_INIT_FILE" 2>/dev/null | tr -d '[:space:]' || true)
 
 notes=()
 NEW_INIT="$CUR_INIT"
@@ -83,7 +104,16 @@ elif ! ancestor "$CUR_INIT"; then
   notes+=("Audit baseline $CUR_INIT is no longer in this branch's history (rebase or squash?); it moves to $NEW_INIT.")
 fi
 if [ -n "$SEALED_INIT" ] && [ "$SEALED_INIT" != "$CUR_INIT" ]; then
-  notes+=("WARNING: the audit baseline .guardrails/gate2-init.sha was edited since the last seal ($SEALED_INIT -> ${CUR_INIT:-deleted}). Approving moves where delivery checks start looking.")
+  notes+=("WARNING: the audit baseline $GATE2_INIT_FILE was edited since the last seal ($SEALED_INIT -> ${CUR_INIT:-deleted}). Approving moves where delivery checks start looking.")
+fi
+
+need_gate_version=false
+if [ "$LEGACY_CONFIG" -eq 0 ]; then
+  cur_gv=""
+  [ -f "$GATE_VERSION_FILE" ] && cur_gv=$(tr -d '[:space:]' <"$GATE_VERSION_FILE")
+  if [ "$cur_gv" != "$GATE_VERSION" ]; then
+    need_gate_version=true
+  fi
 fi
 
 pending=$(git -c core.quotePath=false status --porcelain --untracked-files=all -- "${WATCHED[@]}" "${NOT_WATCHED[@]}")
@@ -95,7 +125,7 @@ if ancestor "$OLD_GATE2"; then
     field_tamper "$OLD_GATE2"
   )
   if [ -z "$committed" ] && [ -z "$pending" ] && [ "${#notes[@]}" -eq 0 ] && [ "$NEW_INIT" = "$CUR_INIT" ] &&
-    manifest_ok && [ -z "$(manifest_fields_missing)" ]; then
+    [ "$need_gate_version" = false ] && manifest_ok && [ -z "$(manifest_fields_missing)" ]; then
     echo "[reseal] Already sealed; nothing changed since the last seal."
     exit 0
   fi
@@ -107,6 +137,7 @@ fi
 [ "${#notes[@]}" -eq 0 ] || printf '[reseal] %s\n' "${notes[@]}"
 [ -z "$committed" ] || printf '[reseal] Committed since the last seal:\n%s\n' "$(printf '%s\n' "$committed" | indent)"
 [ -z "$pending" ] || printf '[reseal] Not yet committed (will be committed with the seal):\n%s\n' "$(printf '%s\n' "$pending" | indent)"
+[ "$need_gate_version" = false ] || echo "[reseal] Gate version constraint: $GATE_VERSION_FILE -> $GATE_VERSION"
 [ "$NEW_INIT" = "$CUR_INIT" ] || [ -z "$CUR_INIT" ] || echo "[reseal] Audit baseline: $CUR_INIT -> $NEW_INIT"
 git symbolic-ref -q HEAD >/dev/null || echo "[reseal] Note: HEAD is detached; the seal commits will not be on any branch."
 
@@ -118,15 +149,21 @@ fi
 BACKUP=$(mktemp -d)
 trap 'rm -rf "$BACKUP"' EXIT
 for f in "${SEAL_FILES[@]}"; do [ -f "$f" ] && cp -p "$f" "$BACKUP/${f##*/}"; done
+GV_BACKUP=""
+if [ -f "$GATE_VERSION_FILE" ]; then
+  cp -p "$GATE_VERSION_FILE" "$BACKUP/gate-version"
+  GV_BACKUP=1
+fi
 restore() {
   local f
-  git reset -q -- "$@" "${SEAL_FILES[@]}" 2>/dev/null || true
+  git reset -q -- "$@" "${SEAL_FILES[@]}" "$GATE_VERSION_FILE" 2>/dev/null || true
   for f in "${SEAL_FILES[@]}"; do
     if [ -f "$BACKUP/${f##*/}" ]; then cp -p "$BACKUP/${f##*/}" "$f"; else rm -f "$f"; fi
   done
+  if [ -n "$GV_BACKUP" ]; then cp -p "$BACKUP/gate-version" "$GATE_VERSION_FILE"; elif [ "$need_gate_version" = true ]; then rm -f "$GATE_VERSION_FILE"; fi
 }
 
-if [ -n "$pending" ]; then
+if [ -n "$pending" ] || [ "$need_gate_version" = true ]; then
   changed=()
   while IFS= read -r -d '' f; do
     if [ -e "$f" ] || git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then changed+=("$f"); fi
@@ -135,9 +172,14 @@ if [ -n "$pending" ]; then
     git -c core.quotePath=false ls-files -o --exclude-standard -z -- "${WATCHED[@]}" "${NOT_WATCHED[@]}"
   )
   [ "${#changed[@]}" -eq 0 ] || git add -A -- "${changed[@]}"
-  printf '%s\n' "$NEW_INIT" >.guardrails/gate2-init.sha
+  if [ "$need_gate_version" = true ]; then
+    mkdir -p "$CONFIG_DIR"
+    printf '%s\n' "$GATE_VERSION" >"$GATE_VERSION_FILE"
+    git add -- "$GATE_VERSION_FILE"
+  fi
+  printf '%s\n' "$NEW_INIT" >"$GATE2_INIT_FILE"
   write_manifest
-  git add -- .guardrails/manifest.sha256 .guardrails/gate2-init.sha
+  git add -- "$MANIFEST_FILE" "$GATE2_INIT_FILE"
   if ! git commit -q -m "Update guardrails (human-approved reseal)"; then
     restore ${changed[@]+"${changed[@]}"}
     echo "[reseal] The commit gate rejected the guardrail change; nothing was sealed and the seal files are restored. Your edits are still in the working tree. Fix the reported issue and rerun." >&2
@@ -145,8 +187,8 @@ if [ -n "$pending" ]; then
   fi
 fi
 
-printf '%s\n' "$NEW_INIT" >.guardrails/gate2-init.sha
-git rev-parse HEAD >.guardrails/gate2.sha
+printf '%s\n' "$NEW_INIT" >"$GATE2_INIT_FILE"
+git rev-parse HEAD >"$GATE2_FILE"
 write_manifest
 git add -- "${SEAL_FILES[@]}"
 if ! git commit -q -m "Reseal guardrails"; then
@@ -154,4 +196,4 @@ if ! git commit -q -m "Reseal guardrails"; then
   echo "[reseal] The seal commit was rejected (see above); the seal files are restored." >&2
   exit 1
 fi
-echo "[reseal] Sealed at $(tr -d '[:space:]' <.guardrails/gate2.sha); seal committed as $(git rev-parse --short HEAD)."
+echo "[reseal] Sealed at $(tr -d '[:space:]' <"$GATE2_FILE"); seal committed as $(git rev-parse --short HEAD)."

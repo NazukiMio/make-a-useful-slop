@@ -16,7 +16,7 @@
 | `schema` | `string` | 固定 `"ui-taste-1"` |
 | `default_mode` | `"standard" \| "creative"` | 默认推荐档位（工具类项目仍受品类克制规则优先约束） |
 | `whitespace_pref` | `"airy" \| "balanced" \| "dense"` | 留白密度偏好 |
-| `studio_skin` | `"editorial" \| "workbench" \| "atelier"` | MAUS Studio 基本主题皮肤（默认 `"editorial"`） |
+| `studio_skin` | `"mineral" \| "atelier" \| "kinetic" \| "editorial" \| "workbench"` | MAUS Studio 基本主题皮肤（默认 `"mineral"`） |
 | `liked_traits` | `string[]` | 积累的偏好特征（去重保序） |
 | `disliked_traits` | `string[]` | 积累的忌口特征（去重保序） |
 | `copy_voice` | `string` | 一句话界面文案语气锚点 |

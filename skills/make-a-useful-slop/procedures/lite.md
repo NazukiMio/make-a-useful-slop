@@ -6,7 +6,7 @@ Ultra-light path for web toys and single-file scripts with no auth/money/privacy
 Ask once in plain words (in the user's language): whether they want a 1-round requirement critique first (pros: trims unneeded features and rework; cost: 1–2 extra Q&A turns and extra tokens). Default: skip. If user opts in, run `product-critique.md` "Before Coding" short form (3-sentence restatement + 1 acceptance criterion). Ask at most once per new feature; skip full pre-coding critique.
 
 ## 2. Skip
-- Skip `bootstrap.md`, `.guardrails/`, sealing, and `verify.sh`.
+- Skip `bootstrap.md`, `.maus/profile`, sealing, and `maus-gate verify`.
 - Skip independent review subagents and long decision lists (ask 1 concise sentence only when a real trade-off exists).
 
 ## 3. Zero-Token Local Self-Check

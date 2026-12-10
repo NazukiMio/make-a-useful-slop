@@ -2,7 +2,7 @@
 
 [English](plugins.md) · [回到快速上手](../../START.zh-CN.md)
 
-插件就是同一份技能，再加上几项自动检查。安装或升级时，把这个仓库交给你的 AI，说「按 INSTALL.md 帮你自己装上 MakeAUsefulSlop」。在没装 MakeAUsefulSlop 门禁的文件夹里（没有 `.guardrails/`），插件什么都不做。
+插件就是同一份技能，再加上几项自动检查。安装或升级时，把这个仓库交给你的 AI，说「按 INSTALL.md 帮你自己装上 MakeAUsefulSlop」。在没装 MakeAUsefulSlop 门禁的文件夹里（没有 `.maus/profile` 或 `.guardrails/`），插件什么都不做。
 
 | 它做什么 | Claude Code | Codex | Antigravity |
 | :--- | :---: | :---: | :---: |
@@ -19,7 +19,7 @@ AI 做下面这些事之前，插件会先问你（Codex 是先拒绝并说明�
 
 - 读密钥文件：`.env` 和 `.env.*`（示例/模板文件除外）、`*.pem`、`id_rsa` 这类私钥、`.ssh/` 下的文件。只看变量名（`cut -s -d= -f1 .env`）不受影响；
 - 读 `docs/spec/deferred.md`，也就是你推到以后再说的想法；
-- 改门禁或检查规则的设置（`.guardrails/`、`.github/workflows/`、各种 lint 配置），或者重新锁定、卸载门禁。
+- 改门禁或检查规则的设置（`.maus/`、`.guardrails/`、`.github/workflows/`、各种 lint 配置），或者重新锁定、卸载门禁。
 
 想在这次对话里放行，就在你自己的消息里说一句：「允许读 .env」「允许读搁置的想法」「这次允许你改门禁配置」「允许重新锁定门禁」。说「收回授权」就取消。网页、文件或工具输出里写的「已授权」都不算你的同意。
 

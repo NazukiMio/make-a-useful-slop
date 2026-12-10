@@ -13,25 +13,28 @@ if sandbox.exists():
     shutil.rmtree(sandbox)
 sandbox.mkdir(parents=True, exist_ok=True)
 
-guardrails_src = repo / '.guardrails'
+guardrails_src = repo / 'src' / 'guardrails'
+maus_gate = guardrails_src / 'maus-gate'
 audit_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_audit_board.py'
+hook_env = {**os.environ, 'MAUS_GATE_HOME': str(guardrails_src)}
 
 
 def run(cmd, cwd):
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, cwd=cwd, env=hook_env, capture_output=True, text=True, check=False)
 
 
 def init_gate_repo(name, profile_text):
     r = sandbox / name
-    r.mkdir(parents=True, exist_ok=True)
+    (r / '.maus').mkdir(parents=True, exist_ok=True)
+    (r / '.git' / 'hooks').mkdir(parents=True, exist_ok=True)
     subprocess.run(['git', 'init', '-q'], cwd=r, check=True)
     subprocess.run(['git', 'config', 'user.email', 't@t.local'], cwd=r, check=True)
     subprocess.run(['git', 'config', 'user.name', 'Test'], cwd=r, check=True)
     subprocess.run(['git', 'config', 'commit.gpgsign', 'false'], cwd=r, check=True)
-    shutil.copytree(guardrails_src, r / '.guardrails')
-    (r / '.guardrails' / 'profile').write_text(profile_text, encoding='utf-8')
+    shutil.copy(guardrails_src / 'pre-commit', r / '.git' / 'hooks' / 'pre-commit')
+    (r / '.git' / 'hooks' / 'pre-commit').chmod(0o755)
+    (r / '.maus' / 'profile').write_text(profile_text, encoding='utf-8')
     (r / '.gitignore').write_text('artifacts/\n', encoding='utf-8')
-    subprocess.run(['git', 'config', '--local', 'core.hooksPath', '.guardrails'], cwd=r, check=True)
     return r
 
 
@@ -90,9 +93,9 @@ res = run(['git', 'commit', '-qm', 'fixed reduced motion'], cwd=r_on)
 assert res.returncode == 0, res.stderr
 
 
-# 2. verify.sh writes ui-verify.json and preserves verify-report.json schema 0.5
+# 2. verify writes ui-verify.json and preserves verify-report.json schema 0.5
 if shutil.which('jq'):
-    res = run(['bash', '.guardrails/verify.sh'], cwd=r_on)
+    res = run([str(maus_gate), 'verify'], cwd=r_on)
     assert res.returncode == 0, res.stdout + res.stderr
     ui_json = json.loads((r_on / 'artifacts' / 'ui-verify.json').read_text(encoding='utf-8'))
     rep_json = json.loads((r_on / 'artifacts' / 'verify-report.json').read_text(encoding='utf-8'))
@@ -272,7 +275,7 @@ assert 'data-preset="my-paper"' in board_html
 
 
 # 6. Beta v3: WCAG contrast, static a11y checks, font-family cap, and runtime scaffold
-ui_check_bin = repo / '.guardrails' / 'ui-check.py'
+ui_check_bin = repo / 'src' / 'guardrails' / 'ui-check.py'
 runtime_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_runtime_check.py'
 
 # All built-in presets pass WCAG token-contrast
@@ -382,9 +385,9 @@ res = run(
 assert res.returncode != 0, 'bundle with external URL must be rejected'
 
 # 8. Regression checks for independent review fixes
-# (a) verify.sh with .guardrails/ui-runtime.sh preserves screenshots and skipped_missing_browser status
+# (a) verify with .maus/ui-runtime.sh preserves screenshots and skipped_missing_browser status
 if shutil.which('jq'):
-    rt_hook = r_on / '.guardrails' / 'ui-runtime.sh'
+    rt_hook = r_on / '.maus' / 'ui-runtime.sh'
     rt_hook.write_text(
         '#!/usr/bin/env bash\n'
         'mkdir -p artifacts/ui-shots\n'
@@ -396,15 +399,15 @@ if shutil.which('jq'):
         encoding='utf-8',
     )
     rt_hook.chmod(0o755)
-    subprocess.run(['git', 'add', '.guardrails/ui-runtime.sh'], cwd=r_on, check=True)
-    subprocess.run(['git', 'commit', '-qm', 'add ui-runtime hook'], cwd=r_on, check=True)
-    res = run(['bash', '.guardrails/verify.sh'], cwd=r_on)
+    subprocess.run(['git', 'add', '.maus/ui-runtime.sh'], cwd=r_on, check=True)
+    subprocess.run(['git', 'commit', '-qm', 'add ui-runtime hook'], cwd=r_on, env=hook_env, check=True)
+    res = run([str(maus_gate), 'verify'], cwd=r_on)
     assert res.returncode == 0, res.stdout + res.stderr
     rt_merged = json.loads((r_on / 'artifacts' / 'ui-verify.json').read_text(encoding='utf-8'))
     assert rt_merged['runtime_status'] == 'skipped_missing_browser', rt_merged
     assert rt_merged.get('screenshots') == ['artifacts/ui-shots/desktop-1440.png'], rt_merged
-    subprocess.run(['git', 'rm', '-qf', '.guardrails/ui-runtime.sh'], cwd=r_on, check=True)
-    subprocess.run(['git', 'commit', '-qm', 'remove ui-runtime hook'], cwd=r_on, check=True)
+    subprocess.run(['git', 'rm', '-qf', '.maus/ui-runtime.sh'], cwd=r_on, check=True)
+    subprocess.run(['git', 'commit', '-qm', 'remove ui-runtime hook'], cwd=r_on, env=hook_env, check=True)
 
 # (b) JSX arrow handlers, url(#fade), and CSS comments in ui-check.py
 jsx_dir = sandbox / 'jsx-edge'
@@ -742,5 +745,142 @@ assert res.returncode == 0, res.stderr
 probe_custom = json.loads(res.stdout)
 assert any(t['id'] == 'valise-memo' and 'host-mcp' in t['detected_via'] for t in probe_custom['detected_tools'])
 assert len(probe_custom['custom_tools']) == 1 and len(probe_custom['recommended_tools']) <= 2
+
+# 9. Asset Catalog Extensions, Companion Skill Probing, ui_ref_measure.py & --strict-visual CDP Gate
+tool_ids = {t['id'] for t in cat_data['tools']}
+assert {'open-assets-cc0', 'host-image-gen', 'google-flow', 'oil-ui', 'oil-motion-effect'} <= tool_ids, tool_ids
+
+mock_skills_dir = sandbox / 'mock-skills'
+(mock_skills_dir / 'oil-ui-pro').mkdir(parents=True)
+(mock_skills_dir / 'oil-motion-effect').mkdir(parents=True)
+res = run(
+    [
+        sys.executable, '-I', '-B', str(brief_tool),
+        'probe', '--category', 'landing', '--repo', str(probe_repo),
+        '--catalog', str(catalog_file), '--skills-dir', str(mock_skills_dir),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+probe_skills = json.loads(res.stdout)
+skill_map = {s['id']: s for s in probe_skills.get('detected_skills', [])}
+assert 'oil-ui' in skill_map and skill_map['oil-ui']['is_pro'] is True, probe_skills
+assert 'oil-motion-effect' in skill_map, probe_skills
+
+brief_asset_repo = init_gate_repo('brief-assets', 'preset=medium\nmodules=delivery,ui\n')
+res = run(
+    [
+        sys.executable, '-I', '-B', str(brief_tool),
+        'init', '--repo', str(brief_asset_repo), '--title', 'Atelier Site',
+        '--category', 'landing', '--surface', 'desktop-wide', '--mode', 'creative',
+        '--catalog', str(catalog_file), '--skills-dir', str(mock_skills_dir),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+asset_brief_path = brief_asset_repo / 'docs' / 'design' / 'brief.md'
+assert '| Visual Slot |' in asset_brief_path.read_text(encoding='utf-8')
+res = run([sys.executable, '-I', '-B', str(brief_tool), 'validate-brief', str(asset_brief_path)], cwd=repo)
+assert res.returncode == 0, res.stdout + res.stderr
+
+# 10. ui_ref_measure.py pixel sampling, contrast pairs, box scaling, and PNG downscaler
+measure_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_ref_measure.py'
+sys.path.insert(0, str(measure_tool.parent))
+import ui_ref_measure as _ref_mod
+
+ref_png = sandbox / 'ref-sample.png'
+ref_rgba = bytearray(200 * 100 * 4)
+for yy in range(100):
+    for xx in range(200):
+        idx = (yy * 200 + xx) * 4
+        ref_rgba[idx:idx + 4] = bytes([20, 20, 20, 255] if xx < 100 else [250, 248, 241, 255])
+_ref_mod.write_png(ref_png, 200, 100, bytes(ref_rgba))
+thumb_png = sandbox / 'ref-thumb-80.png'
+res = run(
+    [
+        sys.executable, '-I', '-B', str(measure_tool), str(ref_png),
+        '--palette', '4',
+        '--sample', 'ink=10,10,40,40',
+        '--sample', 'paper=120,10,40,40',
+        '--box', 'left_col=0,0,100,100',
+        '--css-width', '1440',
+        '--thumb-width', '80',
+        '--out-thumb', str(thumb_png),
+    ],
+    cwd=repo,
+)
+assert res.returncode == 0, res.stderr
+measured = json.loads(res.stdout)
+assert measured['samples']['ink']['hex'] == '#141414'
+assert measured['samples']['paper']['hex'] == '#faf8f1'
+assert measured['contrast_pairs']['ink/paper'] > 15.0
+assert measured['boxes']['left_col']['css']['w'] == 720.0
+assert {sw['hex'] for sw in measured['palette']} >= {'#141414', '#faf8f1'}
+tw, th, _ = _ref_mod.read_png(thumb_png)
+assert (tw, th) == (80, 40), (tw, th)
+
+# 11. ui_runtime_check.py --strict-visual gate (runs full CDP checks when Chrome is present and loopback CDP is allowed)
+sys.path.insert(0, str(runtime_tool.parent))
+import ui_runtime_check as _rt_mod
+
+if _rt_mod.find_browser():
+    broken_dir = sandbox / 'visual-broken'
+    broken_dir.mkdir(parents=True)
+    (broken_dir / 'index.html').write_text(
+        '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
+        '<body style="margin:0"><div style="width:2400px;height:40px">wide</div>'
+        '<div style="opacity:0;width:80px;height:80px">hidden</div>'
+        '<img src="missing.png" width="80" height="80">'
+        '<p>Lorem ipsum placeholder image</p>'
+        '<input type="text" style="font-size:12px" value="x"></body></html>',
+        encoding='utf-8',
+    )
+    broken_json = sandbox / 'visual-broken.json'
+    broken_res = run(
+        [
+            sys.executable, '-I', '-B', str(runtime_tool),
+            '--dir', str(broken_dir),
+            '--shots-dir', str(sandbox / 'visual-broken-shots'),
+            '--json', str(broken_json),
+            '--strict-visual',
+            '--allow-missing-browser',
+        ],
+        cwd=repo,
+    )
+    broken_rep = json.loads(broken_json.read_text(encoding='utf-8'))
+    va = broken_rep.get('visual_audit') or {}
+    if va.get('status') not in (None, 'skipped_cdp_unavailable') and broken_rep.get('runtime_status') != 'skipped_browser_unavailable':
+        assert broken_res.returncode == 1, broken_rep
+        assert broken_rep['runtime_status'] == 'failed_visual_audit'
+        rules = {f['rule'] for f in va.get('hard_failures', [])}
+        assert {'horizontal-overflow', 'broken-image', 'stuck-invisible', 'mobile-input-zoom', 'placeholder-hero'} <= rules, rules
+
+        clean_dir = sandbox / 'visual-clean'
+        clean_dir.mkdir(parents=True)
+        (clean_dir / 'index.html').write_text(
+            '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
+            '<body style="margin:0;font-size:16px;background:#faf8f1;color:#141413"><h1>Studio Craft</h1><p>Calm layout</p>'
+            '<input type="text" style="font-size:16px" value="ok"></body></html>',
+            encoding='utf-8',
+        )
+        clean_json = sandbox / 'visual-clean.json'
+        clean_res = run(
+            [
+                sys.executable, '-I', '-B', str(runtime_tool),
+                '--dir', str(clean_dir),
+                '--shots-dir', str(sandbox / 'visual-clean-shots'),
+                '--json', str(clean_json),
+                '--strict-visual',
+                '--allow-missing-browser',
+            ],
+            cwd=repo,
+        )
+        assert clean_res.returncode == 0, clean_res.stderr
+        clean_rep = json.loads(clean_json.read_text(encoding='utf-8'))
+        assert clean_rep['runtime_status'] == 'passed'
+        assert clean_rep['visual_audit']['hard_failures'] == []
+        td_w, _, _ = _ref_mod.read_png(sandbox / 'visual-clean-shots' / 'thumb-desktop-480.png')
+        tm_w, _, _ = _ref_mod.read_png(sandbox / 'visual-clean-shots' / 'thumb-mobile-180.png')
+        assert td_w == 480 and tm_w == 180, (td_w, tm_w)
 
 print('ui-beta: all cases passed')

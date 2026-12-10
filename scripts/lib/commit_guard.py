@@ -23,28 +23,35 @@ SHORT_NO_VERIFY = 'MakeAUsefulSlop 禁止使用 git commit -n/--no-verify 绕过
 HOOKS_OVERRIDE = 'MakeAUsefulSlop 禁止在提交时通过 core.hooksPath 绕过提交门禁。'
 HOOKS_CONFIG = ('MakeAUsefulSlop 禁止改写或取消 core.hooksPath，否则之后的提交会静默跳过门禁。'
                 '如需撤销接入，请用户按 bootstrap.md 的「撤销接入」执行。')
-UNINSTALL = 'MakeAUsefulSlop：这条命令会撤销本仓门禁接入（删除 .guardrails/ 并取消 core.hooksPath），需要用户确认。'
+UNINSTALL = 'MakeAUsefulSlop：这条命令会撤销本仓门禁接入（清理 .maus/.guardrails 门禁配置与 Git 钩子挂载），需要用户确认。'
 RESEAL = ('MakeAUsefulSlop：这条命令会重新锁定门禁设置，把当前门禁与 linter 配置认定为可信基线，需要用户确认；'
-          '可先看 .guardrails/reseal.sh --dry-run 列出的变动文件。')
+          '可先看 maus-gate reseal --dry-run 列出的变动文件。')
 CONFIRM_SCRIPTS = {'uninstall.sh': UNINSTALL, 'reseal.sh': RESEAL}
-GATE_HOOKS = {'.guardrails', './.guardrails'}
+GATE_HOOKS = {'.guardrails', './.guardrails', '.maus', './.maus', '.maus/vendored', './.maus/vendored'}
 CONFIG_VALUE_FLAGS = {'-f', '--file', '--blob', '--type', '--default', '--comment', '--value'}
 CONFIG_READ_FLAGS = {'--get', '--get-all', '--get-regexp', '--get-urlmatch', '-l', '--list'}
 CONFIG_SUBCOMMANDS = {'get', 'set', 'unset', 'list', 'edit', 'rename-section', 'remove-section'}
 
 
 def confirm_request(command):
-    if not isinstance(command, str) or not any(name in command for name in CONFIRM_SCRIPTS):
+    if not isinstance(command, str) or (
+            not any(name in command for name in CONFIRM_SCRIPTS) and 'maus-gate' not in command):
         return None
     tokens = tokenize(command)
     for idx, tok in enumerate(tokens):
-        reason = CONFIRM_SCRIPTS.get(Path(tok).name)
-        if reason is None:
-            continue
-        words = command_words(tokens, idx + 1)
-        comment = next((pos for pos, word in enumerate(words) if word.startswith('#')), len(words))
-        if words[:comment] != ['--dry-run']:
-            return reason
+        name = Path(tok).name
+        reason = CONFIRM_SCRIPTS.get(name)
+        if reason is not None:
+            words = command_words(tokens, idx + 1)
+            comment = next((pos for pos, word in enumerate(words) if word.startswith('#')), len(words))
+            if words[:comment] != ['--dry-run']:
+                return reason
+        elif name == 'maus-gate':
+            words = command_words(tokens, idx + 1)
+            comment = next((pos for pos, word in enumerate(words) if word.startswith('#')), len(words))
+            args = words[:comment]
+            if args and args[0] in ('uninstall', 'reseal') and args[1:] != ['--dry-run']:
+                return UNINSTALL if args[0] == 'uninstall' else RESEAL
     return None
 
 
@@ -64,7 +71,7 @@ def configured_aliases(cwd):
 
 def gate_hooks_value(value):
     trimmed = value.rstrip('/')
-    return trimmed in GATE_HOOKS or trimmed.endswith('/.guardrails')
+    return trimmed in GATE_HOOKS or trimmed.endswith(('/.guardrails', '/.maus', '/.maus/vendored'))
 
 
 def config_reason(words, known):

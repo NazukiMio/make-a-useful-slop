@@ -15,7 +15,7 @@ if [ -z "$TARGET_DIR" ]; then
 fi
 
 if [ -z "$TARGET_DIR" ]; then
-  echo "[ui-runtime] No index.html found; set UI_DIST_DIR or customize .guardrails/ui-runtime.sh." >&2
+  echo "[ui-runtime] No index.html found; set UI_DIST_DIR or customize .maus/ui-runtime.sh." >&2
   exit 1
 fi
 

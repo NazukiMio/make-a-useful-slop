@@ -1,19 +1,17 @@
-# spokesperson
+# spokesperson ("Get to Know You")
 
-Decoupled preference memory ("My Spokesperson") for recurring user corrections and external memory plugins. Skip loading when `prefs.json` `preference_learning` is `declined` and global/project preferences are empty with `memory_provider.mode == "builtin"`.
+Portable personal engineering-habit profile ("Get to Know You") — not an extra audit gate. Honor `MAUS_CONFIG_DIR` or `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop` across harnesses. Skip loading only when `preference_learning` is `off`/`declined`, global/project rules are empty, and `memory_provider.mode == "builtin"`.
 
-## 1. Onboarding Opt-In (Ask Once)
-- Check `preference_learning` in `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` (`unset | enabled | declined`, default `unset`).
-- If `unset` during onboarding (or before first wrap-up after setup), ask once in plain words: "Want MAUS to learn your recurring preferences during revisions?"
-- Save `"enabled"` or `"declined"` in `prefs.json`. If `"declined"` or skipped, stop asking and stay silent unless user explicitly re-onboards or enables it later.
+## 1. Four Learning Modes (`prefs.json` `preference_learning`)
+- `unset`: Ask once naturally at wrap-up (during onboarding or for legacy `prefs.json` missing this field) which mode the user wants, then save via `set_learning_mode` or `python3 tools/spokesperson.py set-learning <mode>`.
+- `off` (alias `declined`): Never observe, prompt, or auto-record new habits (manual panel edits still apply).
+- `ask` (alias `enabled`): After fixing a reusable correction or human file diff, ask once if MAUS should remember it; save only on confirmation via `record_engineering_habit(action="remember")`.
+- `silent_promote`: Stay silent (never ask). Quietly record reusable engineering habits via `record_engineering_habit(action="observe")` matching existing `candidate_id` when similar; 3 hits auto-promote to active rules.
+- `silent_wait`: Stay silent (never ask). Queue candidates via `record_engineering_habit(action="observe")` for later review in Studio.
 
-## 2. Pre-Check Before Planning & Reporting
-- Read global rules from `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/habits.json` and project rules from `<repo>/.maus/preferences.json` via `python3 tools/spokesperson.py show --workspace <repo>`.
-- If `memory_provider.mode == "external"` in `habits.json`, also query the registered external memory plugin tool for tags `maus:global` and `maus:project:<repo-name>`; if unavailable, fall back silently to local JSON files. External memory descriptors live at `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/tools/<id>.json` (`category: "memory"`, `capabilities: ["maus-spokesperson-read", "maus-spokesperson-write"]`, zero secrets/tokens).
-- Apply enabled rules silently before proposing plans or claiming delivery. Never persist secrets or session interruption rules (`interruption`, `cadence`, `sleep_mode`, `unattended`).
-
-## 3. Daily Learning & Scope Split
-- Only when `preference_learning == "enabled"` and a user correction looks reusable across turns (style, phrasing, verification, or scope judgment), ask once after fixing the issue whether to remember it:
-  - **Global** (`habits.json`): strip project paths, repo names, and feature-specific nouns first (`tools/spokesperson.py add --scope global`).
-  - **Current Project** (`<repo>/.maus/preferences.json`): keep project-specific constraints scoped to `<repo>` (`--scope project`).
-- Never auto-write without confirmation. When `memory_provider.mode == "external"`, sync newly confirmed items through the registered memory plugin after user approval.
+## 2. Tagged Full-Profile Injection & Scope Split
+- Hooks inject `<maus-profile>` once per session with `[tags·scale]` labels so the model applies all matching habits naturally (`tags`: e.g. `docs`, `frontend`, `cli`, `backend`, `review`; `scale`: `any | light | standard | strict`).
+- **Global** (`habits.json`): strip repo paths, repo names, and feature nouns first (`scope="global"`).
+- **Current Project** (`<repo>/.maus/preferences.json`): keep repo-specific conventions scoped locally (`scope="project"`).
+- Never persist secrets, PII, or session interruption rules (`interruption`, `cadence`, `sleep_mode`, `unattended`).
+- When `memory_provider.mode == "external"`, also call registered external memory tools (`memory_search` to recall, `memory_remember` with `[MAUS全局偏好]` or `[MAUS项目偏好:<repo>]` prefix on confirmed writes); fall back silently to local JSON if unavailable.

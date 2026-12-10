@@ -3,7 +3,7 @@
 Set project package before coding and user report tier before the first report. Never ask what is already known; read-only reviewers and subagents skip onboarding and inherit the main session's report tier.
 
 ## 1. Triggers
-- First use in repo: no package entry in `docs/spec/decisions.md` and `.guardrails/profile` is missing or invalid.
+- First use in repo: no package entry in `docs/spec/decisions.md` and `.maus/profile` (or legacy `.guardrails/profile`) is missing or invalid.
 - User preference `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` is missing or invalid.
 - User explicitly asks to re-onboard. ("Make it simpler" / "more technical" only adjusts tier per section 4.)
 
@@ -20,8 +20,8 @@ Set project package before coding and user report tier before the first report. 
    - `technical`: "`DELETE /records/:id` hard-deletes with no soft-delete or undo window; repro: delete any row and refresh. Suggest soft-delete + undo toast."
 
 ## 3. Persist
-- Write package and module changes to `docs/spec/decisions.md` (format in `product-critique.md`). For Standard/Strict, continue to `bootstrap.md`. Editing `profile` triggers plugin confirmation (no-dialog clients ask user to approve gate config edits); sealed repos (`heavy` or `high_risk_paths`) also require `.guardrails/reseal.sh`.
-- Write report tier to `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json`: `{"report": "plain|balanced|technical", "ask": "brief|thorough", "lang": "<auto, e.g. zh, en>", "preference_learning": "unset|enabled|declined", "updated_at": "YYYY-MM-DD"}`. Default to `plain` if skipped. Never ask for `lang` (plugin auto-records `lang_auto` from prose; explicit switch updates `lang` and removes `lang_auto`). When `preference_learning` is `unset`, append one yes/no onboarding opt-in for preference learning per `spokesperson.md` (if `declined`, stay silent until re-onboarding). Keep in-session in read-only sandboxes; never write secrets or project data.
+- Write package and module changes to `docs/spec/decisions.md` (format in `product-critique.md`). For Standard/Strict, continue to `bootstrap.md`. Editing `profile` triggers plugin confirmation (no-dialog clients ask user to approve gate config edits); sealed repos (`heavy` or `high_risk_paths`) also require `maus-gate reseal`.
+- Write report tier to `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` (or `$MAUS_CONFIG_DIR/prefs.json`): `{"report": "plain|balanced|technical", "ask": "brief|thorough", "lang": "<auto, e.g. zh, en>", "preference_learning": "unset|off|ask|silent_promote|silent_wait", "updated_at": "YYYY-MM-DD"}`. Default to `plain` if skipped. Never ask for `lang` (plugin auto-records `lang_auto` from prose; explicit switch updates `lang` and removes `lang_auto`). When `preference_learning` is `unset`, append a 4-option opt-in (`off` / `ask` / `silent_promote` / `silent_wait`) per `spokesperson.md` (stop asking once set). Keep in-session in read-only sandboxes; never write secrets or project data.
 - **Never persist interruption preference**: honor session-only phrasing (e.g., "going to sleep, use recommendations") via `product-critique.md` unattended rules; expires when session ends.
 
 ## 4. Ongoing Reporting

@@ -1,0 +1,373 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+export PATH
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+CFG_BASE="${MAUS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/make-a-useful-slop}"
+
+has_gate() {
+  [ -n "$1" ] && [ -f "$1/commit-gate.sh" ] && [ -f "$1/lib.sh" ]
+}
+
+resolve_gate_home() {
+  local cand root=""
+  if has_gate "${MAUS_GATE_HOME:-}"; then
+    printf '%s\n' "$MAUS_GATE_HOME"
+    return 0
+  fi
+  if has_gate "$SCRIPT_DIR"; then
+    printf '%s\n' "$SCRIPT_DIR"
+    return 0
+  fi
+  if [ -f "$CFG_BASE/active-gate" ] && [ ! -L "$CFG_BASE/active-gate" ]; then
+    cand=$(head -n 1 "$CFG_BASE/active-gate" | tr -d '\r')
+    if has_gate "$cand"; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  fi
+  if [ -f "$CFG_BASE/gates.list" ] && [ ! -L "$CFG_BASE/gates.list" ]; then
+    while IFS= read -r cand || [ -n "$cand" ]; do
+      cand="${cand%$'\r'}"
+      if has_gate "$cand"; then
+        printf '%s\n' "$cand"
+        return 0
+      fi
+    done <"$CFG_BASE/gates.list"
+  fi
+  root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+  if [ -n "$root" ]; then
+    if has_gate "$root/.maus/vendored"; then
+      printf '%s\n' "$root/.maus/vendored"
+      return 0
+    fi
+    if has_gate "$root/.guardrails"; then
+      printf '%s\n' "$root/.guardrails"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+die() {
+  printf '[maus-gate] %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage:
+  maus-gate commit [args...]
+  maus-gate verify [--since <ref>]
+  maus-gate reseal [--dry-run]
+  maus-gate uninstall [--dry-run] [--force]
+  maus-gate doctor
+  maus-gate prompt-check [args...]
+  maus-gate ui-check [args...]
+  maus-gate vendor [--dry-run]
+  maus-gate migrate [--dry-run]
+  maus-gate sync-ignore [--dry-run] [--reset] [--force-gitignore]
+                        [--ignore-artifacts|--no-ignore-artifacts]
+                        [--ignore-preferences|--share-preferences]
+                        [--ignore-deferred|--no-ignore-deferred]
+                        [--add <pattern>] [--remove <pattern>]
+  maus-gate which | --version
+EOF
+}
+
+GATE_HOME=$(resolve_gate_home || true)
+
+cmd=${1:-}
+[ -n "$cmd" ] || {
+  usage >&2
+  exit 2
+}
+shift
+
+case "$cmd" in
+  -h | --help | help)
+    usage
+    exit 0
+    ;;
+  which)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    printf '%s\n' "$GATE_HOME"
+    exit 0
+    ;;
+  --version | version)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    tr -d '[:space:]' <"$GATE_HOME/VERSION"
+    printf '\n'
+    exit 0
+    ;;
+  commit)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec bash "$GATE_HOME/commit-gate.sh" "$@"
+    ;;
+  verify)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec bash "$GATE_HOME/verify.sh" "$@"
+    ;;
+  reseal)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec bash "$GATE_HOME/reseal.sh" "$@"
+    ;;
+  uninstall)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec bash "$GATE_HOME/uninstall.sh" "$@"
+    ;;
+  doctor)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec bash "$GATE_HOME/commit-gate.sh" --doctor "$@"
+    ;;
+  prompt-check)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec python3 -I -B "$GATE_HOME/prompt-check.py" "$@"
+    ;;
+  ui-check)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec python3 -I -B "$GATE_HOME/ui-check.py" "$@"
+    ;;
+  vendor)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    DRY_RUN=false
+    for arg in "$@"; do
+      case "$arg" in
+        --dry-run) DRY_RUN=true ;;
+        *) die "Usage: maus-gate vendor [--dry-run]" ;;
+      esac
+    done
+    ROOT=$(git rev-parse --show-toplevel) || die "Run inside a git repository."
+    DEST="$ROOT/.maus/vendored"
+    if [ "$DRY_RUN" = true ]; then
+      printf '[dry-run] would vendor judge scripts from %s -> %s\n' "$GATE_HOME" "$DEST"
+      exit 0
+    fi
+    STAGE=$(mktemp -d "$ROOT/.maus/.vendored-stage.XXXXXX")
+    trap 'rm -rf "$STAGE"' EXIT
+    mkdir -p "$ROOT/.maus"
+    (cd "$GATE_HOME" && tar --exclude='.DS_Store' --exclude='__pycache__' -cf - .) | (cd "$STAGE" && tar -xf -)
+    rm -rf "$DEST"
+    mv "$STAGE" "$DEST"
+    trap - EXIT
+    printf '[maus-gate] Vendored frozen gate scripts -> %s\n' "$DEST"
+    exit 0
+    ;;
+  migrate)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    DRY_RUN=false
+    for arg in "$@"; do
+      case "$arg" in
+        --dry-run) DRY_RUN=true ;;
+        *) die "Usage: maus-gate migrate [--dry-run]" ;;
+      esac
+    done
+    ROOT=$(git rev-parse --show-toplevel) || die "Run inside a git repository."
+    cd "$ROOT"
+    [ -d .guardrails ] && [ ! -L .guardrails ] || die "No legacy .guardrails/ directory found in $ROOT."
+    CONFIG_ITEMS=(
+      profile
+      prompt-budget
+      approved-suppressions.txt
+      linter-exceptions
+      lang-rules.sh
+      ui-runtime.sh
+      gate2.sha
+      gate2-init.sha
+      manifest.sha256
+    )
+    LEGACY_SCRIPTS=(
+      VERSION
+      commit-gate.sh
+      comment-guard.py
+      lib.sh
+      maus-gate
+      pre-commit
+      prompt-check.py
+      reseal.sh
+      ui-check.py
+      uninstall.sh
+      verify-report.schema.json
+      verify.sh
+    )
+    hooks=$(git config --local --get core.hooksPath || true)
+    unset_hooks=false
+    case "${hooks%/}" in
+      .guardrails | ./.guardrails) unset_hooks=true ;;
+    esac
+    pre_hook="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit"
+    if [ "$DRY_RUN" = true ]; then
+      for f in "${CONFIG_ITEMS[@]}"; do
+        [ -e ".guardrails/$f" ] && [ ! -e ".maus/$f" ] && printf '[dry-run] would move .guardrails/%s -> .maus/%s\n' "$f" "$f"
+      done
+      for f in "${LEGACY_SCRIPTS[@]}"; do
+        [ -e ".guardrails/$f" ] && printf '[dry-run] would remove vendored .guardrails/%s\n' "$f"
+      done
+      [ "$unset_hooks" = false ] || printf '[dry-run] would unset core.hooksPath (%s) and install %s\n' "$hooks" "$pre_hook"
+      printf '[dry-run] would sync # MAUS-START..# MAUS-END block in .gitignore\n'
+      exit 0
+    fi
+    mkdir -p .maus
+    for f in "${CONFIG_ITEMS[@]}"; do
+      if [ -e ".guardrails/$f" ] && [ ! -e ".maus/$f" ]; then
+        mv ".guardrails/$f" ".maus/$f"
+      fi
+    done
+    for f in "${LEGACY_SCRIPTS[@]}"; do
+      rm -f ".guardrails/$f"
+    done
+    rm -rf .guardrails/__pycache__
+    rmdir .guardrails 2>/dev/null || true
+    if [ "$unset_hooks" = true ]; then
+      git config --local --unset core.hooksPath
+      mkdir -p "$(dirname "$pre_hook")"
+      if [ ! -e "$pre_hook" ] || grep -q 'MAUS-MANAGED-PRE-COMMIT' "$pre_hook" 2>/dev/null; then
+        cp "$GATE_HOME/pre-commit" "$pre_hook"
+        chmod +x "$pre_hook"
+      else
+        printf '[maus-gate] Existing %s preserved; invoke "maus-gate commit" in it.\n' "$pre_hook" >&2
+      fi
+    fi
+    "$0" sync-ignore
+    printf '[maus-gate] Migrated config to .maus/ and removed legacy judge scripts.\n'
+    if [ -f .maus/manifest.sha256 ] || [ -f .maus/gate2.sha ]; then
+      printf '[maus-gate] Repo is sealed: review "maus-gate reseal --dry-run" and run "maus-gate reseal" to lock the .maus/ boundary.\n'
+    fi
+    exit 0
+    ;;
+  sync-ignore)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    DRY_RUN=false
+    RESET_IGNORE=false
+    FORCE_GITIGNORE=false
+    SET_ARTIFACTS=""
+    SET_PREFS=""
+    SET_DEFERRED=""
+    ADD_PATTERNS=""
+    REMOVE_PATTERNS=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --dry-run) DRY_RUN=true; shift ;;
+        --reset) RESET_IGNORE=true; shift ;;
+        --force-gitignore) FORCE_GITIGNORE=true; shift ;;
+        --ignore-artifacts) SET_ARTIFACTS=1; shift ;;
+        --no-ignore-artifacts) SET_ARTIFACTS=0; shift ;;
+        --ignore-preferences) SET_PREFS=1; shift ;;
+        --share-preferences) SET_PREFS=0; shift ;;
+        --ignore-deferred) SET_DEFERRED=1; shift ;;
+        --no-ignore-deferred) SET_DEFERRED=0; shift ;;
+        --add)
+          [ "$#" -ge 2 ] || die "Usage: maus-gate sync-ignore ... --add <pattern>"
+          ADD_PATTERNS="${ADD_PATTERNS}${ADD_PATTERNS:+$'\n'}$2"
+          shift 2
+          ;;
+        --remove)
+          [ "$#" -ge 2 ] || die "Usage: maus-gate sync-ignore ... --remove <pattern>"
+          REMOVE_PATTERNS="${REMOVE_PATTERNS}${REMOVE_PATTERNS:+$'\n'}$2"
+          shift 2
+          ;;
+        *)
+          die "Unknown option '$1' for sync-ignore. Run 'maus-gate --help'."
+          ;;
+      esac
+    done
+    ROOT=$(git rev-parse --show-toplevel) || die "Run inside a git repository."
+    cd "$ROOT"
+    if [ -L .gitignore ]; then
+      die "Refusing to modify .gitignore because it is a symlink."
+    fi
+    # shellcheck source=/dev/null
+    . "$GATE_HOME/lib.sh"
+    if [ "$FORCE_GITIGNORE" = false ] && is_local_only_file .maus/profile; then
+      printf '[maus-gate] Local-only mode: keeping .gitignore untouched (.git/info/exclude handles local files).\n'
+      exit 0
+    fi
+    python3 -I -B - "$ROOT/.gitignore" "$DRY_RUN" "$RESET_IGNORE" "$SET_ARTIFACTS" "$SET_PREFS" "$SET_DEFERRED" "$ADD_PATTERNS" "$REMOVE_PATTERNS" <<'PYEOF'
+from pathlib import Path
+import sys
+
+gi_path = Path(sys.argv[1])
+dry_run = sys.argv[2] == 'true'
+reset_ignore = sys.argv[3] == 'true'
+set_artifacts = sys.argv[4]
+set_prefs = sys.argv[5]
+set_deferred = sys.argv[6]
+adds = [line.strip() for line in sys.argv[7].splitlines() if line.strip()]
+removes = {line.strip() for line in sys.argv[8].splitlines() if line.strip()}
+
+START_PREFIX = '# MAUS-START'
+HEADER = '# MAUS-START (managed by MakeAUsefulSlop)'
+END_MARKER = '# MAUS-END'
+
+for pat in [*adds, *removes]:
+    if '\n' in pat or '\r' in pat or START_PREFIX in pat or END_MARKER in pat:
+        sys.stderr.write(f'[maus-gate] Invalid gitignore pattern: {pat!r}\n')
+        sys.exit(2)
+
+lines = gi_path.read_text(encoding='utf-8').splitlines() if gi_path.is_file() else []
+start_idx = next((i for i, ln in enumerate(lines) if ln.strip().startswith(START_PREFIX)), None)
+end_idx = None
+if start_idx is not None:
+    end_idx = next((i for i in range(start_idx + 1, len(lines)) if lines[i].strip() == END_MARKER), None)
+    if end_idx is None:
+        sys.stderr.write('[maus-gate] Found # MAUS-START without matching # MAUS-END in .gitignore.\n')
+        sys.exit(1)
+
+if start_idx is not None and not reset_ignore:
+    entries = [ln.strip() for ln in lines[start_idx + 1:end_idx] if ln.strip() and not ln.strip().startswith('#')]
+else:
+    entries = ['artifacts/', '.maus/preferences.json']
+
+def set_toggle(items, pattern, flag, aliases=()):
+    if flag == '':
+        return items
+    cleaned = [x for x in items if x != pattern and x not in aliases]
+    if flag == '1':
+        cleaned.append(pattern)
+    return cleaned
+
+entries = set_toggle(entries, 'artifacts/', set_artifacts, aliases=('artifacts',))
+entries = set_toggle(entries, '.maus/preferences.json', set_prefs)
+entries = set_toggle(entries, 'docs/spec/deferred.md', set_deferred)
+for pat in adds:
+    if pat not in entries:
+        entries.append(pat)
+entries = [x for x in entries if x not in removes]
+
+seen = set()
+deduped = []
+for x in entries:
+    if x not in seen:
+        seen.add(x)
+        deduped.append(x)
+
+if set_artifacts == '' and set_prefs == '' and set_deferred == '' and not reset_ignore and start_idx is None:
+    # Seed defaults cleanly in canonical order
+    deduped = ['artifacts/', '.maus/preferences.json', *[x for x in deduped if x not in ('artifacts/', '.maus/preferences.json')]]
+
+block = [HEADER, *deduped, END_MARKER]
+if start_idx is not None:
+    new_lines = lines[:start_idx] + block + lines[end_idx + 1:]
+else:
+    new_lines = list(lines)
+    if new_lines and new_lines[-1].strip():
+        new_lines.append('')
+    new_lines.extend(block)
+
+content = '\n'.join(new_lines) + '\n'
+if dry_run:
+    sys.stdout.write('[dry-run] MAUS .gitignore block:\n')
+    for ln in block:
+        sys.stdout.write(f'  {ln}\n')
+else:
+    gi_path.write_text(content, encoding='utf-8')
+    sys.stdout.write(f'[maus-gate] Synced .gitignore MAUS block ({len(deduped)} rules).\n')
+PYEOF
+    exit 0
+    ;;
+  *)
+    die "Unknown subcommand '$cmd'. Run 'maus-gate --help'."
+    ;;
+esac

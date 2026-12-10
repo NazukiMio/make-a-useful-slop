@@ -9,8 +9,10 @@ from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
 installer = Path(__file__).resolve().parents[2] / 'scripts/install-skill.sh'
-version = (installer.parents[1] / '.guardrails/VERSION').read_text().strip()
+version = (installer.parents[1] / 'src/guardrails/VERSION').read_text().strip()
 assert json.loads((marketplace / 'make-a-useful-slop/.codex-plugin/plugin.json').read_text())['version'] == version
+codex_upgrade = (marketplace / 'make-a-useful-slop/skills/maus-upgrade/SKILL.md').read_text(encoding='utf-8')
+assert 'name: maus-upgrade\n' in codex_upgrade and '../make-a-useful-slop/procedures/upgrade.md' in codex_upgrade
 home = sandbox / 'codex-upgrade-home'
 codex_home = home / 'custom-codex'
 codex_home.mkdir(parents=True)
@@ -173,6 +175,27 @@ index = json.loads((marketplace / '.agents/plugins/marketplace.json').read_text(
 plugin = marketplace / index['plugins'][0]['source']['path']
 manifest = json.loads((plugin / '.codex-plugin/plugin.json').read_text())
 assert manifest['name'] == 'make-a-useful-slop'
+assert manifest['mcpServers'] == './.mcp.json'
+codex_mcp = json.loads((plugin / '.mcp.json').read_text(encoding='utf-8'))
+assert codex_mcp['mcpServers']['studio']['args'] == ['-B', str((plugin / 'mcp/maus_mcp_server.py').resolve()), '--title', 'MAUS Studio']
+assert (plugin / 'mcp/maus_mcp_server.py').is_file() and (plugin / 'mcp/studio.html').is_file()
+codex_studio = (plugin / 'skills/maus-studio/SKILL.md').read_text(encoding='utf-8')
+assert 'name: maus-studio\n' in codex_studio and 'open_maus_studio' in codex_studio
+mcp_reqs = [
+    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}},
+    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+    {'jsonrpc': '2.0', 'id': 3, 'method': 'resources/read', 'params': {'uri': 'ui://maus/studio.html'}},
+]
+mcp_proc = subprocess.run(
+    ['python3', '-I', '-B', str(plugin / 'mcp/maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in mcp_reqs) + '\n',
+    text=True, capture_output=True, check=True,
+)
+mcp_res = {obj['id']: obj['result'] for obj in (json.loads(ln) for ln in mcp_proc.stdout.splitlines() if ln.strip())}
+codex_tools = {t['name']: t for t in mcp_res[2]['tools']}
+assert codex_tools['open_maus_studio']['_meta']['ui']['resourceUri'] == 'ui://maus/studio.html'
+assert mcp_res[3]['contents'][0]['mimeType'] == 'text/html;profile=mcp-app'
 maus_alias = (plugin / 'skills/maus/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus\n' in maus_alias and '../make-a-useful-slop/SKILL.md' in maus_alias
 hooks = json.loads((plugin / manifest['hooks']).read_text())['hooks']
@@ -227,8 +250,8 @@ git('config', 'user.name', 'Selftest')
 git('config', 'user.email', 'selftest@example.com')
 git('config', 'commit.gpgsign', 'false')
 assert not handoff(1)
-(repo / '.guardrails').mkdir()
-(repo / '.guardrails/profile').write_text('preset=medium\n')
+(repo / '.maus').mkdir()
+(repo / '.maus/profile').write_text('preset=medium\n')
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
@@ -289,23 +312,23 @@ assert not hook('Stop', 24, stop_hook_active=True)
 assert not hook('UserPromptSubmit', 23, prompt='just docs')
 (repo / 'notes.md').write_text('docs\n')
 assert not hook('Stop', 23, last_assistant_message='done')
-(repo / '.guardrails/profile').write_text('preset=medium\nmodules=critique:brief\n')
+(repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief\n')
 assert not hook('UserPromptSubmit', 25, prompt='再修一次')
 auto_code.write_text('VALUE = 4\n')
 assert not hook('Stop', 25, last_assistant_message='已修好')
 assert '交付核对没通过' in handoff(26)
-(repo / '.guardrails/profile').write_text('preset=medium\n')
+(repo / '.maus/profile').write_text('preset=medium\n')
 auto_code.unlink()
 report_prefs.write_text('{"report": "technical"}')
 (repo / 'notes.md').unlink()
 assert not hook('UserPromptSubmit', 11)
-(repo / '.guardrails/profile').unlink()
-assert '.guardrails/profile 缺失或无效' in hook('Stop', 11)
+(repo / '.maus/profile').unlink()
+assert '缺失或无效' in hook('Stop', 11)
 assert not hook('Stop', 11)
 env['PLUGIN_DATA'] = '/dev/null'
 assert not hook('Stop', 12)
 env['PLUGIN_DATA'] = str(sandbox / 'handoff-data')
-(repo / '.guardrails/profile').write_text('preset=medium\n')
+(repo / '.maus/profile').write_text('preset=medium\n')
 assert not hook('UserPromptSubmit', 13)
 assert not hook('Stop', 13, mode='plan')
 assert not hook('Stop', 13)
@@ -327,31 +350,35 @@ def pre(name, tool_input, session='session'):
     return json.loads(result.stdout)['hookSpecificOutput'] if result.stdout else None
 
 
-profile_patch = {'command': '*** Begin Patch\n*** Update File: .guardrails/profile\n@@\n-a\n+b\n*** End Patch'}
+profile_patch = {'command': '*** Begin Patch\n*** Update File: .maus/profile\n@@\n-a\n+b\n*** End Patch'}
 assert pre('Bash', {'command': 'git commit --no-verify -m x'})['permissionDecision'] == 'deny'
 denied = pre('apply_patch', profile_patch)
 assert denied['permissionDecision'] == 'deny' and '允许改门禁配置' in denied['permissionDecisionReason'], denied
+assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: .maus/preferences.json\n+{}\n*** End Patch'}) is None
+assert pre('apply_patch', {'command': '*** Begin Patch\n*** Update File: src/guardrails/lib.sh\n@@\n-a\n+b\n*** End Patch'}) is None
 assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: src/x.py\n+x\n*** End Patch'}) is None
 assert '允许读搁置的想法' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
 secret_denied = pre('Bash', {'command': 'cat .env.local'})
 assert secret_denied['permissionDecision'] == 'deny' and '允许读 .env' in secret_denied['permissionDecisionReason'], secret_denied
 assert pre('Bash', {'command': 'cut -s -d= -f1 .env.local'}) is None
 assert '允许重新锁定门禁' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
+assert '允许重新锁定门禁' in pre('Bash', {'command': 'maus-gate reseal'})['permissionDecisionReason']
+assert pre('Bash', {'command': 'maus-gate reseal --dry-run'}) is None
 assert not hook('UserPromptSubmit', 40, prompt='这次允许你改门禁配置')
 assert not hook('Stop', 40)
 assert pre('apply_patch', profile_patch) is None
 assert not hook('UserPromptSubmit', 41, prompt='收回授权')
 assert not hook('Stop', 41)
-heredoc = {'command': "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .guardrails/profile\n@@\n-a\n+b\n*** End Patch\nEOF"}
+heredoc = {'command': "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .maus/profile\n@@\n-a\n+b\n*** End Patch\nEOF"}
 assert pre('Bash', heredoc)['permissionDecision'] == 'deny'
-assert pre('Bash', {'command': f"sed -i '' s/a/b/ {repo}/.guardrails/profile"})['permissionDecision'] == 'deny'
+assert pre('Bash', {'command': f"sed -i '' s/a/b/ {repo}/.maus/profile"})['permissionDecision'] == 'deny'
 assert pre('Bash', {'command': 'npm install && .guardrails/verify.sh'}) is None
 for loose in ('go ahead and update the package.json deps', 'ok to modify the payment modules',
               'allow you to update the package version'):
     assert not hook('UserPromptSubmit', 42, prompt=loose)
     assert not hook('Stop', 42)
     assert pre('apply_patch', profile_patch)['permissionDecision'] == 'deny', loose
-for sneaky in ('printf x >| .guardrails/profile', 'echo x 2> .guardrails/profile'):
+for sneaky in ('printf x >| .maus/profile', 'echo x 2> .maus/profile'):
     assert pre('Bash', {'command': sneaky})['permissionDecision'] == 'deny', sneaky
 assert pre('apply_patch', profile_patch, session='other')['permissionDecision'] == 'deny'
 

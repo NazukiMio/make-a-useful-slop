@@ -5,8 +5,10 @@ set -o pipefail
 
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 cd "$ROOT" || exit 1
+GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
-. "$ROOT/.guardrails/lib.sh"
+. "$GATE_HOME/lib.sh"
+resolve_config_dir --staged
 use_staged_linter_exceptions
 
 doctor() {
@@ -35,40 +37,43 @@ if [ "${1:-}" = "--doctor" ]; then
   exit 0
 fi
 
+emit_legacy_migration_notice
+
 HIDDEN_INDEX=$(hidden_index_files)
 [ -z "$HIDDEN_INDEX" ] || die "Index flags (--assume-unchanged / --skip-worktree) detected on: $(printf '%s' "$HIDDEN_INDEX" | tr '\n' ' '). Clear them before committing."
 
 BAD_SYMLINKS=$(forbidden_symlinks)
 [ -z "$BAD_SYMLINKS" ] || die "Symlinks are forbidden for code/guardrail/config files: $(printf '%s' "$BAD_SYMLINKS" | tr '\n' ' '). Replace with regular files."
 
-if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MANIFEST_FILE" "$LINTER_EXCEPTIONS_FILE" 2>/dev/null)" ]; then
-  die "Partially staged .guardrails/profile, .guardrails/manifest.sha256, or .guardrails/linter-exceptions. Stage all edits before committing."
+if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MANIFEST_FILE" "$LINTER_EXCEPTIONS_FILE" "$GATE_VERSION_FILE" 2>/dev/null)" ]; then
+  die "Partially staged $PROFILE_FILE, $MANIFEST_FILE, $LINTER_EXCEPTIONS_FILE, or $GATE_VERSION_FILE. Stage all edits before committing."
 fi
 
 if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only -- "$MANIFEST_FILE" 2>/dev/null)" ]; then
-  die ".guardrails/manifest.sha256 deletion blocked. To re-seal instead: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
+  die "$MANIFEST_FILE deletion blocked. To re-seal instead: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
 fi
 
-PROFILE_LEVEL=$(read_profile --staged) || die "Invalid .guardrails/profile: $(profile_problem --staged). Expected preset=medium|heavy, optional modules=..., optional high_risk_paths=... Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
+PROFILE_LEVEL=$(read_profile --staged) || die "Invalid $PROFILE_FILE: $(profile_problem --staged). Expected preset=medium|heavy, optional modules=..., optional high_risk_paths=... Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
 HR_PATHS=$(read_high_risk_paths --staged)
+check_gate_version --staged || exit 1
 if [ -f "$MANIFEST_FILE" ]; then
   need shasum "install shasum"
   check_profile_manifest
   rc=$?
   if [ "$rc" -eq 2 ]; then
-    die ".guardrails/manifest.sha256 exists but does not track .guardrails/profile. Re-seal: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
+    die "$MANIFEST_FILE exists but does not track $PROFILE_FILE. Re-seal: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
   elif [ "$rc" -ne 0 ]; then
-    die ".guardrails/profile checksum mismatch against .guardrails/manifest.sha256 (downgrade/tamper blocked). If the profile change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
+    die "$PROFILE_FILE checksum mismatch against $MANIFEST_FILE (downgrade/tamper blocked). If the profile change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
   fi
   MISSING_CORE=$(manifest_missing_core "$(read_modules --staged)")
   if [ -n "$MISSING_CORE" ]; then
-    die ".guardrails/manifest.sha256 is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Re-seal: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
+    die "$MANIFEST_FILE is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Re-seal: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
   fi
   manifest_ok ||
-    die ".guardrails/manifest.sha256 checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with .guardrails/reseal.sh --dry-run, then run .guardrails/reseal.sh (a human approves it once)."
+    die "$MANIFEST_FILE checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
 fi
 
-validate_linter_exceptions || die "Invalid .guardrails/linter-exceptions. Fix or remove it before committing."
+validate_linter_exceptions || die "Invalid $LINTER_EXCEPTIONS_FILE. Fix or remove it before committing."
 
 # Step 1: secret scan (mandatory in strict/high-risk/sealed; opportunistic in lightweight standard)
 if command -v gitleaks >/dev/null 2>&1; then
@@ -77,13 +82,15 @@ if command -v gitleaks >/dev/null 2>&1; then
     GL_CONFIG=".gitleaks.toml"
   elif [ -f templates/.gitleaks.toml ]; then
     GL_CONFIG="templates/.gitleaks.toml"
+  elif [ -f "$GATE_HOME/../templates/.gitleaks.toml" ]; then
+    GL_CONFIG="$GATE_HOME/../templates/.gitleaks.toml"
   fi
   if [ -n "$GL_CONFIG" ]; then
     gitleaks git --staged --redact --no-banner --config="$GL_CONFIG" . || die "Secret scan failed. Remove the secret and load it from the environment."
   else
     gitleaks git --staged --redact --no-banner . || die "Secret scan failed. Remove the secret and load it from the environment."
   fi
-elif [ "$PROFILE_LEVEL" = "strict" ] || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f .guardrails/gate2.sha ]; then
+elif [ "$PROFILE_LEVEL" = "strict" ] || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ]; then
   need gitleaks "brew install gitleaks"
 else
   echo "[commit-gate] Note: gitleaks not installed; skipping secret scan in lightweight standard mode (install: brew install gitleaks)." >&2
@@ -92,16 +99,20 @@ fi
 # Step 2b: length limits and wording rules for text written for AI (module prompt)
 if has_module prompt "$(read_modules --staged)"; then
   command -v python3 >/dev/null 2>&1 || die "Missing python3."
-  git cat-file -e :.guardrails/prompt-budget 2>/dev/null || [ -f .guardrails/prompt-budget ] ||
-    die "Module 'prompt' is on but .guardrails/prompt-budget is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 1)."
-  python3 -I -B .guardrails/prompt-check.py --staged || exit 1
+  if git cat-file -e ":$PROMPT_BUDGET_FILE" 2>/dev/null; then
+    python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || exit 1
+  elif { [ -f "$PROMPT_BUDGET_FILE" ] && [ ! -L "$PROMPT_BUDGET_FILE" ]; } && { is_local_only_file "$PROMPT_BUDGET_FILE" || [ "$LEGACY_CONFIG" -eq 1 ]; }; then
+    python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || exit 1
+  else
+    die "Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 1)."
+  fi
 fi
 
 # Step 2c: static UI style & accessibility guardrails (module ui)
 if has_module ui "$(read_modules --staged)"; then
   command -v python3 >/dev/null 2>&1 || die "Missing python3."
-  [ -f .guardrails/ui-check.py ] || die "Module 'ui' is on but .guardrails/ui-check.py is missing."
-  python3 -I -B .guardrails/ui-check.py --staged || exit 1
+  [ -f "$GATE_HOME/ui-check.py" ] || die "Module 'ui' is on but $GATE_HOME/ui-check.py is missing."
+  python3 -I -B "$GATE_HOME/ui-check.py" --staged || exit 1
 fi
 
 # Step 3: partition staged files
@@ -144,12 +155,12 @@ for f in "${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}"; 
 done
 if [ -n "$HITS" ]; then
   printf '%s\n' "$HITS" >&2
-  die "Inline suppression added. Fix the underlying finding; if a suppression is unavoidable, a human lists it in .guardrails/approved-suppressions.txt."
+  die "Inline suppression added. Fix the underlying finding; if a suppression is unavoidable, a human lists it in $APPROVED_FILE."
 fi
 
 # Step 4: comment guard
 command -v python3 >/dev/null 2>&1 || die "Missing python3."
-python3 .guardrails/comment-guard.py --staged "${ALL_CODE[@]}" || exit 1
+python3 "$GATE_HOME/comment-guard.py" --staged "${ALL_CODE[@]}" || exit 1
 
 # Step 5: per-language gates
 if [ "${#GO_FILES[@]}" -gt 0 ]; then
@@ -233,11 +244,11 @@ OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
 
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge) first."
-  [ -f .guardrails/lang-rules.sh ] || die "$PROMPT"
+  [ -f "$LANG_RULES_FILE" ] || die "$PROMPT"
   for f in "${OTHER_CODE[@]}"; do
-    bash .guardrails/lang-rules.sh --covers "${f##*.}" || die "$PROMPT"
+    bash "$LANG_RULES_FILE" --covers "${f##*.}" || die "$PROMPT"
   done
-  bash .guardrails/lang-rules.sh "${OTHER_CODE[@]}" || exit 1
+  bash "$LANG_RULES_FILE" "${OTHER_CODE[@]}" || exit 1
 fi
 
 exit 0

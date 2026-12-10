@@ -2,9 +2,10 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+GUARDRAILS_SRC="$REPO/src/guardrails"
 SKILL_SRC="$REPO/skills/make-a-useful-slop"
 RES_DIR="$SKILL_SRC/resources"
-MAUS_VERSION=$(tr -d '[:space:]' <"$REPO/.guardrails/VERSION")
+MAUS_VERSION=$(tr -d '[:space:]' <"$GUARDRAILS_SRC/VERSION")
 
 die() {
   printf '[install-skill] %s\n' "$*" >&2
@@ -16,6 +17,7 @@ usage() {
 Usage:
   scripts/install-skill.sh --sync
   scripts/install-skill.sh --check-sync
+  scripts/install-skill.sh --pack-gate <dest.tar.gz> [--dry-run]
   scripts/install-skill.sh --target <antigravity|antigravity-official|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom> [options]
 
 Options:
@@ -31,10 +33,11 @@ EOF
 }
 
 check_sync() {
-  [ -d "$RES_DIR/.guardrails" ] || die "Missing $RES_DIR/.guardrails. Run: scripts/install-skill.sh --sync"
+  [ -d "$RES_DIR/guardrails" ] || die "Missing $RES_DIR/guardrails. Run: scripts/install-skill.sh --sync"
+  [ ! -e "$RES_DIR/.guardrails" ] || die "Legacy $RES_DIR/.guardrails present. Run: scripts/install-skill.sh --sync"
   [ -d "$RES_DIR/templates" ] || die "Missing $RES_DIR/templates. Run: scripts/install-skill.sh --sync"
-  diff -rq -x '.DS_Store' "$REPO/.guardrails" "$RES_DIR/.guardrails" >/dev/null ||
-    die "Drift between .guardrails/ and skills/make-a-useful-slop/resources/.guardrails/. Run: scripts/install-skill.sh --sync"
+  diff -rq -x '.DS_Store' "$GUARDRAILS_SRC" "$RES_DIR/guardrails" >/dev/null ||
+    die "Drift between src/guardrails/ and skills/make-a-useful-slop/resources/guardrails/. Run: scripts/install-skill.sh --sync"
   diff -rq -x '.DS_Store' "$REPO/templates" "$RES_DIR/templates" >/dev/null ||
     die "Drift between templates/ and skills/make-a-useful-slop/resources/templates/. Run: scripts/install-skill.sh --sync"
 }
@@ -43,11 +46,148 @@ sync_resources() {
   local stage
   mkdir -p "$SKILL_SRC"
   stage=$(mktemp -d "$SKILL_SRC/.resources-sync.XXXXXX")
-  (cd "$REPO" && tar --exclude='.DS_Store' -cf - .guardrails templates) | (cd "$stage" && tar -xf -)
+  (cd "$REPO/src" && tar --exclude='.DS_Store' --exclude='__pycache__' -cf - guardrails) | (cd "$stage" && tar -xf -)
+  (cd "$REPO" && tar --exclude='.DS_Store' -cf - templates) | (cd "$stage" && tar -xf -)
   rm -rf "$RES_DIR"
   mv "$stage" "$RES_DIR"
   check_sync
-  printf '[install-skill] Synced .guardrails/ and templates/ -> %s (0 diff)\n' "$RES_DIR"
+  printf '[install-skill] Synced src/guardrails/ and templates/ -> %s (0 diff)\n' "$RES_DIR"
+}
+
+maus_cfg_base() {
+  local override="${MAUS_CONFIG_DIR:-}"
+  if [ -n "$override" ]; then
+    printf '%s' "$override"
+  else
+    printf '%s/make-a-useful-slop' "${XDG_CONFIG_HOME:-$HOME/.config}"
+  fi
+}
+
+install_maus_gate_bin() {
+  local gate_dir=$1 bin_dir tmp
+  [ -f "$gate_dir/maus-gate" ] || return 0
+  bin_dir="${MAUS_BIN_DIR:-$HOME/.local/bin}"
+  mkdir -p "$bin_dir" 2>/dev/null || {
+    printf '[install-skill] WARNING: cannot create %s; invoke maus-gate from %s/maus-gate.\n' "$bin_dir" "$gate_dir" >&2
+    return 0
+  }
+  [ ! -L "$bin_dir/maus-gate" ] || rm -f "$bin_dir/maus-gate" 2>/dev/null || return 0
+  tmp=$(mktemp "$bin_dir/.maus-gate.XXXXXX" 2>/dev/null) || {
+    printf '[install-skill] WARNING: cannot write to %s; invoke maus-gate from %s/maus-gate.\n' "$bin_dir" "$gate_dir" >&2
+    return 0
+  }
+  if cp "$gate_dir/maus-gate" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$bin_dir/maus-gate"; then
+    return 0
+  else
+    rm -f "$tmp"
+    printf '[install-skill] WARNING: cannot install %s/maus-gate.\n' "$bin_dir" >&2
+  fi
+}
+
+register_active_gate() {
+  local gate_dir=$1 cfg tmp
+  [ -f "$gate_dir/commit-gate.sh" ] && [ -f "$gate_dir/maus-gate" ] || return 0
+  cfg=$(maus_cfg_base)
+  mkdir -p "$cfg" 2>/dev/null || return 0
+  [ ! -L "$cfg" ] && [ ! -L "$cfg/active-gate" ] && [ ! -L "$cfg/gates.list" ] || return 0
+  tmp=$(mktemp "$cfg/.active-gate.XXXXXX" 2>/dev/null) || return 0
+  if printf '%s\n' "$gate_dir" >"$tmp" && mv -f "$tmp" "$cfg/active-gate"; then
+    :
+  else
+    rm -f "$tmp"
+  fi
+  python3 -I -B - "$cfg/gates.list" "$gate_dir" <<'PYEOF' || true
+from pathlib import Path
+import os, sys, tempfile
+lst_path = Path(sys.argv[1])
+gate_dir = sys.argv[2]
+items = [gate_dir]
+if lst_path.is_file() and not lst_path.is_symlink():
+    for raw in lst_path.read_text(encoding='utf-8', errors='replace').splitlines():
+        line = raw.strip()
+        if line and line not in items and (Path(line) / 'commit-gate.sh').is_file():
+            items.append(line)
+fd, tmp_name = tempfile.mkstemp(dir=lst_path.parent, prefix='.gates.')
+with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+    fh.write('\n'.join(items) + '\n')
+os.replace(tmp_name, lst_path)
+PYEOF
+  install_maus_gate_bin "$gate_dir"
+}
+
+unregister_active_gate() {
+  local removed=$1 cfg next_gate bin_dir
+  cfg=$(maus_cfg_base)
+  [ -d "$cfg" ] || return 0
+  next_gate=$(python3 -I -B - "$cfg/gates.list" "$cfg/active-gate" "$removed" <<'PYEOF' || true
+from pathlib import Path
+import os, sys, tempfile
+lst_path, active_path, removed = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3].rstrip('/')
+
+def is_under(cand):
+    c = cand.rstrip('/')
+    return c == removed or c.startswith(removed + '/')
+
+kept = []
+if lst_path.is_file() and not lst_path.is_symlink():
+    for raw in lst_path.read_text(encoding='utf-8', errors='replace').splitlines():
+        line = raw.strip()
+        if line and not is_under(line) and (Path(line) / 'commit-gate.sh').is_file() and line not in kept:
+            kept.append(line)
+
+if kept:
+    fd, tmp_name = tempfile.mkstemp(dir=lst_path.parent, prefix='.gates.')
+    with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(kept) + '\n')
+    os.replace(tmp_name, lst_path)
+elif lst_path.is_file() and not lst_path.is_symlink():
+    lst_path.unlink(missing_ok=True)
+
+cur_active = ''
+if active_path.is_file() and not active_path.is_symlink():
+    cur_active = active_path.read_text(encoding='utf-8', errors='replace').splitlines()[0].strip() if active_path.read_text(encoding='utf-8', errors='replace').strip() else ''
+
+if not cur_active or is_under(cur_active) or not (Path(cur_active) / 'commit-gate.sh').is_file():
+    if kept:
+        fd, tmp_name = tempfile.mkstemp(dir=active_path.parent, prefix='.active.')
+        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+            fh.write(kept[0] + '\n')
+        os.replace(tmp_name, active_path)
+        print(kept[0])
+    else:
+        active_path.unlink(missing_ok=True)
+        print('NONE')
+else:
+    print(cur_active)
+PYEOF
+)
+  bin_dir="${MAUS_BIN_DIR:-$HOME/.local/bin}"
+  if [ "$next_gate" = "NONE" ]; then
+    [ -f "$bin_dir/maus-gate" ] && [ ! -L "$bin_dir/maus-gate" ] && rm -f "$bin_dir/maus-gate" 2>/dev/null || true
+  elif [ -n "$next_gate" ] && [ -d "$next_gate" ]; then
+    install_maus_gate_bin "$next_gate"
+  fi
+}
+
+pack_gate() {
+  local out=$1 stage parent
+  [ -n "$out" ] || die "--pack-gate requires a destination path (e.g. maus-gate.tar.gz)"
+  check_sync
+  if [ "$DRY_RUN" = "true" ]; then
+    printf '[dry-run] pack-gate dest=%s version=%s\n' "$out" "$MAUS_VERSION"
+    return 0
+  fi
+  parent=$(dirname "$out")
+  mkdir -p "$parent"
+  stage=$(mktemp -d "$parent/.pack-gate.XXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  mkdir -p "$stage/guardrails" "$stage/templates"
+  (cd "$GUARDRAILS_SRC" && tar --exclude='.DS_Store' --exclude='__pycache__' -cf - .) | (cd "$stage/guardrails" && tar -xf -)
+  cp "$REPO/templates/.gitleaks.toml" "$stage/templates/.gitleaks.toml"
+  tar -czf "$out" -C "$stage" guardrails templates
+  rm -rf "$stage"
+  trap - EXIT
+  printf '[install-skill] Packed standalone gate archive -> %s (version %s)\n' "$out" "$MAUS_VERSION"
 }
 
 stamp_version() {
@@ -74,6 +214,7 @@ write_plugin_json() {
   "name": "$name",
   "displayName": "$name",
   "description": "$desc",
+  "logo": "assets/logo.png",
   "repository": "https://github.com/NazukiMio/make-a-useful-slop",
   "suggestedPrompts": [
     "Plan and cut fake requirements with 5-part product critique before writing code.",
@@ -111,9 +252,10 @@ description: Extract a URL, screenshot, design file, or local UI into a reusable
 # /${prefix}-new-style
 
 1. Immediately read \`../$target_name/procedures/frontend-extract.md\` inside this plugin directory (never search the user's target workspace for \`frontend-extract.md\`).
-2. **Standalone by default**: Do NOT require a git repository, target project, or \`.guardrails/profile\`. Run directly in an empty or scratch conversation.
-3. Ask the user for one input (reference URL, screenshot/design mockup, or current project) if not already provided, extract skeleton + 60/30/10 skin tokens + real specimen, and preview it for confirmation.
-4. Once confirmed, save directly into \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/packs/<id>/\` using \`python3 ../$target_name/tools/ui_taste.py save-dossier\` (from the plugin skill directory) so it appears immediately in MAUS Studio.
+2. **Standalone by default**: Do NOT require a git repository, target project, or \`.maus/profile\`. Run directly in an empty or scratch conversation.
+3. **Board-first vs. lightweight routing**: If a write-capable design board (Figma, Penpot, Pencil, Stitch) is connected and \`extraction_mode\` is not \`maus_light\`, default to reproducing a **private template** (layout skeleton, variables, components — never raster illustrations) in that board first and pulling tokens back to MAUS with \`design_library_ref\`, while letting the user pick **"不做画板版本，制作简单的 MAUS 版"** anytime. For sync-from-board requests, read directly from \`design_library_ref.location\` and update in-place keeping the same \`id\`.
+4. Extract skeleton + 60/30/10 skin tokens (\`--ui-bg\`, \`--ui-surface\`, \`--ui-text\`, \`--ui-accent\`, \`--ui-accent-contrast\`, \`[data-theme="dark"]\`) + a self-contained \`specimen.html\` (inline \`<style>\` only, NO \`<link rel="stylesheet">\`, with \`<section data-slide="showcase">\`). Default \`name\` to \`<Case Name> Reproducted\` when reproducing a reference case unless the user gives a name.
+5. Save directly via MCP tool \`save_style_pack\` (including \`design_library_ref\` when a private board template was created; zero sandbox prompts), or fallback to \`python3 ../$target_name/tools/ui_taste.py save-dossier\` into \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/ui-taste/packs/<id>/\`.
 EOF
 
   d="$skills_root/${prefix}-onboarding"
@@ -127,6 +269,19 @@ description: Register the current repository into MAUS Studio and configure Ligh
 
 1. If an active workspace exists, register and open it for the user via \`open_maus_studio\` (when available) or record the repository root in \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/projects.json\`.
 2. Immediately read and follow \`../$target_name/procedures/onboarding.md\` inside this plugin directory (never search the workspace for plugin procedures).
+EOF
+
+  d="$skills_root/${prefix}-upgrade"
+  mkdir -p "$d"
+  cat >"$d/SKILL.md" <<EOF
+---
+name: ${prefix}-upgrade
+description: Upgrade an older MAUS repository (legacy .guardrails/ or outdated hook/gate/CI) to the decoupled .maus/ layout with preview-first confirmation.
+---
+# /${prefix}-upgrade
+
+1. Immediately read and follow \`../$target_name/procedures/upgrade.md\` inside this plugin directory (never search the workspace for \`upgrade.md\`).
+2. Always run read-only inspection (\`maus-gate migrate --dry-run\` plus hook/CI status) and get 1 user confirmation before changing repository files; never auto-commit unrelated edits.
 EOF
 
   d="$skills_root/${prefix}-tools"
@@ -237,16 +392,30 @@ package_codex_plugin() (
   stage=$(mktemp -d "$parent/.makeausefulslop-marketplace.XXXXXX")
   trap 'rm -rf "$stage"' EXIT
   plugin_dir="$stage/make-a-useful-slop"
-  mkdir -p "$stage/.agents/plugins" "$plugin_dir/.codex-plugin"
+  mkdir -p "$stage/.agents/plugins" "$plugin_dir/.codex-plugin" "$plugin_dir/mcp"
   cp "$source_dir/marketplace.json" "$stage/.agents/plugins/marketplace.json"
   cp "$source_dir/plugin.json" "$plugin_dir/.codex-plugin/plugin.json"
   stamp_version "$plugin_dir/.codex-plugin/plugin.json"
+  cp "$REPO/scripts/antigravity-plugin/mcp/maus_mcp_server.py" "$REPO/scripts/antigravity-plugin/mcp/studio.html" "$plugin_dir/mcp/"
+  python3 -I -B - "$plugin_dir/.mcp.json" "$dest/make-a-useful-slop/mcp/maus_mcp_server.py" <<'PY'
+import json, sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps({
+    'mcpServers': {
+        'studio': {
+            'command': 'python3',
+            'args': ['-B', sys.argv[2], '--title', 'MAUS Studio'],
+        },
+    },
+}, indent=2) + '\n', encoding='utf-8')
+PY
   cp -R "$source_dir/hooks" "$plugin_dir/hooks"
   cp "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
   write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
-  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop false
+  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop true
   python3 "$source_dir/package_marketplace.py" publish "$dest" "$UPGRADE" "$stage"
+  register_active_gate "$dest/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Codex marketplace source -> %s\n' "$dest"
     printf '[install-skill] Refresh the installed copy in Codex when ready. Then start a new chat and review Hook trust again in /hooks or Settings > Hooks.\n'
@@ -277,17 +446,20 @@ package_claude_plugin() (
   stage=$(mktemp -d "${dest%/*}/.makeausefulslop-claude.XXXXXX")
   trap 'rm -rf "$stage"' EXIT
   plugin_dir="$stage/make-a-useful-slop"
-  mkdir -p "$stage/.claude-plugin" "$plugin_dir/.claude-plugin" "$plugin_dir/hooks" "$plugin_dir/agents"
+  mkdir -p "$stage/.claude-plugin" "$plugin_dir/.claude-plugin" "$plugin_dir/hooks" "$plugin_dir/agents" "$plugin_dir/mcp"
   cp "$source_dir/marketplace.json" "$stage/.claude-plugin/marketplace.json"
   cp "$source_dir/plugin.json" "$plugin_dir/.claude-plugin/plugin.json"
   stamp_version "$plugin_dir/.claude-plugin/plugin.json"
+  cp "$source_dir/.mcp.json" "$plugin_dir/.mcp.json"
+  cp "$REPO/scripts/antigravity-plugin/mcp/maus_mcp_server.py" "$REPO/scripts/antigravity-plugin/mcp/studio.html" "$plugin_dir/mcp/"
   cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$REPO/scripts/lib/handoff_core.py" \
     "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
   write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
-  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop false
+  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop true
   python3 "$source_dir/package.py" publish "$dest" "$UPGRADE" "$stage"
+  register_active_gate "$dest/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Claude marketplace source -> %s\n' "$dest"
     printf '[install-skill] Claude Code reads this folder directly. Start a new session or run /reload-plugins to load it.\n'
@@ -364,6 +536,7 @@ uninstall_one() {
     return 0
   fi
   rm -rf "$dest"
+  unregister_active_gate "$dest"
   printf '[install-skill] Removed (%s) %s\n' "$target" "$dest"
 }
 
@@ -381,6 +554,7 @@ uninstall_claude_plugin() {
     return 0
   fi
   rm -rf "$dest"
+  unregister_active_gate "$dest"
   printf '[install-skill] Removed Claude marketplace %s\n' "$dest"
   printf '[install-skill] Also unregister it in Claude Code: claude plugin uninstall make-a-useful-slop@make-a-useful-slop-local && claude plugin marketplace remove make-a-useful-slop-local\n'
 }
@@ -393,6 +567,7 @@ uninstall_codex_plugin() {
     return 0
   fi
   python3 "$REPO/scripts/codex-plugin/package_marketplace.py" remove "$dest" "$DRY_RUN"
+  [ "$DRY_RUN" = true ] || unregister_active_gate "$dest"
   [ "$DRY_RUN" = true ] ||
     printf '[install-skill] Also turn off or remove make-a-useful-slop and the make-a-useful-slop-local marketplace in Codex (its plugin settings or config.toml).\n'
 }
@@ -442,8 +617,10 @@ install_one() {
 
   if [ "$target" = "antigravity" ]; then
     write_plugin_json "$stage" make-a-useful-slop
+    local agy_src="$REPO/scripts/antigravity-plugin"
+    mkdir -p "$stage/assets"
+    cp "$agy_src/assets/logo.png" "$stage/assets/logo.png"
     if [ "$md_only" != "true" ]; then
-      local agy_src="$REPO/scripts/antigravity-plugin"
       cp "$agy_src/hooks.json" "$stage/hooks.json"
       mkdir -p "$stage/hooks" "$stage/agents"
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
@@ -464,8 +641,10 @@ install_one() {
     write_shortcut_skills "$stage/skills" maus make-a-useful-slop true
   elif [ "$target" = "antigravity-official" ]; then
     write_plugin_json "$stage" make-a-useful-slop-official
+    local agy_src="$REPO/scripts/antigravity-plugin"
+    mkdir -p "$stage/assets"
+    cp "$agy_src/assets/logo-official.png" "$stage/assets/logo.png"
     if [ "$md_only" != "true" ]; then
-      local agy_src="$REPO/scripts/antigravity-plugin"
       write_official_hooks_json "$agy_src/hooks.json" "$stage/hooks.json"
       mkdir -p "$stage/hooks"
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
@@ -495,6 +674,13 @@ install_one() {
 
   atomic_swap "$stage" "$dest"
   trap - RETURN
+  if [ "$md_only" != "true" ] && [ "$target" != "custom" ]; then
+    case "$target" in
+      antigravity) register_active_gate "$dest/skills/make-a-useful-slop/resources/guardrails" ;;
+      antigravity-official) register_active_gate "$dest/skills/make-a-useful-slop-official/resources/guardrails" ;;
+      antigravity-skill | claude | codex) register_active_gate "$dest/resources/guardrails" ;;
+    esac
+  fi
   printf '[install-skill] Installed (%s) -> %s [adapter=%s, markdown_only=%s, link=%s]\n' \
     "$target" "$dest" "$adapter" "$md_only" "$link_mode"
   if [ "$md_only" = "true" ]; then
@@ -511,6 +697,7 @@ LINK_MODE="false"
 DRY_RUN="false"
 UPGRADE="false"
 UNINSTALL="false"
+PACK_DEST=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -523,6 +710,13 @@ while [ "$#" -gt 0 ]; do
       [ -z "$MODE" ] || die "Conflicting mode flags"
       MODE="check-sync"
       shift
+      ;;
+    --pack-gate)
+      [ "$#" -ge 2 ] || die "--pack-gate requires a destination path"
+      [ -z "$MODE" ] || die "Conflicting mode flags"
+      MODE="pack-gate"
+      PACK_DEST="$2"
+      shift 2
       ;;
     --target)
       [ "$#" -ge 2 ] || die "--target requires a value"
@@ -582,6 +776,9 @@ case "$MODE" in
   check-sync)
     check_sync
     printf '[install-skill] resources/ is in sync (0 diff).\n'
+    ;;
+  pack-gate)
+    pack_gate "$PACK_DEST"
     ;;
   install)
     if [ "$UNINSTALL" = "true" ]; then

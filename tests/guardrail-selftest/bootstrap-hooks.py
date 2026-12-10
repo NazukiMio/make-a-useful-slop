@@ -3,7 +3,6 @@
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 
@@ -12,7 +11,15 @@ skill, sandbox = map(Path, sys.argv[1:])
 assets = skill / 'resources'
 procedure = (skill / 'procedures/bootstrap.md').read_text()
 detect, activate = re.findall(r'^```sh\n(.*?)^```$', procedure, re.M | re.S)
-env = {**os.environ, 'SRC': str(assets), 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+gate_dir = assets / 'guardrails'
+env = {
+    **os.environ,
+    'SRC': str(assets),
+    'MAUS_GATE_HOME': str(gate_dir),
+    'PATH': f"{gate_dir}:{os.environ.get('PATH', '')}",
+    'GIT_CONFIG_GLOBAL': os.devnull,
+    'GIT_CONFIG_NOSYSTEM': '1',
+}
 
 
 def run(repo, *args, check=True, **extra_env):
@@ -23,14 +30,14 @@ def run(repo, *args, check=True, **extra_env):
 def bootstrap(repo, expected):
     mode = run(repo, 'sh', '-c', detect).stdout.strip()
     assert mode == expected, (repo, mode)
-    if not (repo / '.guardrails').exists():
-        shutil.copytree(assets / '.guardrails', repo / '.guardrails')
-        (repo / '.guardrails/profile').write_text('preset=medium\n')
+    if not (repo / '.maus/profile').exists():
+        (repo / '.maus').mkdir(parents=True, exist_ok=True)
+        (repo / '.maus/profile').write_text('preset=medium\n')
     run(repo, 'sh', '-c', activate, hook_mode=mode)
 
 
 def commit(repo, *, error=None):
-    run(repo, 'git', 'add', '.guardrails')
+    run(repo, 'git', 'add', '.maus')
     result = run(repo, 'git', 'commit', '-qm', 'Exercise hooks', '--allow-empty', check=False)
     if error is None:
         assert result.returncode == 0, result.stderr
@@ -61,7 +68,7 @@ for case in ('fresh', 'custom', 'default-active', 'connected'):
         commit(repo)
         assert (repo / '.git/team-runs').read_text().splitlines() == ['run']
         # Simulate the repo owner connecting the gate at the existing success exit.
-        team_hook.write_text(team + 'exec "$(git rev-parse --show-toplevel)/.guardrails/commit-gate.sh"\n')
+        team_hook.write_text(team + 'exec maus-gate commit\n')
         chain = team_hook.read_bytes()
         bootstrap(repo, 'keep')
         assert team_hook.read_bytes() == chain
@@ -70,8 +77,8 @@ for case in ('fresh', 'custom', 'default-active', 'connected'):
         commit(repo, error='TEAM-HOLD')
         hold.unlink()
     commit(repo)
-    (repo / '.guardrails/profile').write_text('level=invalid\n')
-    commit(repo, error='Invalid .guardrails/profile')
+    (repo / '.maus/profile').write_text('level=invalid\n')
+    commit(repo, error='Invalid .maus/profile')
     if team_hook:
         assert (repo / '.git/team-runs').read_text().splitlines() == ['run'] * 4
     print(f'PASS {case}')

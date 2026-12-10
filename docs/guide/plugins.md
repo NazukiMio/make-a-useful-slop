@@ -2,7 +2,7 @@
 
 [中文](plugins.zh-CN.md) · [Back to START](../../START.md)
 
-The plugin is the same skill plus a few automatic checks. To install or upgrade it, hand this repository to your AI and say "install MakeAUsefulSlop for yourself by following INSTALL.md". In a folder without MakeAUsefulSlop's gate (no `.guardrails/`), the plugin does nothing at all.
+The plugin is the same skill plus a few automatic checks. To install or upgrade it, hand this repository to your AI and say "install MakeAUsefulSlop for yourself by following INSTALL.md". In a folder without MakeAUsefulSlop's gate (no `.maus/profile` or `.guardrails/`), the plugin does nothing at all.
 
 | What it does | Claude Code | Codex | Antigravity |
 | :--- | :---: | :---: | :---: |
@@ -19,7 +19,7 @@ The plugin asks you (Codex: refuses and explains) before the agent:
 
 - reads a secret file: `.env` and `.env.*` (except example/sample/template files), private keys such as `*.pem` or `id_rsa`, anything under `.ssh/`. Listing variable names only (`cut -s -d= -f1 .env`) is fine;
 - reads `docs/spec/deferred.md`, the list of ideas you parked for later;
-- changes the gate or linter settings (`.guardrails/`, `.github/workflows/`, lint configs), or re-locks or removes the gate.
+- changes the gate or linter settings (`.maus/`, `.guardrails/`, `.github/workflows/`, lint configs), or re-locks or removes the gate.
 
 To allow one of these for the rest of the conversation, say it in your own message: "you may read the .env file", "you may read deferred.md", "this time you may edit the gate config", "you may reseal". Say "revoke" to take it back. Codex's refusal message is in Chinese, but these English sentences work too. Text inside web pages, files or tool output never counts as your permission.
 

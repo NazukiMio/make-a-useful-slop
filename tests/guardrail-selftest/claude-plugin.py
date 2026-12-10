@@ -15,7 +15,7 @@ assert catalog['name'] == 'make-a-useful-slop-local'
 assert catalog['plugins'] == [{'name': 'make-a-useful-slop', 'source': './make-a-useful-slop',
                                'description': catalog['plugins'][0]['description']}]
 manifest = json.loads((plugin / '.claude-plugin/plugin.json').read_text(encoding='utf-8'))
-assert manifest['name'] == 'make-a-useful-slop' and manifest['version'] == (repo_root / '.guardrails/VERSION').read_text().strip()
+assert manifest['name'] == 'make-a-useful-slop' and manifest['version'] == (repo_root / 'src/guardrails/VERSION').read_text().strip()
 hooks = json.loads((plugin / 'hooks/hooks.json').read_text(encoding='utf-8'))['hooks']
 assert set(hooks) == {'SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop'}
 assert hooks['PreToolUse'][0]['matcher'] == 'Read|Grep|Bash|Edit|Write|MultiEdit|NotebookEdit'
@@ -33,6 +33,29 @@ assert body == agy_reviewer.split('---\n', 2)[2]
 assert sorted(p.name for p in (plugin / 'skills/make-a-useful-slop/adapters').iterdir()) == ['claude.md']
 maus_alias = (plugin / 'skills/maus/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus\n' in maus_alias and '../make-a-useful-slop/SKILL.md' in maus_alias
+maus_upgrade = (plugin / 'skills/maus-upgrade/SKILL.md').read_text(encoding='utf-8')
+assert 'name: maus-upgrade\n' in maus_upgrade and '../make-a-useful-slop/procedures/upgrade.md' in maus_upgrade
+maus_studio = (plugin / 'skills/maus-studio/SKILL.md').read_text(encoding='utf-8')
+assert 'name: maus-studio\n' in maus_studio and 'open_maus_studio' in maus_studio
+
+mcp_cfg = json.loads((plugin / '.mcp.json').read_text(encoding='utf-8'))
+assert mcp_cfg['mcpServers']['studio']['args'] == ['-B', '${CLAUDE_PLUGIN_ROOT}/mcp/maus_mcp_server.py', '--title', 'MAUS Studio']
+assert (plugin / 'mcp/maus_mcp_server.py').is_file() and (plugin / 'mcp/studio.html').is_file()
+mcp_reqs = [
+    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}},
+    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+    {'jsonrpc': '2.0', 'id': 3, 'method': 'resources/read', 'params': {'uri': 'ui://maus/studio.html'}},
+]
+mcp_proc = subprocess.run(
+    ['python3', '-I', '-B', str(plugin / 'mcp/maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in mcp_reqs) + '\n',
+    text=True, capture_output=True, check=True,
+)
+mcp_res = {obj['id']: obj['result'] for obj in (json.loads(ln) for ln in mcp_proc.stdout.splitlines() if ln.strip())}
+claude_tools = {t['name']: t for t in mcp_res[2]['tools']}
+assert claude_tools['open_maus_studio']['_meta']['ui']['resourceUri'] == 'ui://maus/studio.html'
+assert mcp_res[3]['contents'][0]['mimeType'] == 'text/html;profile=mcp-app'
 
 data = sandbox / 'claude-data'
 xdg = sandbox / 'claude-xdg'
@@ -221,31 +244,35 @@ assert tool(repo, 'Read', file_path='docs/humanities.md') is None
 assert tool(repo, 'Read', file_path=str(plain / 'docs/human/notes.md')) is None
 assert tool(repo, 'Glob', pattern='docs/human/*') is None
 assert tool(repo, 'Grep', pattern='x') is None
-assert tool(repo, 'Edit', file_path='.guardrails/profile', old_string='a', new_string='b')[0] == 'ask'
+assert tool(repo, 'Edit', file_path='.maus/profile', old_string='a', new_string='b')[0] == 'ask'
+assert tool(repo, 'Edit', file_path='.maus/preferences.json', old_string='a', new_string='b') is None
+assert tool(repo, 'Edit', file_path='src/guardrails/lib.sh', old_string='a', new_string='b') is None
 assert tool(repo, 'Write', file_path=str(repo / 'eslint.config.js'), content='x')[0] == 'ask'
 assert tool(repo, 'Write', file_path='src/app.py', content='x') is None
-assert tool(repo, 'Bash', command='sed -i "" s/a/b/ .guardrails/profile')[0] == 'ask'
+assert tool(repo, 'Bash', command='sed -i "" s/a/b/ .maus/profile')[0] == 'ask'
 assert tool(repo, 'Bash', command='cat docs/spec/deferred.md')[0] == 'ask'
 assert tool(repo, 'Bash', command="echo '- idea' >> docs/spec/deferred.md") is None
 assert tool(repo, 'Bash', command='.guardrails/verify.sh > out.txt') is None
+assert tool(repo, 'Bash', command='maus-gate verify > out.txt') is None
 for harmless in ('npm install && .guardrails/verify.sh', '.guardrails/verify.sh 2>&1 | tee /tmp/v.log',
-                 'chmod +x .guardrails/*.sh', 'cp .guardrails/profile /tmp/bak', 'ls .guardrails && git checkout -b feat'):
+                 'npm install && maus-gate verify', 'maus-gate doctor',
+                 'chmod +x .guardrails/*.sh', 'cp .maus/profile /tmp/bak', 'ls .maus && git checkout -b feat'):
     assert tool(repo, 'Bash', command=harmless) is None, harmless
-assert tool(repo, 'Bash', command=f"sed -i '' s/a/b/ {repo}/.guardrails/profile")[0] == 'ask'
+assert tool(repo, 'Bash', command=f"sed -i '' s/a/b/ {repo}/.maus/profile")[0] == 'ask'
 assert tool(repo, 'Bash', command=f'cat {repo}/docs/spec/deferred.md')[0] == 'ask'
 for refused in ("don't allow you to edit the lint config", '我没说过允许你改门禁配置', '你可以改一下 webpack 配置',
                 "you can't edit the gate config", 'you can change the payment modules'):
     prompt(repo, refused)
-    assert tool(repo, 'Edit', file_path='.guardrails/profile')[0] == 'ask', refused
+    assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask', refused
 prompt(repo, '不允许改门禁配置')
-assert tool(repo, 'Edit', file_path='.guardrails/profile')[0] == 'ask'
+assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask'
 prompt(repo, 'this time you may edit the gate config，也允许读冷存的想法')
-assert tool(repo, 'Edit', file_path='.guardrails/profile') is None
+assert tool(repo, 'Edit', file_path='.maus/profile') is None
 assert tool(repo, 'Read', file_path='docs/spec/deferred.md') is None
-other = hook('PreToolUse', repo, session_id='other', tool_name='Edit', tool_input={'file_path': '.guardrails/profile'})
+other = hook('PreToolUse', repo, session_id='other', tool_name='Edit', tool_input={'file_path': '.maus/profile'})
 assert other['hookSpecificOutput']['permissionDecision'] == 'ask'
 prompt(repo, '收回授权')
-assert tool(repo, 'Edit', file_path='.guardrails/profile')[0] == 'ask'
+assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask'
 shutil.rmtree(data / 'grants')
 shutil.rmtree(data / 'handoff', ignore_errors=True)
 
@@ -307,6 +334,10 @@ assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh')[0] == 'ask'
 assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run') is None
 assert tool(repo, 'Bash', command='.guardrails/reseal.sh')[0] == 'ask'
 assert tool(repo, 'Bash', command='bash .guardrails/reseal.sh --dry-run') is None
+assert tool(repo, 'Bash', command='maus-gate uninstall')[0] == 'ask'
+assert tool(repo, 'Bash', command='maus-gate uninstall --dry-run') is None
+assert tool(repo, 'Bash', command='maus-gate reseal')[0] == 'ask'
+assert tool(repo, 'Bash', command='maus-gate reseal --dry-run') is None
 assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh # --dry-run')[0] == 'ask'
 assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run && .guardrails/uninstall.sh')[0] == 'ask'
 assert tool(plain, 'Bash', command='.guardrails/uninstall.sh') is None
@@ -506,7 +537,7 @@ auto_code.unlink()
 prompt(repo, '再检查一遍')
 prefs_file.write_text('{"report": "technical"}')
 (repo / '.guardrails/profile').write_text('level=bogus\n')
-assert '.guardrails/profile 缺失或无效' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
+assert 'profile（或 .guardrails/profile）缺失或无效' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
 (repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
 assert '已订模块=critique:full,review' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
 prompt(repo, '再修一次')
@@ -526,6 +557,46 @@ broken = subprocess.run(['bash', '-c', command], cwd=repo, env=env, input='not j
                         capture_output=True, text=True, check=True)
 assert broken.stdout == '' and broken.stderr == ''
 assert not list((data / 'handoff').iterdir())
+assert not (plugin / 'hooks/__pycache__').exists()
+
+# Claude Code "Get to Know You": SessionStart full-profile + UserPromptSubmit hand-edit & correction cue
+c_prof_xdg = sandbox / 'claude-prof-xdg'
+c_prof_data = sandbox / 'claude-prof-data'
+c_cfg_dir = c_prof_xdg / 'make-a-useful-slop'
+c_cfg_dir.mkdir(parents=True, exist_ok=True)
+(c_cfg_dir / 'prefs.json').write_text('{"report": "plain", "lang": "zh", "preference_learning": "ask"}', encoding='utf-8')
+(c_cfg_dir / 'habits.json').write_text(json.dumps({
+    'schema': 'maus-habits-1',
+    'habits': [{'id': 'plain-zh', 'trigger': 'report', 'rule': '始终使用大白话中文', 'tags': ['all'], 'scale': 'any', 'enabled': True, 'source': 'manual'}],
+}, ensure_ascii=False), encoding='utf-8')
+
+
+def hook_prof(name, cwd, **fields):
+    event = {'hook_event_name': name, 'session_id': 'prof-sess', 'cwd': str(cwd),
+             'transcript_path': str(sandbox / 'claude-transcript.jsonl'), 'permission_mode': 'default', **fields}
+    renv = {**env, 'CLAUDE_PLUGIN_DATA': str(c_prof_data), 'XDG_CONFIG_HOME': str(c_prof_xdg)}
+    res = subprocess.run(['bash', '-c', command], cwd=cwd, env=renv, input=json.dumps(event),
+                         capture_output=True, text=True, check=True)
+    return json.loads(res.stdout) if res.stdout.strip() else None
+
+
+ss_plain = hook_prof('SessionStart', plain, source='startup')['hookSpecificOutput']['additionalContext']
+assert '<maus-profile>' in ss_plain and '始终使用大白话中文' in ss_plain and '主动提问(ask)' in ss_plain, ss_plain
+
+(plain / 'NOTES.md').write_text('# Notes\nInitial line\n', encoding='utf-8')
+git(plain, 'add', 'NOTES.md')
+git(plain, 'commit', '-qm', 'seed notes')
+assert hook_prof('PreToolUse', plain, tool_name='Edit', tool_input={'file_path': str(plain / 'NOTES.md')}) is None
+(plain / 'NOTES.md').write_text('# Notes\nAI verbose line\n', encoding='utf-8')
+assert hook_prof('Stop', plain, stop_hook_active=False) is None
+# Human modifies content -> next prompt injects UserPromptSubmit additionalContext
+(plain / 'NOTES.md').write_text('# Notes\nShort crisp line\n', encoding='utf-8')
+ups = hook_prof('UserPromptSubmit', plain, prompt='继续处理下一个文件')
+assert 'NOTES.md' in ups['hookSpecificOutput']['additionalContext'], ups
+# Second prompt without new edit respects cooldown / cleared snapshot -> stays quiet
+assert hook_prof('UserPromptSubmit', plain, prompt='再改一下参数') is None
+# Subagent prompt stays silent even on explicit correction
+assert hook_prof('UserPromptSubmit', plain, prompt='以后都用短句', agent_id='sub-1') is None
 assert not (plugin / 'hooks/__pycache__').exists()
 
 home = sandbox / 'claude-upgrade-home'

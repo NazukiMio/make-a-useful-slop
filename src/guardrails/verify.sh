@@ -5,8 +5,10 @@ set -o pipefail
 
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 cd "$ROOT" || exit 1
+GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
-. "$ROOT/.guardrails/lib.sh"
+. "$GATE_HOME/lib.sh"
+resolve_config_dir
 
 SINCE_REF=""
 while [ "$#" -gt 0 ]; do
@@ -20,7 +22,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h | --help)
-      echo "Usage: .guardrails/verify.sh [--since <ancestor-ref>]"
+      echo "Usage: maus-gate verify [--since <ancestor-ref>]"
       exit 0
       ;;
     *)
@@ -29,6 +31,8 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+emit_legacy_migration_notice
 
 normalize_sha() {
   local raw=$1
@@ -67,19 +71,19 @@ fi
 SEAL_REQUIRED=false
 if [ "$PROFILE_LEVEL" = "strict" ] \
   || [ -n "$HR_PATTERNS" ] \
-  || [ -f "$MANIFEST_FILE" ] || [ -f .guardrails/gate2.sha ] || [ -f .guardrails/gate2-init.sha ] \
-  || [ -n "$(git log -n 1 --format=%H -- .guardrails/manifest.sha256 .guardrails/gate2.sha .guardrails/gate2-init.sha 2>/dev/null)" ]; then
+  || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ] || [ -f "$GATE2_INIT_FILE" ] \
+  || [ -n "$(git log -n 1 --format=%H -- "$MANIFEST_FILE" "$GATE2_FILE" "$GATE2_INIT_FILE" .guardrails/manifest.sha256 .guardrails/gate2.sha .guardrails/gate2-init.sha 2>/dev/null)" ]; then
   SEAL_REQUIRED=true
 fi
 
 GATE2_RAW=""
 GATE2_NORM=""
-[ -f .guardrails/gate2.sha ] && GATE2_RAW=$(tr -d '[:space:]' <.guardrails/gate2.sha)
+[ -f "$GATE2_FILE" ] && GATE2_RAW=$(tr -d '[:space:]' <"$GATE2_FILE")
 INIT_RAW="$GATE2_RAW"
 INIT_NORM=""
 HAS_INIT_FILE=false
-if [ -f .guardrails/gate2-init.sha ]; then
-  INIT_RAW=$(tr -d '[:space:]' <.guardrails/gate2-init.sha)
+if [ -f "$GATE2_INIT_FILE" ]; then
+  INIT_RAW=$(tr -d '[:space:]' <"$GATE2_INIT_FILE")
   HAS_INIT_FILE=true
 fi
 
@@ -90,30 +94,41 @@ fi
 
 TAMPER=""
 if [ "$PROFILE_LEVEL" = "invalid" ]; then
-  append_tamper ".guardrails/profile (invalid: $(profile_problem))"
+  append_tamper "$PROFILE_FILE (invalid: $(profile_problem))"
+fi
+if [ -f "$GATE_VERSION_FILE" ] && [ ! -L "$GATE_VERSION_FILE" ] && ! check_gate_version; then
+  append_tamper "$GATE_VERSION_FILE (installed gate $GATE_VERSION < required $(tr -d '[:space:]' <"$GATE_VERSION_FILE"))"
 fi
 if [ "$SEAL_REQUIRED" = true ]; then
   if [ -z "$GATE2_RAW" ] || ! GATE2_NORM=$(normalize_sha "$GATE2_RAW"); then
     GATE2_NORM=""
-    append_tamper ".guardrails/gate2.sha (missing or unknown commit)"
+    append_tamper "$GATE2_FILE (missing or unknown commit)"
   else
     if [ "$(git cat-file -t "$GATE2_NORM")" = commit ] && ! git merge-base --is-ancestor "$GATE2_NORM" HEAD; then
-      append_tamper ".guardrails/gate2.sha (not an ancestor of HEAD)"
+      append_tamper "$GATE2_FILE (not an ancestor of HEAD)"
     fi
-    GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
-      .guardrails/ ':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha' \
-      ':(exclude).guardrails/manifest.sha256' \
-      .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
-      .ruff.toml mypy.ini .github/workflows/)
+    if [ "$LEGACY_CONFIG" -eq 1 ]; then
+      GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
+        .guardrails/ ':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha' \
+        ':(exclude).guardrails/manifest.sha256' \
+        .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
+        .ruff.toml mypy.ini .github/workflows/)
+    else
+      GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
+        .maus/ ':(exclude).maus/gate2.sha' ':(exclude).maus/gate2-init.sha' \
+        ':(exclude).maus/manifest.sha256' ':(exclude).maus/preferences.json' \
+        .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
+        .ruff.toml mypy.ini .github/workflows/)
+    fi
     append_tamper "$GATE2_DIFF"
     append_tamper "$(field_tamper "$GATE2_NORM")"
   fi
   if $HAS_INIT_FILE; then
     if [ -z "$INIT_RAW" ] || ! INIT_NORM=$(normalize_sha "$INIT_RAW"); then
       INIT_NORM=""
-      append_tamper ".guardrails/gate2-init.sha (unknown commit)"
+      append_tamper "$GATE2_INIT_FILE (unknown commit)"
     elif [ "$(git cat-file -t "$INIT_NORM")" = commit ] && ! git merge-base --is-ancestor "$INIT_NORM" HEAD; then
-      append_tamper ".guardrails/gate2-init.sha (not an ancestor of HEAD)"
+      append_tamper "$GATE2_INIT_FILE (not an ancestor of HEAD)"
     fi
   else
     INIT_NORM="$GATE2_NORM"
@@ -122,6 +137,7 @@ fi
 
 # secrets over full history
 GL_CONFIG=""
+[ -f "$GATE_HOME/../templates/.gitleaks.toml" ] && GL_CONFIG="$GATE_HOME/../templates/.gitleaks.toml"
 [ -f templates/.gitleaks.toml ] && GL_CONFIG="templates/.gitleaks.toml"
 [ -f .gitleaks.toml ] && GL_CONFIG=".gitleaks.toml"
 GITLEAKS_EXIT=0
@@ -150,8 +166,8 @@ while IFS= read -r -d '' f; do
   kind=$(code_kind "$f")
   [ "$kind" = none ] && continue
   [ -f "$f" ] || continue
-  ALL_CODE+=("$f")
   is_infra_path "$f" && continue
+  ALL_CODE+=("$f")
   case "$kind" in
     ts) TS_FILES+=("$f") ;;
     py) PY_FILES+=("$f") ;;
@@ -303,14 +319,14 @@ if [ "${#PLAIN_SH[@]}" -gt 0 ]; then
 fi
 OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
-  if [ -f .guardrails/lang-rules.sh ]; then
+  if [ -f "$LANG_RULES_FILE" ]; then
     for f in "${OTHER_CODE[@]}"; do
-      bash .guardrails/lang-rules.sh --covers "${f##*.}" || {
+      bash "$LANG_RULES_FILE" --covers "${f##*.}" || {
         echo "[verify] Unguarded language file: $f. Invoke skill 'make-a-useful-slop' (procedure: lang-forge)." >&2
         LINT_EXIT=1
       }
     done
-    lint bash .guardrails/lang-rules.sh "${OTHER_CODE[@]}"
+    lint bash "$LANG_RULES_FILE" "${OTHER_CODE[@]}"
   else
     echo "[verify] Unguarded language files (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge)." >&2
     LINT_EXIT=1
@@ -318,10 +334,10 @@ if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
 fi
 
 if has_module prompt "$PROFILE_MODULES"; then
-  if [ -f .guardrails/prompt-budget ]; then
-    lint python3 -I -B .guardrails/prompt-check.py
+  if [ -f "$PROMPT_BUDGET_FILE" ]; then
+    lint python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE"
   else
-    echo "[verify] Module 'prompt' is on but .guardrails/prompt-budget is missing (procedure: prompt-check, section 1)." >&2
+    echo "[verify] Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing (procedure: prompt-check, section 1)." >&2
     LINT_EXIT=1
   fi
 fi
@@ -330,9 +346,9 @@ if has_module ui "$PROFILE_MODULES"; then
   UI_RT_STATUS="not_configured"
   UI_RT_EXIT=0
   UI_RT_NOTES=""
-  if [ -x .guardrails/ui-runtime.sh ]; then
+  if [ -x "$UI_RUNTIME_FILE" ]; then
     rm -f artifacts/ui-verify.json
-    if unit 'ui-runtime' bash .guardrails/ui-runtime.sh; then
+    if unit 'ui-runtime' bash "$UI_RUNTIME_FILE"; then
       UI_RT_STATUS="passed"
     else
       UI_RT_STATUS="failed"
@@ -344,16 +360,16 @@ if has_module ui "$PROFILE_MODULES"; then
     UI_RT_NOTES="Playwright/Chromium not installed; static UI checks ran only."
     echo "[verify] ui runtime: skipped (Playwright/Chromium missing); static UI checks ran." >&2
   fi
-  if [ -f .guardrails/ui-check.py ]; then
-    if [ -x .guardrails/ui-runtime.sh ] && [ -f artifacts/ui-verify.json ]; then
-      lint python3 -I -B .guardrails/ui-check.py --json artifacts/ui-verify.json \
+  if [ -f "$GATE_HOME/ui-check.py" ]; then
+    if [ -x "$UI_RUNTIME_FILE" ] && [ -f artifacts/ui-verify.json ]; then
+      lint python3 -I -B "$GATE_HOME/ui-check.py" --json artifacts/ui-verify.json \
         --runtime-status "$UI_RT_STATUS" --runtime-exit "$UI_RT_EXIT" --runtime-notes "$UI_RT_NOTES" --preserve-runtime
     else
-      lint python3 -I -B .guardrails/ui-check.py --json artifacts/ui-verify.json \
+      lint python3 -I -B "$GATE_HOME/ui-check.py" --json artifacts/ui-verify.json \
         --runtime-status "$UI_RT_STATUS" --runtime-exit "$UI_RT_EXIT" --runtime-notes "$UI_RT_NOTES"
     fi
   else
-    echo "[verify] Module 'ui' is on but .guardrails/ui-check.py is missing." >&2
+    echo "[verify] Module 'ui' is on but $GATE_HOME/ui-check.py is missing." >&2
     LINT_EXIT=1
   fi
 fi
@@ -408,9 +424,9 @@ fi
 COMMENT_EXIT=0
 if [ "${#ALL_CODE[@]}" -gt 0 ]; then
   if [ -n "$DIFF_BASE" ]; then
-    python3 .guardrails/comment-guard.py --since "$DIFF_BASE" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+    python3 "$GATE_HOME/comment-guard.py" --since "$DIFF_BASE" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
   else
-    python3 .guardrails/comment-guard.py "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+    python3 "$GATE_HOME/comment-guard.py" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
   fi
 fi
 HR_MATCHES=""
@@ -438,8 +454,9 @@ if [ "$PROFILE_LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MA
   PASS=true
 fi
 
+SCHEMA_FILE="$GATE_HOME/verify-report.schema.json"
 jq -n \
-  --arg schema_version "$(jq -r .properties.schema_version.const .guardrails/verify-report.schema.json)" --arg profile_level "$PROFILE_LEVEL" \
+  --arg schema_version "$(jq -r .properties.schema_version.const "$SCHEMA_FILE")" --arg profile_level "$PROFILE_LEVEL" \
   --arg head_sha "$HEAD_SHA" --arg gate2_sha "$GATE2_NORM" --arg init_sha "$INIT_NORM" \
   --arg diff_base "$DIFF_BASE" --arg timestamp_utc "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson manifest_ok "$MANIFEST_OK" --argjson worktree_clean "$CLEAN" \
@@ -456,7 +473,6 @@ jq -n \
     gitleaks_exit: $gitleaks_exit, comment_exit: $comment_exit,
     lint_exit: $lint_exit, test_exit: $test_exit, overall_pass: $overall_pass}' >"$REPORT"
 
-SCHEMA_FILE=".guardrails/verify-report.schema.json"
 if [ ! -f "$SCHEMA_FILE" ] || ! validate_report_schema "$SCHEMA_FILE" "$REPORT"; then
   echo "[verify] Schema validation failed against $SCHEMA_FILE" >&2
   exit 2

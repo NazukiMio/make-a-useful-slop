@@ -56,3 +56,4 @@ MakeAUsefulSlop 是一套在 AI 编程工具里使用的技能（可选配插件
 - **有些环节是说明，不是代码**：需求体检和审稿靠 AI 按技能执行，也受限于你用的工具支持什么。没能真实测到的地方，AI 必须明说。
 - **前期会多花 token**，换后期少返工；修小问题仍然便宜。见[费用与时间](../guide/cost.zh-CN.md)。
 - **审稿只是放大你的判断力，替不了你定方向**：值不值得做、体验对不对味，最终还是你拍板。
+- **开源致谢**：MAUS 的前端审美门禁、视觉否决清单与参考图采样思路致敬开源项目 [oil-ui](https://github.com/oil-oil/oil-ui) 与 [oil-motion-effect](https://github.com/oil-oil/dsh-oil-ui)（MIT）。
