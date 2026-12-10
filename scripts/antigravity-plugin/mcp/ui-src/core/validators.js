@@ -3,9 +3,40 @@ export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const HTTPS_URL_RE = /^https:\/\/[^\s<>"']+$/i;
 
 export const HABIT_TRIGGERS = ['report', 'ui', 'code', 'scope'];
-export const HABIT_SOURCES = ['manual', 'captured_from_rejection', 'learned_in_chat', 'promoted_from_project'];
-export const LEARNING_STATES = ['unset', 'enabled', 'declined'];
+export const HABIT_SOURCES = ['manual', 'captured_from_rejection', 'learned_in_chat', 'promoted_from_project', 'auto_promoted'];
+export const HABIT_SCALES = ['any', 'light', 'standard', 'strict'];
+export const HABIT_TAG_RE = /^[a-z0-9][a-z0-9_-]{0,23}$/;
+export const LEARNING_STATES = ['unset', 'off', 'ask', 'silent_promote', 'silent_wait', 'enabled', 'declined'];
 export const CUSTOM_TOOL_CATEGORIES = ['design', 'memory', 'docs', 'testing', 'other'];
+
+export function canonicalLearningMode(raw) {
+  const val = String(raw || 'unset').trim();
+  if (val === 'enabled') return 'ask';
+  if (val === 'declined') return 'off';
+  return ['unset', 'off', 'ask', 'silent_promote', 'silent_wait'].includes(val) ? val : 'unset';
+}
+
+export function parseHabitTags(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(/[,，\s]+/);
+  const out = [];
+  const seen = new Set();
+  for (const part of list) {
+    if (typeof part !== 'string') {
+      return { tags: null, error: '标签必须是字符串。' };
+    }
+    const clean = part.trim().toLowerCase();
+    if (!clean) continue;
+    if (!HABIT_TAG_RE.test(clean)) {
+      return { tags: null, error: `标签 "${part.trim()}" 格式无效（仅允许小写字母、数字、- 和 _）。` };
+    }
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+    if (out.length >= 6) break;
+  }
+  return { tags: out, error: '' };
+}
 export const FORBIDDEN_PREF_KEYS = new Set([
   'interruption',
   'interrupt',
@@ -72,6 +103,14 @@ export function validateHabit(item) {
   if (item.user_phrase_hint !== undefined && typeof item.user_phrase_hint !== 'string') {
     return '口癖提示必须是文本。';
   }
+  if (item.tags !== undefined) {
+    if (!Array.isArray(item.tags)) return '适用标签必须是数组。';
+    const { error: tagErr } = parseHabitTags(item.tags);
+    if (tagErr) return tagErr;
+  }
+  if (item.scale !== undefined && item.scale !== '' && !HABIT_SCALES.includes(item.scale)) {
+    return '适用量级仅支持 any / light / standard / strict。';
+  }
   return '';
 }
 
@@ -136,6 +175,18 @@ export function validateDesignLibrary(item) {
   return '';
 }
 
+function findMatchingSectionEnd(html, startAfterOpenTag) {
+  const tagRe = /<(\/?)section\b[^>]*>/gi;
+  tagRe.lastIndex = startAfterOpenTag;
+  let depth = 1;
+  let m;
+  while ((m = tagRe.exec(html)) !== null) {
+    depth += m[1] === '/' ? -1 : 1;
+    if (depth === 0) return m.index + m[0].length;
+  }
+  return -1;
+}
+
 export function parseSpecimenSlides(htmlText) {
   if (typeof htmlText !== 'string' || !htmlText.trim()) {
     return { mode: 'empty', slides: {}, headCss: '' };
@@ -147,12 +198,16 @@ export function parseSpecimenSlides(htmlText) {
     styles.push(stMatch[1]);
   }
   const headCss = styles.join('\n').replace(/<\/\s*style/gi, '');
-  const slideRegex = /<section\b[^>]*data-slide=["']([a-z0-9-]+)["'][^>]*>([\s\S]*?)<\/section>/gi;
+  const slideRegex = /<section\b[^>]*data-slide=["']([a-z0-9-]+)["'][^>]*>/gi;
   const slides = {};
   let match;
   while ((match = slideRegex.exec(htmlText)) !== null) {
     const key = match[1].toLowerCase();
-    slides[key] = match[0];
+    const endIdx = findMatchingSectionEnd(htmlText, slideRegex.lastIndex);
+    if (endIdx !== -1) {
+      slides[key] = htmlText.slice(match.index, endIdx);
+      slideRegex.lastIndex = endIdx;
+    }
   }
   if (Object.keys(slides).length > 0) {
     return { mode: 'multi', slides, headCss };
@@ -212,4 +267,41 @@ export function uniqueSlug(text, fallback = 'item', existingIds = []) {
     cand = `${prefix}-${suffix}`.slice(0, 40);
   }
   return cand;
+}
+
+export function filterHabits(habits, filters = {}) {
+  if (!Array.isArray(habits)) return [];
+  const query = String(filters.query || '').trim().toLowerCase();
+  const trigger = String(filters.trigger || 'all').trim();
+  const status = String(filters.status || 'all').trim();
+  const tag = String(filters.tag || '').trim().toLowerCase();
+
+  return habits.filter((h) => {
+    if (!h || typeof h !== 'object') return false;
+    if (status === 'enabled' && h.enabled === false) return false;
+    if (status === 'disabled' && h.enabled !== false) return false;
+    if (trigger && trigger !== 'all' && h.trigger !== trigger) return false;
+    const tags = Array.isArray(h.tags) ? h.tags.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean) : [];
+    if (tag && !tags.includes(tag)) return false;
+    if (query) {
+      const hay = [h.rule, h.user_phrase_hint, h.id, ...tags].filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+}
+
+export function collectHabitTagCounts(habits) {
+  if (!Array.isArray(habits)) return [];
+  const counts = new Map();
+  for (const h of habits) {
+    if (!h || !Array.isArray(h.tags)) continue;
+    for (const raw of h.tags) {
+      const tag = String(raw || '').trim().toLowerCase();
+      if (tag) counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag));
 }

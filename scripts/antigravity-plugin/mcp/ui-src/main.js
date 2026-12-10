@@ -42,12 +42,36 @@ async function bootstrap() {
 
   const kit = registry.getKit(store.getState().activeKitId) || kineticBentoKit;
   kit.mount(rootEl, store.getState, store.actions);
-  const urlTheme = typeof window !== 'undefined'
-    ? new URLSearchParams(window.location.search).get('theme')
-    : '';
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const urlTheme = urlParams ? urlParams.get('theme') : '';
+  const urlSkin = urlParams ? urlParams.get('skin') : '';
+  const urlRoute = urlParams ? urlParams.get('route') : '';
   await store.actions.init(initialState);
   if (urlTheme === 'dark' || urlTheme === 'light') {
     store.actions.setPreviewTheme(urlTheme);
+  }
+  if (['mineral', 'atelier', 'kinetic', 'editorial', 'workbench'].includes(urlSkin)) {
+    store.actions.setSkin(urlSkin, false);
+  }
+  if (urlRoute) {
+    store.actions.navigate(urlRoute);
+  }
+
+  if (hasHostBridge && typeof document !== 'undefined' && typeof window !== 'undefined') {
+    let lastAutoSyncAt = 0;
+    const triggerAutoSync = () => {
+      const now = Date.now();
+      if (now - lastAutoSyncAt < 1000) return;
+      lastAutoSyncAt = now;
+      store.actions.syncStudioState({ silent: true, background: true });
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') triggerAutoSync();
+    });
+    window.addEventListener('focus', triggerAutoSync);
+    window.setInterval(() => {
+      if (!document.hidden) triggerAutoSync();
+    }, 3000);
   }
 }
 

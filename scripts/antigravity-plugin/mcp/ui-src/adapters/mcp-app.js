@@ -66,9 +66,20 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
     getPackDetail: (packId, source) => callTool('app_get_pack_detail', { pack_id: packId, source }),
     deletePersonalPack: (packId, workspacePath = '') =>
       callTool('app_delete_personal_pack', { pack_id: packId, workspace_path: workspacePath }),
-    toggleProjectModule: (workspacePath, moduleName, enabled) =>
-      callTool('app_toggle_project_module', { workspace_path: workspacePath, module: moduleName, enabled }),
+    toggleProjectModule: (workspacePath, moduleName, enabled, expectedConversationId = '') =>
+      callTool(
+        'app_toggle_project_module',
+        expectedConversationId
+          ? {
+              workspace_path: workspacePath,
+              module: moduleName,
+              enabled,
+              expected_conversation_id: expectedConversationId,
+            }
+          : { workspace_path: workspacePath, module: moduleName, enabled },
+      ),
     selectProject: (workspacePath) => callTool('app_select_project', { workspace_path: workspacePath }),
+    syncGitignore: (payload) => callTool('app_sync_gitignore', payload),
     removeProject: (workspacePath) => callTool('app_remove_project', { workspace_path: workspacePath }),
     bindLiveSession: (workspacePath = '') =>
       callTool('app_bind_live_session', workspacePath ? { workspace_path: workspacePath } : {}),
@@ -80,10 +91,22 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       callTool('app_save_design_libraries', { libraries, workspace_path: workspacePath }),
     updatePackTags: (packId, customTags, workspacePath = '') =>
       callTool('app_update_pack_tags', { pack_id: packId, custom_tags: customTags, workspace_path: workspacePath }),
-    saveProjectHabits: (workspacePath, habits) =>
-      callTool('app_save_project_habits', { workspace_path: workspacePath, habits }),
+    renamePersonalPack: (packId, name, workspacePath = '') =>
+      callTool('app_rename_personal_pack', { pack_id: packId, name, workspace_path: workspacePath }),
+    setAutoFollow: (enabled, workspacePath = '') =>
+      callTool('app_set_auto_follow', { enabled: Boolean(enabled), workspace_path: workspacePath }),
+    saveProjectHabits: (workspacePath, habits, expectedConversationId = '') =>
+      callTool(
+        'app_save_project_habits',
+        expectedConversationId
+          ? { workspace_path: workspacePath, habits, expected_conversation_id: expectedConversationId }
+          : { workspace_path: workspacePath, habits },
+      ),
     promoteProjectHabit: (payload) => callTool('app_promote_project_habit', payload),
     saveSpokespersonConfig: (payload) => callTool('app_save_spokesperson_config', payload),
+    resolveHabitCandidate: (payload) => callTool('app_resolve_habit_candidate', payload),
+    exportMausProfile: () => callTool('app_export_maus_profile', {}),
+    importMausProfile: (payload) => callTool('app_import_maus_profile', payload),
     launchQuickChat: (payload) => callTool('app_launch_quick_chat', payload),
     async sendMessage(text, opts = {}) {
       if (!canSendMessage) {

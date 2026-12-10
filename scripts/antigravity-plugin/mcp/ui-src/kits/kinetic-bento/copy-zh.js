@@ -69,8 +69,8 @@ export const DESIGN_TOOL_ZH = Object.freeze({
   'figma-mcp': {
     name: 'Figma 官方连接器',
     pricingLabel: '免费看图有限额 / 教育或付费席位畅用',
-    bestFor: '直读你现有的 Figma 设计稿或社区免费 UI 套件，精准提取颜色、字体和组件结构。',
-    pitfall: '免费入门账号有调用限额；不要让助手把截图重新描进 Figma 再读回代码。',
+    bestFor: '直读现有 Figma 设计稿或开源套件，精准提取色板、字阶与组件。',
+    pitfall: '免费入门账号有调用限额；复刻私有模板时还原结构骨架、变量与组件，不要硬描位图插画。',
     installHint: '在插件市场启用官方 Figma 插件并登录账号。',
   },
   'canva-mcp': {
@@ -87,6 +87,56 @@ export const DESIGN_TOOL_ZH = Object.freeze({
     pitfall: '超出入门限额后需配额或密钥；做日常效率工具时注意砍掉多余动效。',
     installHint: '连接 21st.dev Magic 官方服务后即可调用。',
   },
+  'open-assets-cc0': {
+    name: '开源图标与 CC0 图库',
+    pricingLabel: '开源免费 · CC0 / MIT',
+    bestFor: '统一选用一套开源图标与免版权实拍图、3D 贴图并落地本地归档，告别纯 CSS 硬画占位。',
+    pitfall: '不要混用多套不同线宽图标，外链图片请下载到项目本地资源目录并附署名说明。',
+    installHint: '接入开源图标包或下载免版权摄影与材质贴图即可使用。',
+  },
+  'host-image-gen': {
+    name: '宿主原生生图与媒体 CLI',
+    pricingLabel: '宿主内置 / 按需生图',
+    bestFor: '为主视觉、茶器实物或纸面材质生成定制图像，融进页面底色，突破纯 CSS 视觉上限。',
+    pitfall: '生成后先看图验收再布局，遇到伪字或拼接痕迹立即重画，不直接硬塞进网页。',
+    installHint: '启用宿主自带生图能力或接入官方媒体命令即可自动调用。',
+  },
+  'google-flow': {
+    name: 'Google Flow 视频分镜',
+    pricingLabel: '免费额度 / 订阅使用',
+    bestFor: '按规范生成镜头提示词与比例约束，配合 Flow 导出展品级动态视频并自动配静态封面。',
+    pitfall: '视频资产务必保留静态首帧图并遵循减弱动效设置，避免阻塞加载。',
+    installHint: '让助手产出标准分镜脚本后在 Google Flow 渲染并放进项目资源目录。',
+  },
+  'oil-ui': {
+    name: 'Oil UI 设计技能',
+    pricingLabel: '开源 MIT · 可选 Pro',
+    bestFor: '若本机已安装可一键协同做方向探索或使用 Pro 资产，未装时 MAUS 自身也能独立完赛。',
+    pitfall: '不强制安装，也不重复出两套对比页面；定完视觉方向后工程与门禁仍由 MAUS 兜底。',
+    installHint: '运行 npx skills add oil-oil/oil-ui 可按需选装。',
+  },
+  'oil-motion-effect': {
+    name: 'Oil Motion 动效调优',
+    pricingLabel: '开源 MIT',
+    bestFor: '搭配 MAUS 原生曲线规则做复杂交互转场与逐帧手感核对。',
+    pitfall: '聚焦界面 CSS 动效与真实操作反馈，不用于生成类视频镜头。',
+    installHint: '运行 npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect 可按需选装。',
+  },
+});
+
+export const DESIGN_ROLE_ZH = Object.freeze({
+  canvas_open: '开源画板',
+  canvas_ide: '仓库画板',
+  canvas_ai: 'AI 画板',
+  components_open: '开源组件',
+  design_reader: '设计画板',
+  brand_assets: '品牌作图',
+  components_blocks: '灵感区块',
+  assets_open: '开源素材',
+  visual_assets: '视觉生图',
+  video_motion: '视频分镜',
+  design_skill: '设计技能',
+  motion_skill: '动效技能',
 });
 
 export const SECTION_TITLE_ZH = Object.freeze({
@@ -105,6 +155,10 @@ export const SECTION_TITLE_ZH = Object.freeze({
 
 export function formatDetectedViaZh(tag) {
   const s = String(tag || '');
+  if (s === 'host-skill') return '已装伴随技能';
+  if (s === 'host-plugin') return '已装软件扩展';
+  if (s === 'host-mcp') return '已连扩展服务';
+  if (s.startsWith('host-skill:')) return `已装伴随技能：${s.slice('host-skill:'.length)}`;
   if (s.startsWith('host-plugin:')) return `已装插件：${s.slice('host-plugin:'.length)}`;
   if (s.startsWith('host-mcp:')) return `已连服务：${s.slice('host-mcp:'.length)}`;
   if (s.startsWith('maus-registry:')) return `MAUS 专属目录：${s.slice('maus-registry:'.length)}`;
@@ -143,8 +197,13 @@ export function localizeTag(rawTag) {
 
 export function localizePack(pack) {
   const zh = BUILTIN_PACK_ZH[pack.id];
-  const baseLabel = zh?.label || (pack.mode === 'creative' ? '张力创意型' : '稳健秩序型');
-  const subtitle = (pack.source === 'personal' && zh) ? `${baseLabel}（个人版）` : baseLabel;
+  const baseLabel = zh?.label || pack.name || (pack.mode === 'creative' ? '张力创意型' : '稳健秩序型');
+  const isUnrenamedBuiltinClone = pack.source === 'personal' && zh && (
+    !pack.name || pack.name.toLowerCase().replace(/[^a-z0-9]/g, '') === pack.id.replace(/[^a-z0-9]/g, '')
+  );
+  const subtitle = pack.source === 'personal'
+    ? (isUnrenamedBuiltinClone ? `${zh.label}（个人版）` : (pack.name || baseLabel))
+    : baseLabel;
   return {
     name: pack.name,
     subtitle,

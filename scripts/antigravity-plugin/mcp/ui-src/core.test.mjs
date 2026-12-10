@@ -8,8 +8,12 @@ import { createStandaloneAdapter } from './adapters/standalone.js';
 import { createKitRegistry, REQUIRED_VIEWS } from './core/kit-contract.js';
 import { createStudioStore } from './core/store.js';
 import {
+  canonicalLearningMode,
+  collectHabitTagCounts,
+  filterHabits,
   isSafeColor,
   isSafeHttpsUrl,
+  parseHabitTags,
   parseSpecimenSlides,
   sanitizeDraftCount,
   stripProjectText,
@@ -67,9 +71,9 @@ test('validators enforce colors, URLs, habits, custom tools, and multi-slide spe
   assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', official_url: 'https://example.org', usage_guide: 'Save lessons' }), '');
   assert.equal(validateCustomTool({ id: 'ok-tool', name: 'Valise', category: 'memory', usage_guide: 123 }) !== '', true);
 
-  const multi = parseSpecimenSlides('<style>.x{color:red}</style><section data-slide="workbench">A</section><section data-slide="mobile">B</section>');
+  const multi = parseSpecimenSlides('<style>.x{color:red}</style><section data-slide="workbench"><section class="inner">A</section><p>tail</p></section><section data-slide="mobile">B</section>');
   assert.equal(multi.mode, 'multi');
-  assert.ok(multi.slides.workbench && multi.slides.mobile && multi.headCss.includes('.x{color:red}'));
+  assert.ok(multi.slides.workbench && multi.slides.workbench.includes('tail') && multi.slides.mobile && multi.headCss.includes('.x{color:red}'));
   assert.equal(parseSpecimenSlides('<div>Legacy</div>').mode, 'legacy');
 });
 
@@ -470,4 +474,333 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(pinnedFirst.workspace_path, '/workspace/MakeAUsefulSlop');
   assert.equal(pinnedFirst.name, 'MAUS 主仓');
   assert.equal(pinnedFirst.pinned, true);
+
+  // 16. renamePersonalPack, setAutoFollow, and silent syncStudioState
+  const renameRes = await qStore.actions.renamePersonalPack('studio-bento-sample', 'Silv Glass Reproducted');
+  assert.equal(renameRes.ok, true);
+  assert.equal(
+    qStore.getState().data.packs.find((p) => p.id === 'studio-bento-sample' && p.source === 'personal')?.name,
+    'Silv Glass Reproducted',
+  );
+  const emptyRenameRes = await qStore.actions.renamePersonalPack('studio-bento-sample', '   ');
+  assert.equal(emptyRenameRes.ok, false);
+
+  const afRes = await qStore.actions.setAutoFollow(true);
+  assert.equal(afRes.ok, true);
+  assert.equal(qStore.getState().data.auto_follow_session, true);
+
+  let syncRequestedWs = 'unset';
+  const silentAdapter = {
+    ...createStandaloneAdapter(),
+    async getState(ws) {
+      syncRequestedWs = ws;
+      return {
+        ok: true,
+        state: {
+          ...w3Initial,
+          auto_follow_session: true,
+          auto_followed: true,
+          project: { ...w3Initial.project, loaded: true, workspace_path: '/workspace/auto-followed-app' },
+        },
+      };
+    },
+  };
+  const silentStore = createStudioStore(silentAdapter);
+  await silentStore.actions.init(w3Initial);
+  silentStore.actions.setUiDraft('customToolForm', { name: 'DraftKept' });
+  const sRes = await silentStore.actions.syncStudioState({ silent: true });
+  assert.equal(sRes.ok, true);
+  assert.equal(syncRequestedWs, '');
+  assert.equal(silentStore.getState().data.project.workspace_path, '/workspace/auto-followed-app');
+  assert.equal(silentStore.getState().uiDrafts.customToolForm.name, 'DraftKept');
+
+  // 17. extraction_mode persists through saveTasteProfile
+  const extModeRes = await silentStore.actions.saveTasteProfile({
+    default_mode: 'creative',
+    whitespace_pref: 'balanced',
+    studio_skin: 'editorial',
+    extraction_mode: 'maus_light',
+  });
+  assert.equal(extModeRes.ok, true);
+  assert.equal(silentStore.getState().data.taste_profile.extraction_mode, 'maus_light');
+
+  // 18. Background polling skips no-op emits, switches cleanly on focused_conversation change, and forwards expectedConversationId
+  let pollStep = 0;
+  let capturedToggleCall = null;
+  let capturedHabitsCall = null;
+  let capturedPromoteCall = null;
+  const pollStateA = {
+    ...w3Initial,
+    focused_conversation: {
+      conversation_id: 'conv-focus-1',
+      title: 'Alpha Discussion',
+      workspace_path: '/workspace/alpha',
+      has_project: true,
+      in_index: true,
+      source: 'antigravity_host_meta',
+    },
+    live_session: {
+      workspace_path: '/workspace/alpha',
+      name: 'alpha',
+      title: 'Alpha Discussion',
+      conversation_id: 'conv-focus-1',
+      source: 'antigravity_host_meta',
+    },
+    auto_follow_session: true,
+    auto_followed: true,
+    project: {
+      ...w3Initial.project,
+      loaded: true,
+      workspace_path: '/workspace/alpha',
+      preset: 'medium',
+      editable: true,
+      sealed: false,
+      modules: ['review'],
+    },
+  };
+  const pollAdapter = {
+    ...createStandaloneAdapter(),
+    async getState() {
+      pollStep += 1;
+      if (pollStep === 1) {
+        return { ok: true, state: JSON.parse(JSON.stringify(pollStateA)) };
+      }
+      return {
+        ok: true,
+        state: {
+          ...JSON.parse(JSON.stringify(pollStateA)),
+          focused_conversation: {
+            conversation_id: 'conv-focus-scratch',
+            title: 'No-Project Quick Chat',
+            workspace_path: '',
+            has_project: false,
+            in_index: true,
+            source: 'antigravity_host_meta',
+          },
+          live_session: {},
+          project: { ...w3Initial.project, loaded: false, workspace_path: '', package_label: '未加载项目' },
+        },
+      };
+    },
+    async toggleProjectModule(ws, mod, enabled, expectedConvId) {
+      capturedToggleCall = { ws, mod, enabled, expectedConvId };
+      return { ok: true, state: pollStateA };
+    },
+    async saveProjectHabits(ws, habits, expectedConvId) {
+      capturedHabitsCall = { ws, habits, expectedConvId };
+      return { ok: true, state: pollStateA };
+    },
+    async promoteProjectHabit(payload) {
+      capturedPromoteCall = payload;
+      return { ok: true, promoted_id: 'h-global', state: pollStateA };
+    },
+  };
+  const pollStore = createStudioStore(pollAdapter);
+  await pollStore.actions.init(pollStateA);
+  pollStore.actions.setUiDraft('customToolForm', { name: 'KeepDraftAcrossPoll' });
+  let pollEmits = 0;
+  const unsubPoll = pollStore.actions.subscribe(() => {
+    pollEmits += 1;
+  });
+
+  // 18a: identical state returned on background poll -> no emit!
+  const samePollRes = await pollStore.actions.syncStudioState({ silent: true, background: true });
+  assert.equal(samePollRes.ok, true);
+  assert.equal(samePollRes.unchanged, true);
+  assert.equal(pollEmits, 0);
+
+  // 18b: project-scoped mutations while conv-focus-1 is active forward expected_conversation_id
+  await pollStore.actions.toggleProjectModule('ui', true);
+  assert.deepEqual(capturedToggleCall, { ws: '/workspace/alpha', mod: 'ui', enabled: true, expectedConvId: 'conv-focus-1' });
+  await pollStore.actions.saveProjectHabits([{ id: 'h-alpha', trigger: 'ui', rule: 'Compact toolbar' }]);
+  assert.equal(capturedHabitsCall.expectedConvId, 'conv-focus-1');
+  pollStore.actions.setUiDraft('promoteDraft', { habitId: 'h-alpha', rule: 'Compact toolbar global', hint: '', removeFromProject: false });
+  await pollStore.actions.confirmPromoteProjectHabit();
+  assert.equal(capturedPromoteCall.expected_conversation_id, 'conv-focus-1');
+
+  // 18c: switching to scratch conversation updates state & clears workspacePath without wiping draft
+  const switchPollRes = await pollStore.actions.syncStudioState({ silent: true, background: true });
+  assert.equal(switchPollRes.ok, true);
+  assert.equal(pollStore.getState().data.project.workspace_path, '');
+  assert.equal(pollStore.getState().data.focused_conversation.conversation_id, 'conv-focus-scratch');
+  assert.equal(pollStore.getState().uiDrafts.workspacePath, '');
+  assert.equal(pollStore.getState().uiDrafts.customToolForm.name, 'KeepDraftAcrossPoll');
+  unsubPoll();
+
+  // 19. companion_skill_mode persists through saveTasteProfile
+  const compRes = await silentStore.actions.saveTasteProfile({ companion_skill_mode: 'collaborate' });
+  assert.equal(compRes.ok, true);
+  assert.equal(silentStore.getState().data.taste_profile.companion_skill_mode, 'collaborate');
+
+  // 20. studio_skin defaults to atelier, syncs from state, and persists valid skins
+  let savedSkinPayload = null;
+  const skinAdapter = {
+    ...createStandaloneAdapter(),
+    async saveTasteProfile(payload) {
+      savedSkinPayload = payload;
+      return {
+        ok: true,
+        state: {
+          ...w3Initial,
+          taste_profile: { ...w3Initial.taste_profile, studio_skin: payload.studio_skin },
+        },
+      };
+    },
+  };
+  const skinStore = createStudioStore(skinAdapter);
+  assert.equal(skinStore.getState().activeSkin, 'mineral');
+  await skinStore.actions.init({
+    ...w3Initial,
+    taste_profile: { ...w3Initial.taste_profile, studio_skin: 'workbench' },
+  });
+  assert.equal(skinStore.getState().activeSkin, 'workbench');
+  skinStore.actions.setSkin('kinetic');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(skinStore.getState().activeSkin, 'kinetic');
+  assert.equal(savedSkinPayload?.studio_skin, 'kinetic');
+  skinStore.actions.setSkin('nonexistent-skin');
+  assert.equal(skinStore.getState().activeSkin, 'kinetic');
+
+  // 21. setSkin resists stale in-flight 3s polls and backend persistence rejections
+  let resolveSlowPoll = null;
+  const raceAdapter = {
+    ...createStandaloneAdapter(),
+    async getState() {
+      if (!resolveSlowPoll) {
+        return new Promise((resolve) => {
+          resolveSlowPoll = () => resolve({
+            ok: true,
+            state: {
+              ...w3Initial,
+              taste_profile: { ...w3Initial.taste_profile, studio_skin: 'mineral' },
+            },
+          });
+        });
+      }
+      return {
+        ok: true,
+        state: {
+          ...w3Initial,
+          taste_profile: { ...w3Initial.taste_profile, studio_skin: 'mineral' },
+        },
+      };
+    },
+    async saveTasteProfile() {
+      throw new Error('old MCP server rejected kinetic');
+    },
+  };
+  const raceStore = createStudioStore(raceAdapter);
+  await raceStore.actions.init({
+    ...w3Initial,
+    taste_profile: { ...w3Initial.taste_profile, studio_skin: 'mineral' },
+  });
+  const pendingPoll = raceStore.actions.syncStudioState({ silent: true, background: true });
+  raceStore.actions.setSkin('kinetic');
+  assert.equal(raceStore.getState().activeSkin, 'kinetic');
+  resolveSlowPoll();
+  const pollOutcome = await pendingPoll;
+  assert.equal(pollOutcome.stale, true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(raceStore.getState().activeSkin, 'kinetic');
+  assert.ok(raceStore.getState().toastText.includes('皮肤已在当前窗口切换'));
+  // Even a subsequent background poll returning old studio_skin:'mineral' will not revert localSkinOverride
+  await raceStore.actions.syncStudioState({ silent: true, background: true });
+  assert.equal(raceStore.getState().activeSkin, 'kinetic');
+
+  // 22. Wave 4 Step 2: 4 learning modes, tagged habits, candidate resolve, & portable profile export/import
+  assert.equal(canonicalLearningMode('enabled'), 'ask');
+  assert.equal(canonicalLearningMode('declined'), 'off');
+  assert.equal(canonicalLearningMode('silent_promote'), 'silent_promote');
+  assert.deepEqual(parseHabitTags('docs, Frontend, docs'), { tags: ['docs', 'frontend'], error: '' });
+  assert.notEqual(validateHabit({ id: 'bad-tag', trigger: 'code', rule: 'x', tags: ['BAD TAG!'] }), '');
+  assert.notEqual(validateHabit({ id: 'bad-scale', trigger: 'code', rule: 'x', scale: 'huge' }), '');
+
+  const pAdapter = createStandaloneAdapter();
+  const pInitial = await pAdapter.connect();
+  const pStore = createStudioStore(pAdapter);
+  await pStore.actions.init(pInitial);
+  const modeRes = await pStore.actions.saveSpokespersonConfig({ preference_learning: 'silent_promote' });
+  assert.equal(modeRes.ok, true);
+  assert.equal(pStore.getState().data.spokesperson.learning_mode, 'silent_promote');
+
+  const candCountBefore = pStore.getState().data.spokesperson.candidates.length;
+  assert.ok(candCountBefore >= 1);
+  const acceptRes = await pStore.actions.resolveHabitCandidate('accept', 'concise-readme', { scope: 'global' });
+  assert.equal(acceptRes.ok, true);
+  assert.equal(pStore.getState().data.spokesperson.candidates.length, candCountBefore - 1);
+  assert.ok(pStore.getState().data.habits.habits.some((h) => h.id === 'concise-readme'));
+
+  const expRes = await pStore.actions.exportMausProfile();
+  assert.equal(expRes.ok, true);
+  assert.ok(expRes.bundle_json.includes('maus-profile-bundle-1'));
+  const impPreview = await pStore.actions.importMausProfile(expRes.bundle_json, 'merge', true);
+  assert.equal(impPreview.ok, true);
+  assert.equal(impPreview.summary.dry_run, true);
+
+  assert.equal(pStore.getState().openDrawers.profileModal, false);
+  pStore.actions.setProfileModalOpen(true);
+  assert.equal(pStore.getState().openDrawers.profileModal, true);
+  pStore.actions.setProfileModalOpen(false);
+  assert.equal(pStore.getState().openDrawers.profileModal, false);
+
+  // 23. Habit scaling: filterHabits, collectHabitTagCounts, store filter/pagination & candidatesExpanded
+  const bulkHabits = Array.from({ length: 20 }, (_, idx) => ({
+    id: `h-${idx + 1}`,
+    trigger: idx % 2 === 0 ? 'ui' : 'report',
+    enabled: idx % 3 !== 0,
+    tags: idx < 5 ? ['frontend', 'docs'] : ['cli'],
+    rule: idx === 11 ? 'Keep error copy concrete and jargon-free' : `Rule item #${idx + 1}`,
+    user_phrase_hint: idx === 11 ? 'when form fails' : '',
+  }));
+  assert.equal(filterHabits(bulkHabits, { status: 'enabled' }).length, 13);
+  assert.equal(filterHabits(bulkHabits, { status: 'disabled' }).length, 7);
+  assert.equal(filterHabits(bulkHabits, { trigger: 'ui' }).length, 10);
+  assert.equal(filterHabits(bulkHabits, { tag: 'DOCS' }).length, 5);
+  assert.equal(filterHabits(bulkHabits, { query: 'jargon-free', trigger: 'report', status: 'enabled', tag: 'cli' }).length, 1);
+
+  const tagSummary = collectHabitTagCounts(bulkHabits);
+  assert.equal(tagSummary[0].tag, 'cli');
+  assert.equal(tagSummary[0].count, 15);
+  assert.equal(tagSummary[1].tag, 'docs');
+  assert.equal(tagSummary[2].tag, 'frontend');
+
+  pStore.actions.setHabitFilter({ page: 2 });
+  assert.equal(pStore.getState().habitFilters.page, 2);
+  pStore.actions.setHabitFilter({ query: 'docs' });
+  assert.equal(pStore.getState().habitFilters.page, 1);
+  assert.equal(pStore.getState().habitFilters.query, 'docs');
+
+  pStore.actions.setHabitFilter({ tag: 'frontend', page: 3 });
+  pStore.actions.setSpokespersonScope('project');
+  assert.equal(pStore.getState().habitFilters.tag, '');
+  assert.equal(pStore.getState().habitFilters.page, 1);
+
+  pStore.actions.resetHabitFilters();
+  assert.deepEqual(pStore.getState().habitFilters, { query: '', trigger: 'all', status: 'all', tag: '', page: 1 });
+
+  assert.equal(pStore.getState().openDrawers.candidatesExpanded, false);
+  pStore.actions.toggleDrawer('candidatesExpanded');
+  assert.equal(pStore.getState().openDrawers.candidatesExpanded, true);
+
+  assert.equal(pStore.getState().openDrawers.habitsModal, false);
+  pStore.actions.setHabitsModalOpen(true, { tag: 'Frontend', openForm: true });
+  assert.equal(pStore.getState().openDrawers.habitsModal, true);
+  assert.equal(pStore.getState().openDrawers.habitFormOpen, true);
+  assert.equal(pStore.getState().habitFilters.tag, 'frontend');
+
+  await pStore.actions.saveHabits([
+    ...pStore.getState().data.habits.habits,
+    { id: 'modal-added-habit', trigger: 'ui', scale: 'any', tags: ['frontend'], rule: 'Keep modals centered', user_phrase_hint: '', action: 'auto_precheck_rework', enabled: true, source: 'manual' },
+  ], { resetForm: true });
+  assert.equal(pStore.getState().openDrawers.habitFormOpen, false);
+
+  const addedHabit = pStore.getState().data.habits.habits.find((h) => h.id === 'modal-added-habit');
+  assert.ok(addedHabit);
+  pStore.actions.setHabitsModalOpen(false);
+  assert.equal(pStore.getState().openDrawers.habitsModal, false);
+
+  pStore.actions.editHabitIntoForm(addedHabit, 'global');
+  assert.equal(pStore.getState().openDrawers.habitsModal, true);
+  assert.equal(pStore.getState().openDrawers.habitFormOpen, true);
+  assert.equal(pStore.getState().uiDrafts.habitForm.editingId, 'modal-added-habit');
 });

@@ -15,7 +15,10 @@ export function el(tag, attrs = {}, ...children) {
         node.addEventListener(k.slice(2).toLowerCase(), v);
       } else if (k === 'style' && typeof v === 'object') {
         for (const [sk, sv] of Object.entries(v)) {
-          if (sv !== undefined && sv !== null) node.style[sk] = String(sv);
+          if (sv !== undefined && sv !== null) {
+            if (sk.startsWith('--')) node.style.setProperty(sk, String(sv));
+            else node.style[sk] = String(sv);
+          }
         }
       } else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'readOnly') {
         node[k] = Boolean(v);
@@ -51,4 +54,23 @@ export function deliverAction(text, label, actions, opts) {
 
 export function copyTextWithToast(text, label, actions, opts) {
   return actions.deliverPrompt(text, label, opts);
+}
+
+export function triggerBlobDownload(text, filename) {
+  if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return false;
+  }
+  const blob = new Blob([String(text || '')], { type: 'application/json;charset=utf-8' });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(href);
+    link.remove();
+  }, 500);
+  return true;
 }

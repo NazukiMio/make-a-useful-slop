@@ -1,13 +1,41 @@
-import { isSafeColor, parseSpecimenSlides } from '../../../core/validators.js';
+import { isSafeColor, isSafeHttpsUrl, parseSpecimenSlides } from '../../../core/validators.js';
 import { CATEGORY_LABELS } from '../../../core/store.js';
 import { localizePack } from '../copy-zh.js';
 import { deliverAction, el, safeSwatch } from '../dom.js';
+import { packKeyOf, renderSpecimenThumb } from '../specimen-thumb.js';
 
 function wrapSandboxSlide(innerHtml, cssVars = {}, headCss = '', mode = 'light') {
   const varsStr = Object.entries(cssVars)
     .map(([k, v]) => `${k}:${String(v).replace(/[<>]/g, '')};`)
     .join('');
-  return `<!DOCTYPE html><html lang="zh-CN" data-theme="${mode === 'dark' ? 'dark' : 'light'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${headCss}\n:root,[data-theme="${mode === 'dark' ? 'dark' : 'light'}"]{${varsStr}}\nhtml,body{margin:0;padding:0;background:var(--ui-bg,#f6f4ec);color:var(--ui-text,#141413);overflow-x:hidden;}</style></head><body>${innerHtml}</body></html>`;
+  const themeKey = mode === 'dark' ? 'dark' : 'light';
+  return `<!DOCTYPE html><html lang="zh-CN" data-theme="${themeKey}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${headCss}\nhtml:root,html[data-theme="${themeKey}"]{${varsStr}}\nhtml,body{margin:0;padding:0;background:var(--ui-bg,#f5f4f0);color:var(--ui-text,#18181b);overflow-x:hidden;}</style></head><body>${innerHtml}</body></html>`;
+}
+
+function applyLegacyThemeMode(htmlText, mode = 'light') {
+  const themeVal = mode === 'dark' ? 'dark' : 'light';
+  const raw = String(htmlText || '');
+  if (/<html\b[^>]*data-theme=/i.test(raw)) {
+    return raw.replace(/(<html\b[^>]*data-theme=["'])[^"']*(["'])/i, `$1${themeVal}$2`);
+  }
+  if (/<html\b/i.test(raw)) {
+    return raw.replace(/<html\b/i, `<html data-theme="${themeVal}"`);
+  }
+  return raw;
+}
+
+function pickToken(tokens, keys, fallback) {
+  for (const k of keys) {
+    const val = tokens?.[k];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return fallback;
+}
+
+function isSafeGradient(val) {
+  if (typeof val !== 'string') return false;
+  const s = val.trim();
+  return /^(?:linear|radial)-gradient\(/i.test(s) && !/url\s*\(|https?:|javascript:|<|>|;/i.test(s);
 }
 
 export function renderStyleDetailView(state, actions) {
@@ -15,55 +43,114 @@ export function renderStyleDetailView(state, actions) {
   if (!pack) {
     return el(
       'section',
-      { className: 'panel-box empty-state' },
-      el('p', {}, '请先在「前端风格」中挑选一套风格。'),
-      el('button', { type: 'button', className: 'btn btn-ink', onClick: () => actions.navigate('styles') }, '返回前端风格'),
+      { className: 'empty-ledger-box' },
+      el('p', { className: 'help-note' }, '请先在「前端风格」中挑选一套风格。'),
+      el('button', { type: 'button', className: 'btn btn-ink', style: { alignSelf: 'flex-start' }, onClick: () => actions.navigate('styles') }, '返回前端风格'),
     );
   }
 
   const zh = localizePack(pack);
-  const packKey = state.selectedPackKey || `${pack.source || 'builtin'}:${pack.id}`;
-  const detail = state.packDetails[packKey] || state.packDetails[pack.id] || { design_md: '', specimen_html: '' };
+  const pKey = state.selectedPackKey || packKeyOf(pack);
+  const detail = state.packDetails[pKey] || state.packDetails[pack.id] || { design_md: '', specimen_html: '' };
   const parsed = parseSpecimenSlides(detail.specimen_html);
   const mode = state.specimenTheme || 'light';
+  const narrowPreview = Boolean(state.openDrawers?.tokensDrawer);
+
   const darkTokens = pack.tokens?.dark && Object.keys(pack.tokens.dark).length ? pack.tokens.dark : null;
   const lightTokens = pack.tokens?.light && Object.keys(pack.tokens.light).length ? pack.tokens.light : null;
   const tokens = mode === 'dark' ? (darkTokens || lightTokens || {}) : (lightTokens || {});
 
-  const bgHex = safeSwatch(tokens['--ui-bg'], mode === 'dark' ? '#111110' : '#f6f4ec');
-  const surfaceHex = safeSwatch(tokens['--ui-surface'], mode === 'dark' ? '#1b1b18' : '#ffffff');
-  const mutedHex = safeSwatch(tokens['--ui-surface-muted'], mode === 'dark' ? '#262520' : '#ebe6d7');
-  const borderHex = safeSwatch(tokens['--ui-border'], mode === 'dark' ? '#3a3832' : '#141413');
-  const textHex = safeSwatch(tokens['--ui-text'], mode === 'dark' ? '#f6f4ec' : '#141413');
-  const accentHex = safeSwatch(tokens['--ui-accent'], mode === 'dark' ? '#c8f135' : '#d9381e');
-  const accentInkHex = safeSwatch(tokens['--ui-accent-contrast'], mode === 'dark' ? '#111110' : '#fffdf7');
-  const radiusVal = String(tokens['--ui-radius'] || '0px');
-  const displayFont = String(tokens['--ui-font-display'] || 'inherit');
-  const isDraftSelected = state.draftPackIds.includes(packKey) || (pack.source === 'builtin' && state.draftPackIds.includes(pack.id));
-  const infoOpen = Boolean(state.openDrawers?.detailInfoDrawer);
+  const rawBg = pickToken(tokens, ['--ui-bg', '--bg-canvas-start'], mode === 'dark' ? '#111110' : '#f6f4ec');
+  const rawBgFill = pickToken(tokens, ['--bg-canvas'], rawBg);
+  const bgHex = safeSwatch(rawBg, mode === 'dark' ? '#111110' : '#f6f4ec');
+  const bgFill = isSafeGradient(rawBgFill) ? rawBgFill : safeSwatch(rawBgFill, bgHex);
+  const surfaceHex = safeSwatch(pickToken(tokens, ['--ui-surface', '--surface-glass', '--surface-solid-drawer'], ''), mode === 'dark' ? '#1b1b18' : '#ffffff');
+  const mutedHex = safeSwatch(pickToken(tokens, ['--ui-surface-muted', '--surface-rail', '--bg-canvas-mid'], ''), mode === 'dark' ? '#262520' : '#ebe6d7');
+  const borderHex = safeSwatch(pickToken(tokens, ['--ui-border', '--border-glass'], ''), mode === 'dark' ? '#3a3832' : '#d8dce3');
+  const textHex = safeSwatch(pickToken(tokens, ['--ui-text', '--text-primary'], ''), mode === 'dark' ? '#f6f4ec' : '#141413');
+  const accentHex = safeSwatch(pickToken(tokens, ['--ui-accent', '--accent-coral', '--accent-primary'], ''), mode === 'dark' ? '#60a5fa' : '#1d4ed8');
+  const accentInkHex = safeSwatch(pickToken(tokens, ['--ui-accent-contrast', '--text-on-solid'], ''), mode === 'dark' ? '#111110' : '#ffffff');
 
-  // 1. Dribbble-style Top Single-Row Bar
+  const isDraftSelected = state.draftPackIds.includes(pKey) || (pack.source === 'builtin' && state.draftPackIds.includes(pack.id));
+  const infoOpen = Boolean(state.openDrawers?.detailInfoDrawer);
+  const isRenaming = pack.source === 'personal' && state.uiDrafts?.renamingPackId === pack.id;
+  const cmdPrefix = state.data.shortcut_prefix || 'maus';
+  const wsName = state.data.project?.workspace_path
+    ? state.data.project.workspace_path.split('/').filter(Boolean).slice(-1)[0]
+    : '当前项目';
+  const boardRef = pack.design_library_ref && pack.design_library_ref.location ? pack.design_library_ref : null;
+
+  const triggerBoardSync = () => {
+    if (!boardRef) return;
+    const nodeNote = boardRef.node_id ? `，节点：${boardRef.node_id}` : '';
+    const prompt = `/${cmdPrefix}-new-style 请从关联画板私有模板（工具：${boardRef.tool_name || boardRef.tool_id}，位置：${boardRef.location}${nodeNote}）重新读取最新变量、配色与结构规范，保持原 ID「${pack.id}」与名称「${pack.name || zh.subtitle}」不变，直接调用 save_style_pack 同步更新。`;
+    deliverAction(prompt, '从画板同步风格卡', actions, {
+      mode: 'quick',
+      title: 'MAUS · 从画板同步风格卡',
+      tags: ['maus-style'],
+    });
+  };
+
+  let renameInputEl;
   const topBar = el(
     'header',
-    { className: 'panel-box deck-header' },
+    { className: 'detail-topbar' },
     el(
       'div',
       { className: 'deck-header-left' },
-      el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.navigate('styles') }, '← 返回'),
-      el('h2', { className: 'deck-title' }, zh.subtitle),
-      el('span', { className: 'badge' }, pack.source === 'personal' ? '个人收藏' : '内置'),
+      el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.navigate('styles') }, '← 返回前端风格'),
+      isRenaming
+        ? el(
+            'div',
+            { className: 'inline-add-row' },
+            (renameInputEl = el('input', {
+              type: 'text',
+              className: 'input-field',
+              'data-focus-key': 'pack-rename-input',
+              value: state.uiDrafts?.renamePackValue ?? pack.name ?? '',
+              placeholder: '输入新的风格名称',
+              onInput: (e) => actions.setUiDraft('renamePackValue', e.target.value),
+            })),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-primary btn-compact',
+                onClick: () => {
+                  const nextName = renameInputEl.value.trim();
+                  if (!nextName) {
+                    actions.reportValidationError('风格名称不能为空。');
+                    return;
+                  }
+                  actions.renamePersonalPack(pack.id, nextName);
+                },
+              },
+              '保存',
+            ),
+            el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.cancelRenamePack() }, '取消'),
+          )
+        : [
+            el('h2', { className: 'deck-title' }, zh.subtitle),
+            el('span', { className: 'badge' }, pack.source === 'personal' ? '个人收藏' : '内置预设'),
+            pack.source === 'personal'
+              ? el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.startRenamePack(pack) }, '改名')
+              : null,
+          ],
     ),
     el(
       'div',
       { className: 'deck-header-actions' },
+      boardRef
+        ? el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: triggerBoardSync }, '从画板同步')
+        : null,
       el(
         'button',
         {
           type: 'button',
-          className: 'btn btn-outline btn-compact',
-          onClick: () => actions.setSpecimenTheme(mode === 'dark' ? 'light' : 'dark'),
+          className: `btn btn-compact ${isDraftSelected ? 'btn-ink' : 'btn-outline'}`,
+          onClick: () => actions.toggleDraftPack(pKey),
         },
-        mode === 'dark' ? '暗色样张' : '亮色样张',
+        isDraftSelected ? '☑ 已选入对比' : '+ 加入双栏对比',
       ),
       el(
         'button',
@@ -73,31 +160,37 @@ export function renderStyleDetailView(state, actions) {
           'aria-expanded': infoOpen ? 'true' : 'false',
           onClick: () => actions.toggleDrawer('detailInfoDrawer'),
         },
-        '(i) 标签与规范',
+        '(i) 标签与档案',
       ),
       el(
         'button',
         {
           type: 'button',
-          className: `btn btn-compact ${isDraftSelected ? 'btn-ink' : 'btn-accent'}`,
-          onClick: () => actions.toggleDraftPack(packKey),
+          className: 'btn btn-primary btn-compact',
+          onClick: () =>
+            deliverAction(
+              `/${cmdPrefix} 请将「${zh.subtitle}」（${pack.id}）应用为当前项目 ${wsName} 的前端视觉风格契约。`,
+              `应用 ${zh.subtitle}`,
+              actions,
+              { mode: 'current' },
+            ),
         },
-        isDraftSelected ? '已选入对比' : '选入对比',
+        `应用到 ${wsName}`,
       ),
     ),
   );
 
-  // On-demand (i) Drawer (Dribbble Shot details modal style — secondary specs tucked away)
+  // Collapsible Info & Governance Drawer
   const customTags = pack.tags?.custom || [];
   let newTagInputEl;
   const infoDrawer = infoOpen
     ? el(
         'aside',
-        { className: 'panel-box editorial-block', 'aria-label': '风格标签与技术规范' },
+        { className: 'panel-box', 'aria-label': '风格标签与技术规范' },
         el(
           'div',
           { className: 'card-head-row' },
-          el('strong', {}, '标签、适用边界与档案'),
+          el('strong', {}, '标签、档案导出与规范原文'),
           el(
             'div',
             { className: 'btn-row' },
@@ -116,25 +209,40 @@ export function renderStyleDetailView(state, actions) {
               '导出档案',
             ),
             pack.source === 'personal'
-              ? (state.confirmDeletePackId === packKey
+              ? (state.confirmDeletePackId === pKey
                   ? el(
                       'div',
                       { className: 'btn-row' },
                       el('button', { type: 'button', className: 'btn btn-danger btn-compact', onClick: () => actions.deletePersonalPack(pack.id) }, '确认删除'),
                       el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.setConfirmDeletePack('') }, '取消'),
                     )
-                  : el('button', { type: 'button', className: 'btn btn-danger btn-compact', onClick: () => actions.setConfirmDeletePack(packKey) }, '删除'))
+                  : el('button', { type: 'button', className: 'btn btn-danger btn-compact', onClick: () => actions.setConfirmDeletePack(pKey) }, '删除'))
               : null,
           ),
         ),
-        zh.notFor.length ? el('p', { className: 'not-for-note' }, `慎用场景：${zh.notFor.join(' · ')}`) : null,
+        boardRef
+          ? el(
+              'div',
+              { className: 'trait-section' },
+              el('strong', {}, `关联画板模板（${boardRef.tool_name || boardRef.tool_id}）`),
+              el('p', { className: 'mono-sm' }, boardRef.location),
+              el(
+                'div',
+                { className: 'btn-row' },
+                /^https:\/\//i.test(boardRef.location) && isSafeHttpsUrl(boardRef.location)
+                  ? el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.openExternalUrl(boardRef.location) }, '打开画板')
+                  : null,
+                el('button', { type: 'button', className: 'btn btn-primary btn-compact', onClick: triggerBoardSync }, '从画板重新同步'),
+              ),
+            )
+          : null,
         el(
           'div',
           { className: 'trait-section' },
           el('strong', {}, '自定义标签'),
           el(
             'div',
-            { className: 'chip-row' },
+            { className: 'btn-row' },
             ...(customTags.length
               ? customTags.map((t) =>
                   el(
@@ -215,29 +323,29 @@ export function renderStyleDetailView(state, actions) {
       )
     : null;
 
-  // 2. Hero Full-Frame Real Showcase (Awwwards Monet 100 / Dribbble Shot style)
+  // Left Stage: Isolated Preview Box + Elements
   const imgs = pack.preview_images || [];
-  let heroContent;
+  let stageContent;
   if (imgs.length > 0) {
     const imgIdx = Math.max(0, Math.min(imgs.length - 1, state.slideIndex || 0));
-    heroContent = el(
+    stageContent = el(
       'div',
-      { className: 'awwwards-hero-frame' },
+      { className: `detail-canvas-frame ${narrowPreview ? 'narrow' : ''}` },
       el('img', { className: 'awwwards-hero-img', src: imgs[imgIdx], alt: `${zh.subtitle} 截图 ${imgIdx + 1}` }),
       imgs.length > 1
         ? el(
             'div',
             { className: 'hero-img-controls' },
             el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.stepSlide(-1, imgs.length) }, '‹ 上一张'),
-            el('span', { className: 'badge badge-ink' }, `${imgIdx + 1} / ${imgs.length}`),
+            el('span', { className: 'badge metric-num' }, `${imgIdx + 1} / ${imgs.length}`),
             el('button', { type: 'button', className: 'btn btn-outline btn-compact', onClick: () => actions.stepSlide(1, imgs.length) }, '下一张 ›'),
           )
         : null,
     );
-  } else if (parsed.mode === 'multi' && parsed.slides.showcase) {
-    heroContent = el(
+  } else if (parsed.mode === 'multi' && parsed.slides.showcase && !narrowPreview) {
+    stageContent = el(
       'div',
-      { className: 'awwwards-hero-frame' },
+      { className: 'detail-canvas-frame' },
       el(
         'div',
         { className: 'scaled-stage scaled-stage-hero', 'data-base-w': '1024' },
@@ -249,30 +357,49 @@ export function renderStyleDetailView(state, actions) {
         }),
       ),
     );
-  } else if (parsed.mode === 'legacy' && parsed.fullHtml) {
-    heroContent = el(
+  } else if (parsed.mode === 'multi' && parsed.slides.mobile && narrowPreview) {
+    stageContent = el(
       'div',
-      { className: 'awwwards-hero-frame' },
-      el('iframe', { className: 'specimen-frame', sandbox: '', title: `${zh.subtitle} 整页样张`, srcdoc: parsed.fullHtml }),
+      { className: 'detail-canvas-frame narrow' },
+      el(
+        'div',
+        { className: 'scaled-stage scaled-stage-mobile', 'data-base-w': '410' },
+        el('iframe', {
+          className: 'scaled-stage-iframe-mobile',
+          sandbox: '',
+          title: `${zh.subtitle} 窄屏样张`,
+          srcdoc: wrapSandboxSlide(parsed.slides.mobile, tokens, parsed.headCss, mode),
+        }),
+      ),
+    );
+  } else if (parsed.mode === 'legacy' && parsed.fullHtml) {
+    stageContent = el(
+      'div',
+      { className: `detail-canvas-frame ${narrowPreview ? 'narrow' : ''}` },
+      el(
+        'div',
+        { className: 'scaled-stage scaled-stage-hero', 'data-base-w': narrowPreview ? '410' : '1024' },
+        el('iframe', {
+          className: 'scaled-stage-iframe',
+          sandbox: '',
+          title: `${zh.subtitle} 整页样张`,
+          srcdoc: applyLegacyThemeMode(parsed.fullHtml, mode),
+        }),
+      ),
     );
   } else {
-    heroContent = el(
+    stageContent = el(
       'div',
-      {
-        className: 'awwwards-typo-poster',
-        style: { backgroundColor: bgHex, color: textHex, borderColor: borderHex },
-      },
-      el('div', { style: { fontFamily: displayFont, fontSize: '42px', fontWeight: '800', lineHeight: '1.1' } }, zh.subtitle),
-      el('span', { style: { padding: '8px 16px', backgroundColor: accentHex, color: accentInkHex, borderRadius: radiusVal, fontWeight: '700' } }, '主要动作'),
+      { className: `detail-canvas-frame ${narrowPreview ? 'narrow' : ''}` },
+      renderSpecimenThumb(pack, zh, { theme: mode, schematic: false }),
     );
   }
 
-  // 3. Awwwards Elements 2-Column Visual Highlights (Real Sub-Scenes + 3-word captions only)
   const elementsSection = (parsed.mode === 'multi' && (parsed.slides.workbench || parsed.slides.mobile))
     ? el(
         'section',
-        { className: 'awwwards-section' },
-        el('div', { className: 'section-kicker-row' }, el('span', { className: 'tile-kicker' }, 'ELEMENTS'), el('h3', { className: 'group-title' }, '切面实景')),
+        { className: 'spec-block' },
+        el('div', { className: 'ledger-head' }, el('span', { className: 'ledger-kicker' }, 'ELEMENTS'), el('strong', {}, '组件与移动端切面实景')),
         el(
           'div',
           { className: 'elements-two-col' },
@@ -303,7 +430,7 @@ export function renderStyleDetailView(state, actions) {
                 { className: 'element-figure' },
                 el(
                   'div',
-                  { className: 'element-frame element-frame-mobile' },
+                  { className: 'element-frame' },
                   el(
                     'div',
                     { className: 'scaled-stage scaled-stage-mobile', 'data-base-w': '410' },
@@ -322,79 +449,186 @@ export function renderStyleDetailView(state, actions) {
       )
     : null;
 
-  // 4. Awwwards Oversized Color + Typography Blocks ("Aa" rendered inside color swatches)
-  const paletteBlocks = [
-    { role: '60% 主底色', bg: bgHex, fg: textHex, hex: tokens['--ui-bg'] },
-    { role: '30% 层次面', bg: mutedHex, fg: textHex, hex: tokens['--ui-surface-muted'] || tokens['--ui-surface'] },
-    { role: '卡片与正文', bg: surfaceHex, fg: textHex, hex: tokens['--ui-surface'] },
-    { role: '10% 强调色', bg: accentHex, fg: accentInkHex, hex: tokens['--ui-accent'] },
-  ].filter((item) => isSafeColor(item.hex || item.bg));
-
-  const swatchStr = paletteBlocks.map((b) => `${b.role}:${b.hex || b.bg}`).join(', ');
-  const colorTypeSection = el(
-    'section',
-    { className: 'awwwards-section' },
+  const leftStageCol = el(
+    'div',
+    { className: 'stage-col' },
     el(
       'div',
-      { className: 'card-head-row' },
-      el('div', { className: 'section-kicker-row' }, el('span', { className: 'tile-kicker' }, 'COLOR & TYPE'), el('h3', { className: 'group-title' }, '色彩与字体')),
+      { className: 'detail-stage-box' },
       el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-outline btn-compact',
-          onClick: () => deliverAction(`请参考「${zh.subtitle}」配色与字体方案（${swatchStr}）设计当前界面。`, `${zh.subtitle} 配色参考`, actions),
-        },
-        '发给助手参考',
+        'div',
+        { className: 'detail-stage-controls' },
+        el('span', { className: 'help-note' }, '独立样张预览台（与工作台亮暗隔离）'),
+        el(
+          'div',
+          { className: 'btn-row' },
+          el(
+            'div',
+            { className: 'segmented-group', role: 'group', 'aria-label': '样张视口宽度' },
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `seg-btn ${!narrowPreview ? 'active' : ''}`,
+                onClick: () => {
+                  if (narrowPreview) actions.toggleDrawer('tokensDrawer');
+                },
+              },
+              '桌面 1024px',
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `seg-btn ${narrowPreview ? 'active' : ''}`,
+                onClick: () => {
+                  if (!narrowPreview) actions.toggleDrawer('tokensDrawer');
+                },
+              },
+              '窄屏 390px',
+            ),
+          ),
+          el(
+            'div',
+            { className: 'segmented-group', role: 'group', 'aria-label': '样张亮暗模式' },
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `seg-btn ${mode !== 'dark' ? 'active' : ''}`,
+                onClick: () => actions.setSpecimenTheme('light'),
+              },
+              '样张浅色',
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `seg-btn ${mode === 'dark' ? 'active' : ''}`,
+                onClick: () => actions.setSpecimenTheme('dark'),
+              },
+              '样张深色',
+            ),
+          ),
+        ),
+      ),
+      el('div', { className: 'detail-stage-body' }, stageContent),
+    ),
+    elementsSection,
+  );
+
+  // Right Spec Col
+  const paletteBlocks = [
+    { role: '60% 主底色', bg: bgFill, fg: textHex, hex: bgHex },
+    { role: '30% 层次面', bg: mutedHex, fg: textHex, hex: pickToken(tokens, ['--ui-surface-muted', '--surface-rail', '--bg-canvas-mid'], mutedHex) },
+    { role: '卡片与正文', bg: surfaceHex, fg: textHex, hex: pickToken(tokens, ['--ui-surface', '--surface-glass', '--surface-solid-drawer'], surfaceHex) },
+    { role: '10% 主强调', bg: accentHex, fg: accentInkHex, hex: pickToken(tokens, ['--ui-accent', '--accent-coral', '--accent-primary'], accentHex) },
+  ].filter((item) => isSafeColor(item.hex || item.bg) || isSafeGradient(item.bg));
+
+  const swatchStr = paletteBlocks.map((b) => `${b.role}:${b.hex || b.bg}`).join(', ');
+  const catTags = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c);
+  const allPills = [...catTags, ...customTags];
+
+  const rightSpecCol = el(
+    'aside',
+    { className: 'detail-spec-col' },
+    el(
+      'section',
+      { className: 'spec-block' },
+      el('div', { className: 'ledger-kicker' }, '风格说明与语气'),
+      el('p', { style: { margin: 0, fontWeight: 600 } }, zh.summary),
+      zh.rationale ? el('p', { className: 'help-note' }, `色彩依据：${zh.rationale}`) : null,
+      zh.copyVoice ? el('p', { className: 'help-note' }, `文案语气：${zh.copyVoice}`) : null,
+      zh.tensionHint ? el('p', { className: 'help-note' }, `张力提示：${zh.tensionHint}`) : null,
+      allPills.length ? el('div', { className: 'btn-row' }, ...allPills.map((t) => el('span', { className: 'badge' }, t))) : null,
+    ),
+    el(
+      'section',
+      { className: 'spec-block' },
+      el(
+        'div',
+        { className: 'ledger-head' },
+        el('span', { className: 'ledger-kicker' }, '主题色阶与比例（点击复制）'),
+        el('span', { className: 'mono-sm' }, mode.toUpperCase()),
+      ),
+      el(
+        'div',
+        { className: 'swatch-grid' },
+        ...paletteBlocks.map((b) => {
+          const hexUpper = String(b.hex || b.bg).toUpperCase();
+          return el(
+            'button',
+            {
+              type: 'button',
+              className: 'swatch-tile',
+              style: { background: b.bg, color: b.fg, borderColor: borderHex },
+              onClick: async () => {
+                let copied = false;
+                try {
+                  if (navigator?.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(hexUpper);
+                    copied = true;
+                  }
+                } catch {
+                  copied = false;
+                }
+                if (copied) {
+                  actions.showToast(`已复制色值 ${hexUpper}`);
+                } else {
+                  deliverAction(hexUpper, `${b.role} 色值`, actions, { reason: `复制色值 ${hexUpper}` });
+                }
+              },
+            },
+            el(
+              'div',
+              { className: 'swatch-tile-top' },
+              el('span', { className: 'swatch-tile-aa' }, 'Aa'),
+              el('span', { className: 'swatch-copy-cue' }, '复制'),
+            ),
+            el(
+              'div',
+              { className: 'swatch-tile-meta' },
+              el('span', {}, b.role),
+              el('strong', {}, hexUpper),
+            ),
+          );
+        }),
       ),
     ),
     el(
-      'div',
-      { className: 'awwwards-palette-grid' },
-      ...paletteBlocks.map((b) =>
+      'section',
+      { className: 'spec-block' },
+      el('div', { className: 'ledger-kicker' }, '反套路禁用清单（Anti-Slop）'),
+      zh.antiSlop.length
+        ? el('ul', { className: 'plain-rules' }, ...zh.antiSlop.map((r) => el('li', {}, r)))
+        : el('p', { className: 'help-note' }, '无额外限制'),
+      zh.notFor.length
+        ? [
+            el('div', { className: 'ledger-kicker', style: { marginTop: '6px' } }, '慎用场景'),
+            el('ul', { className: 'plain-rules' }, ...zh.notFor.map((r) => el('li', {}, r))),
+          ]
+        : null,
+      el(
+        'div',
+        { className: 'btn-row', style: { marginTop: '6px' } },
         el(
-          'div',
+          'button',
           {
-            className: 'awwwards-swatch-card',
-            style: {
-              backgroundColor: b.bg,
-              color: b.fg,
-              borderColor: borderHex,
-              borderRadius: radiusVal,
-            },
+            type: 'button',
+            className: 'btn btn-outline btn-compact',
+            onClick: () => deliverAction(`请参考「${zh.subtitle}」配色与字体方案（${swatchStr}）设计当前界面。`, `${zh.subtitle} 配色参考`, actions),
           },
-          el('div', { className: 'awwwards-aa', style: { fontFamily: displayFont } }, 'Aa'),
-          el(
-            'div',
-            { className: 'awwwards-swatch-meta' },
-            el('span', { className: 'awwwards-swatch-role' }, b.role),
-            el('span', { className: 'awwwards-swatch-hex' }, String(b.hex || b.bg).toUpperCase()),
-          ),
+          '发送配色与规范给助手',
         ),
       ),
     ),
   );
 
-  // 5. Awwwards 1-Sentence Lead Description & Sparse Pill Row
-  const catTags = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c);
-  const allPills = [...catTags, ...customTags];
-  const leadSection = el(
-    'section',
-    { className: 'awwwards-lead-section' },
-    el('p', { className: 'awwwards-lead-quote' }, zh.summary),
-    allPills.length
-      ? el('div', { className: 'chip-row' }, ...allPills.map((t) => el('span', { className: 'chip' }, t)))
-      : null,
-  );
-
   return el(
     'section',
-    { className: 'stack-view detail-canvas' },
+    { className: 'stack-view' },
     topBar,
     infoDrawer,
-    heroContent,
-    elementsSection,
-    colorTypeSection,
-    leadSection,
+    el('div', { className: 'detail-layout' }, leftStageCol, rightSpecCol),
   );
 }
