@@ -20,8 +20,13 @@ HABIT_SOURCES = frozenset({
     'captured_from_rejection',
     'learned_in_chat',
     'promoted_from_project',
+    'auto_promoted',
 })
-LEARNING_STATES = frozenset({'unset', 'enabled', 'declined'})
+CANONICAL_LEARNING_MODES = frozenset({'unset', 'off', 'ask', 'silent_promote', 'silent_wait'})
+LEARNING_STATES = CANONICAL_LEARNING_MODES | frozenset({'enabled', 'declined'})
+HABIT_SCALES = frozenset({'any', 'light', 'standard', 'strict'})
+HABIT_TAG_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,23}$')
+DEFAULT_PROMOTE_THRESHOLD = 3
 MEMORY_PROVIDER_MODES = frozenset({'builtin', 'external'})
 FORBIDDEN_PREF_KEYS = frozenset({
     'interruption',
@@ -49,8 +54,22 @@ MAX_PREFS_BYTES = 4096
 
 
 def default_config_dir():
+    """Return MAUS global config dir, honoring MAUS_CONFIG_DIR when absolute."""
+    override = os.environ.get('MAUS_CONFIG_DIR', '').strip()
+    if override and os.path.isabs(override):
+        return Path(override)
     cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
     return Path(cfg_home) / 'make-a-useful-slop'
+
+
+def canonical_learning_mode(raw):
+    """Map raw prefs.json preference_learning (including legacy values) to canonical mode."""
+    val = str(raw or 'unset').strip()
+    if val == 'enabled':
+        return 'ask'
+    if val == 'declined':
+        return 'off'
+    return val if val in CANONICAL_LEARNING_MODES else 'unset'
 
 
 def default_habits_path():
@@ -134,6 +153,48 @@ def normalize_memory_provider(raw):
     return {'mode': 'external', 'tool_id': tool_id, 'tool_name': tool_name or tool_id}, ''
 
 
+def _reject_forbidden_item_keys(item, label='个人偏好'):
+    bad_pref = [k for k in item if str(k).lower() in FORBIDDEN_PREF_KEYS]
+    if bad_pref:
+        return f'禁止在{label}中持久化会话中断字段: {", ".join(sorted(bad_pref))}'
+    bad_secret = [k for k in item if str(k).lower() in SECRET_LIKE_KEYS]
+    if bad_secret:
+        return f'禁止在{label}中保存密钥或凭据字段: {", ".join(sorted(bad_secret))}'
+    return ''
+
+
+def _normalize_tags(raw_tags, owner_id=''):
+    if raw_tags is None:
+        return [], ''
+    if not isinstance(raw_tags, list):
+        return None, f'条目 "{owner_id}" 的 tags 必须是数组。'
+    out = []
+    seen = set()
+    for raw in raw_tags:
+        if not isinstance(raw, str):
+            return None, f'条目 "{owner_id}" 的标签必须是字符串。'
+        tag = raw.strip().lower()
+        if not tag:
+            continue
+        if not HABIT_TAG_RE.fullmatch(tag):
+            return None, f'条目 "{owner_id}" 的标签 "{raw}" 格式无效（仅允许小写字母、数字、- 和 _）。'
+        if tag not in seen:
+            seen.add(tag)
+            out.append(tag)
+        if len(out) >= 6:
+            break
+    return out, ''
+
+
+def _normalize_scale(raw_scale, owner_id=''):
+    if raw_scale is None or raw_scale == '':
+        return 'any', ''
+    scale = str(raw_scale).strip()
+    if scale not in HABIT_SCALES:
+        return None, f'条目 "{owner_id}" 的适用量级 "{scale}" 无效（允许 any/light/standard/strict）。'
+    return scale, ''
+
+
 def validate_entries(raw_habits):
     if not isinstance(raw_habits, list):
         return None, '个人偏好规则必须是数组。'
@@ -144,12 +205,9 @@ def validate_entries(raw_habits):
     for item in raw_habits:
         if not isinstance(item, dict):
             return None, '每条个人偏好规则必须是对象。'
-        bad_pref = [k for k in item if str(k).lower() in FORBIDDEN_PREF_KEYS]
-        if bad_pref:
-            return None, f'禁止在个人偏好中持久化会话中断字段: {", ".join(sorted(bad_pref))}'
-        bad_secret = [k for k in item if str(k).lower() in SECRET_LIKE_KEYS]
-        if bad_secret:
-            return None, f'禁止在个人偏好中保存密钥或凭据字段: {", ".join(sorted(bad_secret))}'
+        key_err = _reject_forbidden_item_keys(item, '个人偏好')
+        if key_err:
+            return None, key_err
         hid = str(item.get('id', '')).strip()
         if not SLUG_RE.fullmatch(hid):
             return None, f'非法的偏好规则 ID "{hid}"（仅允许小写字母、数字和连字符）。'
@@ -176,6 +234,12 @@ def validate_entries(raw_habits):
         source = str(item.get('source', 'manual')).strip()
         if source not in HABIT_SOURCES:
             return None, f'规则 "{hid}" 的 source 无效。'
+        tags, tag_err = _normalize_tags(item.get('tags'), hid)
+        if tags is None:
+            return None, tag_err
+        scale, scale_err = _normalize_scale(item.get('scale'), hid)
+        if scale is None:
+            return None, scale_err
         cleaned.append({
             'id': hid,
             'trigger': trigger,
@@ -184,6 +248,77 @@ def validate_entries(raw_habits):
             'action': action,
             'enabled': enabled,
             'source': source,
+            'tags': tags,
+            'scale': scale,
+        })
+    return cleaned, ''
+
+
+def validate_candidates(raw_candidates):
+    """Validate silent-observation candidate entries stored alongside habits."""
+    if raw_candidates is None:
+        return [], ''
+    if not isinstance(raw_candidates, list):
+        return None, '待确认候选规则必须是数组。'
+    if len(raw_candidates) > 30:
+        return None, '待确认候选规则最多保存 30 条。'
+    cleaned = []
+    seen_ids = set()
+    today = datetime.date.today().isoformat()
+    for item in raw_candidates:
+        if not isinstance(item, dict):
+            return None, '每条候选规则必须是对象。'
+        key_err = _reject_forbidden_item_keys(item, '候选规则')
+        if key_err:
+            return None, key_err
+        cid = str(item.get('id', '')).strip()
+        if not SLUG_RE.fullmatch(cid):
+            return None, f'非法的候选规则 ID "{cid}"。'
+        if cid in seen_ids:
+            return None, f'重复的候选规则 ID "{cid}"。'
+        seen_ids.add(cid)
+        trigger = str(item.get('trigger', 'code') or 'code').strip()
+        if trigger not in HABIT_TRIGGERS:
+            return None, f'无效的检查阶段 "{trigger}"（允许 report/ui/code/scope）。'
+        rule = item.get('rule')
+        if not isinstance(rule, str) or not rule.strip():
+            return None, f'候选规则 "{cid}" 缺少具体规则说明。'
+        rule_clean = re.sub(r'[\r\n\t]+', ' ', rule).strip()[:240]
+        tags, tag_err = _normalize_tags(item.get('tags'), cid)
+        if tags is None:
+            return None, tag_err
+        scale, scale_err = _normalize_scale(item.get('scale'), cid)
+        if scale is None:
+            return None, scale_err
+        scope = str(item.get('scope', 'global') or 'global').strip()
+        if scope not in ('global', 'project'):
+            return None, f'候选规则 "{cid}" 的 scope 必须是 global 或 project。'
+        ws_raw = item.get('workspace_path', '')
+        if not isinstance(ws_raw, str):
+            return None, f'候选规则 "{cid}" 的 workspace_path 必须是字符串。'
+        ws_clean = ws_raw.strip()[:400] if scope == 'project' else ''
+        seen_raw = item.get('seen_count', 1)
+        if isinstance(seen_raw, bool) or not isinstance(seen_raw, int) or seen_raw < 1:
+            return None, f'候选规则 "{cid}" 的 seen_count 必须是正整数。'
+        seen_count = min(seen_raw, 99)
+        ev_raw = item.get('evidence', [])
+        if not isinstance(ev_raw, list):
+            return None, f'候选规则 "{cid}" 的 evidence 必须是数组。'
+        evidence = [re.sub(r'[\r\n\t]+', ' ', str(e)).strip()[:120] for e in ev_raw if isinstance(e, str) and e.strip()][-3:]
+        first_seen = str(item.get('first_seen', today) or today).strip()[:32]
+        last_seen = str(item.get('last_seen', today) or today).strip()[:32]
+        cleaned.append({
+            'id': cid,
+            'trigger': trigger,
+            'rule': rule_clean,
+            'tags': tags,
+            'scale': scale,
+            'scope': scope,
+            'workspace_path': ws_clean,
+            'seen_count': seen_count,
+            'evidence': evidence,
+            'first_seen': first_seen,
+            'last_seen': last_seen,
         })
     return cleaned, ''
 
@@ -192,6 +327,7 @@ def read_global_doc(habits_path):
     base = {
         'schema': GLOBAL_SCHEMA,
         'habits': [],
+        'candidates': [],
         'memory_provider': default_provider(),
         'updated_at': '',
     }
@@ -206,9 +342,12 @@ def read_global_doc(habits_path):
     valid, _err = validate_entries(data.get('habits', []))
     if valid is None:
         return base
+    cands, c_err = validate_candidates(data.get('candidates', []))
     prov, p_err = normalize_memory_provider(data.get('memory_provider'))
     out = dict(base)
     out['habits'] = valid
+    if cands is not None and not c_err:
+        out['candidates'] = cands
     if prov is not None and not p_err:
         out['memory_provider'] = prov
     if isinstance(data.get('updated_at'), str):
@@ -216,23 +355,30 @@ def read_global_doc(habits_path):
     return out
 
 
-def write_global_doc(habits_path, habits, memory_provider=None):
+def write_global_doc(habits_path, habits, memory_provider=None, candidates=None):
     if habits_path.is_symlink():
         return None, '拒绝写入符号链接配置文件。'
     cleaned, err = validate_entries(habits)
     if cleaned is None:
         return None, err
+    existing = read_global_doc(habits_path) if (memory_provider is None or candidates is None) else None
     if memory_provider is None:
-        existing = read_global_doc(habits_path)
         prov = existing['memory_provider']
     else:
         prov, p_err = normalize_memory_provider(memory_provider)
         if prov is None:
             return None, p_err
+    if candidates is None:
+        cand_list = existing['candidates']
+    else:
+        cand_list, c_err = validate_candidates(candidates)
+        if cand_list is None:
+            return None, c_err
     payload = {
         'schema': GLOBAL_SCHEMA,
         'memory_provider': prov,
         'habits': cleaned,
+        'candidates': cand_list,
         'updated_at': datetime.date.today().isoformat(),
     }
     _atomic_write_text(habits_path, json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
@@ -352,6 +498,8 @@ def promote_to_global(
         'action': 'auto_precheck_rework',
         'enabled': bool(target.get('enabled', True)),
         'source': 'promoted_from_project',
+        'tags': list(target.get('tags') or []),
+        'scale': target.get('scale') or 'any',
     }
     saved_global, err = write_global_doc(habits_path, [*global_doc['habits'], promoted])
     if saved_global is None:
@@ -362,6 +510,240 @@ def promote_to_global(
         if saved_proj is None:
             return None, p_err
     return {'promoted_id': new_id, 'global_doc': saved_global}, ''
+
+
+def _append_active_habit(
+    habits_path,
+    *,
+    scope='global',
+    workspace_path='',
+    raw_id='',
+    trigger='code',
+    rule='',
+    hint='',
+    tags=None,
+    scale='any',
+    source='learned_in_chat',
+):
+    """Append a validated habit entry to global habits.json or project .maus/preferences.json."""
+    if trigger not in HABIT_TRIGGERS:
+        return None, f'无效的检查阶段 "{trigger}"（允许 report/ui/code/scope）。'
+    clean_tags, tag_err = _normalize_tags(tags, raw_id or trigger)
+    if clean_tags is None:
+        return None, tag_err
+    clean_scale, scale_err = _normalize_scale(scale, raw_id or trigger)
+    if clean_scale is None:
+        return None, scale_err
+    target_scope = 'project' if scope == 'project' and project_prefs_path(workspace_path) is not None else 'global'
+    doc = read_global_doc(habits_path) if target_scope == 'global' else read_project_doc(workspace_path)
+    existing_ids = {h['id'] for h in doc['habits']}
+    raw_slug = re.sub(r'[^a-z0-9-]+', '-', (raw_id or f'{trigger}-pref').lower()).strip('-')[:36] or 'pref'
+    next_id = _next_unique_id(raw_slug, existing_ids)
+    rule_text = strip_project_specifics(rule, workspace_path) if target_scope == 'global' else str(rule or '').strip()
+    hint_text = strip_project_specifics(hint, workspace_path) if target_scope == 'global' else str(hint or '').strip()
+    entry = {
+        'id': next_id,
+        'trigger': trigger,
+        'rule': rule_text,
+        'user_phrase_hint': hint_text,
+        'action': 'auto_precheck_rework',
+        'enabled': True,
+        'source': source,
+        'tags': clean_tags,
+        'scale': clean_scale,
+    }
+    if target_scope == 'global':
+        saved, err = write_global_doc(habits_path, [*doc['habits'], entry])
+    else:
+        saved, err = write_project_doc(workspace_path, [*doc['habits'], entry])
+    if saved is None:
+        return None, err
+    return {'id': next_id, 'scope': target_scope, 'doc': saved}, ''
+
+
+def observe_candidate(
+    habits_path,
+    *,
+    candidate_id='',
+    rule='',
+    trigger='code',
+    tags=None,
+    scale='any',
+    scope='global',
+    workspace_path='',
+    evidence='',
+    auto_promote=False,
+    threshold=DEFAULT_PROMOTE_THRESHOLD,
+):
+    """Record or bump an observed habit candidate; promote automatically once threshold is reached."""
+    if habits_path.is_symlink():
+        return None, '拒绝写入符号链接配置文件。'
+    if scope not in ('global', 'project'):
+        return None, 'scope 仅支持 global 或 project。'
+    if trigger not in HABIT_TRIGGERS:
+        return None, f'无效的检查阶段 "{trigger}"（允许 report/ui/code/scope）。'
+    clean_tags, tag_err = _normalize_tags(tags, candidate_id or 'candidate')
+    if clean_tags is None:
+        return None, tag_err
+    clean_scale, scale_err = _normalize_scale(scale, candidate_id or 'candidate')
+    if clean_scale is None:
+        return None, scale_err
+    today = datetime.date.today().isoformat()
+    ev_clean = re.sub(r'[\r\n\t]+', ' ', str(evidence or '')).strip()[:120]
+    global_doc = read_global_doc(habits_path)
+    cands = [dict(c) for c in global_doc.get('candidates', [])]
+    cid_clean = str(candidate_id or '').strip()
+    target = next((c for c in cands if c.get('id') == cid_clean), None) if cid_clean else None
+
+    if target is not None:
+        target['seen_count'] = min(int(target.get('seen_count', 1)) + 1, 99)
+        target['last_seen'] = today
+        if isinstance(rule, str) and rule.strip():
+            next_r = strip_project_specifics(rule, workspace_path) if target.get('scope') == 'global' else rule.strip()
+            if next_r:
+                target['rule'] = next_r[:240]
+        if clean_tags:
+            target['tags'] = clean_tags
+        if scale and scale != 'any':
+            target['scale'] = clean_scale
+        if ev_clean:
+            target['evidence'] = [*list(target.get('evidence') or []), ev_clean][-3:]
+    else:
+        raw_rule = str(rule or '').strip()
+        if not raw_rule:
+            return None, '新增观察候选时必须提供 rule 描述，或传入已有的 candidate_id。'
+        rule_text = strip_project_specifics(raw_rule, workspace_path) if scope == 'global' else raw_rule
+        if not rule_text:
+            return None, '剥离项目路径后规则内容为空，请补充通用描述。'
+        existing_ids = {c['id'] for c in cands} | {h['id'] for h in global_doc['habits']}
+        slug_src = cid_clean or f'{trigger}-obs'
+        raw_slug = re.sub(r'[^a-z0-9-]+', '-', slug_src.lower()).strip('-')[:36] or 'obs'
+        new_id = _next_unique_id(raw_slug, existing_ids)
+        target = {
+            'id': new_id,
+            'trigger': trigger,
+            'rule': rule_text[:240],
+            'tags': clean_tags,
+            'scale': clean_scale,
+            'scope': scope,
+            'workspace_path': str(workspace_path or '').strip()[:400] if scope == 'project' else '',
+            'seen_count': 1,
+            'evidence': [ev_clean] if ev_clean else [],
+            'first_seen': today,
+            'last_seen': today,
+        }
+        cands.append(target)
+
+    if auto_promote and int(target.get('seen_count', 1)) >= max(1, int(threshold)):
+        remaining = [c for c in cands if c['id'] != target['id']]
+        saved_cands, err = write_global_doc(habits_path, global_doc['habits'], candidates=remaining)
+        if saved_cands is None:
+            return None, err
+        res, a_err = _append_active_habit(
+            habits_path,
+            scope=target.get('scope', 'global'),
+            workspace_path=target.get('workspace_path') or workspace_path,
+            raw_id=target['id'],
+            trigger=target.get('trigger', 'code'),
+            rule=target['rule'],
+            tags=target.get('tags', []),
+            scale=target.get('scale', 'any'),
+            source='auto_promoted',
+        )
+        if res is None:
+            return None, a_err
+        latest_global = read_global_doc(habits_path)
+        return {
+            'status': 'promoted',
+            'id': res['id'],
+            'scope': res['scope'],
+            'seen_count': target['seen_count'],
+            'global_doc': latest_global,
+        }, ''
+
+    saved, err = write_global_doc(habits_path, global_doc['habits'], candidates=cands)
+    if saved is None:
+        return None, err
+    return {
+        'status': 'observed',
+        'id': target['id'],
+        'seen_count': target['seen_count'],
+        'threshold': threshold,
+        'global_doc': saved,
+    }, ''
+
+
+def accept_candidate(habits_path, candidate_id, *, scope=None, workspace_path='', rule=None, tags=None, scale=None):
+    """Promote an observed candidate into active global or project habits."""
+    if habits_path.is_symlink():
+        return None, '拒绝写入符号链接配置文件。'
+    global_doc = read_global_doc(habits_path)
+    cid = str(candidate_id or '').strip()
+    target = next((c for c in global_doc.get('candidates', []) if c.get('id') == cid), None)
+    if target is None:
+        return None, f'未找到待确认候选规则 "{cid}"。'
+    target_scope = scope or target.get('scope', 'global')
+    eff_ws = workspace_path or target.get('workspace_path', '')
+    next_rule = str(rule).strip() if isinstance(rule, str) and rule.strip() else target['rule']
+    next_tags = tags if tags is not None else target.get('tags', [])
+    next_scale = scale or target.get('scale', 'any')
+    remaining = [c for c in global_doc.get('candidates', []) if c['id'] != cid]
+    saved_cands, err = write_global_doc(habits_path, global_doc['habits'], candidates=remaining)
+    if saved_cands is None:
+        return None, err
+    res, a_err = _append_active_habit(
+        habits_path,
+        scope=target_scope,
+        workspace_path=eff_ws,
+        raw_id=target['id'],
+        trigger=target.get('trigger', 'code'),
+        rule=next_rule,
+        tags=next_tags,
+        scale=next_scale,
+        source='learned_in_chat',
+    )
+    if res is None:
+        return None, a_err
+    return {'id': res['id'], 'scope': res['scope'], 'global_doc': read_global_doc(habits_path)}, ''
+
+
+def dismiss_candidate(habits_path, candidate_id):
+    """Remove a candidate from the observation pool."""
+    if habits_path.is_symlink():
+        return None, '拒绝写入符号链接配置文件。'
+    global_doc = read_global_doc(habits_path)
+    cid = str(candidate_id or '').strip()
+    cands = global_doc.get('candidates', [])
+    remaining = [c for c in cands if c.get('id') != cid]
+    if len(remaining) == len(cands):
+        return None, f'未找到待确认候选规则 "{cid}"。'
+    saved, err = write_global_doc(habits_path, global_doc['habits'], candidates=remaining)
+    if saved is None:
+        return None, err
+    return {'dismissed_id': cid, 'global_doc': saved}, ''
+
+
+def remove_habit(habits_path, habit_id, *, scope='global', workspace_path=''):
+    """Delete an active habit or candidate by id."""
+    hid = str(habit_id or '').strip()
+    if not hid:
+        return None, '请指定要删除的偏好规则 ID。'
+    if scope == 'project':
+        proj_doc = read_project_doc(workspace_path)
+        remaining = [h for h in proj_doc['habits'] if h.get('id') != hid]
+        if len(remaining) == len(proj_doc['habits']):
+            return None, f'未在当前项目中找到偏好规则 "{hid}"。'
+        saved, err = write_project_doc(workspace_path, remaining)
+        return ({'removed_id': hid, 'removed_from': 'project', 'doc': saved}, '') if saved else (None, err)
+    if habits_path.is_symlink():
+        return None, '拒绝写入符号链接配置文件。'
+    global_doc = read_global_doc(habits_path)
+    rem_habits = [h for h in global_doc['habits'] if h.get('id') != hid]
+    rem_cands = [c for c in global_doc.get('candidates', []) if c.get('id') != hid]
+    if len(rem_habits) == len(global_doc['habits']) and len(rem_cands) == len(global_doc.get('candidates', [])):
+        return None, f'未在全局偏好或候选池中找到规则 "{hid}"。'
+    saved, err = write_global_doc(habits_path, rem_habits, candidates=rem_cands)
+    return ({'removed_id': hid, 'removed_from': 'global', 'doc': saved}, '') if saved else (None, err)
 
 
 def _resolve_config_arg(raw_path, default_fn):
@@ -387,7 +769,7 @@ def _read_prefs_learning(prefs_path):
 
 def _write_prefs_learning(prefs_path, status):
     if status not in LEARNING_STATES:
-        return 'preference_learning 仅支持 unset / enabled / declined。'
+        return '学习模式仅支持 unset / off / ask / silent_promote / silent_wait（兼容 enabled / declined）。'
     if prefs_path.is_symlink():
         return '拒绝写入符号链接 prefs.json。'
     data = {}
@@ -423,6 +805,8 @@ def main(argv=None):
     p_add.add_argument('--trigger', choices=sorted(HABIT_TRIGGERS), default='report')
     p_add.add_argument('--rule', required=True)
     p_add.add_argument('--hint', default='')
+    p_add.add_argument('--tags', default='', help='Comma-separated tags, e.g. docs,frontend')
+    p_add.add_argument('--scale', choices=sorted(HABIT_SCALES), default='any')
     p_add.add_argument('--source', choices=sorted(HABIT_SOURCES), default='learned_in_chat')
 
     p_prom = sub.add_parser('promote', help='Promote a project preference into global habits.json')
@@ -439,13 +823,39 @@ def main(argv=None):
     p_prov.add_argument('--tool-id', default='')
     p_prov.add_argument('--tool-name', default='')
 
+    p_obs = sub.add_parser('observe', help='Record or increment a candidate preference observation')
+    p_obs.add_argument('--candidate-id', default='')
+    p_obs.add_argument('--rule', default='')
+    p_obs.add_argument('--trigger', choices=sorted(HABIT_TRIGGERS), default='code')
+    p_obs.add_argument('--tags', default='')
+    p_obs.add_argument('--scale', choices=sorted(HABIT_SCALES), default='any')
+    p_obs.add_argument('--scope', choices=('global', 'project'), default='global')
+    p_obs.add_argument('--evidence', default='')
+    p_obs.add_argument('--auto-promote', action='store_true')
+
+    p_acc = sub.add_parser('accept-candidate', help='Accept an observed candidate into active habits')
+    p_acc.add_argument('--id', required=True)
+    p_acc.add_argument('--scope', choices=('global', 'project'), default=None)
+    p_acc.add_argument('--rule', default=None)
+    p_acc.add_argument('--tags', default=None)
+    p_acc.add_argument('--scale', choices=sorted(HABIT_SCALES), default=None)
+
+    p_dis = sub.add_parser('dismiss-candidate', help='Dismiss an observed candidate')
+    p_dis.add_argument('--id', required=True)
+
+    p_rm = sub.add_parser('remove', help='Remove an active habit or candidate by ID')
+    p_rm.add_argument('--id', required=True)
+    p_rm.add_argument('--scope', choices=('global', 'project'), default='global')
+
     args = parser.parse_args(argv)
     habits_path = _resolve_config_arg(args.habits, default_habits_path)
     prefs_path = _resolve_config_arg(args.prefs, default_prefs_path)
 
     if args.cmd == 'show':
+        raw_pl = _read_prefs_learning(prefs_path)
         out = {
-            'preference_learning': _read_prefs_learning(prefs_path),
+            'preference_learning': raw_pl,
+            'learning_mode': canonical_learning_mode(raw_pl),
             'global': read_global_doc(habits_path),
             'project': read_project_doc(args.workspace),
         }
@@ -453,28 +863,76 @@ def main(argv=None):
         return 0
 
     if args.cmd == 'add':
-        raw_slug = re.sub(r'[^a-z0-9-]+', '-', (args.id or f'{args.trigger}-pref').lower()).strip('-')[:36] or 'pref'
-        doc = read_global_doc(habits_path) if args.scope == 'global' else read_project_doc(args.workspace)
-        existing_ids = {h['id'] for h in doc['habits']}
-        next_id = _next_unique_id(raw_slug, existing_ids)
-        rule_text = strip_project_specifics(args.rule, args.workspace) if args.scope == 'global' else args.rule
-        entry = {
-            'id': next_id,
-            'trigger': args.trigger,
-            'rule': rule_text,
-            'user_phrase_hint': args.hint,
-            'action': 'auto_precheck_rework',
-            'enabled': True,
-            'source': args.source,
-        }
-        if args.scope == 'global':
-            saved, err = write_global_doc(habits_path, [*doc['habits'], entry])
-        else:
-            saved, err = write_project_doc(args.workspace, [*doc['habits'], entry])
+        tag_list = [t.strip() for t in args.tags.split(',') if t.strip()] if args.tags else []
+        res, err = _append_active_habit(
+            habits_path,
+            scope=args.scope,
+            workspace_path=args.workspace,
+            raw_id=args.id,
+            trigger=args.trigger,
+            rule=args.rule,
+            hint=args.hint,
+            tags=tag_list,
+            scale=args.scale,
+            source=args.source,
+        )
         if err:
             print(err, file=sys.stderr)
             return 1
-        print(json.dumps({'ok': True, 'id': next_id, 'doc': saved}, ensure_ascii=False, indent=2))
+        print(json.dumps({'ok': True, **res}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.cmd == 'observe':
+        tag_list = [t.strip() for t in args.tags.split(',') if t.strip()] if args.tags else []
+        res, err = observe_candidate(
+            habits_path,
+            candidate_id=args.candidate_id,
+            rule=args.rule,
+            trigger=args.trigger,
+            tags=tag_list,
+            scale=args.scale,
+            scope=args.scope,
+            workspace_path=args.workspace,
+            evidence=args.evidence,
+            auto_promote=args.auto_promote,
+        )
+        if err:
+            print(err, file=sys.stderr)
+            return 1
+        print(json.dumps({'ok': True, **res}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.cmd == 'accept-candidate':
+        tag_list = [t.strip() for t in args.tags.split(',') if t.strip()] if isinstance(args.tags, str) else None
+        res, err = accept_candidate(
+            habits_path,
+            args.id,
+            scope=args.scope,
+            workspace_path=args.workspace,
+            rule=args.rule,
+            tags=tag_list,
+            scale=args.scale,
+        )
+        if err:
+            print(err, file=sys.stderr)
+            return 1
+        print(json.dumps({'ok': True, **res}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.cmd == 'dismiss-candidate':
+        res, err = dismiss_candidate(habits_path, args.id)
+        if err:
+            print(err, file=sys.stderr)
+            return 1
+        print(json.dumps({'ok': True, **res}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.cmd == 'remove':
+        res, err = remove_habit(habits_path, args.id, scope=args.scope, workspace_path=args.workspace)
+        if err:
+            print(err, file=sys.stderr)
+            return 1
+        print(json.dumps({'ok': True, **res}, ensure_ascii=False, indent=2))
         return 0
 
     if args.cmd == 'promote':

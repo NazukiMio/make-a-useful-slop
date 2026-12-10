@@ -17,11 +17,22 @@ THEME_BLOCK_RE = re.compile(r'(:root|\[data-theme\s*=\s*["\']?dark["\']?\])\s*\{
 PROP_RE = re.compile(r'(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);')
 HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$')
 SKIP_DIRS = {'node_modules', 'artifacts', 'dist', 'build', '.git'}
-STUDIO_SKINS = ('editorial', 'workbench', 'atelier')
+STUDIO_SKINS = ('mineral', 'atelier', 'kinetic', 'editorial', 'workbench')
+EXTRACTION_MODES = ('board_first', 'maus_light')
+COMPANION_SKILL_MODES = ('maus_only', 'collaborate')
 UNSAFE_SPECIMEN_RE = re.compile(
     r'<\s*(?:script|iframe|object|embed)\b|(?<![A-Za-z0-9_-])on[a-z]+\s*=|javascript\s*:',
     re.IGNORECASE,
 )
+STYLESHEET_LINK_RE = re.compile(
+    r'<\s*link\b[^>]*(?:rel\s*=\s*["\']?stylesheet|href\s*=\s*["\'][^"\']*\.css)',
+    re.IGNORECASE,
+)
+PREFERS_DARK_MEDIA_RE = re.compile(
+    r'@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{',
+    re.IGNORECASE,
+)
+REQUIRED_THEME_TOKENS = ('--ui-bg', '--ui-text', '--ui-accent')
 DESIGN_REQUIRED_SECTIONS = (
     ('Category Fit', re.compile(r'^#{1,6}\s+.*\bcategory\b', re.IGNORECASE)),
     ('Spatial & Grid Ratios', re.compile(r'^#{1,6}\s+.*\b(?:spatial|grid)\b', re.IGNORECASE)),
@@ -39,6 +50,9 @@ CONTRAST_PAIRS = (
 
 
 def default_store_dir():
+    override = os.environ.get('MAUS_CONFIG_DIR', '').strip()
+    if override and os.path.isabs(override):
+        return Path(override) / 'ui-taste'
     cfg_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
     return Path(cfg_home) / 'make-a-useful-slop' / 'ui-taste'
 
@@ -56,7 +70,9 @@ def empty_profile():
         'schema': 'ui-taste-1',
         'default_mode': 'standard',
         'whitespace_pref': 'balanced',
-        'studio_skin': 'editorial',
+        'studio_skin': 'mineral',
+        'extraction_mode': 'board_first',
+        'companion_skill_mode': 'maus_only',
         'liked_traits': [],
         'disliked_traits': [],
         'copy_voice': '',
@@ -72,7 +88,11 @@ def load_profile(store):
     base = empty_profile()
     base.update({k: v for k, v in data.items() if k in base})
     if base.get('studio_skin') not in STUDIO_SKINS:
-        base['studio_skin'] = 'editorial'
+        base['studio_skin'] = 'mineral'
+    if base.get('extraction_mode') not in EXTRACTION_MODES:
+        base['extraction_mode'] = 'board_first'
+    if base.get('companion_skill_mode') not in COMPANION_SKILL_MODES:
+        base['companion_skill_mode'] = 'maus_only'
     return base
 
 
@@ -132,15 +152,62 @@ def parse_csv_tags(raw_values):
     return out
 
 
+def _split_prefers_dark_media(css_text):
+    """Separate `@media (prefers-color-scheme: dark)` blocks from light/explicit theme blocks."""
+    kept = []
+    dark_chunks = []
+    pos = 0
+    n = len(css_text)
+    for m in PREFERS_DARK_MEDIA_RE.finditer(css_text):
+        start = m.start()
+        if start < pos:
+            continue
+        kept.append(css_text[pos:start])
+        idx = m.end()
+        depth = 1
+        while idx < n and depth > 0:
+            ch = css_text[idx]
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+            idx += 1
+        if depth == 0:
+            dark_chunks.append(css_text[m.end():idx - 1])
+            pos = idx
+        else:
+            dark_chunks.append(css_text[m.end():])
+            pos = n
+            break
+    kept.append(css_text[pos:])
+    return ''.join(kept), dark_chunks
+
+
 def extract_css_blocks(css_text):
     light_vars, dark_vars = {}, {}
-    for match in THEME_BLOCK_RE.finditer(css_text):
+    non_dark_css, dark_chunks = _split_prefers_dark_media(css_text)
+    for match in THEME_BLOCK_RE.finditer(non_dark_css):
         target = dark_vars if 'dark' in match.group(1).lower() else light_vars
         for k, v in PROP_RE.findall(match.group(2)):
             val = v.strip()
             if not EXTERNAL_URL_RE.search(val) and not UNSAFE_CSS_RE.search(val):
                 target[k.strip()] = val
+    for chunk in dark_chunks:
+        for match in THEME_BLOCK_RE.finditer(chunk):
+            for k, v in PROP_RE.findall(match.group(2)):
+                val = v.strip()
+                if not EXTERNAL_URL_RE.search(val) and not UNSAFE_CSS_RE.search(val):
+                    dark_vars[k.strip()] = val
     return light_vars, dark_vars
+
+
+def validate_theme_tokens(light_vars):
+    missing = [tok for tok in REQUIRED_THEME_TOKENS if not str(light_vars.get(tok, '')).strip()]
+    if missing:
+        return [
+            f'theme.css :root is missing required Studio token(s): {", ".join(missing)}'
+        ]
+    return []
 
 
 def validate_design_md(md_text):
@@ -162,6 +229,8 @@ def validate_specimen_html(html_text):
         errors.append('specimen.html contains external http/https URLs')
     if UNSAFE_SPECIMEN_RE.search(html_text):
         errors.append('specimen.html contains disallowed script, inline event handler, iframe, or javascript: URI')
+    if STYLESHEET_LINK_RE.search(html_text):
+        errors.append('specimen.html must be self-contained (inline CSS in <style>; do not use <link rel="stylesheet">)')
     return errors
 
 
@@ -194,6 +263,10 @@ def cmd_update(store, args):
         profile['whitespace_pref'] = args.whitespace
     if getattr(args, 'studio_skin', None):
         profile['studio_skin'] = args.studio_skin
+    if getattr(args, 'extraction_mode', None):
+        profile['extraction_mode'] = args.extraction_mode
+    if getattr(args, 'companion_skill_mode', None):
+        profile['companion_skill_mode'] = args.companion_skill_mode
     if args.voice is not None:
         profile['copy_voice'] = args.voice.strip()
     if args.like:
@@ -447,7 +520,14 @@ def cmd_save_dossier(store, args):
     contrast_issues = check_theme_contrast(light_vars, dark_vars)
     if not light_vars and not dark_vars:
         errors.append('theme.css has no :root or [data-theme="dark"] custom properties')
+    else:
+        errors.extend(validate_theme_tokens(light_vars))
     errors.extend(contrast_issues)
+    board_loc = re.sub(r'[\r\n\t]+', ' ', str(getattr(args, 'board_location', '') or '')).strip()[:400]
+    if board_loc:
+        lower_loc = board_loc.lower()
+        if lower_loc.startswith(('http://', 'javascript:', 'data:')) or '<script' in lower_loc or '</style' in lower_loc:
+            errors.append('board-location only allows https:// links or non-URL project/file IDs')
     if errors:
         for err in errors:
             print(f'[ui-taste] {err}', file=sys.stderr)
@@ -479,6 +559,22 @@ def cmd_save_dossier(store, args):
         'specimen_file': 'specimen.html',
         'saved_at': datetime.date.today().isoformat(),
     }
+    if board_loc:
+        board_tool = re.sub(r'[\r\n\t]+', ' ', str(getattr(args, 'board_tool', '') or 'design-board')).strip()[:40] or 'design-board'
+        board_tool_name = re.sub(r'[\r\n\t]+', ' ', str(getattr(args, 'board_tool_name', '') or '')).strip()[:80] or board_tool
+        board_vis = getattr(args, 'board_visibility', 'private')
+        if board_vis not in ('private', 'workspace', 'public'):
+            board_vis = 'private'
+        board_ref = {
+            'tool_id': board_tool,
+            'tool_name': board_tool_name,
+            'location': board_loc,
+            'visibility': board_vis,
+        }
+        board_node = re.sub(r'[\r\n\t]+', ' ', str(getattr(args, 'board_node_id', '') or '')).strip()[:80]
+        if board_node:
+            board_ref['node_id'] = board_node
+        manifest['design_library_ref'] = board_ref
     (pack_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
     return 0
@@ -519,6 +615,7 @@ def cmd_validate_dossier(args):
             if UNSAFE_CSS_RE.search(css_text):
                 errors.append('theme.css contains </style> or <script> tags')
             lv, dv = extract_css_blocks(css_text)
+            errors.extend(validate_theme_tokens(lv))
             contrast_issues = check_theme_contrast(lv, dv)
             errors.extend(contrast_issues)
         if not sf.is_file():
@@ -571,6 +668,8 @@ def main(argv=None):
     p_upd.add_argument('--default-mode', choices=('standard', 'creative'), default=None)
     p_upd.add_argument('--whitespace', choices=('airy', 'balanced', 'dense'), default=None)
     p_upd.add_argument('--studio-skin', choices=STUDIO_SKINS, default=None)
+    p_upd.add_argument('--extraction-mode', choices=EXTRACTION_MODES, default=None)
+    p_upd.add_argument('--companion-skill-mode', choices=COMPANION_SKILL_MODES, default=None)
     p_upd.add_argument('--voice', default=None)
     p_upd.add_argument('--like', action='append', default=[])
     p_upd.add_argument('--dislike', action='append', default=[])
@@ -613,6 +712,11 @@ def main(argv=None):
     p_dos.add_argument('--design', required=True, help='Path to DESIGN.md')
     p_dos.add_argument('--css', required=True, help='Path to theme.css')
     p_dos.add_argument('--specimen', required=True, help='Path to specimen.html')
+    p_dos.add_argument('--board-tool', default='')
+    p_dos.add_argument('--board-tool-name', default='')
+    p_dos.add_argument('--board-location', default='')
+    p_dos.add_argument('--board-node-id', default='')
+    p_dos.add_argument('--board-visibility', choices=('private', 'workspace', 'public'), default='private')
 
     p_vd = sub.add_parser('validate-dossier', help='Validate an extracted 4-piece style dossier directory')
     p_vd.add_argument('pack_dir', help='Path to dossier directory')
