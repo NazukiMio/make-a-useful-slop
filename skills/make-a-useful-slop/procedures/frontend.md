@@ -1,6 +1,6 @@
 # frontend
 
-On-demand UI design contract and visual guardrails (module `ui`). Load ONLY when `ui` is subscribed in `.guardrails/profile`; never load for pure backend, CLI, or Light projects.
+On-demand UI design contract and visual guardrails (module `ui`). Load ONLY when `ui` is subscribed in `.guardrails/profile`; never load for pure backend, CLI, or Light projects. Feedback on an already delivered UI or prototype: go straight to `procedures/frontend-iterate.md`.
 
 ## 1. Category-First Kickoff Brief & Tool Probe
 Check local personal taste via `python3 <skill-dir>/tools/ui_taste.py show` (skip silently if missing/unwritable), **lock product category + target surface first** (`workbench`, `ledger`, `reading`, `landing`, `portfolio`, `experimental`; `desktop-wide`, `side-pane-390`, `mobile`), then run `python3 <skill-dir>/tools/ui_brief.py probe --category <cat> --host-mcps <active-mcps> --repo .` and initialize a pre-filled 1-screen kickoff brief:
