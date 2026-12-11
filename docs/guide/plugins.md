@@ -31,9 +31,13 @@ In a project whose package includes it (Standard and Strict do), whenever a turn
 
 Where you see the result: Claude Code and Antigravity show it in the conversation; Codex shows it under **… → Hook stats → Stop** below the reply.
 
+## The MAUS Studio panel
+
+Ask the AI to "open MAUS Studio". In Antigravity the panel opens in the side bar. In Claude Code, the full Studio opens in your browser, at an address only this computer can reach, which stops working when the conversation ends. A MAUS pane also appears beside the chat with drafts waiting for review, annotations and the latest review score; type `/maus-pane` to open it again at any time. What you send to the conversation from the browser goes to the AI through this pane. The pane needs Claude Code 2.1.287 or newer; on an older version the browser page still works, but it cannot send to the conversation: it shows the text instead, for you to paste into the chat.
+
 ## After an upgrade
 
-- Claude Code: start a new conversation or type `/reload-plugins`.
+- Claude Code: start a new conversation. `/reload-plugins` alone keeps the old Studio server running; reconnect studio under `/mcp` as well.
 - Codex: start a new chat, then trust the MakeAUsefulSlop hooks again under Settings → Hooks (or `/hooks`).
 - Antigravity: start a new conversation; turn the plugin on under Customizations if it is off.
 

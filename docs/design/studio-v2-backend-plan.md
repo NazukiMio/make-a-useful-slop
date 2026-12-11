@@ -38,7 +38,7 @@ AI 生成 1~3 套候选方案 / 页面截图
 
 ### P0-1：总览页真实项目状态补全（`build_state` & `_enrich_saved_projects`）
 
-当前总览页只有静态开关计数，缺少真实运行反馈。需在 `scripts/antigravity-plugin/mcp/maus_mcp_server.py` 扩展以下只读字段：
+当前总览页只有静态开关计数，缺少真实运行反馈。需在 `src/studio/maus_mcp_server.py` 扩展以下只读字段：
 
 1. **项目最近一次验收状态（`verify_summary`）**
    - 读取 `<workspace>/.maus/verify-report.json`（若不存在返回 `status: "unknown"`）。

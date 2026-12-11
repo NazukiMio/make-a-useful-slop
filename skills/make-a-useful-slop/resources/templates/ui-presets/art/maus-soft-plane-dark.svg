@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1c21"/><stop offset="1" stop-color="#111215"/></linearGradient>
+<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
+<filter id="lift" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="16" stdDeviation="14" flood-color="#000000" flood-opacity=".55"/></filter>
+</defs>
+<rect width="400" height="400" fill="url(#bg)"/>
+<circle cx="132" cy="116" r="96" fill="#787eff" opacity=".26" filter="url(#soft)"/>
+<circle cx="318" cy="252" r="92" fill="#f0963c" opacity=".26" filter="url(#soft)"/>
+<circle cx="300" cy="42" r="70" fill="#50b4d2" opacity=".26" filter="url(#soft)"/>
+<rect x="176" y="24" width="196" height="132" rx="22" fill="#2c2e35" opacity=".5" transform="rotate(-7 274 90)"/>
+<g filter="url(#lift)"><rect x="104" y="62" width="248" height="176" rx="22" fill="#22242a"/></g>
+<rect x="126" y="84" width="116" height="30" rx="8" fill="#16171b"/>
+<rect x="130" y="88" width="56" height="22" rx="6" fill="#30323a"/>
+<rect x="286" y="86" width="44" height="26" rx="13" fill="#8d91ff"/>
+<circle cx="317" cy="99" r="10" fill="#101116"/>
+<rect x="126" y="130" width="204" height="30" rx="8" fill="#16171b"/>
+<rect x="138" y="140" width="10" height="10" rx="3" fill="#8d91ff"/>
+<rect x="158" y="143" width="96" height="4" rx="2" fill="#eceef2" opacity=".42"/>
+<rect x="296" y="139" width="24" height="12" rx="4" fill="#8d91ff" opacity=".22"/>
+<rect x="126" y="168" width="204" height="30" rx="8" fill="#16171b"/>
+<rect x="138" y="178" width="10" height="10" rx="3" fill="#f0a243"/>
+<rect x="158" y="181" width="72" height="4" rx="2" fill="#eceef2" opacity=".42"/>
+<rect x="296" y="177" width="24" height="12" rx="4" fill="#f0a243" opacity=".26"/>
+<rect x="126" y="212" width="96" height="6" rx="3" fill="#16171b"/>
+<rect x="126" y="212" width="62" height="6" rx="3" fill="#8d91ff"/>
+<g filter="url(#lift)"><rect x="236" y="228" width="138" height="44" rx="22" fill="#1d1e23"/></g>
+<rect x="250" y="244" width="12" height="12" rx="4" fill="#8d91ff"/>
+<rect x="266" y="244" width="12" height="12" rx="4" fill="#f0a243"/>
+<rect x="300" y="235" width="66" height="30" rx="15" fill="#eceef2"/>
+</svg>

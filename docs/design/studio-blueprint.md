@@ -117,10 +117,10 @@ Shared visual material across all views comes from [03-frontend-pack.md](file://
 
 ## 3. MIT Axiomatic Design (Independence Axiom) 3-Layer Frontend Architecture
 
-To allow complete UI replacements (`kits/`) without modifying state, rollback, sealing, validation, or MCP wiring, `scripts/antigravity-plugin/mcp/ui-src/` separates strictly into three unidirectional layers:
+To allow complete UI replacements (`kits/`) without modifying state, rollback, sealing, validation, or MCP wiring, `src/studio/ui-src/` separates strictly into three unidirectional layers:
 
 ```text
-scripts/antigravity-plugin/mcp/ui-src/
+src/studio/ui-src/
 ├── adapters/
 │   ├── mcp-app.js        # Official @modelcontextprotocol/ext-apps transport + host theming
 │   └── standalone.js     # Zero-backend local preview fixture + in-memory persistence
@@ -155,5 +155,5 @@ scripts/antigravity-plugin/mcp/ui-src/
    - Extend `ui_brief.py probe` to merge optional `custom-tools.json` alongside `design-tools.json` (never failing if missing).
    - Add concise, budget-safe habit pre-check wiring in `skills/make-a-useful-slop/procedures/slop-audit.md` / `onboarding.md` (within existing prompt-budget limits) so orchestrators honor enabled `habits.json` before reporting while preserving all human checkpoints.
 3. **Phase 3 (3-Layer Decoupled Refactor + `kinetic-bento` Kit + Verification)**:
-   - Refactor `scripts/antigravity-plugin/mcp/ui-src/` into `adapters/ + core/ + kits/kinetic-bento/`, build single-file `studio.html` (zero external runtime URLs), add Node tests for `core/` & layer boundaries + `mcp-studio.py` backend tests.
+   - Refactor `src/studio/ui-src/` into `adapters/ + core/ + kits/kinetic-bento/`, build single-file `studio.html` (zero external runtime URLs), add Node tests for `core/` & layer boundaries + `mcp-studio.py` backend tests.
    - Verify all 6 views + 4-slide Specimen Deck in a real Chromium browser at `1200×800` and `390×844` in Light & Dark modes, sync installer, run full `tests/guardrail-selftest/run.sh`, and run independent `maus-reviewer` audit.

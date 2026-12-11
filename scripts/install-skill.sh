@@ -254,8 +254,9 @@ description: Extract a URL, screenshot, design file, or local UI into a reusable
 1. Immediately read \`../$target_name/procedures/frontend-extract.md\` inside this plugin directory (never search the user's target workspace for \`frontend-extract.md\`).
 2. **Standalone by default**: Do NOT require a git repository, target project, or \`.maus/profile\`. Run directly in an empty or scratch conversation.
 3. **Board-first vs. lightweight routing**: If a write-capable design board (Figma, Penpot, Pencil, Stitch) is connected and \`extraction_mode\` is not \`maus_light\`, default to reproducing a **private template** (layout skeleton, variables, components — never raster illustrations) in that board first and pulling tokens back to MAUS with \`design_library_ref\`, while letting the user pick **"不做画板版本，制作简单的 MAUS 版"** anytime. For sync-from-board requests, read directly from \`design_library_ref.location\` and update in-place keeping the same \`id\`.
-4. Extract skeleton + 60/30/10 skin tokens (\`--ui-bg\`, \`--ui-surface\`, \`--ui-text\`, \`--ui-accent\`, \`--ui-accent-contrast\`, \`[data-theme="dark"]\`) + a self-contained \`specimen.html\` (inline \`<style>\` only, NO \`<link rel="stylesheet">\`, with \`<section data-slide="showcase">\`). Default \`name\` to \`<Case Name> Reproducted\` when reproducing a reference case unless the user gives a name.
-5. Save directly via MCP tool \`save_style_pack\` (including \`design_library_ref\` when a private board template was created; zero sandbox prompts), or fallback to \`python3 ../$target_name/tools/ui_taste.py save-dossier\` into \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/ui-taste/packs/<id>/\`.
+4. Produce the six-piece pack from section 4 of that procedure: manifest fields (\`plain_summary\`, \`color_rationale\`, \`copy_voice\`, \`not_for\`, \`anti_slop\`, tags), \`DESIGN.md\`, \`theme.css\` (light + \`[data-theme="dark"]\`, contrast-checked), a self-contained \`specimen.html\` (inline \`<style>\` only, NO \`<link rel="stylesheet">\`, with \`<section data-slide="showcase">\` for a 1024×1024 stage), and \`art.svg\` + \`art-dark.svg\` square abstract covers. Default \`name\` to \`<Case Name> Reproducted\` when reproducing a reference case unless the user gives a name.
+5. Save directly via MCP tool \`save_style_pack\` (with \`art_svg\`/\`art_dark_svg\`, plus \`design_library_ref\` when a private board template was created; zero sandbox prompts), or fallback to \`python3 ../$target_name/tools/ui_taste.py save-dossier --art ... --art-dark ...\` into \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/ui-taste/packs/<id>/\`.
+6. Before saying done, run the procedure's render check: specimen and both covers viewed in a real browser, nothing colliding with the gallery's tag and name corners.
 EOF
 
   d="$skills_root/${prefix}-onboarding"
@@ -337,6 +338,15 @@ Path(sys.argv[2]).write_text(json.dumps(renamed, indent=2, ensure_ascii=False) +
 PY
 }
 
+# Shared Studio server + UI (src/studio) plus the harness's own host adapter, if it ships one.
+copy_studio() {
+  local harness_dir="$1" out_dir="$2"
+  cp "$REPO/src/studio/maus_mcp_server.py" "$REPO/src/studio/studio.html" "$out_dir/"
+  if [ -f "$harness_dir/mcp/host_adapter.py" ]; then
+    cp "$harness_dir/mcp/host_adapter.py" "$out_dir/"
+  fi
+}
+
 write_official_mcp_config() {
   python3 - "$1" "$2" <<'PY'
 import json, sys
@@ -396,7 +406,7 @@ package_codex_plugin() (
   cp "$source_dir/marketplace.json" "$stage/.agents/plugins/marketplace.json"
   cp "$source_dir/plugin.json" "$plugin_dir/.codex-plugin/plugin.json"
   stamp_version "$plugin_dir/.codex-plugin/plugin.json"
-  cp "$REPO/scripts/antigravity-plugin/mcp/maus_mcp_server.py" "$REPO/scripts/antigravity-plugin/mcp/studio.html" "$plugin_dir/mcp/"
+  copy_studio "$source_dir" "$plugin_dir/mcp"
   python3 -I -B - "$plugin_dir/.mcp.json" "$dest/make-a-useful-slop/mcp/maus_mcp_server.py" <<'PY'
 import json, sys
 from pathlib import Path
@@ -451,8 +461,8 @@ package_claude_plugin() (
   cp "$source_dir/plugin.json" "$plugin_dir/.claude-plugin/plugin.json"
   stamp_version "$plugin_dir/.claude-plugin/plugin.json"
   cp "$source_dir/.mcp.json" "$plugin_dir/.mcp.json"
-  cp "$REPO/scripts/antigravity-plugin/mcp/maus_mcp_server.py" "$REPO/scripts/antigravity-plugin/mcp/studio.html" "$plugin_dir/mcp/"
-  cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$REPO/scripts/lib/handoff_core.py" \
+  copy_studio "$source_dir" "$plugin_dir/mcp"
+  cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$source_dir/hooks/register.jsx" "$REPO/scripts/lib/handoff_core.py" \
     "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
@@ -462,7 +472,7 @@ package_claude_plugin() (
   register_active_gate "$dest/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Claude marketplace source -> %s\n' "$dest"
-    printf '[install-skill] Claude Code reads this folder directly. Start a new session or run /reload-plugins to load it.\n'
+    printf '[install-skill] Claude Code reads this folder directly. Start a new session to load it (after /reload-plugins alone, reconnect studio under /mcp).\n'
   else
     printf '[install-skill] Packaged Claude marketplace -> %s\n' "$dest"
     printf '[install-skill] Install it with: claude plugin marketplace add "%s" && claude plugin install make-a-useful-slop@make-a-useful-slop-local\n' "$dest"
@@ -629,7 +639,7 @@ install_one() {
       cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
       cp "$agy_src/mcp_config.json" "$stage/mcp_config.json"
       mkdir -p "$stage/mcp"
-      cp "$agy_src/mcp/maus_mcp_server.py" "$agy_src/mcp/studio.html" "$stage/mcp/"
+      copy_studio "$agy_src" "$stage/mcp"
     fi
     if [ "$link_mode" = "true" ]; then
       mkdir -p "$stage/skills"
@@ -652,7 +662,7 @@ install_one() {
       cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
       write_official_mcp_config "$agy_src/mcp_config.json" "$stage/mcp_config.json"
       mkdir -p "$stage/mcp"
-      cp "$agy_src/mcp/maus_mcp_server.py" "$agy_src/mcp/studio.html" "$stage/mcp/"
+      copy_studio "$agy_src" "$stage/mcp"
     fi
     if [ "$link_mode" = "true" ]; then
       mkdir -p "$stage/skills"

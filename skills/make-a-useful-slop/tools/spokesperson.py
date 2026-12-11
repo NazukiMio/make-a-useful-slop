@@ -48,8 +48,31 @@ ALLOWED_PREFS_KEYS = frozenset({
     'lang_auto',
     'preference_learning',
     'studio_theme',
+    'reframe',
     'updated_at',
 })
+REFRAME_CHOICES = {
+    'when': ('asked', 'repeat', 'vague', 'always'),
+    'depth': ('term', 'why', 'near'),
+    'show': ('tail', 'confirm'),
+}
+
+
+def clean_reframe(raw):
+    """Validate the intent-translation setting; return (value, error)."""
+    if not isinstance(raw, dict):
+        return None, '意图转译设置必须是对象。'
+    if set(raw) - {'on', 'when', 'depth', 'show'}:
+        return None, '意图转译设置含未知字段。'
+    out = {'on': raw.get('on', False)}
+    if not isinstance(out['on'], bool):
+        return None, '意图转译开关必须是布尔值。'
+    for key, choices in REFRAME_CHOICES.items():
+        val = raw.get(key, choices[1] if key != 'show' else 'tail')
+        if val not in choices:
+            return None, f'意图转译的 {key} 只能是 ' + ' / '.join(choices) + '。'
+        out[key] = val
+    return out, ''
 MAX_PREFS_BYTES = 4096
 
 

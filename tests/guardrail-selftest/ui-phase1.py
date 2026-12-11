@@ -44,9 +44,9 @@ res = subprocess.run(
 assert res.returncode == 0, res.stderr
 data = json.loads(res.stdout)
 presets = data['presets']
-assert len(presets) >= 3, presets
+assert [p['id'] for p in presets] == ['maus-soft-plane'], presets
 modes = {p.get('mode') for p in presets}
-assert {'standard', 'creative'}.issubset(modes), modes
+assert modes <= {'standard', 'creative'}, modes
 for p in presets:
     css = (presets_dir / p['css_file']).read_text(encoding='utf-8')
     assert ':root' in css and '[data-theme="dark"]' in css, p['css_file']

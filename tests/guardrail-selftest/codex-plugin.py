@@ -195,6 +195,7 @@ mcp_proc = subprocess.run(
 mcp_res = {obj['id']: obj['result'] for obj in (json.loads(ln) for ln in mcp_proc.stdout.splitlines() if ln.strip())}
 codex_tools = {t['name']: t for t in mcp_res[2]['tools']}
 assert codex_tools['open_maus_studio']['_meta']['ui']['resourceUri'] == 'ui://maus/studio.html'
+assert 'com.google.antigravity/ui' not in codex_tools['open_maus_studio']['_meta'], 'Antigravity entrypoints leaked into Codex install'
 assert mcp_res[3]['contents'][0]['mimeType'] == 'text/html;profile=mcp-app'
 maus_alias = (plugin / 'skills/maus/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus\n' in maus_alias and '../make-a-useful-slop/SKILL.md' in maus_alias

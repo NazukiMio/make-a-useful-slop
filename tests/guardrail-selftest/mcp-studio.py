@@ -1,5 +1,6 @@
 """Self-test for packaged MAUS Studio MCP App server & bundled studio.html."""
 
+import base64
 import json
 import os
 import re
@@ -23,6 +24,7 @@ for pdir, expected_title in ((agy_dir, 'MAUS Studio'), (agy_off_dir, 'MAUS Studi
     assert '${PLUGIN_ROOT}/mcp/maus_mcp_server.py' in studio['args']
     assert expected_title in studio['args'], (pdir, studio['args'])
     assert (pdir / 'mcp' / 'maus_mcp_server.py').is_file()
+    assert (pdir / 'mcp' / 'host_adapter.py').is_file(), 'antigravity install must ship its host adapter'
     html_file = pdir / 'mcp' / 'studio.html'
     assert html_file.is_file()
     html_text = html_file.read_text(encoding='utf-8')
@@ -83,6 +85,7 @@ for app_tool in (
     'app_select_project', 'app_remove_project', 'app_remove_registry_tool',
     'app_save_design_libraries', 'app_update_pack_tags',
     'app_resolve_habit_candidate', 'app_export_maus_profile', 'app_import_maus_profile',
+    'app_reveal_profile_backup', 'app_request_project_tier',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
 
@@ -90,7 +93,7 @@ for model_tool in ('record_engineering_habit', 'set_learning_mode'):
     assert '_meta' not in tools[model_tool], f'{model_tool} must be model-facing (not app-only)'
 
 open_sc = lines[5]['result']['structuredContent']
-assert len(open_sc['packs']) == 4
+assert len(open_sc['packs']) == 1  # only the official MAUS pack ships built in
 assert open_sc['prefs']['report'] == 'plain'
 assert open_sc['taste_profile']['schema'] == 'ui-taste-1'
 assert open_sc['taste_profile']['studio_skin'] == 'mineral'
@@ -177,14 +180,14 @@ round2 = [
     }}},
     {'jsonrpc': '2.0', 'id': 13, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': valid_bundle}}},
     {'jsonrpc': '2.0', 'id': 32, 'method': 'tools/call', 'params': {'name': 'app_update_pack_tags', 'arguments': {'pack_id': 'clean-ink', 'custom_tags': ['Landing Page', 'SaaS']}}},
-    {'jsonrpc': '2.0', 'id': 33, 'method': 'tools/call', 'params': {'name': 'app_update_pack_tags', 'arguments': {'pack_id': 'editorial-paper', 'custom_tags': ['nope']}}},
+    {'jsonrpc': '2.0', 'id': 33, 'method': 'tools/call', 'params': {'name': 'app_update_pack_tags', 'arguments': {'pack_id': 'maus-soft-plane', 'custom_tags': ['nope']}}},
     {'jsonrpc': '2.0', 'id': 14, 'method': 'tools/call', 'params': {'name': 'app_export_pack_bundle', 'arguments': {'pack_id': 'clean-ink', 'source': 'personal'}}},
     {'jsonrpc': '2.0', 'id': 23, 'method': 'tools/call', 'params': {'name': 'app_get_pack_detail', 'arguments': {'pack_id': 'clean-ink', 'source': 'personal'}}},
     {'jsonrpc': '2.0', 'id': 24, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_specimen_bundle}}},
     {'jsonrpc': '2.0', 'id': 15, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_xss_bundle}}},
     {'jsonrpc': '2.0', 'id': 16, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_url_bundle}}},
     {'jsonrpc': '2.0', 'id': 17, 'method': 'tools/call', 'params': {'name': 'app_import_pack_bundle', 'arguments': {'bundle_json': bad_slug_bundle}}},
-    {'jsonrpc': '2.0', 'id': 18, 'method': 'tools/call', 'params': {'name': 'app_delete_personal_pack', 'arguments': {'pack_id': 'editorial-paper'}}},
+    {'jsonrpc': '2.0', 'id': 18, 'method': 'tools/call', 'params': {'name': 'app_delete_personal_pack', 'arguments': {'pack_id': 'maus-soft-plane'}}},
     {'jsonrpc': '2.0', 'id': 19, 'method': 'tools/call', 'params': {'name': 'app_delete_personal_pack', 'arguments': {'pack_id': 'clean-ink'}}},
     {'jsonrpc': '2.0', 'id': 20, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_med), 'module': 'ui', 'enabled': True}}},
     {'jsonrpc': '2.0', 'id': 21, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_med), 'module': 'security:full', 'enabled': True}}},
@@ -578,15 +581,30 @@ proc_mem = subprocess.run(
 assert json.loads(proc_mem.stdout.splitlines()[0])['result'].get('isError') is not True
 
 # Built-in specimen preview & Dribbble/Awwwards copy audit selftests
-builtin_kp = [p for p in sc63['packs'] if p['source'] == 'builtin' and p['id'] == 'kinetic-poster'][0]
-assert builtin_kp['has_specimen'] is True and 'ISSUE 09' in builtin_kp['card_preview_html']
+builtin_kp = [p for p in sc63['packs'] if p['source'] == 'builtin' and p['id'] == 'maus-soft-plane'][0]
+assert builtin_kp['has_specimen'] is True and '总览' in builtin_kp['card_preview_html']
+# Every built-in pack ships the six pieces: cover art for both themes, design notes, specimen, and the card fields.
+builtin_packs = [p for p in sc63['packs'] if p['source'] == 'builtin']
+assert {p['id'] for p in builtin_packs} == {'maus-soft-plane'}, 'only the official MAUS pack ships built in'
+for bp in builtin_packs:
+    for theme in ('light', 'dark'):
+        assert bp['preview_art'].get(theme, '').startswith('data:image/svg+xml;base64,'), (bp['id'], theme)
+    assert bp['has_design'] is True and bp['has_specimen'] is True and bp['contrast_ok'] is True, bp['id']
+    assert 'data-slide="showcase"' in bp['card_preview_html'], bp['id']
+    for field in ('plain_summary', 'color_rationale', 'copy_voice'):
+        assert isinstance(bp.get(field), str) and bp[field].strip(), (bp['id'], field)
+    assert len(bp.get('not_for') or []) >= 2 and len(bp.get('anti_slop') or []) >= 3, bp['id']
+    assert bp['tokens']['light'].get('--ui-accent') and bp['tokens']['dark'].get('--ui-accent'), bp['id']
+    assert 'art_file' not in bp and 'art_dark_file' not in bp, bp['id']
+soft_plane = next(p for p in builtin_packs if p['id'] == 'maus-soft-plane')
+assert soft_plane['tokens']['light']['--ui-accent'] == '#4f54e0' and soft_plane['tokens']['dark']['--ui-accent'] == '#8d91ff'
 
 runtime_check = repo_root / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_runtime_check.py'
 subprocess.run(
     [
         sys.executable, '-I', '-B', str(runtime_check),
         '--dir', str(repo_root / 'templates' / 'ui-presets'),
-        '--audit-dir', str(repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'kits' / 'kinetic-bento' / 'views'),
+        '--audit-dir', str(repo_root / 'src' / 'studio' / 'ui-src' / 'kits' / 'workshop'),
         '--strict-copy', '--allow-missing-browser', '--json', str(sandbox / 'copy-clean.json'),
     ],
     check=True,
@@ -608,13 +626,13 @@ assert len(json.loads((sandbox / 'copy-bad.json').read_text(encoding='utf-8'))['
 
 node_bin = shutil.which('node')
 if node_bin:
-    core_test = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'core.test.mjs'
+    core_test = repo_root / 'src' / 'studio' / 'ui-src' / 'core.test.mjs'
     subprocess.run([node_bin, '--test', str(core_test)], check=True)
 
 ui_check = repo_root / 'src' / 'guardrails' / 'ui-check.py'
 if ui_check.is_file():
     subprocess.run(
-        [sys.executable, '-I', '-B', str(ui_check), '--target', str(repo_root / 'scripts/antigravity-plugin/mcp/ui-src'), '--root', str(repo_root)],
+        [sys.executable, '-I', '-B', str(ui_check), '--target', str(repo_root / 'src/studio/ui-src'), '--root', str(repo_root)],
         check=True,
     )
 
@@ -632,7 +650,7 @@ assert (skill_dir_path / 'procedures' / 'frontend-extract.md').is_file(), f'bad 
 assert (skill_dir_path / 'procedures' / 'spokesperson.md').is_file(), f'bad skill_dir: {skill_dir_path}'
 assert 'docs/spec/' not in (skill_dir_path / 'procedures' / 'spokesperson.md').read_text(encoding='utf-8')
 
-views_dir = repo_root / 'scripts' / 'antigravity-plugin' / 'mcp' / 'ui-src' / 'kits' / 'kinetic-bento' / 'views'
+views_dir = repo_root / 'src' / 'studio' / 'ui-src' / 'kits' / 'workshop'
 for vpath in sorted(views_dir.glob('*.js')):
     vtxt = vpath.read_text(encoding='utf-8')
     assert 'docs/spec/memory-provider-contract.md' not in vtxt, f'source-repo doc ref in {vpath.name}'
@@ -842,7 +860,7 @@ save_reqs = [
         'pack_id': 'silv-reproducted', 'name': '我的 Silv 记忆卡片',
     }}},
     {'jsonrpc': '2.0', 'id': 125, 'method': 'tools/call', 'params': {'name': 'app_rename_personal_pack', 'arguments': {
-        'pack_id': 'kinetic-poster', 'name': 'Builtin Denied',
+        'pack_id': 'maus-soft-plane', 'name': 'Builtin Denied',
     }}},
     {'jsonrpc': '2.0', 'id': 126, 'method': 'tools/call', 'params': {'name': 'app_get_pack_detail', 'arguments': {
         'pack_id': 'silv-reproducted', 'source': 'personal',
@@ -867,6 +885,67 @@ assert '--bg-canvas' in silv_pack['card_preview_html'] and 'Footer' in silv_pack
 assert sv[124]['structuredContent']['ok'] is True and sv[124]['structuredContent']['name'] == '我的 Silv 记忆卡片'
 assert sv[125].get('isError') is True
 assert 'data-maus-theme="inlined"' in sv[126]['structuredContent']['specimen_html']
+
+# Cover art: save_style_pack stores art.svg / art-dark.svg, refuses unsafe SVG, keeps the cover on a re-save without art.
+good_art = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><filter id="b"><feGaussianBlur stdDeviation="9"/></filter></defs><rect width="400" height="400" fill="#5c5a7a"/><circle cx="260" cy="150" r="90" fill="#f2b8a2" filter="url(#b)"/></svg>'
+dark_art = good_art.replace('#5c5a7a', '#191726')
+art_base = {'name': 'Art Pack', 'design_md': bad_pack_design, 'theme_css': good_css, 'specimen_html': good_spec}
+art_reqs = [
+    {'jsonrpc': '2.0', 'id': 160, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        **art_base, 'id': 'art-pack', 'art_svg': good_art, 'art_dark_svg': dark_art,
+        'color_rationale': 'Muted violet keeps focus on the coral accent.', 'anti_slop': ['No glass cards', 'No glass cards', 'No neon'],
+    }}},
+    {'jsonrpc': '2.0', 'id': 161, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        **art_base, 'id': 'art-script', 'art_svg': good_art.replace('</svg>', '<script>alert(1)</script></svg>'),
+    }}},
+    {'jsonrpc': '2.0', 'id': 162, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        **art_base, 'id': 'art-ext', 'art_svg': good_art.replace('<rect width', '<image href="https://example.com/x.png"/><rect width'),
+    }}},
+    {'jsonrpc': '2.0', 'id': 163, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        **art_base, 'id': 'art-url', 'art_svg': good_art.replace('fill="#5c5a7a"', 'fill="#5c5a7a" style="fill:url(data:x)"'),
+    }}},
+    {'jsonrpc': '2.0', 'id': 164, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        **art_base, 'id': 'art-dark-only', 'art_dark_svg': dark_art,
+    }}},
+    {'jsonrpc': '2.0', 'id': 165, 'method': 'tools/call', 'params': {'name': 'save_style_pack', 'arguments': {
+        **art_base, 'id': 'art-pack', 'name': 'Art Pack Resaved',
+    }}},
+    {'jsonrpc': '2.0', 'id': 166, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}},
+]
+proc_art = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in art_reqs) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+av = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_art.stdout.splitlines() if l.strip())}
+art_mf = av[160]['structuredContent']['manifest']
+assert art_mf['art_file'] == 'art.svg' and art_mf['art_dark_file'] == 'art-dark.svg', art_mf
+assert art_mf['color_rationale'].startswith('Muted violet') and art_mf['anti_slop'] == ['No glass cards', 'No neon'], art_mf
+for bad_id in (161, 162, 163, 164):
+    assert av[bad_id].get('isError') is True, (bad_id, av[bad_id])
+assert av[165]['structuredContent']['manifest']['art_file'] == 'art.svg', av[165]
+art_pack_dir = Path(av[160]['structuredContent']['pack_dir'])
+assert (art_pack_dir / 'art.svg').read_text(encoding='utf-8') == good_art
+art_pack = next(p for p in av[166]['structuredContent']['packs'] if p['id'] == 'art-pack' and p['source'] == 'personal')
+assert art_pack['name'] == 'Art Pack Resaved'
+assert base64.b64decode(art_pack['preview_art']['light'].split(',', 1)[1]).decode('utf-8') == good_art
+assert base64.b64decode(art_pack['preview_art']['dark'].split(',', 1)[1]).decode('utf-8') == dark_art
+# A tampered art.svg on disk is dropped from the card rather than served.
+(art_pack_dir / 'art-dark.svg').write_text(dark_art.replace('</svg>', '<foreignObject></foreignObject></svg>'), encoding='utf-8')
+proc_art2 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input=json.dumps({'jsonrpc': '2.0', 'id': 167, 'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}}) + '\n',
+    text=True,
+    capture_output=True,
+    env=sess_env,
+    check=True,
+)
+art_pack2 = next(p for p in json.loads(proc_art2.stdout.splitlines()[0])['result']['structuredContent']['packs'] if p['id'] == 'art-pack')
+assert 'light' in art_pack2['preview_art'] and 'dark' not in art_pack2['preview_art'], art_pack2['preview_art'].keys()
+(art_pack_dir / 'art-dark.svg').write_text(dark_art, encoding='utf-8')
 assert '[data-theme="dark"]' in sv[126]['structuredContent']['specimen_html']
 
 # Legacy broken pack on disk (<link rel="stylesheet" href="theme.css">) still renders inlined preview via card_preview_html & app_get_pack_detail
@@ -1053,7 +1132,7 @@ st_alpha = mr[150]['structuredContent']['state']
 assert st_alpha['project']['workspace_path'] == str(ws_alpha.resolve()), st_alpha['project']
 assert st_alpha['auto_followed'] is True
 assert st_alpha['focused_conversation']['title'] == 'Alpha Feature Chat'
-assert st_alpha['live_session']['source'] == 'antigravity_host_meta'
+assert st_alpha['live_session']['source'] == 'host_meta'
 
 st_beta = mr[151]['structuredContent']['state']
 assert st_beta['project']['workspace_path'] == str(ws_beta.resolve()), st_beta['project']
@@ -1190,6 +1269,12 @@ p_pack_dir.mkdir(parents=True, exist_ok=True)
 (p_pack_dir / 'manifest.json').write_text(json.dumps({'id': 'ledger-sample', 'name': 'Ledger Sample', 'mode': 'creative'}), encoding='utf-8')
 (p_pack_dir / 'theme.css').write_text(':root { --ui-bg: #f6f4ee; --ui-text: #111111; --ui-accent: #1d4ed8; }\n', encoding='utf-8')
 (p_pack_dir / 'specimen.html').write_text('<!DOCTYPE html><html><body><section data-slide="showcase">Demo</section></body></html>', encoding='utf-8')
+ledger_art = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f6f4ee"/><circle cx="280" cy="140" r="70" fill="#1d4ed8"/></svg>'
+(p_pack_dir / 'art.svg').write_text(ledger_art, encoding='utf-8')
+(p_pack_dir / 'art-dark.svg').write_text('<svg viewBox="0 0 4 4"><image href="https://example.com/x.png"/></svg>', encoding='utf-8')
+mf_ledger = json.loads((p_pack_dir / 'manifest.json').read_text(encoding='utf-8'))
+mf_ledger.update({'art_file': 'art.svg', 'art_dark_file': 'art-dark.svg'})
+(p_pack_dir / 'manifest.json').write_text(json.dumps(mf_ledger), encoding='utf-8')
 (portable_dir / 'projects.json').write_text(json.dumps({'schema': 'maus-projects-1', 'projects': [{'workspace_path': '/secret/local/path'}]}), encoding='utf-8')
 
 exp_reqs = [
@@ -1202,11 +1287,28 @@ proc_exp = subprocess.run(
 )
 exp_res = json.loads(proc_exp.stdout.splitlines()[0])['result']
 assert exp_res.get('isError') is not True, exp_res
+backup_dir = sandbox / 'backup-downloads'
+env_backup = {**env_portable, 'MAUS_PROFILE_BACKUP_DIR': str(backup_dir)}
+proc_save = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in [
+        {'jsonrpc': '2.0', 'id': 221, 'method': 'tools/call', 'params': {'name': 'app_export_maus_profile', 'arguments': {'workspace_path': str(portable_ws), 'save': True}}},
+        {'jsonrpc': '2.0', 'id': 222, 'method': 'tools/call', 'params': {'name': 'app_reveal_profile_backup', 'arguments': {'path': str(sandbox / 'elsewhere.json')}}},
+    ]) + '\n',
+    text=True, capture_output=True, env=env_backup, check=True,
+)
+save_res = {o['id']: o['result'] for o in (json.loads(l) for l in proc_save.stdout.splitlines() if l.strip())}
+saved_path = Path(save_res[221]['structuredContent']['saved_path'])
+assert saved_path.parent == backup_dir and saved_path.is_file() and saved_path.name.startswith('maus-profile-'), saved_path
+assert json.loads(saved_path.read_text(encoding='utf-8')) == json.loads(save_res[221]['structuredContent']['bundle_json'])
+assert save_res[222].get('isError') is True, 'reveal must refuse files that are not MAUS backups'
 bundle_text = exp_res['structuredContent']['bundle_json']
 bundle_obj = json.loads(bundle_text)
 assert bundle_obj['schema'] == 'maus-profile-bundle-1'
 assert 'projects' not in bundle_obj and '/secret/local/path' not in bundle_text
 assert bundle_obj['personal_packs'][0]['id'] == 'ledger-sample'
+assert bundle_obj['personal_packs'][0]['art_svg'] == ledger_art and 'art_dark_svg' not in bundle_obj['personal_packs'][0]
+assert 'art_file' not in bundle_obj['personal_packs'][0]['manifest']
 
 # Import into fresh MAUS_CONFIG_DIR: dry_run leaves disk untouched, then merge writes everything cleanly
 fresh_dir = sandbox / 'fresh-maus-cfg'
@@ -1227,6 +1329,10 @@ assert impr[230]['structuredContent']['summary']['dry_run'] is True
 assert impr[230]['structuredContent']['summary']['packs_added'] == 1
 assert impr[231]['structuredContent']['summary']['dry_run'] is False
 assert (fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'theme.css').is_file()
+assert (fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'art.svg').read_text(encoding='utf-8') == ledger_art
+assert not (fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'art-dark.svg').exists()
+fresh_mf = json.loads((fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'manifest.json').read_text(encoding='utf-8'))
+assert fresh_mf.get('art_file') == 'art.svg' and 'art_dark_file' not in fresh_mf, fresh_mf
 assert any(h['id'] == 'no-fluff' for h in impr[231]['structuredContent']['state']['habits']['habits'])
 assert impr[232].get('isError') is True
 
@@ -1271,6 +1377,8 @@ cv_reqs = [
     _call(309, 'app_send_annotations', {'workspace_path': W}),
     _call(310, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'sent'}),
     _call(311, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'ready'}),
+    _call(3111, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'sent', 'dry_run': True}),
+    _call(3112, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'archived', 'dry_run': True}),
     _call(312, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['set-a'], 'status': 'sent'}),
     _call(313, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['gal-a'], 'status': 'archived'}),
     _call(314, 'app_set_draft_status', {'workspace_path': W, 'draft_ids': ['gal-a'], 'status': 'review'}),
@@ -1315,6 +1423,9 @@ assert cvr[3083].get('isError') is True, 'confirm without annotation_ids is refu
 assert cvr[309]['structuredContent']['count'] == 3, 'still pending until confirmed'
 assert cvr[310].get('isError') is True, 'review -> sent is not allowed'
 assert cvr[3081] and sorted(cvr[308]['structuredContent']['annotation_ids']) == ['gal-a', 'set-a']
+assert cvr[3111]['structuredContent']['dry_run'] is True and cvr[3111]['structuredContent']['message'].startswith('[MAUS Studio 方案已通过]')
+assert 'summary' not in cvr[3111]['structuredContent'], 'dry_run must not write the status'
+assert cvr[3112].get('isError') is True, 'dry_run is only for sent'
 assert cvr[312]['structuredContent']['message'].startswith('[MAUS Studio 方案已通过]')
 assert cvr[314]['structuredContent']['summary']['counts'] == {'review': 1, 'ready': 0, 'sent': 1, 'archived': 0}
 st = cvr[315]['structuredContent']['state']
@@ -1390,4 +1501,132 @@ assert cvr2[332].get('isError') is True
 bare = cvr2[333]['structuredContent']['state']
 assert bare['project']['verify_summary']['status'] == 'unknown' and bare['project']['canvas_summary']['counts']['review'] == 0
 
+# A broken harness host_adapter.py must not take the panel down: load errors and
+# per-method errors both fall back to the generic adapter.
+import shutil as _sh
+for bad_src in (
+    "raise RuntimeError('load boom')\n",
+    "class HostAdapter:\n    name = 'bad'\n    def __init__(self, args=None):\n        pass\n"
+    "    def discovery_roots(self):\n        raise RuntimeError('boom')\n"
+    "    def tool_ui_meta(self, title):\n        return ['not', 'a', 'dict']\n"
+    "    def profile(self):\n        raise ValueError('nope')\n",
+):
+    bad_dir = sandbox / f'bad-adapter-{abs(hash(bad_src)) % 10000}'
+    if bad_dir.exists():
+        _sh.rmtree(bad_dir)
+    _sh.copytree(agy_dir, bad_dir, symlinks=True)
+    (bad_dir / 'mcp' / 'host_adapter.py').write_text(bad_src, encoding='utf-8')
+    bad_reqs = [
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}},
+    ]
+    bad_proc = subprocess.run(
+        ['python3', '-I', '-B', str(bad_dir / 'mcp' / 'maus_mcp_server.py')],
+        input='\n'.join(json.dumps(r) for r in bad_reqs) + '\n',
+        text=True, capture_output=True, env=env, timeout=60,
+    )
+    assert bad_proc.returncode == 0, bad_proc.stderr[-500:]
+    bad_lines = {r['id']: r for r in (json.loads(x) for x in bad_proc.stdout.splitlines() if x.strip())}
+    assert 'error' not in bad_lines[2] and 'error' not in bad_lines[3], bad_lines
+    bad_state = bad_lines[3]['result']['structuredContent']['state']
+    assert bad_state['host']['message_meta_key'] == '', bad_state['host']
+    bad_tools = {t['name']: t for t in bad_lines[2]['result']['tools']}
+    assert 'com.google.antigravity/ui' not in bad_tools['open_maus_studio']['_meta']
+    assert '[maus-studio] host adapter' in bad_proc.stderr
+
 print('mcp-studio selftest passed')
+
+# Studio settings round: plugin logos, check-tier request, every module toggleable with gate dependencies, intent translation prefs
+logo_plugins = sandbox / 'logo-plugins'
+(logo_plugins / 'local-logo' / 'assets').mkdir(parents=True)
+(logo_plugins / 'local-logo' / 'assets' / 'logo.png').write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 32)
+(logo_plugins / 'local-logo' / 'plugin.json').write_text(json.dumps({'name': 'local-logo', 'logo': 'assets/logo.png'}), encoding='utf-8')
+(logo_plugins / 'url-logo').mkdir()
+(logo_plugins / 'url-logo' / 'plugin.json').write_text(json.dumps({'name': 'url-logo', 'logo': 'https://cdn.example.org/brand/192px.svg'}), encoding='utf-8')
+(logo_plugins / 'escape-logo').mkdir()
+(logo_plugins / 'escape-logo' / 'plugin.json').write_text(json.dumps({'name': 'escape-logo', 'logo': '../local-logo/assets/logo.png'}), encoding='utf-8')
+(logo_plugins / 'bad-url-logo').mkdir()
+(logo_plugins / 'bad-url-logo' / 'plugin.json').write_text(json.dumps({'name': 'bad-url-logo', 'logo': 'http://insecure.example/x.png'}), encoding='utf-8')
+ws_tier = sandbox / 'mcp-ws-tier'
+(ws_tier / '.maus').mkdir(parents=True)
+(ws_tier / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+ws_lite = sandbox / 'mcp-ws-lite'
+ws_lite.mkdir()
+tier_reqs = [
+    {'jsonrpc': '2.0', 'id': 401, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_tier)}}},
+    {'jsonrpc': '2.0', 'id': 402, 'method': 'resources/read', 'params': {'uri': 'ui://maus/studio.html'}},
+    {'jsonrpc': '2.0', 'id': 403, 'method': 'tools/call', 'params': {'name': 'app_request_project_tier', 'arguments': {'workspace_path': str(ws_tier), 'tier': 'heavy'}}},
+    {'jsonrpc': '2.0', 'id': 404, 'method': 'tools/call', 'params': {'name': 'app_request_project_tier', 'arguments': {'workspace_path': str(ws_tier), 'tier': 'medium'}}},
+    {'jsonrpc': '2.0', 'id': 405, 'method': 'tools/call', 'params': {'name': 'app_request_project_tier', 'arguments': {'workspace_path': str(ws_lite), 'tier': 'medium'}}},
+    {'jsonrpc': '2.0', 'id': 406, 'method': 'tools/call', 'params': {'name': 'app_request_project_tier', 'arguments': {'workspace_path': str(ws_heavy), 'tier': 'medium'}}},
+    {'jsonrpc': '2.0', 'id': 407, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_tier), 'module': 'structure', 'enabled': True}}},
+    {'jsonrpc': '2.0', 'id': 408, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_tier), 'module': 'security:full', 'enabled': True}}},
+    {'jsonrpc': '2.0', 'id': 409, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_tier), 'module': 'review', 'enabled': False}}},
+    {'jsonrpc': '2.0', 'id': 410, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_tier), 'module': 'critique:brief', 'enabled': False}}},
+    {'jsonrpc': '2.0', 'id': 411, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'reframe': {'on': True, 'when': 'vague', 'depth': 'near', 'show': 'confirm'}}}},
+    {'jsonrpc': '2.0', 'id': 412, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'reframe': {'on': True, 'when': 'sometimes'}}}},
+    {'jsonrpc': '2.0', 'id': 413, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'reframe': {'on': True, 'api_key': 'x'}}}},
+]
+proc_tier = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py'), '--plugins-dir', str(logo_plugins)],
+    input='\n'.join(json.dumps(r) for r in tier_reqs) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+tr = {o['id']: o['result'] for o in (json.loads(l) for l in proc_tier.stdout.splitlines() if l.strip())}
+lp = {p['id']: p for p in tr[401]['structuredContent']['state']['host_plugins']}
+assert lp['local-logo']['icon'].startswith('data:image/png;base64,') and 'icon_url' not in lp['local-logo'], lp['local-logo']
+assert lp['url-logo']['icon_url'] == 'https://cdn.example.org/brand/192px.svg' and 'icon' not in lp['url-logo']
+assert 'icon' not in lp['escape-logo'] and 'icon_url' not in lp['escape-logo'], 'logo outside the plugin folder must be ignored'
+assert 'icon' not in lp['bad-url-logo'] and 'icon_url' not in lp['bad-url-logo'], 'non-https logo must be ignored'
+assert tr[402]['contents'][0]['_meta']['ui']['csp'] == {'resourceDomains': ['https://cdn.example.org']}, tr[402]['contents'][0]['_meta']
+assert tr[401]['structuredContent']['state']['project']['requested_tier'] is None
+assert tr[403].get('isError') is not True and tr[403]['structuredContent']['state']['project']['requested_tier']['tier'] == 'heavy'
+assert tr[404].get('isError') is not True and tr[404]['structuredContent']['state']['project']['requested_tier'] is None
+assert not (ws_tier / '.maus' / 'requested-tier.json').exists(), 'picking the current tier again withdraws the request'
+assert tr[405].get('isError') is not True and json.loads((ws_lite / '.maus' / 'requested-tier.json').read_text(encoding='utf-8'))['tier'] == 'medium'
+assert tr[406].get('isError') is True and tr[406]['structuredContent'].get('sealed') is True
+mods_407 = tr[407]['structuredContent']['state']['project']['modules']
+assert 'structure' in mods_407 and any(m.startswith('critique') for m in mods_407), mods_407
+mods_409 = tr[409]['structuredContent']['state']['project']['modules']
+assert 'review' not in mods_409 and 'security:light' in mods_409 and 'security:full' not in mods_409, mods_409
+mods_410 = tr[410]['structuredContent']['state']['project']['modules']
+assert 'structure' not in mods_410 and not any(m.startswith('critique') for m in mods_410), mods_410
+gate_lib = repo_root / 'src' / 'guardrails' / 'lib.sh'
+chk = subprocess.run(['bash', '-c', 'cd "$1" && source "$2" && parse_profile && echo "$PROFILE_MODULES"', '_', str(ws_tier), str(gate_lib)],
+                     capture_output=True, text=True)
+assert chk.returncode == 0, ('panel-written profile must parse in the gate', chk.stdout, chk.stderr, (ws_tier / '.maus' / 'profile').read_text())
+assert tr[411].get('isError') is not True
+saved_prefs = json.loads(prefs_file.read_text(encoding='utf-8'))
+assert saved_prefs['reframe'] == {'on': True, 'when': 'vague', 'depth': 'near', 'show': 'confirm'}, saved_prefs
+assert tr[412].get('isError') is True and tr[413].get('isError') is True
+assert tr[411]['structuredContent']['state']['prefs']['reframe']['when'] == 'vague', 'saved intent translation must come back in state'
+sys.path.insert(0, str(repo_root / 'scripts' / 'lib'))
+import handoff_core as _hc  # noqa: E402
+assert '意图转译已开' in _hc.reframe_context(saved_prefs) and _hc.reframe_context({}) == ''
+assert '轻量' not in _hc.requested_tier_note(ws_lite) and '标准' in _hc.requested_tier_note(ws_lite)
+assert _hc.requested_tier_note(ws_tier) == ''
+
+# Review scores written by the assistant reach the overview
+ws_score = sandbox / 'mcp-ws-score'
+(ws_score / '.maus').mkdir(parents=True)
+(ws_score / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+score_reqs = [
+    {'jsonrpc': '2.0', 'id': 421, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_score), 'track': 'fe', 'score': 6.5, 'status': 'UNSHIPPABLE', 'summary': 'Hero  text\noverlaps the art'}}},
+    {'jsonrpc': '2.0', 'id': 422, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_score), 'track': 'fe', 'score': 8.4, 'status': 'SHIPPABLE'}}},
+    {'jsonrpc': '2.0', 'id': 423, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_score), 'track': 'fe', 'score': 11}}},
+    {'jsonrpc': '2.0', 'id': 424, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_score), 'track': 'ux', 'score': 5}}},
+    {'jsonrpc': '2.0', 'id': 425, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_score)}}},
+]
+proc_score = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in score_reqs) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+srs = {o['id']: o['result'] for o in (json.loads(l) for l in proc_score.stdout.splitlines() if l.strip())}
+assert srs[421].get('isError') is not True and srs[422]['structuredContent']['round'] == 2
+assert srs[423].get('isError') is True and srs[424].get('isError') is True
+hist = srs[425]['structuredContent']['state']['project']['review_history']
+assert [(r['round'], r['score'], r['status']) for r in hist] == [(1, 6.5, 'UNSHIPPABLE'), (2, 8.4, 'SHIPPABLE')], hist
+assert hist[0]['summary'] == 'Hero text overlaps the art'
+assert 'visibility' not in (tools['record_review_score'].get('_meta') or {}).get('ui', {}), 'record_review_score must be callable by the assistant'

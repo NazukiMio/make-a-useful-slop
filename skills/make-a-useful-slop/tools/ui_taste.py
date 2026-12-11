@@ -234,6 +234,34 @@ def validate_specimen_html(html_text):
     return errors
 
 
+ART_MAX_CHARS = 40000
+ART_ROOT_RE = re.compile(r'^\s*(?:<\?xml[^>]*\?>\s*)?<svg\b[^>]*\bviewBox\s*=', re.IGNORECASE)
+ART_UNSAFE_RE = re.compile(
+    r'<\s*(?:script|foreignObject|iframe|object|embed|image|use|a|animate|set)\b'
+    r'|(?<![A-Za-z0-9_-])on[a-z]+\s*='
+    r'|javascript\s*:|<!\s*(?:DOCTYPE|ENTITY)|@import'
+    r'|(?:xlink:)?href\s*=\s*["\'](?!#)'
+    r'|url\(\s*["\']?(?!#)',
+    re.IGNORECASE,
+)
+
+
+def validate_art_svg(svg_text, label='art.svg'):
+    """Cover art: a self-contained abstract square SVG (no scripts, links, images or external refs)."""
+    if not isinstance(svg_text, str) or not svg_text.strip():
+        return [f'{label} is empty']
+    errors = []
+    if len(svg_text) > ART_MAX_CHARS:
+        errors.append(f'{label} exceeds {ART_MAX_CHARS} characters')
+    if not ART_ROOT_RE.search(svg_text):
+        errors.append(f'{label} must start with an <svg> element that has a viewBox')
+    if EXTERNAL_URL_RE.search(re.sub(r'xmlns(?::\w+)?\s*=\s*["\'][^"\']*["\']', '', svg_text)):
+        errors.append(f'{label} contains external http/https URLs')
+    if ART_UNSAFE_RE.search(svg_text):
+        errors.append(f'{label} contains scripts, event handlers, embedded images, links or external references')
+    return errors
+
+
 def check_theme_contrast(light_vars, dark_vars):
     issues = []
     for theme_name, vmap in (('light', light_vars), ('dark', dark_vars)):
@@ -512,6 +540,15 @@ def cmd_save_dossier(store, args):
     specimen_text = Path(args.specimen).read_text(encoding='utf-8')
 
     errors = validate_design_md(design_text) + validate_specimen_html(specimen_text)
+    art_texts = {}
+    for fname, apath in (('art.svg', getattr(args, 'art', None)), ('art-dark.svg', getattr(args, 'art_dark', None))):
+        if not apath:
+            continue
+        if not Path(apath).is_file():
+            errors.append(f'{fname} not found: {apath}')
+            continue
+        art_texts[fname] = Path(apath).read_text(encoding='utf-8')
+        errors.extend(validate_art_svg(art_texts[fname], fname))
     if EXTERNAL_URL_RE.search(css_text):
         errors.append('theme.css contains external http/https URLs')
     if UNSAFE_CSS_RE.search(css_text):
@@ -538,6 +575,8 @@ def cmd_save_dossier(store, args):
     (pack_dir / 'DESIGN.md').write_text(design_text, encoding='utf-8')
     (pack_dir / 'theme.css').write_text(css_text, encoding='utf-8')
     (pack_dir / 'specimen.html').write_text(specimen_text, encoding='utf-8')
+    for fname, text in art_texts.items():
+        (pack_dir / fname).write_text(text, encoding='utf-8')
 
     manifest = {
         'id': args.id,
@@ -559,6 +598,14 @@ def cmd_save_dossier(store, args):
         'specimen_file': 'specimen.html',
         'saved_at': datetime.date.today().isoformat(),
     }
+    if 'art.svg' in art_texts:
+        manifest['art_file'] = 'art.svg'
+    if 'art-dark.svg' in art_texts:
+        manifest['art_dark_file'] = 'art-dark.svg'
+    if getattr(args, 'rationale', ''):
+        manifest['color_rationale'] = re.sub(r'[\r\n\t]+', ' ', args.rationale).strip()[:300]
+    if getattr(args, 'anti_slop', ''):
+        manifest['anti_slop'] = parse_csv_tags([args.anti_slop])
     if board_loc:
         board_tool = re.sub(r'[\r\n\t]+', ' ', str(getattr(args, 'board_tool', '') or 'design-board')).strip()[:40] or 'design-board'
         board_tool_name = re.sub(r'[\r\n\t]+', ' ', str(getattr(args, 'board_tool_name', '') or '')).strip()[:80] or board_tool
@@ -583,6 +630,7 @@ def cmd_save_dossier(store, args):
 def cmd_validate_dossier(args):
     pdir = Path(args.pack_dir).resolve()
     errors = []
+    warnings = []
     pack_id = ''
     contrast_issues = []
     if not pdir.is_dir():
@@ -600,6 +648,17 @@ def cmd_validate_dossier(args):
                 pack_id = str(mdata.get('id', ''))
                 if not SLUG_RE.fullmatch(pack_id):
                     errors.append(f'Invalid pack id "{pack_id}" in manifest.json')
+                art_rel = mdata.get('art_file') or ('art.svg' if (pdir / 'art.svg').is_file() else '')
+                if not art_rel:
+                    warnings.append('No art.svg cover: the Studio gallery card falls back to the specimen render')
+                for key, rel in (('art_file', art_rel), ('art_dark_file', mdata.get('art_dark_file') or '')):
+                    if not rel:
+                        continue
+                    apath = (pdir / str(rel)).resolve()
+                    if pdir not in apath.parents or not apath.is_file():
+                        errors.append(f'{key} "{rel}" not found inside the dossier')
+                    else:
+                        errors.extend(validate_art_svg(apath.read_text(encoding='utf-8'), str(rel)))
             except (OSError, json.JSONDecodeError) as exc:
                 errors.append(f'Invalid manifest.json: {exc}')
         if not df.is_file():
@@ -628,6 +687,7 @@ def cmd_validate_dossier(args):
         'pack_id': pack_id,
         'contrast_issues': contrast_issues,
         'errors': errors,
+        'warnings': warnings,
     }
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result['valid'] else 1
@@ -712,6 +772,10 @@ def main(argv=None):
     p_dos.add_argument('--design', required=True, help='Path to DESIGN.md')
     p_dos.add_argument('--css', required=True, help='Path to theme.css')
     p_dos.add_argument('--specimen', required=True, help='Path to specimen.html')
+    p_dos.add_argument('--art', default=None, help='Path to art.svg (square abstract cover for the Studio gallery)')
+    p_dos.add_argument('--art-dark', dest='art_dark', default=None, help='Optional dark-theme art.svg')
+    p_dos.add_argument('--rationale', default='', help='color_rationale: why this palette fits the category')
+    p_dos.add_argument('--anti-slop', dest='anti_slop', default='', help='Comma-separated patterns this style refuses')
     p_dos.add_argument('--board-tool', default='')
     p_dos.add_argument('--board-tool-name', default='')
     p_dos.add_argument('--board-location', default='')

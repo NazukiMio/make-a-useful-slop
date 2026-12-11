@@ -15,7 +15,7 @@
   - User-pluggable tools via open standard (`custom-tools.json`, schema `maus-custom-tools-1`) — skips shadcn/ui here because MAUS Studio compiles to a zero-framework standalone `studio.html` bundle
 
 ## Reference Sources
-- Primary aesthetic anchor (03-beta-v2-creative): `lab/0.8.0-beta-archive/v2-blind-test/03-beta-v2-creative` (`kinetic-poster` ink-and-paper tokens)
+- Primary aesthetic anchor: official pack `maus-soft-plane` (MAUS 柔面工作台, `templates/ui-presets/`), taken from the MAUS Studio v10 concept
 - Structural & interaction anchors (Figma Community Free, inspected read-only):
   - `AI Agent UI Kit — Chat, Tool Calls & Approvals` (`1280×832` & `390×844` dual layouts, rule/permission cards, tag chips): https://www.figma.com/community/file/1699573412622374346/ai-agent-ui-kit-chat-tool-calls-approvals-mcp-ready-agentic-pm-kit
   - `Settings - Modern Theme Selector Component` (grouped preferences & visual theme specimen grid): https://www.figma.com/community/file/1654236922786058953/settings-modern-theme-selector-component
@@ -29,6 +29,6 @@
 - Scope boundary: User rejection habits (`habits.json`) enable orchestrator self-checks before reporting and NEVER bypass human product/security checkpoints or replace full external memory systems
 
 ## Drafting & Asset Plan
-- Candidate styles: `kinetic-poster` (primary kit `kinetic-bento`), preserving selectable legacy palettes via decoupled `kits/` contract
+- Style: `maus-soft-plane` only (kit `workshop`); the earlier skins and the four placeholder presets are retired
 - Draft & build workflow: Contracts first (`docs/design/brief.md`, `docs/spec/03-frontend-pack.md`, `docs/design/studio-blueprint.md`), then Phase 2 backend/schemas (`habits.json`, `custom-tools.json`), then Phase 3 decoupled `adapters/ -> core/ -> kits/` refactor
 - Project folders: `docs/design/studio-blueprint.md` (6-view inventory & architecture), `docs/design/references/` (extracted specs), `docs/design/assets/` (shipping media), `docs/spec/03-frontend-pack.md` (design contract)
