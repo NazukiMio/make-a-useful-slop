@@ -22,7 +22,7 @@
 ### 阶段 1：前置隔离（主仓让出运行目录）
 
 - 将分发给下游的门禁源码从根目录 `.guardrails/` 迁出到独立源码目录（建议 `src/guardrails/` 或 `guardrails/`）。
-- 同步更新打包、测试与兜底路径引用：`scripts/install-skill.sh`、`tests/guardrail-selftest/run.sh`、`scripts/antigravity-plugin/mcp/maus_mcp_server.py`（版本兜底路径）、`.github/workflows/selftest.yml`、`skills/make-a-useful-slop/procedures/bootstrap.md` 与 `docs/maintainer/self-hosting*.md`。
+- 同步更新打包、测试与兜底路径引用：`scripts/install-skill.sh`、`tests/guardrail-selftest/run.sh`、`src/studio/maus_mcp_server.py`（版本兜底路径）、`.github/workflows/selftest.yml`、`skills/make-a-useful-slop/procedures/bootstrap.md` 与 `docs/maintainer/self-hosting*.md`。
 - 清理 `scripts/lib/handoff_core.py` 中专门绕开 MAUS 源码仓的特判分支与注释。
 
 ### 阶段 2：核心全解耦（裁判 100% 收回冻结态插件 / 发布包，开发仓零裁判脚本）

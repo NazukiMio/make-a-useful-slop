@@ -54,8 +54,115 @@ mcp_proc = subprocess.run(
 )
 mcp_res = {obj['id']: obj['result'] for obj in (json.loads(ln) for ln in mcp_proc.stdout.splitlines() if ln.strip())}
 claude_tools = {t['name']: t for t in mcp_res[2]['tools']}
-assert claude_tools['open_maus_studio']['_meta']['ui']['resourceUri'] == 'ui://maus/studio.html'
+# Claude Code draws an MCP App inline in the transcript, where it scrolls away: the Claude adapter turns the inline panel off.
+assert (plugin / 'mcp/host_adapter.py').is_file()
+assert not claude_tools['open_maus_studio'].get('_meta'), claude_tools['open_maus_studio']
+# Claude Code hides app-only tools from mods as well, so the pane's channel is one model-visible, keyed tool.
+assert not claude_tools['maus_side_pane'].get('_meta') and 'Do not call it' in claude_tools['maus_side_pane']['description']
 assert mcp_res[3]['contents'][0]['mimeType'] == 'text/html;profile=mcp-app'
+
+# The side pane mod ships with the hooks and its state contract.
+assert json.loads((plugin / 'hooks/hooks.json').read_text(encoding='utf-8'))['modules'] == ['./register.jsx']
+assert (plugin / 'hooks/register.jsx').is_file() and 'types' not in manifest
+
+
+def web_studio_checks():
+    import re
+    import urllib.error
+    import urllib.request
+
+    web_env = {**os.environ, 'MAUS_NO_BROWSER': '1', 'XDG_CONFIG_HOME': str(sandbox / 'claude-web-xdg'),
+               'CLAUDE_PROJECT_DIR': str(sandbox)}
+    proc = subprocess.Popen(['python3', '-I', '-B', str(plugin / 'mcp/maus_mcp_server.py')], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, env=web_env)
+    seq = iter(range(100, 200))
+
+    def rpc(method, params=None):
+        proc.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': next(seq), 'method': method, 'params': params or {}}) + '\n')
+        proc.stdin.flush()
+        return json.loads(proc.stdout.readline())['result']
+
+    def tool_call(name, **args):
+        return rpc('tools/call', {'name': name, 'arguments': args})
+
+    pane_key = '-'.join(['pane'] * 5)  # any 16-64 letters, digits or dashes
+
+    def pane(action, key=pane_key, **extra):
+        return tool_call('maus_side_pane', key=key, action=action, **extra)
+
+    def http(url, body=None, token=None, host=None):
+        headers = {'Content-Type': 'application/json'} if body is not None else {}
+        if token is not None:
+            headers['X-Maus-Token'] = token
+        if host:
+            headers['Host'] = host
+        req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+
+    try:
+        rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}})
+        opened = tool_call('open_maus_studio')
+        text = opened['content'][0]['text']
+        match = re.search(r'(http://127\.0\.0\.1:(\d+))/studio\?t=([\w-]+)', text)
+        assert match and '只有本机能打开' in text, text
+        base, token = match.group(1), match.group(3)
+        assert opened['structuredContent']['host']['name'] == 'claude'
+        assert pane('web')['structuredContent']['url'] == f'{base}/studio?t={token}'
+        # While the pane holds its key, the model (or anything else) cannot drain the pane's messages.
+        intruder = pane('take_outbox', key='model-guess-0123456789')
+        assert intruder.get('isError') and intruder['structuredContent']['error'] == '只有 MAUS 侧栏能用这个工具。'
+        assert pane('summary', key='short').get('isError')
+        status, page = http(f'{base}/studio?t={token}')
+        assert status == 200 and b'<iframe' in page and b'ui/initialize' in page
+        status, html = http(f'{base}/studio.html?t={token}')
+        assert status == 200 and html == (plugin / 'mcp/studio.html').read_bytes()
+        assert http(f'{base}/studio?t=wrong')[0] == 403
+        assert http(f'{base}/studio?t={token}', host='evil.example')[0] == 403
+        state_call = {'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}}
+        assert http(f'{base}/rpc', state_call, token='wrong')[0] == 403
+        status, body = http(f'{base}/rpc', state_call, token=token)
+        assert status == 200 and json.loads(body)['result']['structuredContent']['ok'] is True
+        status, body = http(f'{base}/rpc', {'method': 'tools/call', 'params': {'name': 'open_maus_studio', 'arguments': {}}}, token=token)
+        assert status == 200 and 'http://' not in json.loads(body)['result']['content'][0]['text'], 'web page must not reopen itself'
+        assert http(f'{base}/rpc', {'method': 'tools/call', 'params': {'name': 'no_such_tool'}}, token=token)[0] == 400
+        # Nothing drains the outbox yet (no side pane running): the page is told so instead of losing the message.
+        status, body = http(f'{base}/outbox', {'text': '发去开发'}, token=token)
+        assert status == 409 and '侧栏' in json.loads(body)['error']
+        assert pane('take_outbox')['structuredContent']['messages'] == []
+        assert http(f'{base}/outbox', {'text': '发去开发：draft-1'}, token=token)[0] == 200
+        assert http(f'{base}/outbox', {'text': '  '}, token=token)[0] == 409
+        assert pane('take_outbox')['structuredContent']['messages'] == ['发去开发：draft-1']
+        # A reloaded pane comes back with a new key: it takes over once the old key has been quiet for the lease.
+        import time
+        time.sleep(6.3)
+        reloaded = '-'.join(['next'] * 5)
+        assert pane('take_outbox', key=reloaded)['structuredContent']['ok'] is True
+        assert pane('take_outbox').get('isError'), 'the old key is out once a new one took over'
+        summary = pane('summary', key=reloaded)['structuredContent']
+        assert summary['ok'] and summary['web_url'] == f'{base}/studio?t={token}' and 'canvas' in summary
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+web_studio_checks()
+
+# The side pane mod: Claude Code's own validator and tests, where the claude CLI is installed.
+if shutil.which('claude'):
+    mod_copy = sandbox / 'claude-mod-check'
+    shutil.copytree(plugin, mod_copy)
+    validated = subprocess.run(['claude', 'plugin', 'validate', str(mod_copy)], capture_output=True, text=True, check=False)
+    assert 'Validation passed' in validated.stdout + validated.stderr, validated.stdout + validated.stderr
+    (mod_copy / 'tests').mkdir()
+    # claude plugin test reads only *.test.ts; the repo keeps the test as plain JS for the commit gate.
+    shutil.copy(repo_root / 'scripts/claude-plugin/tests/pane.test.js', mod_copy / 'tests/pane.test.ts')
+    tested = subprocess.run(['claude', 'plugin', 'test', str(mod_copy)], capture_output=True, text=True, check=False)
+    assert tested.returncode == 0 and ' 0 fail' in tested.stdout + tested.stderr, tested.stdout + tested.stderr
+    shutil.rmtree(mod_copy)
 
 data = sandbox / 'claude-data'
 xdg = sandbox / 'claude-xdg'

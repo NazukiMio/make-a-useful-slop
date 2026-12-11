@@ -131,13 +131,32 @@ def language_line():
             "No reply language recorded: answer in the language of the user's own words, not of button labels. ")
 
 
+REFRAME_WHEN = {'asked': '只在用户问「这个怎么说」时', 'repeat': '同一个直觉说法在本次对话里第二次出现时',
+                'vague': '用户描述含糊、需要先确认意图时', 'always': '每个新需求开头'}
+REFRAME_DEPTH = {'term': '只给「用户的说法 → 标准术语」一行', 'why': '术语加一句原理',
+                 'near': '术语、原理，再带 2–3 个相邻领域的说法'}
+REFRAME_SHOW = {'tail': '放在回复末尾，不打断工作', 'confirm': '先给转译并停下等用户确认理解，再动手'}
+
+
+def reframe_context(prefs):
+    rf = prefs.get('reframe')
+    if not isinstance(rf, dict) or rf.get('on') is not True:
+        return ''
+    when = REFRAME_WHEN.get(rf.get('when'), REFRAME_WHEN['repeat'])
+    depth = REFRAME_DEPTH.get(rf.get('depth'), REFRAME_DEPTH['why'])
+    show = REFRAME_SHOW.get(rf.get('show'), REFRAME_SHOW['tail'])
+    return (f' 意图转译已开：用户用直觉的话描述需求时，{when}把它转成行内标准术语（{depth}），{show}；'
+            '本次对话里讲过的术语或用户自己已用对的，之后只写名字不再展开。')
+
+
 def report_context():
     prefs = read_prefs()
     tier, ask = prefs.get('report'), prefs.get('ask')
     ask = ask if ask in ASK_STYLES else 'brief'
+    rf = reframe_context(prefs)
     if tier in REPORT_TIERS:
-        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。'
-    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。'
+        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。' + rf
+    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。' + rf
 
 
 def bounce_reason(message):
@@ -669,6 +688,27 @@ def _learning_mode_line(mode):
     return ''
 
 
+TIER_NAMES = {'light': '轻量', 'medium': '标准', 'heavy': '严格'}
+
+
+def requested_tier_note(repo):
+    """The user picked a new check tier in MAUS Studio; the panel only records it in .maus/requested-tier.json."""
+    if not repo:
+        return ''
+    path = Path(repo) / '.maus' / 'requested-tier.json'
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+            return ''
+        doc = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return ''
+    tier = doc.get('tier') if isinstance(doc, dict) else None
+    if tier not in TIER_NAMES:
+        return ''
+    return (f"用户在 MAUS Studio 里把这个项目的自动检查档位选成了「{TIER_NAMES[tier]}」（preset={tier}，记录在 .maus/requested-tier.json）。"
+            "开工前先按 onboarding.md 向用户说明要改哪些文件并请确认；改完或用户取消后删掉这个文件。")
+
+
 def profile_context(repo=None, *, guarded=False):
     prefs = read_prefs()
     mode = learning_mode(prefs)
@@ -677,13 +717,14 @@ def profile_context(repo=None, *, guarded=False):
     enabled_proj = [h for h in read_project_habits(repo) if h.get('enabled', True)]
     prov = global_doc['memory_provider']
 
-    if not guarded and not enabled_global and not enabled_proj:
+    tier_note = requested_tier_note(repo)
+    if not guarded and not enabled_global and not enabled_proj and not tier_note:
         if mode == 'off':
             return ''
         if mode == 'unset' and not prefs.get('report'):
             return ''
 
-    blocks = []
+    blocks = [tier_note] if tier_note else []
     if enabled_global or enabled_proj:
         lines = []
         for item in enabled_proj[:10]:

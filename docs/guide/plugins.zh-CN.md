@@ -31,9 +31,13 @@ AI 做下面这些事之前，插件会先问你（Codex 是先拒绝并说明�
 
 去哪看结果：Claude Code 和 Antigravity 直接显示在对话里；Codex 在回复下方的 **… → Hook stats → Stop** 里。
 
+## MAUS Studio 面板
+
+对 AI 说「打开 MAUS Studio」就能打开。Antigravity 里面板在侧栏。Claude Code 里，完整的 Studio 会在浏览器里打开，地址只有本机能访问，这次对话结束就失效。聊天旁边还会出现一个 MAUS 侧栏，显示待审草稿、批注和最近的评审分数；以后随时输入 `/maus-pane` 也能打开它。浏览器里发到对话的内容，会经这个侧栏交给 AI。侧栏需要 Claude Code 2.1.287 或更新的版本；版本太旧时，浏览器里照样能看能改，只是发不到对话里，会弹出要发的文字，复制到对话里就行。
+
 ## 升级之后
 
-- Claude Code：开一个新对话，或输入 `/reload-plugins`。
+- Claude Code：开一个新对话。只输入 `/reload-plugins` 的话，Studio 服务器还是旧的，要再到 `/mcp` 里重连 studio。
 - Codex：开一个新对话，然后在 设置 → Hooks（或 `/hooks`）里重新信任 MakeAUsefulSlop 的钩子。
 - Antigravity：开一个新对话；插件如果是关着的，在 Customizations 里打开。
 

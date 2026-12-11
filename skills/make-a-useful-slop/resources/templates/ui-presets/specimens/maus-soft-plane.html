@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAUS 柔面工作台 · Soft Plane Workbench</title>
+<style>
+:root{--ui-bg:#e6ebf2;--ui-bg-2:#dde3ec;--ui-surface:#f6f8fb;--ui-surface-hi:#fff;--ui-surface-muted:#e8ecf2;--ui-border:rgba(20,24,34,.08);--ui-text:#15171b;--ui-text-2:#454952;--ui-text-muted:#575b64;--ui-accent:#4f54e0;--ui-accent-contrast:#fff;--ui-accent-soft:rgba(79,84,224,.14);--ui-signal:#c96d0a;--ui-signal-soft:rgba(233,140,30,.2);--ui-primary:#15171b;--ui-primary-contrast:#fff;--ui-glass:rgba(255,255,255,.62);--ui-bar-glass:rgba(246,247,250,.82);--ui-field-a:rgba(110,116,240,.34);--ui-field-b:rgba(240,160,70,.28);--ui-field-c:rgba(110,196,220,.26);--ui-font-body:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;--ui-font-mono:"SF Mono",ui-monospace,Menlo,monospace;--ui-radius:20px;--ui-radius-in:8px;--ui-radius-content:4px;--ui-gap:14px;--ui-float-shadow:0 30px 60px -30px rgba(30,36,56,.32),0 2px 8px rgba(30,36,56,.06);--sp-rgba-0-0-0-06:rgba(0,0,0,.06);--sp-f4f6fa:#f4f6fa;--sp-d6dbe5:#d6dbe5;--sp-fff:#fff;--sp-rgba-30-36-56-4:rgba(30,36,56,.4);--sp-f2ede2:#f2ede2;--sp-e0401f:#e0401f;--sp-15171b:#15171b;--sp-8d91ff:#8d91ff;--sp-ffe9bd:#ffe9bd;--sp-f9a24b:#f9a24b;--sp-e6ebf2:#e6ebf2;--sp-f6f8fb:#f6f8fb;--sp-4f54e0:#4f54e0;--sp-c96d0a:#c96d0a;}
+[data-theme="dark"]{--ui-bg:#16171b;--ui-bg-2:#121316;--ui-surface:#1f2025;--ui-surface-hi:#282a30;--ui-surface-muted:#131418;--ui-border:rgba(255,255,255,.07);--ui-text:#eceef2;--ui-text-2:#b6bac3;--ui-text-muted:#969aa5;--ui-accent:#8d91ff;--ui-accent-contrast:#101116;--ui-accent-soft:rgba(141,145,255,.2);--ui-signal:#f0a243;--ui-signal-soft:rgba(240,162,67,.2);--ui-primary:#eceef2;--ui-primary-contrast:#15161a;--ui-glass:rgba(34,36,42,.62);--ui-bar-glass:rgba(24,25,29,.8);--ui-field-a:rgba(120,126,255,.2);--ui-field-b:rgba(240,150,60,.12);--ui-field-c:rgba(80,180,210,.12);--ui-float-shadow:0 30px 60px -24px rgba(0,0,0,.7),0 2px 8px rgba(0,0,0,.4)}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 var(--ui-font-body);color:var(--ui-text);background:linear-gradient(180deg,var(--ui-bg),var(--ui-bg-2));-webkit-font-smoothing:antialiased}
+.ms{position:relative;width:1024px;min-height:1024px;overflow:hidden;padding:0 32px 40px;background:linear-gradient(180deg,var(--ui-bg),var(--ui-bg-2))}
+.ms::before{content:"";position:absolute;inset:-10%;pointer-events:none;background:radial-gradient(34% 30% at 18% 30%,var(--ui-field-a),transparent 70%),radial-gradient(30% 28% at 82% 76%,var(--ui-field-b),transparent 70%),radial-gradient(26% 26% at 74% 14%,var(--ui-field-c),transparent 70%)}
+.ms>*:not(.tray){position:relative}
+.top{height:88px;display:flex;align-items:center;gap:16px}
+.mark{width:36px;height:36px;border-radius:11px;background:var(--ui-primary)}
+h1{margin:0;font-size:30px;font-weight:600;letter-spacing:-.025em}
+.sp{flex:1}
+.seg{display:inline-flex;padding:3px;border-radius:var(--ui-radius-in);background:var(--ui-surface-muted)}
+.seg span{height:34px;padding:0 16px;display:grid;place-items:center;border-radius:6px;font-size:14px;color:var(--ui-text-2)}
+.seg .on{background:var(--ui-surface-hi);color:var(--ui-text);font-weight:600;box-shadow:0 1px 2px var(--sp-rgba-0-0-0-06)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--ui-gap)}
+.plane{background:var(--ui-glass);-webkit-backdrop-filter:blur(22px) saturate(1.2);backdrop-filter:blur(22px) saturate(1.2);border-radius:var(--ui-radius);padding:24px}
+.w7{grid-column:span 7}.w5{grid-column:span 5}.w4{grid-column:span 4}.w8{grid-column:span 8}
+h2{margin:0 0 14px;font-size:18px;font-weight:600;letter-spacing:-.01em}
+.meta{color:var(--ui-text-muted);font-size:13px;margin:0}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:64px;font-weight:600;letter-spacing:-.04em;line-height:1}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.list{display:grid;gap:8px;margin-top:16px}
+.item{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--ui-radius-in);background:var(--ui-surface-muted);font-size:14px}
+.sq{width:10px;height:10px;border-radius:3px;background:var(--ui-accent);flex:none}
+.sq.a{background:var(--ui-signal)}
+.tag{margin-left:auto;font-size:12px;padding:2px 8px;border-radius:6px;background:var(--ui-accent-soft);color:var(--ui-accent);font-weight:600}
+.tag.a{background:var(--ui-signal-soft);color:var(--ui-signal)}
+.thumbs{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:12px}
+.th{aspect-ratio:1;border-radius:var(--ui-radius-content);position:relative;overflow:hidden}
+.th.t1{background:linear-gradient(160deg,var(--sp-f4f6fa),var(--sp-d6dbe5))}
+.th.t1::after{content:"";position:absolute;left:18%;right:18%;top:26%;height:40%;border-radius:10px;background:var(--sp-fff);box-shadow:0 12px 20px -12px var(--sp-rgba-30-36-56-4)}
+.th.t2{background:var(--sp-f2ede2)}
+.th.t2::after{content:"";position:absolute;left:16%;top:22%;width:38%;aspect-ratio:1;border-radius:50%;background:var(--sp-e0401f)}
+.th.t3{background:var(--sp-15171b)}
+.th.t3::after{content:"";position:absolute;right:14%;bottom:16%;width:46%;height:24%;border-radius:4px;background:var(--sp-8d91ff)}
+.th.t4{background:linear-gradient(160deg,var(--sp-ffe9bd),var(--sp-f9a24b))}
+.chip{display:inline-flex;align-items:center;height:36px;padding:0 16px;border:0;border-radius:var(--ui-radius-in);background:var(--ui-surface-muted);color:var(--ui-text);font:500 14px var(--ui-font-body)}
+.chip.p{background:var(--ui-primary);color:var(--ui-primary-contrast)}
+.chip.g{background:transparent;color:var(--ui-text-2)}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--ui-accent);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:21px;width:20px;height:20px;border-radius:50%;background:var(--sp-fff)}
+.sw.off{background:var(--ui-surface-muted)}
+.sw.off::after{left:3px}
+.set{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--ui-border);font-size:14px}
+.set:first-of-type{border-top:0}
+.bar{height:6px;border-radius:3px;background:var(--ui-surface-muted);overflow:hidden;margin-top:14px}
+.bar i{display:block;height:100%;width:64%;background:var(--ui-accent);border-radius:3px}
+.field{display:block;width:100%;border-radius:10px;background:var(--ui-surface-muted);padding:12px 14px;font-size:14px;color:var(--ui-text-2);box-shadow:inset 0 0 0 2px var(--ui-accent)}
+.pal{display:flex;gap:8px;margin-top:14px}
+.pal i{display:block;width:34px;height:34px;border-radius:8px}
+.mono{font-family:var(--ui-font-mono);font-size:12.5px;color:var(--ui-text-muted)}
+.tray{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 8px 8px 20px;border-radius:999px;background:var(--ui-bar-glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:var(--ui-float-shadow);white-space:nowrap;font-size:14px}
+.dots{display:flex;gap:4px}
+.dots i{width:14px;height:14px;border-radius:4px;display:block}
+</style>
+</head>
+<body>
+<section data-slide="showcase" class="ms">
+  <header class="top"><div class="mark"></div><h1>总览</h1><div class="sp"></div><div class="seg"><span class="on">本项目</span><span>全局</span></div><span class="chip p">新建一版</span></header>
+  <div class="grid">
+    <section class="plane w7">
+      <h2>本周出稿</h2>
+      <div class="row"><span class="big num">12</span><span class="meta">版 · 其中 3 版等你挑</span></div>
+      <div class="list">
+        <div class="item"><span class="sq"></span>设置页 · 融合两套风格<span class="tag">已完成</span></div>
+        <div class="item"><span class="sq a"></span>风格画廊 · 移动端<span class="tag a">待挑选</span></div>
+        <div class="item"><span class="sq"></span>画板 · 宽屏 1440<span class="tag">已完成</span></div>
+      </div>
+    </section>
+    <section class="plane w5">
+      <h2>风格</h2>
+      <div class="thumbs"><div class="th t1"></div><div class="th t2"></div><div class="th t3"></div><div class="th t4"></div></div>
+      <p class="meta">4 套候选，点缩略图看全幅</p>
+    </section>
+    <section class="plane w4">
+      <h2>习惯</h2>
+      <div class="set"><span>出稿前先跑视觉检查</span><span class="sw"></span></div>
+      <div class="set"><span>改完自动截图</span><span class="sw off"></span></div>
+      <div class="bar"><i></i></div>
+      <p class="meta" style="margin-top:10px">全局 4 · 本项目 2 · 待选 1</p>
+    </section>
+    <section class="plane w8">
+      <h2>我还想说点什么</h2>
+      <span class="field">首页卡片少一点，信息密度别太高</span>
+      <div class="row" style="margin-top:14px"><span class="chip p">开始铸造</span><span class="chip">复制定稿</span><span class="chip g">返回</span><span class="sp"></span><span class="mono">.maus/pages.json · 5 页</span></div>
+      <div class="pal"><i style="background:var(--sp-e6ebf2)"></i><i style="background:var(--sp-f6f8fb)"></i><i style="background:var(--sp-15171b)"></i><i style="background:var(--sp-4f54e0)"></i><i style="background:var(--sp-c96d0a)"></i></div>
+    </section>
+  </div>
+  <div class="tray"><span>已选 2 套风格</span><span class="dots"><i style="background:var(--sp-4f54e0)"></i><i style="background:var(--sp-c96d0a)"></i></span><span class="chip p">去工坊</span></div>
+</section>
+</body>
+</html>

@@ -230,7 +230,7 @@ assert updated_profile['disliked_traits'] == ['Four equal KPI boxes']
 bad_save = run(
     [
         sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-pack',
-        '--id', '../evil', '--css', str(presets_dir / 'editorial-paper.css'),
+        '--id', '../evil', '--css', str(presets_dir / 'maus-soft-plane.css'),
     ],
     cwd=repo,
 )
@@ -240,7 +240,7 @@ good_save = run(
     [
         sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-pack',
         '--id', 'my-paper', '--name', 'My Paper', '--pack', str(r_on / 'docs' / 'spec' / '03-frontend-pack.md'),
-        '--css', str(presets_dir / 'editorial-paper.css'), '--mode', 'standard', '--archetype', 'single-column-ledger',
+        '--css', str(presets_dir / 'maus-soft-plane.css'), '--mode', 'standard', '--archetype', 'single-column-ledger',
     ],
     cwd=repo,
 )
@@ -268,8 +268,7 @@ res = run(
 )
 assert res.returncode == 0, res.stderr
 board_html = v2_board.read_text(encoding='utf-8')
-for arch in ('archetype-single-column-ledger', 'archetype-compact-workbench',
-             'archetype-spotlight-cards', 'archetype-asymmetric-poster'):
+for arch in ('archetype-single-column-ledger', 'archetype-spotlight-cards'):
     assert arch in board_html, arch
 assert 'data-preset="my-paper"' in board_html
 
@@ -526,6 +525,24 @@ assert res.returncode == 0, res.stderr
 
 res = run([sys.executable, '-I', '-B', str(taste_tool), 'validate-dossier', str(taste_store / 'packs' / 'swiss-bench')], cwd=repo)
 assert res.returncode == 0 and json.loads(res.stdout)['valid'] is True, res.stdout
+assert any('art.svg' in w for w in json.loads(res.stdout)['warnings']), res.stdout
+
+# Cover art: --art is validated and stored; an unsafe cover blocks the save; validate-dossier checks the stored file.
+(dossier_src / 'art.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f1f3f5"/><rect x="200" y="80" width="120" height="160" fill="#1648b8"/></svg>', encoding='utf-8')
+(dossier_src / 'bad-art.svg').write_text('<svg viewBox="0 0 400 400"><use href="https://example.com/a.svg#x"/></svg>', encoding='utf-8')
+dossier_args = ['--design', str(dossier_src / 'DESIGN.md'), '--css', str(dossier_src / 'theme.css'), '--specimen', str(dossier_src / 'specimen.html')]
+res = run([sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-dossier', '--id', 'swiss-art', '--name', 'Swiss Art', *dossier_args, '--art', str(dossier_src / 'bad-art.svg')], cwd=repo)
+assert res.returncode == 1 and 'art.svg' in res.stderr and not (taste_store / 'packs' / 'swiss-art').exists(), res.stderr
+res = run([sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'save-dossier', '--id', 'swiss-art', '--name', 'Swiss Art', *dossier_args, '--art', str(dossier_src / 'art.svg'), '--rationale', 'Cobalt marks the one action.', '--anti-slop', 'No gradients,No pills'], cwd=repo)
+assert res.returncode == 0, res.stderr
+art_manifest = json.loads(res.stdout)
+assert art_manifest['art_file'] == 'art.svg' and art_manifest['anti_slop'] == ['No gradients', 'No pills'] and art_manifest['color_rationale'], art_manifest
+res = run([sys.executable, '-I', '-B', str(taste_tool), 'validate-dossier', str(taste_store / 'packs' / 'swiss-art')], cwd=repo)
+assert res.returncode == 0 and json.loads(res.stdout)['warnings'] == [], res.stdout
+(taste_store / 'packs' / 'swiss-art' / 'art.svg').write_text('<svg viewBox="0 0 4 4" onload="x()"></svg>', encoding='utf-8')
+res = run([sys.executable, '-I', '-B', str(taste_tool), 'validate-dossier', str(taste_store / 'packs' / 'swiss-art')], cwd=repo)
+assert res.returncode == 1 and json.loads(res.stdout)['valid'] is False, res.stdout
+shutil.rmtree(taste_store / 'packs' / 'swiss-art')
 
 res = run(
     [sys.executable, '-I', '-B', str(taste_tool), '--store', str(taste_store), 'list-packs', '--builtin-dir', str(presets_dir), '--category', 'workbench'],
@@ -533,7 +550,7 @@ res = run(
 )
 assert res.returncode == 0, res.stderr
 wb_ids = {p['id'] for p in json.loads(res.stdout)['packs']}
-assert 'utilitarian-grid' in wb_ids and 'swiss-bench' in wb_ids and 'kinetic-poster' not in wb_ids, wb_ids
+assert 'maus-soft-plane' in wb_ids and 'swiss-bench' in wb_ids, wb_ids
 
 dossier_bundle = sandbox / 'swiss-bench.bundle.json'
 res = run(
@@ -633,7 +650,7 @@ res = run(
         sys.executable, '-I', '-B', str(brief_tool),
         'init', '--repo', str(probe_repo), '--title', 'Ops Console',
         '--category', 'workbench', '--surface', 'desktop-wide', '--mode', 'standard',
-        '--styles', 'utilitarian-grid,swiss-bench', '--draft-count', '12',
+        '--styles', 'maus-soft-plane,swiss-bench', '--draft-count', '12',
         '--refs', 'https://example.org/ref', '--anti-refs', 'purple-glow-kpi-cards',
         '--host-mcps', 'figma', '--store', str(taste_store), '--catalog', str(catalog_file),
     ],

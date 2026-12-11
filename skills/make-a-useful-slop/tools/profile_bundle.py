@@ -220,15 +220,28 @@ def _export_personal_packs(store_dir):
             raw_spec = sf.read_text(encoding='utf-8', errors='replace')[:300_000]
             if not UI_TASTE.validate_specimen_html(raw_spec):
                 specimen_html = raw_spec
-        clean_mf = {k: v for k, v in mf.items() if k != 'source'}
+        arts = {}
+        for key, default in (('art_file', 'art.svg'), ('art_dark_file', '')):
+            af_name = str(mf.get(key) or default)
+            af = pdir / af_name if af_name else None
+            if af is not None and af.is_file() and not af.is_symlink() and af.resolve().parent == pdir.resolve():
+                raw_art = af.read_text(encoding='utf-8', errors='replace')
+                if not UI_TASTE.validate_art_svg(raw_art):
+                    arts[key] = raw_art
+        clean_mf = {k: v for k, v in mf.items() if k not in ('source', 'art_file', 'art_dark_file')}
         clean_mf['id'] = pid
-        out.append({
+        entry = {
             'id': pid,
             'manifest': clean_mf,
             'theme_css': theme_css,
             'design_md': design_md,
             'specimen_html': specimen_html,
-        })
+        }
+        if 'art_file' in arts:
+            entry['art_svg'] = arts['art_file']
+        if 'art_dark_file' in arts:
+            entry['art_dark_svg'] = arts['art_dark_file']
+        out.append(entry)
     return out
 
 
@@ -323,15 +336,30 @@ def _validate_pack_entry(pack):
     design_md = pack.get('design_md', '')
     if not isinstance(design_md, str):
         return None, f'风格卡 "{pid}" 的 design_md 必须是字符串。'
-    clean_mf = dict(manifest)
+    arts = {}
+    for key in ('art_svg', 'art_dark_svg'):
+        raw_art = pack.get(key, '')
+        if raw_art in (None, ''):
+            continue
+        art_errs = UI_TASTE.validate_art_svg(raw_art, key)
+        if art_errs:
+            return None, f'风格卡 "{pid}": {art_errs[0]}'
+        arts[key] = raw_art
+    clean_mf = {k: v for k, v in manifest.items() if k not in ('art_file', 'art_dark_file')}
     clean_mf['id'] = pid
     clean_mf['source'] = 'personal'
+    if 'art_svg' in arts:
+        clean_mf['art_file'] = 'art.svg'
+    if 'art_dark_svg' in arts:
+        clean_mf['art_dark_file'] = 'art-dark.svg'
     return {
         'id': pid,
         'manifest': clean_mf,
         'theme_css': theme_css,
         'design_md': design_md,
         'specimen_html': spec_html,
+        'art_svg': arts.get('art_svg', ''),
+        'art_dark_svg': arts.get('art_dark_svg', ''),
     }, ''
 
 
@@ -555,6 +583,9 @@ def import_profile(raw_bundle, *, mode='merge', dry_run=False, **path_kwargs):
             _atomic_write_text(pdir / 'DESIGN.md', pk['design_md'])
         if pk['specimen_html']:
             _atomic_write_text(pdir / 'specimen.html', pk['specimen_html'])
+        for key, fname in (('art_svg', 'art.svg'), ('art_dark_svg', 'art-dark.svg')):
+            if pk.get(key) and not (pdir / fname).is_symlink():
+                _atomic_write_text(pdir / fname, pk[key])
 
     _atomic_write_text(
         paths['libs'],

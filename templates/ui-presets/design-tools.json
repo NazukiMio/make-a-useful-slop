@@ -259,14 +259,12 @@
       "option_a": {
         "id": "tight-efficiency",
         "label": "Tight Efficiency",
-        "hint": "Compact rows, fast scanning, minimal vertical scrolling",
-        "preset_cues": ["utilitarian-grid"]
+        "hint": "Compact rows, fast scanning, minimal vertical scrolling"
       },
       "option_b": {
         "id": "airy-whitespace",
         "label": "Airy Whitespace",
-        "hint": "Generous margins, fewer simultaneous blocks, calmer reading",
-        "preset_cues": ["editorial-paper", "warm-studio"]
+        "hint": "Generous margins, fewer simultaneous blocks, calmer reading"
       }
     },
     {
@@ -276,14 +274,12 @@
       "option_a": {
         "id": "flat-hairline",
         "label": "Flat & Hairline Borders",
-        "hint": "1px dividers, paper or console ink clarity, near-zero drop shadows",
-        "preset_cues": ["editorial-paper", "utilitarian-grid", "kinetic-poster"]
+        "hint": "1px dividers, paper or console ink clarity, near-zero drop shadows"
       },
       "option_b": {
         "id": "layered-cards",
         "label": "Soft Layered Surfaces",
-        "hint": "Subtle elevation shifts and warm container separation",
-        "preset_cues": ["warm-studio"]
+        "hint": "Subtle elevation shifts and warm container separation"
       }
     },
     {

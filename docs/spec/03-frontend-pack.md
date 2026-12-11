@@ -1,7 +1,7 @@
 # 03-frontend-pack — MAUS Studio (v0.8.0-beta)
 
 ## Aesthetic Dials & Memorability
-- Mode: **Borderless Curated Gallery + Precision Ledger** (`mineral` "矿石账本" default skin, preserving `atelier`, `kinetic` / `kinetic-poster`, `editorial`, and `workbench` as selectable skins)
+- Mode: **Soft Plane Workbench** (official pack `maus-soft-plane`, kit `kits/workshop/`; no skin switcher)
 - Dials: Density `5/10` (Welcome/Gallery) / `4/10` (Editorial Prefs) | Variance `6/10` (Welcome) / `3/10` (Rules/Forms) | Motion `3/10` (`140ms-160ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `prefers-reduced-motion` compliant)
 - Visual Anchor: Warm alabaster (`#f5f4f0`) & stepped graphite (`#111214`) with `10px` card radius, space-first grouping, hairline borders (`1px`), and a single editorial terracotta (`#c2410c` Light / `#f08354` Dark) primary accent budget
 - **Must Fold**:
@@ -10,7 +10,7 @@
   - Render Style Specimen Deck as 1 active slide at a time (`1/4`–`4/4`) rather than stacking all 4 views vertically
 
 ## Preset / Reference Anchor
-- Primary aesthetic anchor: `mineral` ("矿石账本") borderless hairline ledger + curated gallery skin in `kits/kinetic-bento/`, with `atelier`, `kinetic` (`kinetic-poster` from `lab/0.8.0-beta-archive/v2-blind-test/03-beta-v2-creative`), `editorial`, and `workbench` selectable via skin switcher
+- Primary aesthetic anchor: `maus-soft-plane` (MAUS 柔面工作台): cool blue-grey canvas, floating 20px planes, one indigo accent, one amber signal, ink-black primary; see `templates/ui-presets/designs/maus-soft-plane.md`
 - Structural references: Figma Community `AI Agent UI Kit` (`1280px` & `390px` dual layouts, rule cards, tag chips), `Settings - Modern Theme Selector` (grouped preference navigation & visual specimen cards), `Visual Studio Code Toolkit` (compact rail & 6-state rule rows)
 - Architecture: MIT Independence Axiom 3-layer separation (`adapters/ -> core/ -> kits/`) allowing full UI kits or legacy palette skins to swap with zero business-logic edits
 

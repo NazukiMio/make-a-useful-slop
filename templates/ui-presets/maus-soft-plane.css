@@ -1,0 +1,65 @@
+/* MAUS Studio — Soft Plane Workbench. --ui-* = portable tokens; the rest mirror studio-v10 names. */
+:root {
+  --ui-bg: #e6ebf2;
+  --ui-bg-2: #dde3ec;
+  --ui-surface: #f6f8fb;
+  --ui-surface-hi: #ffffff;
+  --ui-surface-muted: #e8ecf2;
+  --ui-border: rgba(20, 24, 34, 0.08);
+  --ui-text: #15171b;
+  --ui-text-2: #454952;
+  --ui-text-muted: #575b64;
+  --ui-accent: #4f54e0;
+  --ui-accent-contrast: #ffffff;
+  --ui-accent-soft: rgba(79, 84, 224, 0.14);
+  --ui-signal: #c96d0a;
+  --ui-signal-soft: rgba(233, 140, 30, 0.2);
+  --ui-primary: #15171b;
+  --ui-primary-contrast: #ffffff;
+  --ui-danger: #b42318;
+  --ui-glass: rgba(255, 255, 255, 0.62);
+  --ui-bar-glass: rgba(246, 247, 250, 0.82);
+  --ui-field-a: rgba(110, 116, 240, 0.30);
+  --ui-field-b: rgba(240, 160, 70, 0.24);
+  --ui-field-c: rgba(110, 196, 220, 0.22);
+  --ui-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --ui-font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --ui-font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --ui-radius: 20px;
+  --ui-radius-in: 8px;
+  --ui-radius-content: 4px;
+  --ui-gap: 14px;
+  --ui-shadow: 0 1px 2px rgba(30, 36, 56, 0.04);
+  --ui-float-shadow: 0 30px 60px -30px rgba(30, 36, 56, 0.32), 0 2px 8px rgba(30, 36, 56, 0.06);
+  --ui-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ui-motion-ms: 420ms;
+  --ui-motion-out-ms: 260ms;
+}
+
+[data-theme="dark"] {
+  --ui-bg: #16171b;
+  --ui-bg-2: #121316;
+  --ui-surface: #1f2025;
+  --ui-surface-hi: #282a30;
+  --ui-surface-muted: #131418;
+  --ui-border: rgba(255, 255, 255, 0.07);
+  --ui-text: #eceef2;
+  --ui-text-2: #b6bac3;
+  --ui-text-muted: #969aa5;
+  --ui-accent: #8d91ff;
+  --ui-accent-contrast: #101116;
+  --ui-accent-soft: rgba(141, 145, 255, 0.2);
+  --ui-signal: #f0a243;
+  --ui-signal-soft: rgba(240, 162, 67, 0.2);
+  --ui-primary: #eceef2;
+  --ui-primary-contrast: #15161a;
+  --ui-danger: #fb923c;
+  --ui-glass: rgba(34, 36, 42, 0.62);
+  --ui-bar-glass: rgba(24, 25, 29, 0.8);
+  --ui-field-a: rgba(120, 126, 255, 0.20);
+  --ui-field-b: rgba(240, 150, 60, 0.12);
+  --ui-field-c: rgba(80, 180, 210, 0.12);
+  --ui-shadow: none;
+  --ui-float-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
