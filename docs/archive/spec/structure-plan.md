@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # 结构检查（公理设计）方案（已实现，两轮独立审稿通过）
 
 ## 要解决的问题

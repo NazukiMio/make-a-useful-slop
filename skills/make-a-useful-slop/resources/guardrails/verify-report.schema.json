@@ -95,6 +95,12 @@
       "type": "integer",
       "minimum": 0
     },
+    "tests_not_run": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "overall_pass": {
       "type": "boolean"
     }

@@ -7,7 +7,7 @@ Resolve base templates from this skill's `resources/templates/` (markdown-only: 
 2. Generate configs and fill `[FORGER_INJECTION_SLOT: ...]`:
    - Go: `go-golangci-base.yml` -> `.golangci.yml`; run `golangci-lint config verify`;
    - Python: merge `py-ruff-base.toml` into `pyproject.toml`;
-   - TS: `ts-eslint-base.mjs` -> `eslint.config.mjs`.
+   - TS: `ts-eslint-base.mjs` -> `eslint.config.mjs`. Skip this when the root `package.json` already declares `typecheck`/`lint`/`test` scripts (e.g. workspaces): the gate runs those.
 3. For explicit cross-module boundaries, include ban reason and replacement module in lint error messages.
 4. **`standard` stops here and commits configs**: Skip `/tmp` drills and sealing during normal `standard` setup; if `high_risk_paths` is set, seal via `maus-gate reseal` per `bootstrap.md` step 6.
 5. **`strict` (or user-requested seal) only**: Run 1 negative + 1 positive boundary drill in `mktemp -d`; then run `maus-gate reseal --dry-run` (show changed files to user) and `maus-gate reseal` (human approves once; commits via gate, never `--no-verify`).

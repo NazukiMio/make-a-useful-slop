@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # 套餐框架方案（已过独立体检，修订版，待拍板 3 项）
 
 ## 要解决的问题

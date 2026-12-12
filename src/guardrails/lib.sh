@@ -332,9 +332,11 @@ if not isinstance(doc, dict):
     sys.exit(1)
 req = set(schema["required"])
 props = schema["properties"]
-if set(doc.keys()) != req:
+if not req <= set(doc.keys()) <= set(props):
     sys.exit(1)
 for key, spec in props.items():
+    if key not in doc:
+        continue
     val = doc[key]
     t = spec["type"]
     if t == "string" and not isinstance(val, str):
@@ -484,6 +486,57 @@ worktree_file() {
   if [ -f "$1" ] && [ ! -L "$1" ]; then cat -- "$1"; fi
 }
 
+CHECKS_ENTRY="package.json#checks"
+CHECKS_LABEL="package.json check scripts (typecheck/lint/test) or a tsconfig.json/eslint.config.* in a subfolder"
+
+# checks_digest [commit]: hash of the typecheck/lint/test scripts in every tracked package.json and every
+# tsconfig.json/eslint.config.* (worktree, or as of <commit>). Prints nothing when there are none.
+checks_digest() {
+  {
+    if [ -z "${1:-}" ]; then
+      git -c core.quotePath=false ls-files -z
+    else
+      git -c core.quotePath=false ls-tree -r -z --name-only "$1" 2>/dev/null
+    fi
+  } | python3 -I -B -c '
+import hashlib, json, os, subprocess, sys
+commit = sys.argv[1]
+names = sorted({n for n in sys.stdin.buffer.read().decode("utf-8", "replace").split("\0") if n})
+def wanted(name):
+    if "node_modules/" in name or name.startswith("node_modules"):
+        return False
+    base = name.rsplit("/", 1)[-1]
+    return base in ("package.json", "tsconfig.json") or base.startswith("eslint.config.")
+def read(name):
+    if commit:
+        res = subprocess.run(["git", "show", f"{commit}:{name}"], capture_output=True, check=False)
+        return res.stdout if res.returncode == 0 else None
+    if os.path.islink(name) or not os.path.isfile(name):
+        return None
+    with open(name, "rb") as handle:
+        return handle.read()
+out = {}
+for name in filter(wanted, names):
+    raw = read(name)
+    if raw is None:
+        out[name] = "missing"
+    elif name.rsplit("/", 1)[-1] == "package.json":
+        try:
+            scripts = json.loads(raw).get("scripts")
+        except (ValueError, AttributeError):
+            out[name] = "raw:" + hashlib.sha256(raw).hexdigest()
+            continue
+        if isinstance(scripts, dict):
+            picked = {k: scripts[k] for k in ("typecheck", "lint", "test") if k in scripts}
+            if picked:
+                out[name] = picked
+    else:
+        out[name] = hashlib.sha256(raw).hexdigest()
+if out:
+    print(hashlib.sha256(json.dumps(out, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest())
+' "${1:-}"
+}
+
 manifest_entry() {
   awk -v want="$1" '{ path = $2; sub(/^\*/, "", path); if (path == want) print $1 }' "$MANIFEST_FILE"
 }
@@ -500,6 +553,8 @@ manifest_field_lines() {
     digest=$(worktree_file "$f" | shasum -a 256)
     printf '%s  %s#raw\n' "${digest%% *}" "$f"
   done
+  digest=$(checks_digest)
+  [ -z "$digest" ] || printf '%s  %s\n' "$digest" "$CHECKS_ENTRY"
 }
 
 manifest_fields_missing() {
@@ -510,6 +565,9 @@ manifest_fields_missing() {
     [ -z "$(manifest_entry "$f#fields")" ] || continue
     if worktree_file "$f" | field_digest "${f##*/}" >/dev/null 2>&1; then printf '%s\n' "$f"; fi
   done
+  if [ -z "$(manifest_entry "$CHECKS_ENTRY")" ] && [ -n "$(checks_digest)" ]; then
+    printf '%s\n' "$CHECKS_ENTRY"
+  fi
 }
 
 # manifest_ok: sets MANIFEST_BAD to the files that no longer match the seal.
@@ -517,7 +575,7 @@ manifest_ok() {
   MANIFEST_BAD=""
   [ -f "$MANIFEST_FILE" ] || { MANIFEST_BAD=$MANIFEST_FILE; return 1; }
   local plain rc f want raw got
-  plain=$(grep -Ev '#(fields|raw)$' "$MANIFEST_FILE" | shasum -a 256 -c - 2>/dev/null)
+  plain=$(grep -Ev '#(fields|raw|checks)$' "$MANIFEST_FILE" | shasum -a 256 -c - 2>/dev/null)
   rc=$?
   MANIFEST_BAD=$(printf '%s\n' "$plain" | sed -n 's/: FAILED.*$//p')
   [ "$rc" -eq 0 ] || [ -n "$MANIFEST_BAD" ] || MANIFEST_BAD=$MANIFEST_FILE
@@ -533,6 +591,10 @@ manifest_ok() {
     fi
     MANIFEST_BAD="${MANIFEST_BAD:+$MANIFEST_BAD$'\n'}$f"
   done
+  want=$(manifest_entry "$CHECKS_ENTRY")
+  if [ -n "$want" ] && [ "$(checks_digest)" != "$want" ]; then
+    MANIFEST_BAD="${MANIFEST_BAD:+$MANIFEST_BAD$'\n'}$CHECKS_LABEL"
+  fi
   [ -z "$MANIFEST_BAD" ]
 }
 
@@ -547,6 +609,7 @@ field_tamper() {
       printf '%s\n' "$f"
     fi
   done
+  [ "$(checks_digest "$1")" = "$(checks_digest HEAD)" ] || printf '%s\n' "$CHECKS_LABEL"
 }
 
 hidden_index_files() {
@@ -596,7 +659,7 @@ plain_js_only() {
   local f
   [ -f tsconfig.json ] && return 1
   for f in "$@"; do
-    case "$f" in *.ts | *.tsx | *.mts | *.cts) return 1 ;; esac
+    is_typed_ts "$f" && return 1
   done
   return 0
 }
@@ -605,7 +668,10 @@ check_plain_js() {
   local f rc=0 has_cfg jsx=0
   if command -v node >/dev/null 2>&1; then
     for f in "$@"; do
-      case "$f" in *.jsx) jsx=1; continue ;; esac
+      case "$f" in
+        *.jsx) jsx=1; continue ;;
+        *.ts | *.mts | *.cts) continue ;;
+      esac
       node --check "$f" || rc=1
     done
   else
@@ -811,8 +877,159 @@ run_js() {
 
 # has_files <glob> <glob>: any non-vendored file matching either name pattern.
 has_files() {
-  [ -n "$(find . \( -path ./node_modules -o -path ./.git -o -path ./.venv -o -path ./artifacts -o -path ./templates \) -prune -o \
+  [ -n "$(find . \( -name node_modules -o -path ./.git -o -name .venv -o -path ./artifacts -o -path ./templates \) -prune -o \
     \( -name "$1" -o -name "$2" \) -print | head -n 1)" ]
+}
+
+# js_pm: the package manager the lockfile names (npm when there is none).
+js_pm() {
+  if [ -f bun.lock ] || [ -f bun.lockb ]; then
+    echo bun
+  elif [ -f pnpm-lock.yaml ]; then
+    echo pnpm
+  elif [ -f yarn.lock ]; then
+    echo yarn
+  else
+    echo npm
+  fi
+}
+
+# js_check_scripts: which of typecheck, lint, test the root package.json declares (npm's placeholder test does not count).
+js_check_scripts() {
+  worktree_file package.json | python3 -I -B -c '
+import json, sys
+try:
+    scripts = json.load(sys.stdin).get("scripts")
+except (ValueError, AttributeError):
+    sys.exit(0)
+if isinstance(scripts, dict):
+    for name in ("typecheck", "lint", "test"):
+        body = scripts.get(name)
+        if isinstance(body, str) and body.strip() and "no test specified" not in body:
+            print(name)
+'
+}
+
+run_pkg_script() {
+  local pm=$1 name=$2
+  if ! command -v "$pm" >/dev/null 2>&1; then
+    printf "[guardrails] package.json declares '%s' but %s is not installed. Ask the human to approve installing %s.\n" "$name" "$pm" "$pm" >&2
+    return 127
+  fi
+  printf '[guardrails] Running the project check: %s run %s\n' "$pm" "$name" >&2
+  "$pm" run "$name" >&2
+}
+
+# is_typed_ts <file>: TypeScript with runtime code (declaration-only .d.ts files are not).
+is_typed_ts() {
+  case "$1" in
+    *.d.ts | *.d.mts | *.d.cts) return 1 ;;
+    *.ts | *.tsx | *.mts | *.cts) return 0 ;;
+  esac
+  return 1
+}
+
+nearest_tsconfig() {
+  local d
+  d=$(dirname -- "$1")
+  while :; do
+    if [ -f "$d/tsconfig.json" ]; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+    if [ "$d" = . ] || [ "$d" = / ]; then
+      return 1
+    fi
+    d=$(dirname -- "$d")
+  done
+}
+
+# ts_project_checks <tag> <level> <high-risk> <files...>: sets TS_LINT_RC and TS_TEST_RC (0/1),
+# and TS_TESTS_NOT_RUN (why test files were not run; empty when tests ran or there are none).
+# Lint: typecheck/lint scripts in package.json, else root tsconfig.json + eslint, else the nearest tsconfig.json per file.
+# Tests: the test script in package.json, else bun test when the root has tsconfig.json.
+ts_project_checks() {
+  local tag=$1 level=$2 hr=$3 scripts pm s f dir has_cfg rc
+  shift 3
+  TS_LINT_RC=0
+  TS_TEST_RC=0
+  TS_TESTS_NOT_RUN=""
+  scripts=$(js_check_scripts)
+  pm=$(js_pm)
+  has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
+  if printf '%s\n' "$scripts" | grep -Eqx 'typecheck|lint'; then
+    for s in typecheck lint; do
+      printf '%s\n' "$scripts" | grep -qx "$s" || continue
+      run_pkg_script "$pm" "$s" || {
+        printf "[%s] The project's '%s' script failed.\n" "$tag" "$s" >&2
+        TS_LINT_RC=1
+      }
+    done
+    swallow_hits "$@" || TS_LINT_RC=1
+  elif [ -f tsconfig.json ]; then
+    run_js tsc typescript --noEmit || TS_LINT_RC=1
+    if linter_exception_active eslint; then
+      swallow_hits "$@" || TS_LINT_RC=1
+    elif [ -n "$has_cfg" ]; then
+      run_js eslint eslint --max-warnings=0 "$@" || {
+        linter_fail_hint eslint
+        TS_LINT_RC=1
+      }
+    else
+      printf "[%s] TS present with tsconfig.json but no eslint.config.* (and no lint script in package.json). Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1).\n" "$tag" >&2
+      TS_LINT_RC=1
+    fi
+  else
+    local -a dirs=() untyped=()
+    for f in "$@"; do
+      is_typed_ts "$f" || continue
+      if dir=$(nearest_tsconfig "$f"); then
+        case " ${dirs[*]-} " in *" $dir "*) ;; *) dirs+=("$dir") ;; esac
+      else
+        untyped+=("$f")
+      fi
+    done
+    for dir in ${dirs[@]+"${dirs[@]}"}; do
+      run_js tsc typescript --noEmit -p "$dir" || TS_LINT_RC=1
+    done
+    if [ -n "$has_cfg" ] && ! linter_exception_active eslint; then
+      run_js eslint eslint --max-warnings=0 "$@" || {
+        linter_fail_hint eslint
+        TS_LINT_RC=1
+      }
+    else
+      swallow_hits "$@" || TS_LINT_RC=1
+    fi
+    if [ "${#untyped[@]}" -gt 0 ]; then
+      if syntax_only_ok "$level" "$hr"; then
+        printf '[%s] Note: not type-checked (no tsconfig.json in their folders and no typecheck script in package.json); checked for swallowed errors only: %s\n' "$tag" "${untyped[*]}" >&2
+      else
+        printf "[%s] TS files with no tsconfig.json in their folders and no typecheck script in package.json: %s. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1).\n" "$tag" "${untyped[*]}" >&2
+        TS_LINT_RC=1
+      fi
+    fi
+  fi
+  if printf '%s\n' "$scripts" | grep -qx test; then
+    rc=0
+    run_pkg_script "$pm" test || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      printf "[%s] The project's 'test' script failed (exit %s).\n" "$tag" "$rc" >&2
+      TS_TEST_RC=1
+    fi
+  elif has_files '*.test.*' '*.spec.*'; then
+    if [ -f tsconfig.json ]; then
+      if command -v bun >/dev/null 2>&1; then
+        bun test || TS_TEST_RC=1
+      else
+        printf "[%s] Missing tool 'bun' for the test files. Ask the human to approve: brew install oven-sh/bun/bun (or declare a test script in package.json).\n" "$tag" >&2
+        TS_TEST_RC=1
+      fi
+    else
+      TS_TESTS_NOT_RUN="JS/TS test files found but package.json declares no test script"
+    fi
+  fi
+  [ -z "$TS_TESTS_NOT_RUN" ] || printf '[%s] Note: tests not run (%s).\n' "$tag" "$TS_TESTS_NOT_RUN" >&2
+  [ "$TS_LINT_RC" -eq 0 ] && [ "$TS_TEST_RC" -eq 0 ]
 }
 
 linter_exceptions_present() {

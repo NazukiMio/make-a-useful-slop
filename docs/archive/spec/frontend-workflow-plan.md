@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # Frontend Workflow Architecture & Development Plan
 
 ## 0. 已确认的首版范围与体检决策（2026-12-05）

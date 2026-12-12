@@ -111,13 +111,13 @@ if [ "$SEAL_REQUIRED" = true ]; then
       GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
         .guardrails/ ':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha' \
         ':(exclude).guardrails/manifest.sha256' \
-        .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
+        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
         .ruff.toml mypy.ini .github/workflows/)
     else
       GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
         .maus/ ':(exclude).maus/gate2.sha' ':(exclude).maus/gate2-init.sha' \
         ':(exclude).maus/manifest.sha256' ':(exclude).maus/preferences.json' \
-        .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
+        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
         .ruff.toml mypy.ini .github/workflows/)
     fi
     append_tamper "$GATE2_DIFF"
@@ -135,6 +135,8 @@ if [ "$SEAL_REQUIRED" = true ]; then
   fi
 fi
 
+GITLEAKS_HINT="[verify] Secret scan failed (it scans the whole git history). A real secret: remove it, rotate it, and load it from the environment. A false positive, or one already removed but still in an old commit: a human adds the Fingerprint line from the finding above to .gitleaksignore."
+
 # secrets over full history
 GL_CONFIG=""
 [ -f "$GATE_HOME/../templates/.gitleaks.toml" ] && GL_CONFIG="$GATE_HOME/../templates/.gitleaks.toml"
@@ -147,6 +149,7 @@ if command -v gitleaks >/dev/null 2>&1; then
   else
     gitleaks git --redact --no-banner . || GITLEAKS_EXIT=$?
   fi
+  [ "$GITLEAKS_EXIT" -eq 0 ] || echo "$GITLEAKS_HINT" >&2
 else
   GITLEAKS_EXIT=127
   if [ "$SEAL_REQUIRED" = true ]; then
@@ -184,6 +187,11 @@ done
 
 LINT_EXIT=0
 TEST_EXIT=0
+TESTS_NOT_RUN=""
+not_run() {
+  printf '[verify] Tests NOT run: %s.\n' "$1" >&2
+  TESTS_NOT_RUN="${TESTS_NOT_RUN:+$TESTS_NOT_RUN$'\n'}$1"
+}
 lint() { "$@" || LINT_EXIT=1; }
 lint_tool() {
   local tool=$1
@@ -236,7 +244,11 @@ if [ "${#GO_FILES[@]}" -gt 0 ]; then
 fi
 if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS"; then
   check_plain_py "${PY_FILES[@]}" || LINT_EXIT=1
-  echo '[verify] pytest: command not run (no pyproject.toml).' >&2
+  if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
+    not_run "Python test files found but pytest was not run (no pyproject.toml; add one so verify can run them)"
+  else
+    echo '[verify] pytest: command not run (no pyproject.toml, no test files found).' >&2
+  fi
 elif [ "${#PY_FILES[@]}" -gt 0 ]; then
   if [ -f pyproject.toml ]; then
     py_fallback=0
@@ -266,37 +278,16 @@ elif [ "${#PY_FILES[@]}" -gt 0 ]; then
 fi
 if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
   check_plain_js "${TS_FILES[@]}" || LINT_EXIT=1
-elif [ "${#TS_FILES[@]}" -gt 0 ]; then
-  if [ -f tsconfig.json ]; then
-    if linter_exception_active eslint; then
-      lint run_js tsc typescript --noEmit
-      lint swallow_hits "${TS_FILES[@]}"
-      if has_files '*.test.*' '*.spec.*'; then
-        unit 'bun test' bun test
-      else
-        echo '[verify] bun test: command not run (no test files found).' >&2
-      fi
-    else
-      has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-      if [ -n "$has_cfg" ]; then
-        lint run_js tsc typescript --noEmit
-        lint_tool eslint run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}"
-        if has_files '*.test.*' '*.spec.*'; then
-          unit 'bun test' bun test
-        else
-          echo '[verify] bun test: command not run (no test files found).' >&2
-        fi
-      else
-        echo "[verify] TS present but tsconfig.json or eslint.config.* missing." >&2
-        echo '[verify] bun test: command not run.' >&2
-        LINT_EXIT=1
-      fi
-    fi
-  else
-    echo "[verify] TS present but tsconfig.json or eslint.config.* missing." >&2
-    echo '[verify] bun test: command not run.' >&2
-    LINT_EXIT=1
+  if js_check_scripts | grep -qx test; then
+    unit "$(js_pm) run test" run_pkg_script "$(js_pm)" test
+  elif has_files '*.test.*' '*.spec.*'; then
+    not_run "JS test files found but package.json declares no test script"
   fi
+elif [ "${#TS_FILES[@]}" -gt 0 ]; then
+  ts_project_checks verify "$PROFILE_LEVEL" "$HR_PATTERNS" "${TS_FILES[@]}"
+  [ "$TS_LINT_RC" -eq 0 ] || LINT_EXIT=1
+  [ "$TS_TEST_RC" -eq 0 ] || TEST_EXIT=1
+  [ -z "$TS_TESTS_NOT_RUN" ] || not_run "$TS_TESTS_NOT_RUN"
 fi
 if [ "$(( ${#GO_FILES[@]} + ${#PY_FILES[@]} + ${#TS_FILES[@]} ))" -eq 0 ]; then
   echo '[verify] No built-in test command run (no Go, Python, or JS/TS code).' >&2
@@ -397,6 +388,7 @@ fi
 to_array() { printf '%s' "$1" | jq -R -s 'split("\n") | map(select(length > 0))'; }
 TAMPER_JSON=$(to_array "$TAMPER")
 SUPPRESS_JSON=$(to_array "$SUPPRESS")
+NOT_RUN_JSON=$(to_array "$TESTS_NOT_RUN")
 
 DIFF_BASE=""
 CHANGED_FILES=""
@@ -450,7 +442,8 @@ fi
 PASS=false
 if [ "$PROFILE_LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MANIFEST_OK" = true ]; } &&
   [ "$TAMPER_JSON" = "[]" ] && [ "$SUPPRESS_JSON" = "[]" ] && [ "$CLEAN" = true ] &&
-  [ "$GITLEAKS_OK" = true ] && [ "$COMMENT_EXIT" -eq 0 ] && [ "$LINT_EXIT" -eq 0 ] && [ "$TEST_EXIT" -eq 0 ]; then
+  [ "$GITLEAKS_OK" = true ] && [ "$COMMENT_EXIT" -eq 0 ] && [ "$LINT_EXIT" -eq 0 ] && [ "$TEST_EXIT" -eq 0 ] &&
+  [ "$NOT_RUN_JSON" = "[]" ]; then
   PASS=true
 fi
 
@@ -463,7 +456,7 @@ jq -n \
   --argjson tamper_files "$TAMPER_JSON" --argjson suppression_hits "$SUPPRESS_JSON" \
   --argjson high_risk_files "$HR_JSON" --argjson audit_required "$AUDIT_REQUIRED" \
   --argjson gitleaks_exit "$GITLEAKS_EXIT" --argjson comment_exit "$COMMENT_EXIT" \
-  --argjson lint_exit "$LINT_EXIT" --argjson test_exit "$TEST_EXIT" \
+  --argjson lint_exit "$LINT_EXIT" --argjson test_exit "$TEST_EXIT" --argjson tests_not_run "$NOT_RUN_JSON" \
   --argjson overall_pass "$PASS" \
   '{schema_version: $schema_version, profile_level: $profile_level,
     head_sha: $head_sha, gate2_sha: $gate2_sha, init_sha: $init_sha, diff_base: $diff_base,
@@ -471,7 +464,7 @@ jq -n \
     tamper_files: $tamper_files, suppression_hits: $suppression_hits,
     high_risk_files: $high_risk_files, audit_required: $audit_required,
     gitleaks_exit: $gitleaks_exit, comment_exit: $comment_exit,
-    lint_exit: $lint_exit, test_exit: $test_exit, overall_pass: $overall_pass}' >"$REPORT"
+    lint_exit: $lint_exit, test_exit: $test_exit, tests_not_run: $tests_not_run, overall_pass: $overall_pass}' >"$REPORT"
 
 if [ ! -f "$SCHEMA_FILE" ] || ! validate_report_schema "$SCHEMA_FILE" "$REPORT"; then
   echo "[verify] Schema validation failed against $SCHEMA_FILE" >&2

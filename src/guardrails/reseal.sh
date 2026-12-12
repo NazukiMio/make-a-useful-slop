@@ -28,8 +28,9 @@ git rev-parse --verify -q HEAD >/dev/null || {
 }
 HEAD_SHA=$(git rev-parse HEAD)
 
-WATCHED=("$CONFIG_DIR/" .gitleaks.toml '.golangci.*' 'eslint.config.*' tsconfig.json pyproject.toml ruff.toml .ruff.toml
-  mypy.ini package.json .github/workflows/)
+WATCHED=("$CONFIG_DIR/" .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json pyproject.toml
+  ruff.toml .ruff.toml mypy.ini package.json .github/workflows/
+  ':(glob)**/package.json' ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*')
 if [ "$LEGACY_CONFIG" -eq 0 ] && { [ -n "$(git ls-files .guardrails 2>/dev/null)" ] || [ -n "$(git ls-tree -r --name-only HEAD -- .guardrails 2>/dev/null)" ]; }; then
   WATCHED+=(.guardrails/)
 fi
@@ -40,8 +41,9 @@ SEAL_FILES=("$GATE2_FILE" "$GATE2_INIT_FILE" "$MANIFEST_FILE")
 watched() {
   case "$1" in
     .maus/preferences.json) [ "$LEGACY_CONFIG" -eq 1 ] && return 0 || return 1 ;;
-    "$CONFIG_DIR"/* | .guardrails/* | .gitleaks.toml | .golangci.* | eslint.config.* | tsconfig.json | pyproject.toml | ruff.toml | \
-      .ruff.toml | mypy.ini | package.json | .github/workflows/*) return 0 ;;
+    "$CONFIG_DIR"/* | .guardrails/* | .gitleaks.toml | .gitleaksignore | .gitattributes | .golangci.* | eslint.config.* | \
+      tsconfig.json | pyproject.toml | ruff.toml | .ruff.toml | mypy.ini | package.json | .github/workflows/* | \
+      */package.json | */tsconfig.json | */eslint.config.*) return 0 ;;
   esac
   return 1
 }
@@ -55,7 +57,7 @@ indent() { sed 's/^/  /'; }
 write_manifest() {
   local f
   local -a sealed=()
-  for f in "$CONFIG_DIR"/* .gitleaks.toml .golangci.* eslint.config.* tsconfig.json ruff.toml .ruff.toml mypy.ini; do
+  for f in "$CONFIG_DIR"/* .gitleaks.toml .gitleaksignore .gitattributes .golangci.* eslint.config.* tsconfig.json ruff.toml .ruff.toml mypy.ini; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     case "$f" in
       "$GATE2_FILE" | "$MANIFEST_FILE" | "$GATE2_INIT_FILE") continue ;;
@@ -121,7 +123,7 @@ committed=""
 if ancestor "$OLD_GATE2"; then
   committed=$(
     git -c core.quotePath=false diff --no-renames --name-only "$OLD_GATE2" HEAD -- "${WATCHED[@]}" "${NOT_WATCHED[@]}" \
-      ':(exclude)package.json' ':(exclude)pyproject.toml'
+      ':(exclude,glob)**/package.json' ':(exclude)pyproject.toml'
     field_tamper "$OLD_GATE2"
   )
   if [ -z "$committed" ] && [ -z "$pending" ] && [ "${#notes[@]}" -eq 0 ] && [ "$NEW_INIT" = "$CUR_INIT" ] &&

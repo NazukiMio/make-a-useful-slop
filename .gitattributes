@@ -1,0 +1,2 @@
+# Build output: ui-check scans its source (src/studio/ui-src) instead.
+src/studio/studio.html linguist-generated=true

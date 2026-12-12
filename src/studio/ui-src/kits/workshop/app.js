@@ -157,7 +157,7 @@ export function startWorkshop(rootEl, getState, actions) {
     $$('[data-motion-toggle]').forEach((b) => { b.setAttribute('aria-pressed', String(off)); b.title = off ? '恢复高级动效' : '关闭高级动效'; b.setAttribute('aria-label', b.title); });
     $('#set-motion').setAttribute('aria-checked', String(!off));
   }
-  function setMotion(pref) { motionPref = pref; lsSet(MOTION_KEY, pref); syncMotion(); }
+  function setMotion(pref) { motionPref = pref; lsSet(MOTION_KEY, pref); syncMotion(); toast(pref === 'off' ? '已自动保存：已关闭高级动效' : '已自动保存：已开启高级动效'); }
   on(mqReduce, 'change', syncMotion);
   on(rootEl, 'click', (e) => { if (e.target.closest('[data-motion-toggle]')) setMotion(still() ? 'full' : 'off'); });
   on($('#set-motion'), 'click', () => setMotion(still() ? 'full' : 'off'));
@@ -1743,17 +1743,20 @@ export function startWorkshop(rootEl, getState, actions) {
   });
   on($('#tier-undo'), 'click', () => actions.requestProjectTier(curTier()));
   on($('#tier-apply'), 'click', () => { const t = project().requested_tier?.tier; if (t) sendToChat(tierAsk(t), '改档位请求'); });
-  on($('#check-list'), 'click', (e) => {
+  on($('#check-list'), 'click', async (e) => {
     const tg = e.target.closest('[data-mod-toggle]');
     const lv = e.target.closest('[data-level]');
+    let res = null;
     if (tg) {
       const m = MODULES.find((x) => x.id === tg.dataset.modToggle);
       const key = modKey(m);
-      if (key) actions.toggleProjectModule(key, false);
-      else actions.toggleProjectModule(m.levels ? `${m.id}:${m.levels[0]}` : m.id, true);
+      res = key
+        ? await actions.toggleProjectModule(key, false)
+        : await actions.toggleProjectModule(m.levels ? `${m.id}:${m.levels[0]}` : m.id, true);
     } else if (lv) {
-      actions.toggleProjectModule(lv.dataset.level, true);
+      res = await actions.toggleProjectModule(lv.dataset.level, true);
     }
+    if (res && res.ok) toast('已自动保存：自动检查项');
   });
 
   /* ---------------- Settings: learning, prefs ---------------- */
@@ -1775,7 +1778,10 @@ export function startWorkshop(rootEl, getState, actions) {
     const r = D().prefs?.reframe || {};
     return { on: r.on === true, when: r.when || 'repeat', depth: r.depth || 'why', show: r.show || 'tail' };
   }
-  const saveReframe = (patch) => actions.savePrefs({ reframe: { ...reframe(), ...patch } });
+  const saveReframe = async (patch) => {
+    const res = await actions.savePrefs({ reframe: { ...reframe(), ...patch } });
+    if (res && res.ok) toast('已自动保存：意图转译');
+  };
   on($('#set-reframe'), 'click', () => saveReframe({ on: !reframe().on }));
   [['rf-when', 'when', 'rfWhen'], ['rf-depth', 'depth', 'rfDepth'], ['rf-show', 'show', 'rfShow']].forEach(([id, key, ds]) => {
     on($(`#${id}`), 'click', (e) => {
@@ -1783,13 +1789,22 @@ export function startWorkshop(rootEl, getState, actions) {
       saveReframe({ [key]: b.dataset[ds] });
     });
   });
-  on($('#learn-seg'), 'click', (e) => {
+  on($('#learn-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-learn]'); if (!b) return;
     if (b.dataset.learn === D().spokesperson?.learning_mode) return;
-    actions.saveSpokespersonConfig({ preference_learning: b.dataset.learn });
+    const res = await actions.saveSpokespersonConfig({ preference_learning: b.dataset.learn });
+    if (res && res.ok) toast('已自动保存：学习方式');
   });
-  on($('#report-seg'), 'click', (e) => { const b = e.target.closest('[data-report]'); if (b) actions.savePrefs({ report: b.dataset.report }); });
-  on($('#ask-seg'), 'click', (e) => { const b = e.target.closest('[data-ask]'); if (b) actions.savePrefs({ ask: b.dataset.ask }); });
+  on($('#report-seg'), 'click', async (e) => {
+    const b = e.target.closest('[data-report]'); if (!b) return;
+    const res = await actions.savePrefs({ report: b.dataset.report });
+    if (res && res.ok) toast('已自动保存：汇报口吻');
+  });
+  on($('#ask-seg'), 'click', async (e) => {
+    const b = e.target.closest('[data-ask]'); if (!b) return;
+    const res = await actions.savePrefs({ ask: b.dataset.ask });
+    if (res && res.ok) toast('已自动保存：开工前提问');
+  });
 
   /* ---------------- Habits ---------------- */
   function myHabits() {

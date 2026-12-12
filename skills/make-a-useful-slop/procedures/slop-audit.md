@@ -23,4 +23,4 @@ Critique must rest on real execution and usage evidence. Main session finishes m
 ## 3. Self-Fix & Max 2 Review Rounds (AI-only labels; translate per user's report tier before replying)
 - **`BLOCK` (must attach executable repro evidence or real-viewport screenshot/coordinates; never speculation)**: AI fixes and re-submits for round-2 re-review (may continue/message the same reviewer with incremental `git diff <prev_sha>..HEAD` + fresh `artifacts/verify-output.log` and `verify-report.json`); do not bother user with half-baked fixes.
 - **`NEEDS_DECISION`**: Unreproducible disagreements, missing environment, or product/scope trade-offs -> format as Decisions for the user.
-- **`PASS`**: Zero `BLOCK` and zero `NEEDS_DECISION`. State reviewed SHA/range, evidence verified, and UX findings.
+- **`PASS`**: Zero `BLOCK` and zero `NEEDS_DECISION`. State reviewed SHA/range, evidence verified, and UX findings. When the `record_review_score` tool is available, record the engineering audit score (`track: eng`, 0–10 based on evidence, never guessed) so MAUS Studio shows the real trend.

@@ -19,8 +19,8 @@ const result = await esbuild.build({
 
 const jsBundle = result.outputFiles[0].text;
 const cssRaw = readFileSync(resolve(here, 'kits', 'workshop', 'styles.css'), 'utf8');
-// Whitespace only: syntax minify rewrites neutral rgba() as hex, which the commit gate's ui-check reads as raw colors.
-const cssResult = await esbuild.transform(cssRaw, { loader: 'css', minifyWhitespace: true });
+// studio.html is marked linguist-generated in .gitattributes, so ui-check reads the CSS source, not this output.
+const cssResult = await esbuild.transform(cssRaw, { loader: 'css', minify: true });
 
 if (/<\/\s*style\b/i.test(cssResult.code) || /<\/\s*script\b/i.test(jsBundle)) {
   throw new Error('Refusing unsafe closing tag inside bundled CSS/JS.');

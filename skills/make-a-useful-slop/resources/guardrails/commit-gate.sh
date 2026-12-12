@@ -75,7 +75,28 @@ fi
 
 validate_linter_exceptions || die "Invalid $LINTER_EXCEPTIONS_FILE. Fix or remove it before committing."
 
+# From here on every check runs, so one commit attempt lists all blockers; the verdict comes at the end.
+BLOCKERS=0
+block() {
+  [ "$#" -eq 0 ] || printf '[commit-gate] %s\n' "$*" >&2
+  BLOCKERS=$((BLOCKERS + 1))
+}
+finish() {
+  if [ "$BLOCKERS" -gt 0 ]; then
+    printf '[commit-gate] Commit blocked: %s check(s) failed. All of them are listed above; fix them together, then commit again.\n' "$BLOCKERS" >&2
+    exit 1
+  fi
+  exit 0
+}
+have_tool() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  block "Missing tool '$1'. Ask the human to approve: $2"
+  return 1
+}
+command -v python3 >/dev/null 2>&1 || die "Missing python3."
+
 # Step 1: secret scan (mandatory in strict/high-risk/sealed; opportunistic in lightweight standard)
+GL_HINT="Secret scan failed. A real secret: remove it and load it from the environment. A false positive: a human adds the Fingerprint line from the finding above to .gitleaksignore."
 if command -v gitleaks >/dev/null 2>&1; then
   GL_CONFIG=""
   if [ -f .gitleaks.toml ]; then
@@ -86,33 +107,34 @@ if command -v gitleaks >/dev/null 2>&1; then
     GL_CONFIG="$GATE_HOME/../templates/.gitleaks.toml"
   fi
   if [ -n "$GL_CONFIG" ]; then
-    gitleaks git --staged --redact --no-banner --config="$GL_CONFIG" . || die "Secret scan failed. Remove the secret and load it from the environment."
+    gitleaks git --staged --redact --no-banner --config="$GL_CONFIG" . || block "$GL_HINT"
   else
-    gitleaks git --staged --redact --no-banner . || die "Secret scan failed. Remove the secret and load it from the environment."
+    gitleaks git --staged --redact --no-banner . || block "$GL_HINT"
   fi
 elif [ "$PROFILE_LEVEL" = "strict" ] || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ]; then
-  need gitleaks "brew install gitleaks"
+  have_tool gitleaks "brew install gitleaks"
 else
   echo "[commit-gate] Note: gitleaks not installed; skipping secret scan in lightweight standard mode (install: brew install gitleaks)." >&2
 fi
 
 # Step 2b: length limits and wording rules for text written for AI (module prompt)
 if has_module prompt "$(read_modules --staged)"; then
-  command -v python3 >/dev/null 2>&1 || die "Missing python3."
   if git cat-file -e ":$PROMPT_BUDGET_FILE" 2>/dev/null; then
-    python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || exit 1
+    python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || block
   elif { [ -f "$PROMPT_BUDGET_FILE" ] && [ ! -L "$PROMPT_BUDGET_FILE" ]; } && { is_local_only_file "$PROMPT_BUDGET_FILE" || [ "$LEGACY_CONFIG" -eq 1 ]; }; then
-    python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || exit 1
+    python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || block
   else
-    die "Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 1)."
+    block "Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 1)."
   fi
 fi
 
 # Step 2c: static UI style & accessibility guardrails (module ui)
 if has_module ui "$(read_modules --staged)"; then
-  command -v python3 >/dev/null 2>&1 || die "Missing python3."
-  [ -f "$GATE_HOME/ui-check.py" ] || die "Module 'ui' is on but $GATE_HOME/ui-check.py is missing."
-  python3 -I -B "$GATE_HOME/ui-check.py" --staged || exit 1
+  if [ -f "$GATE_HOME/ui-check.py" ]; then
+    python3 -I -B "$GATE_HOME/ui-check.py" --staged || block
+  else
+    block "Module 'ui' is on but $GATE_HOME/ui-check.py is missing."
+  fi
 fi
 
 # Step 3: partition staged files
@@ -138,7 +160,7 @@ done < <(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM
 
 ALL_CODE=("${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}" "${INFRA_CODE[@]}")
 if [ "${#ALL_CODE[@]}" -eq 0 ]; then
-  exit 0
+  finish
 fi
 
 for f in "${ALL_CODE[@]}"; do
@@ -155,73 +177,69 @@ for f in "${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}"; 
 done
 if [ -n "$HITS" ]; then
   printf '%s\n' "$HITS" >&2
-  die "Inline suppression added. Fix the underlying finding; if a suppression is unavoidable, a human lists it in $APPROVED_FILE."
+  block "Inline suppression added. Fix the underlying finding; if a suppression is unavoidable, a human lists it in $APPROVED_FILE."
 fi
 
 # Step 4: comment guard
-command -v python3 >/dev/null 2>&1 || die "Missing python3."
-python3 "$GATE_HOME/comment-guard.py" --staged "${ALL_CODE[@]}" || exit 1
+python3 "$GATE_HOME/comment-guard.py" --staged "${ALL_CODE[@]}" || block
 
 # Step 5: per-language gates
 if [ "${#GO_FILES[@]}" -gt 0 ]; then
-  [ -f go.mod ] || die "Go files staged but no go.mod. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1) first."
-  need go "brew install go"
-  if linter_exception_active golangci-lint; then
-    go vet ./... || exit 1
-  else
-    has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
-    [ -n "$has_cfg" ] || die "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-    need golangci-lint "brew install golangci-lint"
-    if git rev-parse --verify -q HEAD >/dev/null; then
-      golangci-lint run --new-from-rev=HEAD ./... || { linter_fail_hint golangci-lint; exit 1; }
+  if [ ! -f go.mod ]; then
+    block "Go files staged but no go.mod. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1) first."
+  elif have_tool go "brew install go"; then
+    if linter_exception_active golangci-lint; then
+      go vet ./... || block
     else
-      golangci-lint run ./... || { linter_fail_hint golangci-lint; exit 1; }
+      has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
+      if [ -z "$has_cfg" ]; then
+        block "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
+      elif have_tool golangci-lint "brew install golangci-lint"; then
+        if git rev-parse --verify -q HEAD >/dev/null; then
+          golangci-lint run --new-from-rev=HEAD ./... || { linter_fail_hint golangci-lint; block; }
+        else
+          golangci-lint run ./... || { linter_fail_hint golangci-lint; block; }
+        fi
+      fi
     fi
+    go test -short ./... || block
   fi
-  go test -short ./... || exit 1
 fi
 
 if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATHS"; then
-  check_plain_py "${PY_FILES[@]}" || exit 1
+  check_plain_py "${PY_FILES[@]}" || block
 elif [ "${#PY_FILES[@]}" -gt 0 ]; then
-  [ -f pyproject.toml ] || die "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-  py_fallback=0
-  if linter_exception_active ruff; then
-    py_fallback=1
+  if [ ! -f pyproject.toml ]; then
+    block "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
   else
-    run_py ruff check "${PY_FILES[@]}" || { linter_fail_hint ruff; exit 1; }
-  fi
-  if linter_exception_active mypy; then
-    py_fallback=1
-  else
-    run_py mypy --strict "${PY_FILES[@]}" || { linter_fail_hint mypy; exit 1; }
-  fi
-  if [ "$py_fallback" -eq 1 ]; then
-    check_plain_py --quiet "${PY_FILES[@]}" || exit 1
-  fi
-  if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
-    run_py pytest -q
-    rc=$?
-    [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || exit 1
+    py_fallback=0
+    if linter_exception_active ruff; then
+      py_fallback=1
+    else
+      run_py ruff check "${PY_FILES[@]}" || { linter_fail_hint ruff; block; }
+    fi
+    if linter_exception_active mypy; then
+      py_fallback=1
+    else
+      run_py mypy --strict "${PY_FILES[@]}" || { linter_fail_hint mypy; block; }
+    fi
+    if [ "$py_fallback" -eq 1 ]; then
+      check_plain_py --quiet "${PY_FILES[@]}" || block
+    fi
+    if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
+      run_py pytest -q
+      rc=$?
+      [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || block
+    fi
   fi
 fi
 
 if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
-  check_plain_js "${TS_FILES[@]}" || exit 1
+  check_plain_js "${TS_FILES[@]}" || block
 elif [ "${#TS_FILES[@]}" -gt 0 ]; then
-  [ -f tsconfig.json ] || die "TS files staged but no tsconfig.json. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-  run_js tsc typescript --noEmit || exit 1
-  if linter_exception_active eslint; then
-    swallow_hits "${TS_FILES[@]}" || exit 1
-  else
-    has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-    [ -n "$has_cfg" ] || die "No eslint.config.*. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-    run_js eslint eslint --max-warnings=0 "${TS_FILES[@]}" || { linter_fail_hint eslint; exit 1; }
-  fi
-  if has_files '*.test.*' '*.spec.*'; then
-    need bun "brew install oven-sh/bun/bun"
-    bun test || exit 1
-  fi
+  ts_project_checks commit-gate "$PROFILE_LEVEL" "$HR_PATHS" "${TS_FILES[@]}"
+  [ "$TS_LINT_RC" -eq 0 ] || block
+  [ "$TS_TEST_RC" -eq 0 ] || block
 fi
 
 PLAIN_SH=()
@@ -238,17 +256,25 @@ for f in ${OTHER_CODE[@]+"${OTHER_CODE[@]}"}; do
   GUARDED+=("$f")
 done
 if [ "${#PLAIN_SH[@]}" -gt 0 ]; then
-  check_plain_sh "${PLAIN_SH[@]}" || exit 1
+  check_plain_sh "${PLAIN_SH[@]}" || block
 fi
 OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
 
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge) first."
-  [ -f "$LANG_RULES_FILE" ] || die "$PROMPT"
-  for f in "${OTHER_CODE[@]}"; do
-    bash "$LANG_RULES_FILE" --covers "${f##*.}" || die "$PROMPT"
-  done
-  bash "$LANG_RULES_FILE" "${OTHER_CODE[@]}" || exit 1
+  covered=1
+  if [ -f "$LANG_RULES_FILE" ]; then
+    for f in "${OTHER_CODE[@]}"; do
+      bash "$LANG_RULES_FILE" --covers "${f##*.}" || covered=0
+    done
+  else
+    covered=0
+  fi
+  if [ "$covered" -eq 1 ]; then
+    bash "$LANG_RULES_FILE" "${OTHER_CODE[@]}" || block
+  else
+    block "$PROMPT"
+  fi
 fi
 
-exit 0
+finish

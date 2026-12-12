@@ -164,6 +164,32 @@ def walk_ui_files(scan_dir, root, explicit_target):
     return [rel for rel in out if rel not in ignored]
 
 
+def git_generated(root, rels):
+    """Files marked linguist-generated in .gitattributes: build output whose source is checked instead."""
+    if not rels:
+        return set()
+    res = subprocess.run(
+        ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', 'linguist-generated'],
+        cwd=root, input='\x00'.join(rels).encode('utf-8') + b'\x00', capture_output=True, check=False,
+    )
+    if res.returncode != 0:
+        return set()
+    parts = res.stdout.decode('utf-8', errors='replace').split('\x00')
+    out = set()
+    for i in range(0, len(parts) - 2, 3):
+        if parts[i + 2] in ('set', 'true'):
+            out.add(parts[i])
+    return out
+
+
+def drop_generated(root, rels):
+    generated = git_generated(root, rels)
+    for rel in sorted(generated):
+        print(f'[ui-check] Note: skipped {rel} (linguist-generated in .gitattributes; its source is checked instead).',
+              file=sys.stderr)
+    return [rel for rel in rels if rel not in generated]
+
+
 def git_ignored(root, rels):
     res = subprocess.run(
         ['git', '-c', 'core.quotePath=false', 'check-ignore', '-z', '--stdin'],
@@ -368,21 +394,25 @@ def scan_file(root, rel_path, rules):
                 font_families.add(val)
 
         check_line = URL_FRAG_RE.sub('', INLINE_PROP_RE.sub('', line))
-        hex_match = RAW_HEX_RE.search(check_line)
-        if hex_match:
-            findings.append({
-                'file': rel_path, 'line': idx, 'rule': 'raw-color',
-                'message': f'Hardcoded hex color {hex_match.group(1)} outside token definitions (use var(--...))',
-            })
-            continue
+        seen = set()
+        for hex_match in RAW_HEX_RE.finditer(check_line):
+            value = hex_match.group(1)
+            if value not in seen:
+                seen.add(value)
+                findings.append({
+                    'file': rel_path, 'line': idx, 'rule': 'raw-color',
+                    'message': f'Hardcoded hex color {value} outside token definitions (use var(--...))',
+                })
 
-        cleaned = NEUTRAL_RGBA_RE.sub('', check_line)
-        func_match = RAW_FUNC_COLOR_RE.search(cleaned)
-        if func_match:
-            findings.append({
-                'file': rel_path, 'line': idx, 'rule': 'raw-color',
-                'message': f'Hardcoded color function {func_match.group(0)} outside token definitions (use var(--...))',
-            })
+        cleaned = NEUTRAL_RGBA_RE.sub('', RAW_HEX_RE.sub('', check_line))
+        for func_match in RAW_FUNC_COLOR_RE.finditer(cleaned):
+            value = func_match.group(0)
+            if value not in seen:
+                seen.add(value)
+                findings.append({
+                    'file': rel_path, 'line': idx, 'rule': 'raw-color',
+                    'message': f'Hardcoded color function {value} outside token definitions (use var(--...))',
+                })
 
     if len(font_families) > 2:
         findings.append({
@@ -413,6 +443,7 @@ def main(argv=None):
         files = staged_ui_files(root)
     else:
         files = walk_ui_files(scan_root, root, explicit_target)
+    files = drop_generated(root, files)
 
     rules = load_suppressions(root)
     findings = []

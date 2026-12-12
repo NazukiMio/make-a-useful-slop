@@ -1,9 +1,37 @@
 #!/usr/bin/env bash
 # Guardrail self-test: builds throwaway repos under /tmp and checks every gate end to end.
+# Usage: run.sh [--suite all|studio|docs]
 # Optional: TS_DEPS_DIR=<dir containing node_modules with typescript, eslint, typescript-eslint>.
 PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 export PATH
 set -o pipefail
+
+SUITE="all"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --suite)
+      [ "$#" -ge 2 ] || { echo "Usage: $0 [--suite all|studio|docs]" >&2; exit 2; }
+      SUITE="$2"
+      shift 2
+      ;;
+    --suite=*)
+      SUITE="${1#--suite=}"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--suite all|studio|docs]"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1 (expected --suite all|studio|docs)" >&2
+      exit 2
+      ;;
+  esac
+done
+case "$SUITE" in
+  all|studio|docs) ;;
+  *) echo "Unknown suite: $SUITE (expected all|studio|docs)" >&2; exit 2 ;;
+esac
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 SANDBOX=$(mktemp -d /tmp/guardrail-selftest.XXXXXX)
@@ -34,6 +62,57 @@ export MAUS_GATE_HOME="$REPO/src/guardrails"
 export XDG_CONFIG_HOME="$SANDBOX/xdg"
 export MAUS_BIN_DIR="$SANDBOX/maus-bin"
 export PATH="$MAUS_BIN_DIR:$PATH"
+
+if [ "$SUITE" = "studio" ]; then
+  echo "== suite: studio"
+  OUT=$(python3 -I -B "$REPO/src/guardrails/ui-check.py" --target "$REPO/src/studio/ui-src/kits/workshop/styles.css" 2>&1); RC=$?
+  expect_ok "ui-check passes on Studio styles.css"
+  if have node; then
+    OUT=$(node --test "$REPO/src/studio/ui-src/core.test.mjs" 2>&1); RC=$?
+    expect_ok "Studio UI core unit tests pass"
+  else
+    skip "Studio UI core unit tests" "needs node"
+  fi
+  OUT=$(bash "$REPO/scripts/install-skill.sh" --check-sync 2>&1); RC=$?
+  expect_ok "resources sync check passes"
+  AGY_DIR="$SANDBOX/studio-agy"
+  AGY_OFF_DIR="$SANDBOX/studio-agy-off"
+  OUT=$(bash "$REPO/scripts/install-skill.sh" --target antigravity --dest "$AGY_DIR" 2>&1); RC=$?
+  expect_ok "install antigravity plugin for studio suite"
+  OUT=$(bash "$REPO/scripts/install-skill.sh" --target antigravity-official --dest "$AGY_OFF_DIR" 2>&1); RC=$?
+  expect_ok "install antigravity-official plugin for studio suite"
+  OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/mcp-studio.py" "$AGY_DIR" "$AGY_OFF_DIR" "$SANDBOX" "$REPO" 2>&1); RC=$?
+  expect_ok "Antigravity MAUS Studio MCP App packaging, stdio tools, bundle security, and sealed lock pass"
+  echo "== summary: $PASS passed, $FAIL failed, $SKIP skipped"
+  [ "$FAIL" -eq 0 ]
+  exit $?
+fi
+
+if [ "$SUITE" = "docs" ]; then
+  echo "== suite: docs"
+  SKILL_ROOT="$REPO/skills/make-a-useful-slop"
+  OUT=$(bash "$REPO/scripts/install-skill.sh" --check-sync 2>&1); RC=$?
+  expect_ok "resources sync check passes"
+  OUT=$(python3 -I -B "$REPO/src/guardrails/prompt-check.py" --root "$REPO" --config .maus/prompt-budget 2>&1); RC=$?
+  expect_ok "MAUS passes its own prompt-budget (.maus/prompt-budget)"
+  OUT=$(python3 -I -B "$REPO/src/guardrails/prompt-check.py" --root "$REPO" --config tests/guardrail-selftest/prompt-budget 2>&1); RC=$?
+  expect_ok "MAUS passes selftest prompt-budget"
+  AI_FILES=("$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures" "$SKILL_ROOT/adapters" "$REPO/src/guardrails/verify-report.schema.json")
+  if grep -rEq 'docs/audit|docs/research|docs/archive|docs/guide|docs/maintainer|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
+  shopt -s nullglob
+  for h in "$REPO"/docs/archive/*.md "$REPO"/docs/archive/source/*.md "$REPO"/docs/archive/spec/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md; do
+    first_line=$(head -n 1 "$h")
+    if [ "$first_line" = "<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->" ]; then
+      pass "HUMAN-ONLY header present: $h"
+    else
+      fail "HUMAN-ONLY header missing: $h" "$first_line"
+    fi
+  done
+  shopt -u nullglob
+  echo "== summary: $PASS passed, $FAIL failed, $SKIP skipped"
+  [ "$FAIL" -eq 0 ]
+  exit $?
+fi
 
 new_repo() {
   R="$SANDBOX/$1"
@@ -301,7 +380,97 @@ EOF
   new_repo ts-no-config
   printf 'export const n: number = 1;\n' >"$R/a.ts"
   gate
-  expect_block "real TypeScript without tsconfig still blocked" "no tsconfig.json"
+  if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'not type-checked'; then
+    pass "standard: lone TypeScript without tsconfig passes with a 'not type-checked' note"
+  else fail "standard: lone TypeScript without tsconfig (rc=$RC)" "$OUT"; fi
+  printf 'export function f() {\n  try {\n    return 1;\n  } catch (e) {}\n}\n' >"$R/b.ts"
+  gate
+  expect_block "standard: lone TypeScript still gets the swallowed-error check" "error is swallowed"
+  new_repo ts-no-config-strict strict
+  printf 'export const n: number = 1;\n' >"$R/a.ts"
+  gate
+  expect_block "strict: TypeScript without tsconfig or typecheck script still blocked" "no tsconfig.json"
+  new_repo dts-only strict
+  mkdir -p "$R/types"
+  printf 'export interface State { n: number }\n' >"$R/types/index.d.ts"
+  gate
+  expect_ok "a declaration-only .d.ts does not demand a TS toolchain"
+
+  echo "== 6c project-declared checks (package.json scripts, workspaces, no root tsconfig)"
+  if have npm && have node && have jq; then
+    new_repo monorepo
+    mkdir -p "$R/packages/core/src" "$R/packages/core/test"
+    printf '{"name":"root","private":true,"workspaces":["packages/*"],"scripts":{"typecheck":"node tc.mjs","test":"node t.mjs"}}\n' >"$R/package.json"
+    printf 'import { readFileSync } from "node:fs";\nprocess.exit(readFileSync("packages/core/src/a.ts", "utf8").includes("BROKEN") ? 1 : 0);\n' >"$R/tc.mjs"
+    printf 'import { readFileSync } from "node:fs";\nprocess.exit(readFileSync("packages/core/test/a.test.ts", "utf8").includes("FAILING") ? 1 : 0);\n' >"$R/t.mjs"
+    printf '{"compilerOptions":{"strict":true}}\n' >"$R/packages/core/tsconfig.json"
+    printf 'export const n: number = 1;\n' >"$R/packages/core/src/a.ts"
+    printf 'import { n } from "../src/a.ts";\nexport const ok: boolean = n === 1;\n' >"$R/packages/core/test/a.test.ts"
+    gate
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'npm run typecheck' && printf '%s' "$OUT" | grep -q 'npm run test'; then
+      pass "monorepo: commit gate runs the scripts package.json declares (no root tsconfig/eslint needed)"
+    else fail "monorepo: declared scripts (rc=$RC)" "$OUT"; fi
+    gcommit "monorepo"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 0 ] && [ "$(jq -r '[.lint_exit, .test_exit, (.tests_not_run | length), .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,0,0,true" ]; then
+      pass "monorepo: verify runs typecheck + test scripts and passes"
+    else fail "monorepo: verify (rc=$RC)" "$OUT"; fi
+    printf 'export const n: number = 1; // BROKEN\n' >"$R/packages/core/src/a.ts"
+    gate
+    expect_block "monorepo: a failing typecheck script blocks the commit" "'typecheck' script failed"
+    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m broken
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
+    if [ "$(jq -r '[.lint_exit, .test_exit, .overall_pass] | map(tostring) | join(",")' "$JSON")" = "1,0,false" ]; then
+      pass "monorepo: verify reports lint_exit=1 for a type error"
+    else fail "monorepo: verify type error" "$OUT"; fi
+    printf 'export const n: number = 1;\n' >"$R/packages/core/src/a.ts"
+    printf 'export const ok = false; // FAILING\n' >"$R/packages/core/test/a.test.ts"
+    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m failing
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
+    if [ "$(jq -r '[.lint_exit, .test_exit, .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,1,false" ]; then
+      pass "monorepo: verify reports test_exit=1 for a failing test"
+    else fail "monorepo: verify failing test" "$OUT"; fi
+
+    new_repo tests-not-run
+    mkdir -p "$R/tests"
+    printf 'export const n: number = 1;\n' >"$R/a.ts"
+    printf 'export const t: number = 1;\n' >"$R/a.test.ts"
+    printf 'print("hi")\n' >"$R/hello.py"
+    printf 'def test_one():\n    assert True\n' >"$R/tests/test_one.py"
+    gate
+    expect_ok "standard: commit passes when tests cannot run yet (a note is printed)"
+    gcommit "tests present"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -ne 0 ] && [ "$(jq -r '.test_exit' "$JSON")" = 0 ] && [ "$(jq -r '.tests_not_run | length' "$JSON")" = 2 ] \
+      && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
+      pass "verify: test files that were never run are listed in tests_not_run and fail overall_pass"
+    else fail "verify: tests_not_run (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
+  else skip "project-declared checks" "needs node, npm and jq"; fi
+
+  echo "== 6d commit gate lists every blocker in one run"
+  new_repo all-blockers
+  printf 'const k = "%s";\nexport { k };\n' "$FAKE_SECRET" >"$R/key.js"
+  printf 'try {\n  run();\n} catch (e) {}\n' >"$R/swallow.js"
+  gate
+  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'Secret scan failed' && printf '%s' "$OUT" | grep -q 'error is swallowed' \
+    && printf '%s' "$OUT" | grep -q '2 check(s) failed' && printf '%s' "$OUT" | grep -q 'Fingerprint'; then
+    pass "secret + swallowed error are both reported in one commit attempt"
+  else fail "one run lists every blocker (rc=$RC)" "$OUT"; fi
+
+  echo "== 6e ui-check skips build output marked linguist-generated"
+  new_repo ui-generated
+  printf 'modules=delivery,review,ui\n' >>"$R/.maus/profile"
+  mkdir -p "$R/out"
+  printf '<style>a{color:#ff0000;background:#00ff00}</style>\n' >"$R/out/app.html"
+  gate
+  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q '#ff0000' && printf '%s' "$OUT" | grep -q '#00ff00'; then
+    pass "ui-check reports every hardcoded color on a line"
+  else fail "ui-check every hit per line (rc=$RC)" "$OUT"; fi
+  printf 'out/app.html linguist-generated=true\n' >"$R/.gitattributes"
+  gate
+  expect_ok "ui-check skips files marked linguist-generated"
   new_repo plain-sh-py
   printf '#!/usr/bin/env bash\necho "hi"\n' >"$R/run.sh"
   printf 'print("hi")\n' >"$R/hello.py"
@@ -596,6 +765,23 @@ EOF
     git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm "allow"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1)
     if printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then pass "reseal --dry-run shows guardrail files committed past the seal"; else fail "reseal change list" "$OUT"; fi
+    new_repo seal-checks strict
+    mkdir -p "$R/packages/core"
+    printf '{"name":"root","private":true,"scripts":{"test":"node -e 0"}}\n' >"$R/package.json"
+    printf '{"name":"core","scripts":{"typecheck":"node -e 0"}}\n' >"$R/packages/core/package.json"
+    gcommit base
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && grep -q 'package.json#checks' "$R/.maus/manifest.sha256"; then
+      pass "reseal seals the check scripts of every package.json"
+    else fail "reseal seals check scripts (rc=$RC)" "$OUT"; fi
+    printf '{"name":"core","scripts":{"typecheck":"true"}}\n' >"$R/packages/core/package.json"
+    gcommit "weaken a workspace typecheck script"
+    expect_block "sealed repo: weakening a workspace check script is blocked" "check scripts"
+    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m sneak
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
+    if jq -e '.tamper_files | any(test("check scripts"))' "$R/artifacts/verify-report.json" >/dev/null; then
+      pass "verify flags a check script changed since the seal as tamper"
+    else fail "verify check-script tamper" "$OUT"; fi
   else skip "reseal flow" "needs gitleaks and jq"; fi
 
   echo "== 7d profile missing / invalid / legacy L1 fail-closed"
@@ -1519,7 +1705,7 @@ if python3 - "$REPO/src/guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
 s = json.load(open(sys.argv[1], encoding="utf-8"))
 assert s["additionalProperties"] is False
-assert set(s["required"]) == set(s["properties"].keys())
+assert set(s["required"]) == set(s["properties"].keys()) - {"tests_not_run"}
 assert s["properties"]["schema_version"]["const"] == "0.5"
 assert s["properties"]["profile_level"]["enum"] == ["standard", "strict", "invalid"]
 PYEOF
@@ -1955,7 +2141,7 @@ AI_FILES=("$SKILL_ROOT/SKILL.md" "$SKILL_ROOT/profiles" "$SKILL_ROOT/procedures"
 if grep -rEq 'docs/audit|docs/research|docs/archive|docs/guide|docs/maintainer|README\.md|START\.md|\]\([^)]*docs/human' "${AI_FILES[@]}"; then fail "AI files reference human docs"; else pass "AI files have no inbound human-doc references"; fi
 if grep -rEq 'porter|mygo|GOTOOLCHAIN|ldflags|askpass|backend-dev|gui-dev' "${AI_FILES[@]}"; then fail "foreign-repo terms remain"; else pass "foreign-repo terms purged"; fi
 shopt -s nullglob
-for h in "$REPO"/docs/archive/*.md "$REPO"/docs/archive/source/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md; do
+for h in "$REPO"/docs/archive/*.md "$REPO"/docs/archive/source/*.md "$REPO"/docs/archive/spec/*.md "$REPO"/docs/audit/*.md "$REPO"/docs/research/*.md; do
   first_line=$(head -n 1 "$h")
   if [ "$first_line" = "<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->" ]; then
     pass "HUMAN-ONLY header present: $h"

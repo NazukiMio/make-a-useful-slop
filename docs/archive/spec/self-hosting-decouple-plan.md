@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # 裁判与选手全解耦方案（待主开发分支落地）
 
 ## 一、目标与原则

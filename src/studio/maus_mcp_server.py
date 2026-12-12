@@ -2106,7 +2106,7 @@ def _read_verify_summary(ws):
             ('密钥扫描', rep.get('gitleaks_exit') == 0),
             ('注释检查', rep.get('comment_exit') == 0),
             ('代码规范', rep.get('lint_exit') == 0),
-            ('测试', rep.get('test_exit') == 0),
+            ('测试', rep.get('test_exit') == 0 and not rep.get('tests_not_run')),
             ('防篡改清单', rep.get('manifest_ok') is True),
             ('工作区干净', rep.get('worktree_clean') is True),
         ]
