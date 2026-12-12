@@ -13,13 +13,14 @@
 | Studio UI views & city | studio-ui | studio-core |
 | Studio host adapters & entry | studio-adapters | studio-core, studio-ui |
 | Zero-dep analysis tools | skill-tools | - |
-| Harness plugins & hooks | harness-plugins | - |
+| Harness plugins & hooks | harness-plugins | studio-server |
 
 ## Module-Path Table
 | Module | Path |
 | :--- | :--- |
 | guardrails | src/guardrails/** |
 | studio-server | src/studio/maus_mcp_server.py |
+| studio-server | src/studio/web_server.py |
 | studio-core | src/studio/ui-src/core/** |
 | studio-ui | src/studio/ui-src/kits/** |
 | studio-adapters | src/studio/ui-src/adapters/**, src/studio/ui-src/main.js, src/studio/ui-src/build.mjs |

@@ -2,6 +2,8 @@
 
 You are an AI coding tool. The user downloaded this folder and asked you to install MakeAUsefulSlop for yourself. Follow this file step by step instead of improvising. The user may not know any commands: talk to them in their own language and in plain words, and run the commands yourself.
 
+Keep the release folder together. A full install sets up or reuses the shared Runtime in `~/.local/share/maus/runtime/`. Removing a plugin leaves the Runtime and project data in place.
+
 ## 1. Decide what to install
 
 - **Which tool you are**: Claude Code, Codex, Antigravity, or another tool.

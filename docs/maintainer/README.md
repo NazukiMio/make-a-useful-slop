@@ -15,15 +15,23 @@ bash tests/guardrail-selftest/run.sh
 TS_DEPS_DIR=/path/with/node_modules bash tests/guardrail-selftest/run.sh
 ```
 
-`.guardrails/` and `templates/` at the repo root are the source of truth; `--sync` copies them into `skills/make-a-useful-slop/resources/`.
-根目录的 `.guardrails/` 和 `templates/` 是源头，`--sync` 把它们复制进技能的 `resources/`。
+`src/guardrails/` and `templates/` at the repo root are the source of truth; `--sync` copies them into `skills/make-a-useful-slop/resources/`.
+根目录的 `src/guardrails/` 和 `templates/` 是源头，`--sync` 把它们复制进技能的 `resources/`。
+
+## Frozen releases / 冻结发布
+
+Build Studio with `node src/studio/ui-src/build.mjs`, sync, then run `scripts/package-runtime.sh`. Keep the resulting `dist/maus/` together. From that directory use the usual `scripts/install-skill.sh --target …` commands. The installer regenerates the marketplace paths for this machine.
+先构建 Studio、同步资源，再打包。保留完整发布目录，在其中用原安装命令安装。安装器会重建本机市场路径。开发仓改动和单纯打包都不会改动正在使用的版本。
+
+The frozen runtime under `~/.local/share/maus/runtime/` owns guardrails, templates, tools, shared hook code and Studio. Run `python3 ~/.local/share/maus/runtime/studio/web_server.py` to open it without a client. Each client gets a private return channel on the same loopback server.
+运行端集中存放门禁、模板、工具、公共脚本和面板。浏览器按需启动，各会话单独回传。卸载插件会保留运行端和用户数据。替换运行端失败时，原目录继续可用。测试可指定 `MAUS_RUNTIME_HOME`。
 
 ## Layout / 目录
 
 | Path | What it is |
 | :--- | :--- |
 | `skills/make-a-useful-slop/` | The shared skill: `SKILL.md` (≤30 lines), `procedures/`, `profiles/`, `adapters/`, `tools/`, `resources/` |
-| `.guardrails/`, `templates/` | Commit gate, `verify.sh`, comment guard, base lint configs, CI workflow template |
+| `src/guardrails/`, `templates/` | Commit gate, `verify.sh`, comment guard, base lint configs, CI workflow template |
 | `scripts/install-skill.sh` | Installer for every target, `--upgrade`, `--uninstall`, `--sync` |
 | `scripts/lib/` | Shared hook code: delivery check, commit guard, read/write policy |
 | `scripts/{claude,codex,antigravity}-plugin/` | Per-host plugin packaging and hooks |
