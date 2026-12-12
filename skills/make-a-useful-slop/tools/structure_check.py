@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 MAX_ROWS = 7
@@ -17,7 +18,7 @@ JS_EXTS = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs')
 GO_EXTS = ('.go',)
 CODE_EXTS = PY_EXTS + JS_EXTS + GO_EXTS
 DEFAULT_SKIP = {'node_modules', 'dist', 'build', 'vendor', 'migrations', '.next', 'out', 'coverage', 'generated',
-                '__pycache__', 'tests', 'test', '__tests__', 'spec', '.git', '.venv', 'venv'}
+                'benchmarks', 'fixtures', 'examples', '__pycache__', 'tests', 'test', '__tests__', 'spec', '.git', '.venv', 'venv'}
 TEST_FILE = re.compile(r'(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$|\.d\.ts$|^conftest\.py$)')
 JS_IMPORT = re.compile(r'''(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])([^'"\n]+)\1''')
 JS_TYPE_IMPORT = re.compile(r'''\b(?:import|export)\s+type\b[^;'"]*?\bfrom\s*(['"])([^'"\n]+)\1''', re.DOTALL)
@@ -126,10 +127,10 @@ def parse_tables(text):
         for pattern in patterns:
             if not valid_glob(pattern):
                 errors.append(f'目录「{pattern}」要写成仓库相对路径（不带 ./、..、开头的 /）。')
-        if row[0] in SHARED_NAMES:
-            shared.extend(patterns)
-        else:
-            globs[row[0]] = patterns
+        target = shared if row[0] in SHARED_NAMES else globs.setdefault(row[0], [])
+        for pattern in patterns:
+            if pattern not in target:
+                target.append(pattern)
     for module, used in uses.items():
         for other in used:
             if other == module:
@@ -199,17 +200,63 @@ class Ownership:
         return [(score, module) for score, regex, module in self.rules if regex.match(rel)]
 
 
+def regular_file(repo, rel):
+    # Check each component before descending, including stale paths from the Git index.
+    path = repo
+    for part in Path(rel).parts:
+        if part == '..' or os.path.isabs(part):
+            return False
+        path = path / part
+        if path.is_symlink():
+            return False
+    return path.is_file()
+
+
+def ignore_rules(repo):
+    name = '.maus/mitignore'
+    if not regular_file(repo, name):
+        return []
+    rules = []
+    try:
+        lines = read_text(repo / name).splitlines()
+    except OSError as error:
+        raise TableError([f'无法读取 {name}：{error.strerror}']) from error
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        pattern = line.removeprefix('/')
+        if not valid_glob(pattern) or not pattern:
+            raise TableError([f'{name} 请使用仓库相对路径：{line}'])
+        rules.append(glob_regex(pattern + '**' if pattern.endswith('/') else pattern))
+    return rules
+
+
 def select_sources(repo, all_files, ownership):
-    keep, skipped = [], 0
+    keep, skipped, ignored, visible = [], 0, [], []
+    rules = ignore_rules(repo)
     for rel in all_files:
         parts = rel.split('/')
-        if not rel.endswith(CODE_EXTS) or TEST_FILE.search(parts[-1]) or not (repo / rel).is_file():
+        source = rel.endswith(CODE_EXTS) and not TEST_FILE.search(parts[-1])
+        # Keep the resolver's top-level directory index even for non-source assets.
+        if not source and parts[-1] not in ('package.json', 'go.mod') and not rel.endswith(PY_EXTS):
+            if not any(rule.match(rel) for rule in rules):
+                visible.append(rel)
+            continue
+        if not regular_file(repo, rel):
+            continue
+        if any(rule.match(rel) for rule in rules):
+            if source:
+                ignored.append(rel)
+            continue
+        visible.append(rel)
+        if not source:
             continue
         if any(part in DEFAULT_SKIP for part in parts[:-1]) and not ownership.hits(rel):
             skipped += 1
             continue
         keep.append(rel)
-    return sorted(keep), skipped
+    return sorted(keep), skipped, ignored, visible, rules
 
 
 def assign(files, ownership, modules):
@@ -258,7 +305,9 @@ def join(*parts):
 
 
 class Resolver:
-    def __init__(self, repo, all_files, sources):
+    def __init__(self, repo, all_files, sources, ignored, rules):
+        self.ignored = ignored
+        self.rules = rules
         self.repo = repo
         self.all_files = set(all_files)
         self.sources = sources
@@ -275,7 +324,7 @@ class Resolver:
         self.go_modules = self.load_go_modules()
 
     def exists(self, rel):
-        return rel is not None and (rel in self.all_files or (self.repo / rel).is_file())
+        return rel is not None and (rel in self.all_files or regular_file(self.repo, rel))
 
     def load_workspaces(self):
         found = []
@@ -310,7 +359,7 @@ class Resolver:
         config = None
         for name in ('tsconfig.json', 'jsconfig.json'):
             rel = join(folder, name)
-            if self.exists(rel):
+            if rel and not any(rule.match(rel) for rule in self.rules) and regular_file(self.repo, rel):
                 config = self.read_ts(rel, 0)
                 break
         if config is None and folder:
@@ -329,7 +378,7 @@ class Resolver:
         for parent in [parents] if isinstance(parents, str) else parents if isinstance(parents, list) else []:
             if isinstance(parent, str) and parent.startswith('.') and depth < 5:
                 target = join(here, parent if parent.endswith('.json') else parent + '.json')
-                if self.exists(target):
+                if target and not any(rule.match(target) for rule in self.rules) and regular_file(self.repo, target):
                     merged.update({k: v for k, v in self.read_ts(target, depth + 1).items() if v is not None})
         options = data.get('compilerOptions') if isinstance(data, dict) else None
         if isinstance(options, dict):
@@ -447,6 +496,9 @@ class Resolver:
             if spec == module or spec.startswith(module + '/'):
                 folder = join(root, spec[len(module):].strip('/')) or ''
                 targets = [f for f in self.sources if f.endswith('.go') and (normalize(Path(f).parent.as_posix()) or '') == folder]
+                if not targets and any(f.endswith('.go') and (normalize(Path(f).parent.as_posix()) or '') == folder
+                                       for f in self.ignored):
+                    return ['ignore']
                 return sorted(targets) or ['unresolved']
         return ['ignore']
 
@@ -599,29 +651,53 @@ def pairs_of(edges):
     return {(a, b) for a in edges for b in edges[a]}
 
 
+def _structure_score(data):
+    """MAUS heuristic. The design table alone cannot establish code independence."""
+    if data['mode'] != 'code' or data['verdict'] == 'incomplete':
+        return None
+    nodes, edges = data['modules'], data['edges']
+    if data['verdict'] == 'independent':
+        return 10.0
+    n = len(nodes)
+    density = len(edges) / max(1, n * (n - 1))
+    drift = sum(len(items) for items in data['drift'].values())
+    mismatch = drift / max(1, len(edges) + len(data['type_only_edges']) + len(data['drift']['table_only']))
+    if data['verdict'] == 'ordered':
+        return round(9.9 - 1.4 * density - 0.5 * mismatch, 1)
+    cyclic = sum(len(group) for group in data['cycles'])
+    internal = sum(any(e['from'] in group and e['to'] in group for group in data['cycles']) for e in edges)
+    return round(max(0, 7.9 - 3 * cyclic / n - 2 * internal / len(edges) - density - mismatch), 1)
+
+
 def check(repo, arch, mode, city=False):
     primary, uses, globs, shared = parse_tables(read_text(arch))
     nodes = sorted(primary)
     design = {module: set(used) for module, used in uses.items() if used}
     ownership = Ownership(globs, shared)
     all_files = listed_files(repo)
-    files, skipped = select_sources(repo, all_files, ownership)
+    files, skipped, ignored, visible, rules = select_sources(repo, all_files, ownership)
     if mode == 'auto':
         mode = 'code' if files else 'design'
     result = {'mode': mode, 'features': primary, 'modules': nodes, 'note': NOTE}
+    if city:
+        result['score'] = None
     if mode == 'design':
+        result['coverage'] = {'source_files': 0, 'mapped': 0, 'shared': 0, 'unmapped': 0, 'ignored': len(ignored),
+                              'skipped_by_default_dirs': skipped}
         verdict, cycles, order = judge(nodes, design)
         result.update(verdict=verdict, cycles=cycles, order=order,
                       edges=[{'from': a, 'to': b} for a, b in sorted(pairs_of(design))])
         return result
     owner, shared_files, ambiguous, empty = assign(files, ownership, nodes)
-    resolver = Resolver(repo, all_files, files)
+    resolver = Resolver(repo, visible, files, ignored, rules)
     sizes = {} if city else None
     runtime, typed, evidence, unresolved = code_edges(repo, files, owner, resolver, sizes)
     if city:
         result['files'] = [{'path': rel, 'lines': sizes.get(rel), 'module': owner.get(rel),
                             'shared': rel in shared_files} for rel in files]
     unmapped = [f for f in files if f not in owner and f not in shared_files]
+    dirs = Counter(f.split('/', 1)[0] + '/' if '/' in f else './' for f in unmapped)
+    top = sorted(dirs.items(), key=lambda item: (-item[1], item[0]))[:3]
     counted = len(files) - len(shared_files)
     ratio = round(len(unmapped) / counted, 3) if counted else 0.0
     verdict, cycles, order = judge(nodes, runtime)
@@ -642,9 +718,13 @@ def check(repo, arch, mode, city=False):
                'table_only': [{'from': a, 'to': b} for a, b in sorted(declared - code_pairs)]},
         unresolved=unresolved[:50], unresolved_count=len(unresolved), ambiguous=ambiguous,
         empty_modules=empty, unmapped=unmapped[:20],
-        coverage={'source_files': len(files), 'mapped': len(owner), 'shared': len(shared_files),
+        coverage={'ignored': len(ignored), 'unmapped_limit': UNMAPPED_LIMIT,
+                  'top_unmapped_dirs': [{'path': path, 'count': count} for path, count in top],
+                  'source_files': len(files), 'mapped': len(owner), 'shared': len(shared_files),
                   'unmapped': len(unmapped), 'unmapped_ratio': ratio, 'skipped_by_default_dirs': skipped},
     )
+    if city:
+        result['score'] = _structure_score(result)
     return result
 
 
@@ -658,7 +738,7 @@ def main():
     repo = Path(args.repo).resolve()
     arch = repo / args.arch
     try:
-        if not arch.is_file():
+        if not arch.is_relative_to(repo) or not regular_file(repo, arch.relative_to(repo)):
             raise TableError([f'找不到 {args.arch}。'])
         result = check(repo, arch, args.mode, args.city)
     except TableError as error:

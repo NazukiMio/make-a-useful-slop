@@ -28,6 +28,33 @@ export function citySummary(s, card) {
     <span class="city-row">${legend}<span class="city-time">${s?.districts ? s.districts.length + ' 个模块 · ' : ''}${time}</span></span>`;
 }
 
+export function incompleteReasons(s) {
+  const c = s.coverage;
+  const reasons = [];
+  if (c?.unmapped_ratio > c?.unmapped_limit) {
+    const total = c.source_files - c.shared;
+    const percent = (n) => (100 * n).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + '%';
+    reasons.push(
+      `未归属 ${c.unmapped} / ${total} 个非共用文件（${percent(c.unmapped_ratio)}），超过 ${percent(c.unmapped_limit)} 上限。`,
+    );
+  }
+  if (s.unresolved) {
+    reasons.push(`有 ${s.unresolved} 处引用未解析，请检查导入路径和别名。`);
+    for (const e of s.examples || []) reasons.push(`<code>${esc(e.file)}:${e.line} → ${esc(e.import)}</code>`);
+  }
+  if (s.ambiguous) reasons.push(`${s.ambiguous} 个文件同时匹配多个模块，请缩小重叠的路径范围。`);
+  if (s.empty?.length) reasons.push(`没有匹配到文件的模块：${esc(s.empty.join('、'))}。`);
+  if (c?.top_unmapped_dirs?.length) {
+    const dirs = c.top_unmapped_dirs.map((d) => `<code>${esc(d.path)}</code>（${d.count} 个）`);
+    reasons.push('未归属文件最多的目录：' + dirs.join('、') + '。');
+  }
+  if (!reasons.length) reasons.push('分析范围不完整，暂时无法评分。');
+  reasons.push(
+    '产品源码请在 <code>docs/spec/02-arch.md</code> 补全归属。评测、模板等非产品目录可写入 <code>.maus/mitignore</code>，每行一条路径。保存后点「重新检查」。',
+  );
+  return reasons.map((reason) => `<p>${reason}</p>`).join('');
+}
+
 function explain(s) {
   if (!s?.districts) return esc(s?.error || '') || '尚未生成结构快照。检查会读取项目架构表及能识别的源码文件。';
   if (s.verdict === 'tangled') {
@@ -37,7 +64,6 @@ function explain(s) {
       ? `${names} 互相引用，修改一方可能影响另一方。`
       : `${names} 等模块形成了依赖闭环。沿箭头检查每一处引用。`;
   }
-  if (s.verdict === 'incomplete') return '部分文件或引用未能解析，当前结果不足以判断模块是否独立。';
   return s.verdict === 'independent'
     ? '在本次分析范围内，没有发现跨模块依赖。'
     : '模块之间存在单向引用，没有发现循环依赖。';
@@ -99,7 +125,7 @@ export function createCity({ $, on, actions, project, projName, hideTip, toast }
     const s = summary;
     const d = focus === null ? null : model?.districts[focus];
     let html = `<div class="city-row"><span class="city-state${dot(s)}">${status(s)}</span><span class="city-number" data-tip="MAUS 结构分|独立为 10 分，有序为 8 至 9.9 分，有循环低于 8 分。依据循环范围、依赖密度和设计偏差计算。">${score(s)}</span></div>
-    <p>${explain(s)}</p>`;
+    ${s?.verdict === 'incomplete' ? incompleteReasons(s) : `<p>${explain(s)}</p>`}`;
     if (s?.districts) {
       const cycles = s.edges.filter((e) => e.cycle);
       const edges = d ? s.edges.filter((e) => e.from === d.name || e.to === d.name) : cycles.length ? cycles : s.edges;
@@ -133,7 +159,8 @@ export function createCity({ $, on, actions, project, projName, hideTip, toast }
       }
       const c = s.coverage;
       if (c) {
-        html += `<details class="fold"><summary>分析范围 · 已归属 ${c.mapped} / ${c.source_files} 个文件</summary>
+        html += `<details class="fold"><summary>分析范围 · 已归属 ${c.mapped} / ${c.source_files} 个文件 · 忽略 ${c.ignored || 0} 个</summary>
+          <p>项目规则忽略 ${c.ignored || 0} 个，默认跳过 ${c.skipped_by_default_dirs || 0} 个。</p>
           <p>共用 ${c.shared} 个，未归属 ${c.unmapped} 个，未解析引用 ${s.unresolved} 处，设计与代码相差 ${s.drift} 条依赖。</p>
           ${s.empty.length ? `<p>未匹配到文件的模块：${esc(s.empty.join('、'))}</p>` : ''}
           <p>仅统计支持的源码及静态引用。光点表示引用方向，不代表实时流量。</p></details>`;

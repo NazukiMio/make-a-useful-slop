@@ -217,6 +217,58 @@ fenced = ('# 02-arch\n\n## 功能—模块表与模块—目录表\n```\n| 功�
 out = run(repo(fenced))
 assert out['verdict'] == 'ordered' and out['order'] == ['B', 'A'], ('fenced tables, one heading, full-width bars', out)
 
+# Repeated rows merge. Explicit ignores win even over mappings and default skips.
+mapped = table(AB, [('A', 'a/**'), ('A', 'more/**, a/**'), ('B', 'b/**'), ('B', 'examples/**')])
+sample = repo(mapped, {
+    'a/main.js': 'import "../b/model.js";',
+    'more/other.js': 'import "../a/main.js";',
+    'b/model.js': '', 'examples/kept.js': '',
+    'benchmarks/a.go': 'package main', 'templates/x.js': 'import "./missing";',
+    'fixtures/y.js': 'import "./missing";', 'a/unit/fixtures/z.js': 'import "./missing";',
+    'more/mock1.js': 'import "./missing";', 'more/temp.js': 'import "./missing";',
+    'a/fixturestest/keep.js': '', 'benchmarks2/keep.js': '',
+    '.maus/mitignore': '# project rules\n\nbenchmarks/\ntemplates/\n**/fixtures/**\nmore/mock?.js\nmore/temp.js\n',
+})
+out = run(sample, '--city')
+assert out['verdict'] == 'ordered' and out['score'] >= 8 and out['unresolved_count'] == 0, out
+assert out['coverage']['ignored'] == 6 and out['coverage']['source_files'] == 6, out
+assert out['coverage']['mapped'] == 5 and out['coverage']['skipped_by_default_dirs'] == 0, out
+assert out['coverage']['top_unmapped_dirs'] == [{'path': 'benchmarks2/', 'count': 1}], out
+assert {f['path'] for f in out['files'] if f['module'] == 'A'} == {
+    'a/main.js', 'a/fixturestest/keep.js', 'more/other.js'}, out
+
+base = table(AB, [('A', 'a/**'), ('B', 'b/**')])
+sample = repo(base, {
+    'go.mod': 'module example.org/app',
+    'a/main.go': 'package main\nimport "example.org/app/templates"\n',
+    'b/data.go': 'package data',
+    'templates/testdata.go': 'package templates\nimport "example.org/app/missing"\n',
+    '.maus/mitignore': 'templates/\n',
+})
+out = run(sample, '--city')
+assert out['coverage']['ignored'] == 1 and out['unresolved_count'] == 0 and out['score'] == 10, out
+
+sample = repo(base, {'a/x.js': '', 'b/y.js': '', 'examples/a.js': '', 'benchmarks/b.js': '', 'fixtures/c.js': ''})
+outside = sandbox / 'external.js'
+outside.write_text('import "./missing.js";')
+(sample / 'a/link.js').symlink_to(outside)
+(sample / '.maus').mkdir()
+(sample / '.maus/mitignore').symlink_to(outside)
+out = run(sample, '--city')
+assert out['coverage']['skipped_by_default_dirs'] == 3 and out['coverage']['ignored'] == 0, out
+assert out['coverage']['source_files'] == 2 and out['score'] == 10, out
+
+sample = repo(base, {'a/x.js': '', 'b/y.js': '', **{f'other/{i}.js': '' for i in range(25)}})
+out = run(sample, '--city')
+assert out['score'] is None and out['verdict'] == 'incomplete', out
+assert out['coverage']['top_unmapped_dirs'] == [{'path': 'other/', 'count': 25}], out
+
+# Exercise the maintained architecture table and project rules, including in a clean checkout.
+project = Path(__file__).resolve().parents[2]
+out = run(project, '--city')
+assert out['verdict'] == 'ordered' and 8 <= out['score'] < 10, (out['verdict'], out['coverage'], out['unresolved'])
+assert out['coverage']['ignored'] > 0 and not out['unresolved_count'], out['coverage']
+
 big = {f'src/app/entry/m{i}.py': f'from app.store import s{i % 50}\n' for i in range(450)}
 big.update({f'src/app/store/s{i}.py': 'import os\n' for i in range(50)})
 big['src/app/__init__.py'] = ''

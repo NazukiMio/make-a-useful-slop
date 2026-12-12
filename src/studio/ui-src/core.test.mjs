@@ -831,3 +831,15 @@ test('large districts bound the number of blocks and retain all files when drill
   const s = { districts: [{ name: 'm', count: files.length, preview: [1000] }], edges: [], cycles: [] };
   assert.deepEqual(citySVG(s, files, { focus: 0, page: 27 }).targets.map(f => f.lines).sort(), files.slice(972).map(f => f.lines).sort());
 });
+
+import { incompleteReasons } from './kits/workshop/city-page.js';
+
+test('city explains coverage and import blockers separately and escapes project paths', () => {
+  const coverage = { source_files: 120, shared: 4, unmapped: 80, unmapped_limit: 0.3, unmapped_ratio: 0.69,
+    top_unmapped_dirs: [{ path: '<demo>/', count: 70 }] };
+  const report = incompleteReasons({ coverage, unresolved: 2, examples: [{ file: 'a.js', line: 7, import: '<lib>' }] });
+  for (const value of ['80 / 116', '69%', '30%', '&lt;demo&gt;/', '70 个', '2 处', 'a.js:7', '&lt;lib&gt;', '.maus/mitignore', '02-arch.md'])
+    assert.ok(report.includes(value), value);
+  assert.doesNotMatch(incompleteReasons({ unresolved: 1 }), /超过/);
+  assert.doesNotMatch(incompleteReasons({ coverage }), /引用未解析/);
+});

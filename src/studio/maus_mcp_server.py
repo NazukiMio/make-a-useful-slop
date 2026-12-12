@@ -592,24 +592,6 @@ def _parse_profile_file(profile_path):
     return preset, modules, fields.get('high_risk_paths', ''), manual
 
 
-def _structure_score(data):
-    """MAUS heuristic. The design table alone cannot establish code independence."""
-    if data['mode'] != 'code' or data['verdict'] == 'incomplete':
-        return None
-    nodes, edges = data['modules'], data['edges']
-    if data['verdict'] == 'independent':
-        return 10.0
-    n = len(nodes)
-    density = len(edges) / max(1, n * (n - 1))
-    drift = sum(len(items) for items in data['drift'].values())
-    mismatch = drift / max(1, len(edges) + len(data['type_only_edges']) + len(data['drift']['table_only']))
-    if data['verdict'] == 'ordered':
-        return round(9.9 - 1.4 * density - 0.5 * mismatch, 1)
-    cyclic = sum(len(group) for group in data['cycles'])
-    internal = sum(edge['cycle'] for edge in edges)
-    return round(max(0, 7.9 - 3 * cyclic / n - 2 * internal / len(edges) - density - mismatch), 1)
-
-
 def _structure_snapshot(data):
     files = data.get('files', [])
     cycles = data['cycles']
@@ -621,8 +603,9 @@ def _structure_snapshot(data):
         sizes = sorted((f['lines'] for f in owned if f['lines'] is not None), reverse=True)
         districts.append({'name': name, 'count': len(owned), 'lines': sum(sizes), 'preview': sizes[:9]})
     summary = {k: data[k] for k in ('verdict', 'mode', 'cycles', 'edges')}
-    summary.update(score=_structure_score(data), districts=districts, coverage=data.get('coverage'),
-                   unresolved=data.get('unresolved_count', 0), empty=data.get('empty_modules', []),
+    summary.update(score=data.get('score'), districts=districts, coverage=data.get('coverage'),
+                   unresolved=data.get('unresolved_count', 0), examples=data.get('unresolved', [])[:3],
+                   ambiguous=len(data.get('ambiguous', [])), empty=data.get('empty_modules', []),
                    drift=sum(len(items) for items in data.get('drift', {}).values()),
                    checked_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
     return summary, files

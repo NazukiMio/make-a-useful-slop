@@ -17,7 +17,10 @@ Structure check (module `structure`, independent of `critique`): AI writes the F
 | store | src/store/** |
 | (shared) | src/utils/** |
 ```
-- Max 7 rows; each module is Primary for at most 1 feature (foundational modules like `store` get their own row). Put shared helpers/types under `(shared)`—never invent fake features. Paths are repo-relative dirs or globs (`src/store` == `src/store/**`).
+- Max 7 feature rows; each module is Primary for at most 1 feature (foundational modules like `store` get their own row). Put shared helpers/types under `(shared)`—never invent fake features. Paths are repo-relative dirs or globs (`src/store` == `src/store/**`).
+- Repeat a module in the path table or separate paths with commas. Paths merge without duplicates.
+- Inspect `coverage.top_unmapped_dirs` and `unresolved` before proposing exclusions. Map product files, fix broken imports, and exclude only confirmed non-product inputs (fixtures, copies, templates). Never hide a real dependency to raise the score.
+- Append exclusions to `.maus/mitignore`, one repo-relative rule per line. Use `templates/` for a root directory, `src/generated.js` for one file, `**/fixtures/**` for any depth. Blank lines and lines starting with # are ignored. `*` and `?` stay within a path component. No negation. Explicit exclusions override mappings. Re-run and report `coverage.ignored`. Default skips include benchmarks, fixtures and examples unless mapped.
 
 ## 2. Run Script (zero tokens)
 - Path: `<skill-dir>/tools/structure_check.py` (markdown-only fallback: `$MAKEAUSEFULSLOP_HOME/skills/make-a-useful-slop/tools/`; if missing, tell user "structure check requires a full install" and skip—never fail silently).
