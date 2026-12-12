@@ -1548,6 +1548,64 @@ logo_plugins = sandbox / 'logo-plugins'
 (logo_plugins / 'escape-logo' / 'plugin.json').write_text(json.dumps({'name': 'escape-logo', 'logo': '../local-logo/assets/logo.png'}), encoding='utf-8')
 (logo_plugins / 'bad-url-logo').mkdir()
 (logo_plugins / 'bad-url-logo' / 'plugin.json').write_text(json.dumps({'name': 'bad-url-logo', 'logo': 'http://insecure.example/x.png'}), encoding='utf-8')
+# Custom subscriptions, manual execution and per-project structure results through the installed server.
+ws_custom = sandbox / 'mcp-ws-custom'
+(ws_custom / '.maus').mkdir(parents=True)
+(ws_custom / '.maus/profile').write_text('preset=custom\nmodules=ui\n')
+(ws_custom / 'docs/spec').mkdir(parents=True)
+(ws_custom / 'docs/spec/02-arch.md').write_text("""## Feature-Module Table
+| Feature | Primary Module | Also Uses |
+| :--- | :--- | :--- |
+| Record entry | entry | store |
+| Persist data | store | - |
+
+## Module-Path Table
+| Module | Path |
+| :--- | :--- |
+| entry | src/entry/** |
+| store | src/store/** |
+""")
+for source, target in [('entry', 'store'), ('store', 'entry')]:
+    directory = ws_custom / 'src' / source
+    directory.mkdir(parents=True)
+    (directory / 'index.js').write_text(f'import "../{target}/index.js";\n')
+ws_empty = sandbox / 'mcp-ws-empty'
+ws_empty.mkdir()
+custom_calls = [
+    (ws_custom, 'app_get_state', {}),
+    (ws_custom, 'app_toggle_project_module', dict(module='structure', enabled=True, mode='manual')),
+    (ws_custom, 'app_run_structure', {}),
+    (ws_custom, 'app_get_state', {}),
+    (ws_custom, 'app_toggle_project_module', dict(module='security:full', enabled=True)),
+    (ws_custom, 'app_toggle_project_module', dict(module='review', enabled=True, mode='manual')),
+    (ws_custom, 'app_request_project_tier', dict(tier='medium')),
+    (ws_custom, 'app_toggle_project_module', dict(module='critique:brief', enabled=True, mode='manual')),
+    (ws_custom, 'app_toggle_project_module', dict(module='critique:brief', enabled=True, mode='auto')),
+    (ws_empty, 'app_toggle_project_module', dict(module='ui', enabled=True)),
+    (ws_empty, 'app_toggle_project_module', dict(module='structure', enabled=True, mode='manual')),
+    (ws_empty, 'app_request_project_tier', dict(tier='light', cancel=True)),
+]
+custom_proc = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp/maus_mcp_server.py')],
+    input=''.join(json.dumps(dict(jsonrpc='2.0', id=i, method='tools/call',
+                                  params=dict(name=name, arguments=dict(workspace_path=str(path), **args)))) + '\n'
+                  for i, (path, name, args) in enumerate(custom_calls, 1)),
+    text=True, capture_output=True, env=env, check=True)
+responses = [json.loads(line)['result']['structuredContent'] for line in custom_proc.stdout.splitlines()]
+assert all(r.get('ok') is not False for r in responses), [r.get('error') for r in responses]
+states = [r['state']['project'] for r in responses]
+assert states[0]['modules'] == ['ui']
+assert states[1]['modules'] == ['ui', 'structure'] and states[1]['structure'] is None
+proof = states[2]['structure']
+assert proof == states[3]['structure'] and proof['verdict'] == 'tangled', proof
+assert len(proof['edges']) == 2 and all('index.js:1' in edge['evidence'] for edge in proof['edges']), proof
+assert 'review' in states[4]['modules'] and '前置模块' in responses[4]['notes'][0]
+assert set(states[5]['manual']) == {'review', 'security', 'structure'}
+assert [s['preset'] for s in states[6:9]] == ['medium', 'custom', 'medium']
+assert states[9]['requested_tier']['modules'] == ['ui']
+assert states[10]['requested_tier']['manual'] == ['structure'] and 'ui' in states[10]['requested_tier']['modules']
+assert not states[11]['requested_tier'] and not (ws_empty / '.maus/profile').exists()
+
 ws_tier = sandbox / 'mcp-ws-tier'
 (ws_tier / '.maus').mkdir(parents=True)
 (ws_tier / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
@@ -1591,7 +1649,7 @@ assert 'structure' in mods_407 and any(m.startswith('critique') for m in mods_40
 mods_409 = tr[409]['structuredContent']['state']['project']['modules']
 assert 'review' not in mods_409 and 'security:light' in mods_409 and 'security:full' not in mods_409, mods_409
 mods_410 = tr[410]['structuredContent']['state']['project']['modules']
-assert 'structure' not in mods_410 and not any(m.startswith('critique') for m in mods_410), mods_410
+assert 'structure' in mods_410 and not any(m.startswith('critique') for m in mods_410), mods_410
 gate_lib = repo_root / 'src' / 'guardrails' / 'lib.sh'
 chk = subprocess.run(['bash', '-c', 'cd "$1" && source "$2" && parse_profile && echo "$PROFILE_MODULES"', '_', str(ws_tier), str(gate_lib)],
                      capture_output=True, text=True)

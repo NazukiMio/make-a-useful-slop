@@ -29,6 +29,7 @@ const TITLES = { home: '总览', canvas: '画板与批注', styles: '风格画�
 export const ROUTE_TO_VIEW = { welcome: 'home', styles: 'styles', styleDetail: 'styles', interaction: 'canvas', tools: 'tools', project: 'settings' };
 const TRACK = { fe: { name: '前端体验', src: '真实浏览器截图盲审' }, eng: { name: '工程审计', src: '代码与设计独立评审' } };
 const MODULES = [
+  { id: 'gate', name: '通用提交检查', note: '检查代码规范、语法和测试', group: 'core' },
   { id: 'delivery', name: '真实运行验证', note: '交付前真跑测试', group: 'core' },
   { id: 'critique', name: '方案与范围把关', note: '动手前核对范围', group: 'core', levels: ['brief', 'full'], levelNames: ['简版', '完整'] },
   { id: 'review', name: '独立评审把关', note: '换个视角挑返工点', group: 'core' },
@@ -37,7 +38,7 @@ const MODULES = [
   { id: 'ui', name: '前端设计与视觉检查', note: '对比度、溢出、压字', group: 'addon' },
   { id: 'prompt', name: '文档与提示词体积', note: '规则文件别太长', group: 'addon' },
 ];
-const TIER_NAME = { light: '轻量', medium: '标准', heavy: '严格' };
+const TIER_NAME = { light: '轻量', medium: '标准', heavy: '严格', custom: '自定义' };
 const LEARN = { off: '关闭', ask: '主动提示', silent_wait: '自动学习', silent_promote: '自动学习+', unset: '未设置' };
 const KIND = { fe: '前端', eng: '后端' };
 const TOOL_CATS = { all: '全部', design: '设计', assets: '组件与素材', motion: '动效与视频', memory: '记忆', other: '其他' };
@@ -147,6 +148,9 @@ export function startWorkshop(rootEl, getState, actions) {
   const packBy = (key) => packs().find((p) => packKeyOf(p) === key) || null;
   const packName = (key) => (packBy(key) || { name: key }).name || key;
   const prefix = () => D().shortcut_prefix || 'maus';
+  const shortcut = (suffix, namespace = prefix()) => (
+    D().host?.name === 'codex' ? `$maus${suffix}` : `/${namespace}${suffix}`
+  );
 
   /* ---------------- Motion preference ---------------- */
   let motionPref = lsGet(MOTION_KEY) === 'off' ? 'off' : 'full';
@@ -561,9 +565,18 @@ export function startWorkshop(rootEl, getState, actions) {
       return `<li><button class="proj" type="button" data-proj="${esc(p.workspace_path)}" aria-current="${p.workspace_path === ws()}">
       <span class="sq ${cls}"></span>
       <span class="proj-name">${esc(p.name || baseName(p.workspace_path))}<small>${esc(p.package_label || '')}</small></span><span class="proj-meta">${esc(meta)}</span></button></li>`;
-    }).join('') : '<li class="status">还没有登记项目。在对话里运行 /maus-onboarding 登记当前仓库</li>';
+    }).join('') : `<li class="status">还没有登记项目。在对话里运行 ${q(shortcut('-onboarding', 'maus'))} 登记当前仓库</li>`;
     const pr = project();
     $('#upgrade').hidden = !(pr.loaded && pr.legacy_layout);
+    const result = pr.structure;
+    const labels = { independent: '独立解耦', ordered: '依赖有序', tangled: '存在循环依赖', incomplete: '分析不完整' };
+    $('#structure-row').hidden = !pr.modules?.includes('structure');
+    $('#structure-status').textContent = result?.error ? '检查未完成' : labels[result?.verdict] || '尚未检查';
+    $('#structure-status').classList.toggle('is-pending', !!result?.error || ['tangled', 'incomplete'].includes(result?.verdict));
+    $('#structure-run').textContent = result ? '重新检查' : '立即检查';
+    const detail = result?.error || (result?.mode === 'design' ? '依据架构设计表' : result ? '依据项目代码' : '');
+    $('#structure-detail').innerHTML = esc(detail) + (result?.edges || []).map((edge) =>
+      `<div>${esc(edge.from)} → ${esc(edge.to)}${edge.evidence ? ` · <code>${esc(edge.evidence)}</code>` : ''}</div>`).join('');
     const v = pr.verify_summary;
     const vr = $('#verify-row');
     vr.hidden = !pr.loaded || !v || v.status === 'unknown';
@@ -584,7 +597,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (b.dataset.proj !== ws()) actions.selectProject(b.dataset.proj);
   });
   on($('#ws-select'), 'change', (e) => { if (e.target.value && e.target.value !== ws()) actions.selectProject(e.target.value); });
-  on($('#upgrade-go'), 'click', () => sendToChat(`/${prefix()}-upgrade 请帮我把项目「${ws()}」从旧版 MAUS 升级到新版外置裁判与 .maus/ 配置（先只读预览变动，等我确认后再执行）。`, '升级请求'));
+  on($('#upgrade-go'), 'click', () => sendToChat(`${shortcut('-upgrade')} 请帮我把项目「${ws()}」从旧版 MAUS 升级到新版外置裁判与 .maus/ 配置（先只读预览变动，等我确认后再执行）。`, '升级请求'));
   on($('#verify-fix'), 'click', () => {
     const v = project().verify_summary || {};
     sendToChat(`[MAUS 验收未过]\n项目：${ws()}\n最近一次验收有 ${v.failed} 项没过，第一项是「${v.top_failure}」。请重新跑验收，查出原因后先告诉我打算怎么修。`, '验收修复请求');
@@ -721,7 +734,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (sig === galleryFor) { list.forEach((p) => refreshCard(packKeyOf(p))); return; }
     galleryFor = sig;
     const box = $('#gallery');
-    if (!list.length) { box.innerHTML = '<p class="status">风格库是空的。在对话里运行 /maus-new-style，从网址或截图提取一套风格</p>'; return; }
+    if (!list.length) { box.innerHTML = `<p class="status">风格库是空的。在对话里运行 ${q(shortcut('-new-style', 'maus'))}，从网址或截图提取一套风格</p>`; return; }
     box.innerHTML = list.map((p) => {
       const key = packKeyOf(p); const sel = ui.picks.includes(key);
       const sw = packSwatches(p, root.dataset.theme);
@@ -1605,7 +1618,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (c) { ui.cat = c.dataset.cat; renderTools(); return; }
     const t = (attr) => { const b = e.target.closest(`[data-${attr}]`); return b ? allTools().find((x) => x.id === b.dataset[attr.replace(/-./g, (m) => m[1].toUpperCase())]) : null; };
     const k = t('connect');
-    if (k) { closeModal(true); sendToChat(`/${prefix()}-tools 请帮我接入 ${k.name}（${k.id}）。需要登录或密钥时，带我在本机完成授权，密钥不要写进仓库，也不要发到对话里。`, '接入请求'); return; }
+    if (k) { closeModal(true); sendToChat(`${shortcut('-tools')} 请帮我接入 ${k.name}（${k.id}）。需要登录或密钥时，带我在本机完成授权，密钥不要写进仓库，也不要发到对话里。`, '接入请求'); return; }
     const u = t('use');
     if (u) { closeModal(true); sendToChat(`请用 ${u.name} 处理当前任务`, '指令'); return; }
     const un = t('unreg');
@@ -1630,7 +1643,7 @@ export function startWorkshop(rootEl, getState, actions) {
   function regPrompt() {
     const f = new FormData($('#tool-form'));
     const v = (k) => String(f.get(k) || '').trim();
-    const lines = [`[MAUS 接入工具] 请用 /${prefix()}-tools 帮我接入一个工具：`, `- 显示名称：${v('name') || '（未填）'}`, `- 调用名：${v('id') || '（未填）'}`, `- 调用方式：${VIA[reg.via]}`];
+    const lines = [`[MAUS 接入工具] 请用 ${shortcut('-tools')} 帮我接入一个工具：`, `- 显示名称：${v('name') || '（未填）'}`, `- 调用名：${v('id') || '（未填）'}`, `- 调用方式：${VIA[reg.via]}`];
     if (v('src')) lines.push(`- 官网或仓库：${v('src')}`);
     if ($('#tool-form .reg-more').open || v('price') || reg.jobs.length) {
       lines.push(`- 类别：${$('#tool-form [name=cat]').selectedOptions[0].text}`);
@@ -1693,10 +1706,11 @@ export function startWorkshop(rootEl, getState, actions) {
   });
 
   /* ---------------- Settings: checks ---------------- */
-  const modKey = (m) => (project().modules || []).find((k) => k === m.id || k.startsWith(`${m.id}:`));
+  const selection = () => project().requested_tier || project();
+  const modKey = (m) => (selection().modules || []).find((k) => k === m.id || k.startsWith(`${m.id}:`));
   function renderChecks() {
     const pr = project();
-    const tier = pr.requested_tier?.tier || (({ strict: 'heavy', standard: 'medium' })[pr.preset] || pr.preset || 'light');
+    const tier = pr.requested_tier?.tier || curTier();
     $$('#tier-seg [data-tier]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tier === tier)));
     const req = pr.loaded && pr.requested_tier;
     $('#tier-pend').hidden = !req;
@@ -1707,11 +1721,11 @@ export function startWorkshop(rootEl, getState, actions) {
     syncSlides(ui.view === 'settings');
     const sec = $('#s-check').closest('section');
     if (!pr.loaded) { $('#tier-desc').textContent = '先在顶部选一个项目'; $('#check-fold').hidden = true; $('#tier-seg').hidden = true; return; }
-    $('#check-fold').hidden = !pr.profile_exists; $('#tier-seg').hidden = false;
-    const mods = pr.modules || [];
-    const editable = pr.profile_exists && !pr.sealed;
+    $('#check-fold').hidden = false; $('#tier-seg').hidden = false;
+    const mods = selection().modules || [];
+    const editable = !pr.sealed && (!pr.profile_exists || pr.editable !== false);
     $('#tier-desc').textContent = pr.sealed ? `${pr.package_label} · 已密封，点档位会请助手改`
-      : pr.profile_exists ? `${pr.package_label} · ${mods.length} 项开启` : '轻量 · 没装提交门禁';
+      : `${TIER_NAME[tier] || pr.package_label} · ${mods.length} 项开启`;
     const row = (m) => {
       const key = modKey(m);
       const isOn = !!key;
@@ -1720,34 +1734,64 @@ export function startWorkshop(rootEl, getState, actions) {
       const levels = m.levels && isOn && canEdit
         ? `<span class="seg" role="group" aria-label="${m.name}强度">${m.levels.map((l, i) => `<button type="button" data-level="${m.id}:${l}" aria-pressed="${l === lvl}">${m.levelNames[i]}</button>`).join('')}</span>`
         : (m.levels && isOn ? `<span class="mod-st">${m.levelNames[m.levels.indexOf(lvl)] || ''}</span>` : '');
+      const manual = selection().manual?.includes(m.id);
+      const trigger = isOn && canEdit ? `<span class="seg" role="group" aria-label="${m.name}触发方式">
+        <button type="button" data-mode="auto" data-id="${m.id}" aria-pressed="${!manual}">自动</button>
+        <button type="button" data-mode="manual" data-id="${m.id}" aria-pressed="${!!manual}">仅手动</button></span>` : '';
+      const run = manual && isOn && !req ? `<button class="chip" type="button" data-run="${m.id}">运行</button>` : '';
       const ctl = canEdit
         ? `<button class="switch" type="button" role="switch" aria-checked="${isOn}" data-mod-toggle="${m.id}" aria-label="${m.name}"></button>`
         : `<span class="mod-st${isOn ? ' is-on' : ''}">${isOn ? '开启' : '未开'}</span>`;
-      return `<div class="mod-row"><div><strong>${m.name}</strong><p>${m.note}</p></div><div class="ctl">${levels}${ctl}</div></div>`;
+      return `<div class="mod-row"><div><strong>${m.name}</strong><p>${m.note}</p></div><div class="ctl">${levels}${trigger}${run}${ctl}</div></div>`;
     };
-    $('#check-list').innerHTML = `<div class="grp-title">核心（决定档位）</div>${MODULES.filter((m) => m.group === 'core').map(row).join('')}
+    $('#check-list').innerHTML = `<div class="grp-title">核心</div>${MODULES.filter((m) => m.group === 'core').map(row).join('')}
       <div class="grp-title">附加</div>${MODULES.filter((m) => m.group === 'addon').map(row).join('')}`;
     sec.dataset.sealed = String(!!pr.sealed);
   }
-  const curTier = () => { const p = project().preset; return ({ strict: 'heavy', standard: 'medium' })[p] || p || 'light'; };
+  const curTier = () => { const p = project().display_tier || project().preset; return ({ strict: 'heavy', standard: 'medium' })[p] || p || 'light'; };
   function tierAsk(tier) {
-    return `/${prefix()}-onboarding 请把项目「${ws()}」的自动检查档位从「${TIER_NAME[curTier()]}」改成「${TIER_NAME[tier]}」（preset=${tier}）。我已在 MAUS Studio 里选好，记录在 .maus/requested-tier.json。先告诉我会改哪些文件，等我确认再改，改完删掉这个记录。`;
+    return `${shortcut('-onboarding')} 请把项目「${ws()}」的自动检查档位从「${TIER_NAME[curTier()]}」改成「${TIER_NAME[tier]}」（preset=${tier}）。${project().sealed ? "项目已密封，请保留密封保护。" : "请按项目里的 requested-tier.json 应用全部模块及触发方式。"}先告诉我会改哪些文件，等我确认再改，改完删掉这个记录。`;
   }
   on($('#tier-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-tier]'); if (!b) return;
     const pr = project();
     if (pr.sealed) { sendToChat(tierAsk(b.dataset.tier), '改档位请求'); return; }
     const want = b.dataset.tier;
-    if (want === (pr.requested_tier?.tier || curTier())) return;
-    await actions.requestProjectTier(want);
+    if (want === 'custom') {
+      $('#check-fold').open = true;
+      $$('#tier-seg [data-tier]').forEach((el) => el.setAttribute('aria-pressed', String(el === b)));
+      syncSlides(true);
+      return;
+    }
+    const res = await actions.requestProjectTier(want);
+    renderChecks();
+    if (res.ok) toast(project().requested_tier ? '已保存，待应用' : '已自动保存检查设置');
   });
-  on($('#tier-undo'), 'click', () => actions.requestProjectTier(curTier()));
+  on($('#tier-undo'), 'click', () => actions.requestProjectTier(curTier(), true));
   on($('#tier-apply'), 'click', () => { const t = project().requested_tier?.tier; if (t) sendToChat(tierAsk(t), '改档位请求'); });
+  async function checkStructure() {
+    const res = await actions.runStructure();
+    const result = project().structure;
+    toast(res.ok ? result?.error || $('#structure-status').textContent : res.error, null, !res.ok || !!result?.error);
+    if (res.ok) $('#structure-row').open = true;
+  }
+  on($('#structure-run'), 'click', checkStructure);
+  on($('#structure-row'), 'toggle', () => layout(true));
   on($('#check-list'), 'click', async (e) => {
+    const run = e.target.closest('[data-run]');
+    if (run) {
+      if (run.dataset.run === 'structure') return checkStructure();
+      const m = MODULES.find((x) => x.id === run.dataset.run);
+      const command = ['ui', 'gate', 'security', 'prompt'].includes(m.id) ? `请使用 maus-gate verify --include-manual ${m.id}。` : '';
+      return sendToChat(`请只为项目「${ws()}」运行一次「${m.name}」(${modKey(m)}) 及其必要前置检查，按 MAUS 对应流程报告结果，保留仅手动设置。${command}`, '手动检查');
+    }
+    const mode = e.target.closest('[data-mode]');
     const tg = e.target.closest('[data-mod-toggle]');
     const lv = e.target.closest('[data-level]');
     let res = null;
-    if (tg) {
+    if (mode) {
+      res = await actions.toggleProjectModule(modKey({ id: mode.dataset.id }), true, mode.dataset.mode);
+    } else if (tg) {
       const m = MODULES.find((x) => x.id === tg.dataset.modToggle);
       const key = modKey(m);
       res = key
@@ -1756,7 +1800,8 @@ export function startWorkshop(rootEl, getState, actions) {
     } else if (lv) {
       res = await actions.toggleProjectModule(lv.dataset.level, true);
     }
-    if (res && res.ok) toast('已自动保存：自动检查项');
+    if (res) renderChecks();
+    if (res?.ok) toast(res.result?.notes?.join('，') || (project().requested_tier ? '已保存，待应用' : '已自动保存检查设置'));
   });
 
   /* ---------------- Settings: learning, prefs ---------------- */
@@ -2159,7 +2204,7 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.preset, pr.sealed, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
     if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;

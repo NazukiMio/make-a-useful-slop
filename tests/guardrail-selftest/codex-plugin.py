@@ -181,22 +181,32 @@ assert codex_mcp['mcpServers']['studio']['args'] == ['-B', str((plugin / 'mcp/ma
 assert (plugin / 'mcp/maus_mcp_server.py').is_file() and (plugin / 'mcp/studio.html').is_file()
 codex_studio = (plugin / 'skills/maus-studio/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus-studio\n' in codex_studio and 'open_maus_studio' in codex_studio
+for shortcut in ('maus-new-style', 'maus-onboarding', 'maus-studio', 'maus-tools', 'maus-upgrade'):
+    skill = (plugin / 'skills' / shortcut / 'SKILL.md').read_text(encoding='utf-8')
+    assert f'# ${shortcut}\n' in skill and f'# /{shortcut}\n' not in skill
+codex_adapter = (plugin / 'skills/make-a-useful-slop/adapters/codex.md').read_text(encoding='utf-8')
+assert '$maus-studio' in codex_adapter
 mcp_reqs = [
     {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}},
     {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
     {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
     {'jsonrpc': '2.0', 'id': 3, 'method': 'resources/read', 'params': {'uri': 'ui://maus/studio.html'}},
+    {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call',
+     'params': {'name': 'open_maus_studio', 'arguments': {'workspace_path': str(sandbox)}}},
 ]
 mcp_proc = subprocess.run(
     ['python3', '-I', '-B', str(plugin / 'mcp/maus_mcp_server.py')],
     input='\n'.join(json.dumps(r) for r in mcp_reqs) + '\n',
-    text=True, capture_output=True, check=True,
+    text=True, capture_output=True, check=True, env=upgrade_env,
 )
 mcp_res = {obj['id']: obj['result'] for obj in (json.loads(ln) for ln in mcp_proc.stdout.splitlines() if ln.strip())}
 codex_tools = {t['name']: t for t in mcp_res[2]['tools']}
 assert codex_tools['open_maus_studio']['_meta']['ui']['resourceUri'] == 'ui://maus/studio.html'
+assert codex_tools['open_maus_studio']['_meta']['openai/ui']['preferredModelDisplayMode'] == 'fullscreen'
 assert 'com.google.antigravity/ui' not in codex_tools['open_maus_studio']['_meta'], 'Antigravity entrypoints leaked into Codex install'
 assert mcp_res[3]['contents'][0]['mimeType'] == 'text/html;profile=mcp-app'
+assert mcp_res[4]['structuredContent']['host']['name'] == 'codex'
+assert mcp_res[4]['structuredContent']['active_workspace'] == str(sandbox.resolve())
 maus_alias = (plugin / 'skills/maus/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus\n' in maus_alias and '../make-a-useful-slop/SKILL.md' in maus_alias
 hooks = json.loads((plugin / manifest['hooks']).read_text())['hooks']

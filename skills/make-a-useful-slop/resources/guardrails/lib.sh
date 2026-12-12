@@ -143,7 +143,7 @@ validate_high_risk_paths() {
   return 0
 }
 
-MODULES_KNOWN="delivery review structure prompt ui critique:brief critique:full security:light security:full"
+MODULES_KNOWN="gate delivery review structure prompt ui critique:brief critique:full security:light security:full"
 
 preset_modules() {
   case "$1" in
@@ -177,9 +177,6 @@ normalize_modules() {
     ids="$ids$id "
     out="$out $item"
   done
-  case "$ids" in *" structure "*)
-    case "$ids" in *" critique "*) ;; *) PROFILE_ERROR="module 'structure' needs 'critique' (it reads docs/spec/02-arch.md)"; return 1 ;; esac ;;
-  esac
   case "$out " in *" security:full "*)
     case "$ids" in *" review "*) ;; *) PROFILE_ERROR="module 'security:full' needs 'review' (the reviewer runs it)"; return 1 ;; esac ;;
   esac
@@ -187,7 +184,9 @@ normalize_modules() {
 }
 
 parse_profile() {
-  local src staged=0
+  local src staged=0 manual_raw="" seen_manual=0 item id
+  local -a manual_ids=()
+  PROFILE_AUTO="" PROFILE_MANUAL=""
   PROFILE_ERROR="" PROFILE_PRESET="" PROFILE_MODULES="" PROFILE_HR="" PROFILE_LOCAL_ONLY=0
   if [ "${1:-}" = "--staged" ]; then
     staged=1
@@ -223,7 +222,7 @@ parse_profile() {
     line="${line%$'\r'}"
     if [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]]; then
       continue
-    elif [[ "$line" =~ ^[[:space:]]*preset=(medium|heavy|standard|strict)[[:space:]]*$ ]]; then
+    elif [[ "$line" =~ ^[[:space:]]*preset=(medium|heavy|standard|strict|custom)[[:space:]]*$ ]]; then
       [ -z "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset= is set twice"; return 1; }
       PROFILE_PRESET="${BASH_REMATCH[1]}"
       [ "$PROFILE_PRESET" = standard ] && PROFILE_PRESET=medium
@@ -233,6 +232,10 @@ parse_profile() {
       normalize_modules "${BASH_REMATCH[1]}" || return 1
       mods=$NORMALIZED_MODULES
       seen_mod=1
+    elif [[ "$line" =~ ^[[:space:]]*manual=(.*)$ ]]; then
+      [ "$seen_manual" -eq 0 ] || { PROFILE_ERROR="manual= is set twice"; return 1; }
+      manual_raw=${BASH_REMATCH[1]}
+      seen_manual=1
     elif [[ "$line" =~ ^[[:space:]]*high_risk_paths=(.*)$ ]]; then
       [ "$seen_hr" -eq 0 ] || { PROFILE_ERROR="high_risk_paths= is set twice"; return 1; }
       validate_high_risk_paths "${BASH_REMATCH[1]}" ||
@@ -240,10 +243,10 @@ parse_profile() {
       PROFILE_HR=$(trim "${BASH_REMATCH[1]}")
       seen_hr=1
     elif [[ "$line" =~ ^[[:space:]]*preset= ]]; then
-      PROFILE_ERROR="preset must be medium (standard) or heavy (strict); the light preset installs no gate"
+      PROFILE_ERROR="preset must be medium (standard), heavy (strict) or custom; the light preset installs no gate"
       return 1
     elif [[ "$line" =~ ^[[:space:]]*level= ]]; then
-      PROFILE_ERROR="level= was replaced by preset=medium|heavy"
+      PROFILE_ERROR="level= was replaced by preset=medium|heavy|custom"
       return 1
     else
       PROFILE_ERROR="unrecognized line '$(trim "$line")'"
@@ -252,7 +255,7 @@ parse_profile() {
   done <<EOF
 $src
 EOF
-  [ -n "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset=medium|heavy is missing"; return 1; }
+  [ -n "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset=medium|heavy|custom is missing"; return 1; }
   if [ "$PROFILE_LOCAL_ONLY" -eq 1 ]; then
     if [ "$PROFILE_PRESET" = heavy ] || [ -n "$PROFILE_HR" ]; then
       PROFILE_ERROR="local-only (.git/info/exclude) $PROFILE_FILE is only supported for unsealed Standard mode; commit $PROFILE_FILE for Strict or high_risk_paths"
@@ -260,6 +263,32 @@ EOF
     fi
   fi
   if [ "$seen_mod" -eq 1 ]; then PROFILE_MODULES=$mods; else PROFILE_MODULES=$(preset_modules "$PROFILE_PRESET"); fi
+  if [ "$PROFILE_PRESET" = custom ] && [ -z "$PROFILE_MODULES" ]; then
+    PROFILE_ERROR="custom needs explicit modules=; use Light for no modules"; return 1
+  fi
+  IFS=',' read -r -a manual_ids <<<"$manual_raw" || true
+  for item in ${manual_ids[@]+"${manual_ids[@]}"}; do
+    id=$(trim "$item")
+    if ! [[ "$id" =~ ^[a-z]+$ ]] || ! has_module "$id" "$PROFILE_MODULES" || has_module "$id" "$PROFILE_MANUAL"; then
+      PROFILE_ERROR="invalid or duplicate manual module '$id'"; return 1
+    fi
+    PROFILE_MANUAL="${PROFILE_MANUAL:+$PROFILE_MANUAL }$id"
+  done
+  for item in $PROFILE_MODULES; do
+    has_module "${item%%:*}" "$PROFILE_MANUAL" || PROFILE_AUTO="${PROFILE_AUTO:+$PROFILE_AUTO }$item"
+  done
+  if has_module security:full "$PROFILE_AUTO" && ! has_module review "$PROFILE_AUTO"; then
+    PROFILE_ERROR="automatic security:full needs automatic review"; return 1
+  fi
+}
+
+# Pre-custom profiles always ran engineering checks and opportunistic secret scans.
+engineering_enabled() {
+  [ "$PROFILE_PRESET" != custom ] || has_module gate "$PROFILE_AUTO"
+}
+
+scan_enabled() {
+  has_module security "$PROFILE_AUTO" || { [ "$PROFILE_PRESET" != custom ] && ! has_module security "$PROFILE_MANUAL"; }
 }
 
 read_profile() {

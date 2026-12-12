@@ -1219,7 +1219,6 @@ for preset in medium heavy; do
       mods=$(printf '%s,' $d $rv $st $cq $sc); mods=${mods%,}
       printf 'preset=%s\nmodules=%s\n' "$preset" "$mods" >"$R/.maus/profile"
       want=ok
-      { [ -n "$st" ] && [ -z "$cq" ]; } && want=bad
       { [ "$sc" = security:full ] && [ -z "$rv" ]; } && want=bad
       # shellcheck disable=SC2016
       got=$(cd "$R" && "$PARSE_SH" -c 'source "$1/src/guardrails/lib.sh"; if l=$(read_profile); then echo "ok $l $(read_modules | tr " " ,)"; else echo "bad $(profile_problem)"; fi' _ "$REPO")
@@ -1246,7 +1245,7 @@ if [ "$D" = "delivery critique:brief review security:light" ] && [ "$H" = "deliv
   && [ "$SA" = "$D" ] && [ "$HA" = "$H" ]; then
   pass "presets default to their modules when modules= is absent; standard/strict are aliases of medium/heavy"
 else fail "preset defaults" "$D / $H / $SA / $HA"; fi
-for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium\nmodules=structure|needs 'critique'" \
+for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium\nmodules=structure\nmanual=review|invalid or duplicate manual" \
   "preset=medium\nmodules=review,review|listed twice" "preset=light|light preset installs no gate" \
   "level=standard|replaced by preset" "preset=medium\nmodules=\nmodules=|modules= is set twice" \
   "preset=medium\nmodules=delivery review|separated by commas" "preset=medium\nmodules=critique:brief critique:full|separated by commas"; do
@@ -1254,6 +1253,26 @@ for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium
   gate
   expect_block "bad profile names the problem: ${spec##*|}" "${spec##*|}"
 done
+
+new_repo custom-ui standard
+printf 'preset=custom\nmodules=ui\n' >"$R/.maus/profile"
+printf 'def broken(:\n' >"$R/broken.py"
+gate
+expect_ok "custom UI alone skips engineering checks"
+printf 'preset=custom\nmodules=gate,structure,critique:brief,prompt,ui\nmanual=gate,structure,critique,prompt\n' >"$R/.maus/profile"
+gate
+expect_ok "manual modules stay out of commit"
+if have jq; then
+  (cd "$R" && git commit -qm manual)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+  expect_ok "manual engineering and prompt skipped by verify"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify --include-manual prompt 2>&1); RC=$?
+  expect_block "manual prompt runs on demand" "prompt-budget"
+fi
+printf 'preset=custom\nmodules=gate\n' >"$R/.maus/profile"
+printf 'def broken(again:\n' >"$R/broken.py"
+gate
+expect_block "custom gate opts into engineering checks" "broken.py"
 
 echo "== 7j prompt module (length limits and wording rules for text written for AI)"
 new_repo prompt-unit standard
@@ -1851,8 +1870,8 @@ CODEX_MARKET="$SANDBOX/codex-marketplace"
 OUT=$(HOME="$SANDBOX_HOME" CODEX_HOME="$SANDBOX_HOME/.codex" bash "$REPO/scripts/install-skill.sh" --target codex-plugin --dest "$CODEX_MARKET" 2>&1)
 RC=$?
 if [ "$RC" -eq 0 ] \
-  && diff -rq "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/make-a-useful-slop" >/dev/null; then
-  pass "Codex plugin bundles the same Codex skill snapshot"
+  && diff -rq -x codex.md "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/make-a-useful-slop" >/dev/null; then
+  pass "Codex plugin uses the shared skill snapshot with its own adapter"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/codex-plugin.py" "$CODEX_MARKET" "$SANDBOX" 2>&1); RC=$?
   expect_ok "Codex hook verifies opt-in, single reminder, and report states"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/bootstrap-hooks.py" "$CODEX_DIR" "$SANDBOX" 2>&1); RC=$?

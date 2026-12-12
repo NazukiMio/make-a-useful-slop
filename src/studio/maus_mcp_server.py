@@ -16,13 +16,21 @@ import re
 import shutil
 import sys
 import threading
+import subprocess
+import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-# Same list as MODULES_KNOWN in src/guardrails/lib.sh; the panel may toggle any of them on an unsealed Standard project.
-SUPPORTED_TOOLS = ('delivery', 'review', 'structure', 'prompt', 'ui', 'critique:brief', 'critique:full', 'security:light', 'security:full')
-TIER_PRESETS = ('light', 'medium', 'heavy')
+# Same list as MODULES_KNOWN in src/guardrails/lib.sh; the panel may toggle any of them on an unsealed project.
+SUPPORTED_TOOLS = ('gate', 'delivery', 'review', 'structure', 'prompt', 'ui', 'critique:brief', 'critique:full', 'security:light', 'security:full')
+TIER_PRESETS = ('light', 'medium', 'heavy', 'custom')
+PRESET_MODULES = {
+    'light': [],
+    'medium': ['gate', 'delivery', 'critique:brief', 'review', 'security:light'],
+    'heavy': ['gate', 'delivery', 'critique:full', 'review', 'structure', 'security:full'],
+}
+TIER_LABELS = dict(zip(TIER_PRESETS, ('轻量', '标准', '严格', '自定义')))
 REQUESTED_TIER_FILE = 'requested-tier.json'
 CONV_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
 HABIT_TRIGGERS = frozenset({'report', 'ui', 'code', 'scope'})
@@ -557,30 +565,80 @@ def _collect_packs(store_dir, builtin_dir):
     return packs
 
 
+def _matching_tier(modules, manual):
+    if not manual:
+        for tier, defaults in PRESET_MODULES.items():
+            if sorted(modules) == sorted(defaults):
+                return tier
+    return 'custom'
+
+
 def _parse_profile_file(profile_path):
-    preset = ''
-    modules_raw = None
-    high_risk_paths = ''
+    fields = {}
     for raw in profile_path.read_text(encoding='utf-8', errors='replace').splitlines():
         line = raw.strip()
         if not line or line.startswith('#'):
             continue
-        if line.startswith('preset='):
-            preset = line.split('=', 1)[1].strip()
-        elif line.startswith('modules='):
-            modules_raw = line.split('=', 1)[1].strip()
-        elif line.startswith('high_risk_paths='):
-            high_risk_paths = line.split('=', 1)[1].strip()
-    if modules_raw is None:
-        if preset in ('heavy', 'strict'):
-            modules = ['delivery', 'critique:full', 'review', 'structure', 'security:full']
-        elif preset in ('medium', 'standard'):
-            modules = ['delivery', 'critique:brief', 'review', 'security:light']
-        else:
-            modules = []
-    else:
-        modules = [m.strip() for m in modules_raw.split(',') if m.strip()]
-    return preset, modules, high_risk_paths, (modules_raw is not None)
+        key, _, value = line.partition('=')
+        fields[key] = value.strip()
+    preset = fields.get('preset', '')
+    preset = {'standard': 'medium', 'strict': 'heavy'}.get(preset, preset)
+    modules = list(PRESET_MODULES.get(preset, []))
+    if 'modules' in fields:
+        modules = [m.strip() for m in fields['modules'].split(',') if m.strip()]
+        if preset in ('medium', 'heavy') and 'gate' not in modules:
+            modules.insert(0, 'gate')
+    manual = [m.strip() for m in fields.get('manual', '').split(',') if m.strip()]
+    return preset, modules, fields.get('high_risk_paths', ''), manual
+
+
+def _structure_result(repo, skill_dir):
+    if not skill_dir:
+        return {'error': '找不到结构检查工具'}
+    try:
+        proc = subprocess.run([sys.executable, '-I', '-B', str(skill_dir / 'tools' / 'structure_check.py'),
+                               '--repo', str(repo)], capture_output=True, text=True, timeout=12)
+        data = json.loads(proc.stdout)
+        if data.get('verdict') == 'table_error':
+            return {'error': ' '.join(data['errors'])}
+        if proc.returncode or data.get('verdict') not in ('independent', 'ordered', 'tangled', 'incomplete'):
+            return {'error': '结构检查未完成'}
+        cycles = data.get('cycles', [])
+        edges = [e for e in data.get('edges', []) if any(e['from'] in c and e['to'] in c for c in cycles)]
+        return {'verdict': data['verdict'], 'mode': data['mode'], 'cycles': cycles, 'edges': edges}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {'error': '结构检查未完成，请重试'}
+
+
+def _change_subscription(modules, manual, module, enabled, mode):
+    key = module.split(':')[0]
+    notes = []
+    mods = [m for m in modules if m.split(':')[0] != key]
+    manual = list(manual)
+    if enabled:
+        mods.append(module)
+    if (not enabled or mode == 'auto') and key in manual:
+        manual.remove(key)
+    if enabled and mode == 'manual' and key not in manual:
+        manual.append(key)
+    if 'security:full' in mods:
+        if key == 'review' and not enabled:
+            mods[mods.index('security:full')] = 'security:light'
+            notes.append('完整安全检查需要独立评审，已降为基础检查')
+        elif 'review' not in mods:
+            mods.append('review')
+            notes.append('已自动订阅完整安全检查的前置模块「独立评审把关」')
+            if 'security' in manual:
+                manual.append('review')
+        elif 'review' in manual and 'security' not in manual:
+            if key == 'security' and mode == 'auto':
+                manual.remove('review')
+                notes.append('独立评审已同步改为自动')
+            else:
+                manual.append('security')
+                notes.append('独立评审仅手动，完整安全检查也设为仅手动')
+    return mods, manual, notes
+
 
 
 def _summarize_frontend_pack(repo_root):
@@ -1734,7 +1792,7 @@ def _read_project_state(workspace_path):
             'frontend_pack': frontend_pack,
             'design_brief': design_brief,
         }
-    preset, modules, high_risk_paths, _ = _parse_profile_file(profile_path)
+    preset, modules, high_risk_paths, manual = _parse_profile_file(profile_path)
     sealed = preset in ('heavy', 'strict') or bool(high_risk_paths) or manifest_exists
     reasons = []
     if preset in ('heavy', 'strict'):
@@ -1743,7 +1801,12 @@ def _read_project_state(workspace_path):
         reasons.append('已配置高风险路径')
     if manifest_exists:
         reasons.append('存在防篡改密封清单')
-    pkg_label = '严格' if preset in ('heavy', 'strict') else ('标准' if preset in ('medium', 'standard') else '未识别')
+    display_tier = preset
+    if not sealed and preset in ('custom', 'medium'):
+        match = _matching_tier(modules, manual)
+        # Matching strict checks alone does not seal a project.
+        display_tier = 'custom' if match == 'heavy' else match
+    pkg_label = TIER_LABELS.get(display_tier, '未识别')
     return {
         'loaded': True,
         'workspace_path': str(ws),
@@ -1752,11 +1815,13 @@ def _read_project_state(workspace_path):
         'legacy_layout': legacy_layout,
         'package_label': pkg_label,
         'preset': preset,
+        'display_tier': display_tier,
         'modules': modules,
+        'manual': manual,
         'high_risk_paths': high_risk_paths,
         'sealed': sealed,
         'seal_reason': ' / '.join(reasons),
-        'editable': (not sealed) and (preset in ('medium', 'standard')),
+        'editable': (not sealed) and (preset in ('medium', 'custom')),
         'gitignore': gitignore_state,
         'frontend_pack': frontend_pack,
         'design_brief': design_brief,
@@ -1774,7 +1839,15 @@ def _read_requested_tier(ws):
         return None
     if not isinstance(doc, dict) or doc.get('tier') not in TIER_PRESETS:
         return None
-    return {'tier': doc['tier'], 'requested_at': str(doc.get('requested_at') or '')[:40]}
+    tier = doc['tier']
+    mods = PRESET_MODULES.get(tier, doc.get('modules'))
+    manual = doc.get('manual', []) if tier == 'custom' else []
+    if not isinstance(mods, list) or not isinstance(manual, list) or any(m not in SUPPORTED_TOOLS for m in mods):
+        return None
+    ids = [m.split(':')[0] for m in mods]
+    if len(set(ids)) != len(ids) or any(m not in ids for m in manual):
+        return None
+    return {'tier': tier, 'modules': mods, 'manual': manual, 'requested_at': str(doc.get('requested_at') or '')[:40]}
 
 
 def _clean_traits(values):
@@ -2110,6 +2183,8 @@ def _read_verify_summary(ws):
             ('防篡改清单', rep.get('manifest_ok') is True),
             ('工作区干净', rep.get('worktree_clean') is True),
         ]
+        if rep.get('gitleaks_exit') == 127 and rep.get('overall_pass') is True:
+            checks = checks[1:]
         failed = [name for name, ok in checks if not ok]
         overall = rep.get('overall_pass')
         status = 'pass' if overall is True else ('fail' if overall is False else ('fail' if failed else 'pass'))
@@ -2171,6 +2246,7 @@ class MausStudioServer:
         )
         self.builtin_dir = _resolve_builtin_dir(args.builtin_dir)
         self.skill_dir = _resolve_skill_dir()
+        self.structure_cache = {}
         self.shortcut_prefix = (
             'maus-o'
             if (self.skill_dir is not None and self.skill_dir.name == 'make-a-useful-slop-official')
@@ -2329,6 +2405,12 @@ class MausStudioServer:
             project_state['verify_summary'] = _read_verify_summary(ws_path)
             project_state['review_history'] = _read_review_history(ws_path)
             project_state['requested_tier'] = _read_requested_tier(ws_path)
+            if 'structure' in project_state['modules']:
+                stamp, result = self.structure_cache.get(ws_path, (0, None))
+                if 'structure' not in project_state.get('manual', []) and (not result or time.monotonic() - stamp > 120):
+                    result = _structure_result(ws_path, self.skill_dir)
+                    self.structure_cache[ws_path] = (time.monotonic(), result)
+                project_state['structure'] = result
         else:
             project_state['verify_summary'] = dict(VERIFY_UNKNOWN)
             project_state['review_history'] = []
@@ -2569,13 +2651,14 @@ class MausStudioServer:
             },
             {
                 'name': 'app_request_project_tier',
-                'description': 'Record the check tier (light / medium / heavy) the user picked in Studio into .maus/requested-tier.json; the assistant applies it through the onboarding procedure.',
+                'description': 'Apply a preset or queue installation, removal or sealing in requested-tier.json.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
                         'workspace_path': {'type': 'string'},
                         'expected_conversation_id': {'type': 'string'},
                         'tier': {'type': 'string', 'enum': list(TIER_PRESETS)},
+                        'cancel': {'type': 'boolean'},
                     },
                     'required': ['tier'],
                     'additionalProperties': False,
@@ -2583,13 +2666,21 @@ class MausStudioServer:
                 '_meta': app_only,
             },
             {
+                'name': 'app_run_structure',
+                'description': 'Refresh the subscribed structure check for this project.',
+                'inputSchema': {'type': 'object', 'properties': {'workspace_path': {'type': 'string'}},
+                                'required': ['workspace_path'], 'additionalProperties': False},
+                '_meta': app_only,
+            },
+            {
                 'name': 'app_toggle_project_module',
-                'description': 'Toggle a safe module on an unsealed Standard project profile.',
+                'description': 'Toggle a safe module on an unsealed project profile.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
                         'workspace_path': {'type': 'string'},
                         'module': {'type': 'string', 'enum': list(SUPPORTED_TOOLS)},
+                        'mode': {'type': 'string', 'enum': ['auto', 'manual']},
                         'enabled': {'type': 'boolean'},
                         'expected_conversation_id': {'type': 'string'},
                     },
@@ -3299,60 +3390,65 @@ class MausStudioServer:
             shutil.rmtree(target_dir)
             return self._ok(f'已删除个人风格包 {pack_id}。', {'ok': True, 'state': self.build_state(ws)})
 
-        if name == 'app_toggle_project_module':
+        if name == 'app_run_structure':
+            if not ws or 'structure' not in _read_project_state(ws)['modules']:
+                return self._err('请先订阅模块边界检查。')
+            repo = Path(ws).expanduser().resolve()
+            self.structure_cache[repo] = (time.monotonic(), _structure_result(repo, self.skill_dir))
+            return self._ok('结构检查已更新', {'ok': True, 'state': self.build_state(str(repo))})
+
+        if name in ('app_toggle_project_module', 'app_request_project_tier'):
             stale_err = self._check_expected_conversation(args, self._current_conv_id)
             if stale_err is not None:
                 return stale_err
-            module = args.get('module', '')
-            enabled = args.get('enabled')
-            if module not in SUPPORTED_TOOLS or not isinstance(enabled, bool):
-                return self._err('不支持的功能开关或参数类型错误。')
-            if not ws:
-                return self._err('请先填写项目工作区路径。')
+            if not ws or not Path(ws).expanduser().is_dir():
+                return self._err('请先选择有效的项目目录。')
             repo = Path(ws).expanduser().resolve()
-            if not repo.is_dir():
-                return self._err('工作区路径不存在。')
-            cfg_dir, legacy_layout = _resolve_project_config_dir(repo)
-            rel_label = '.guardrails' if legacy_layout else '.maus'
-            profile_path = cfg_dir / 'profile'
-            if not profile_path.is_file() or profile_path.is_symlink():
-                return self._err(f'该项目缺少可编辑的 {rel_label}/profile，请先在对话中初始化。')
-            preset, modules, high_risk_paths, _ = _parse_profile_file(profile_path)
-            manifest_path = cfg_dir / 'manifest.sha256'
-            manifest_exists = manifest_path.exists() or manifest_path.is_symlink()
-            if preset in ('heavy', 'strict') or bool(high_risk_paths) or manifest_exists:
-                return self._err(
-                    '该项目已启用严格防篡改锁定（存在密封清单、高风险路径或严格档），面板只读，不可直接修改模块。',
-                    extra={'sealed': True},
-                )
-            if preset not in ('medium', 'standard'):
-                return self._err(f'当前套餐 "{preset or "unknown"}" 不支持通过面板自动切换模块。')
-
-            ids = lambda mods: [m.split(':', 1)[0] for m in mods]
+            cfg, _ = _resolve_project_config_dir(repo)
+            profile, request = cfg / 'profile', cfg / REQUESTED_TIER_FILE
+            if cfg.is_symlink() or profile.is_symlink() or request.is_symlink():
+                return self._err('项目配置路径是符号链接，拒绝写入。')
+            current = _read_project_state(str(repo))
+            if current['sealed']:
+                return self._err('该项目已密封，请在对话中调整。', extra={'sealed': True})
+            if current['profile_exists'] and not current['editable']:
+                return self._err('无法识别当前项目配置。')
+            cur = current['preset'] or 'light'
             notes = []
-            if enabled:
-                mod_prefix = module.split(':', 1)[0]
-                filtered = [m for m in modules if m.split(':', 1)[0] != mod_prefix]
-                if module == 'security:full' and 'review' not in ids(filtered):
-                    filtered.append('review')
-                    notes.append('完整密钥拦截要靠独立评审执行，已一并开启独立评审')
-                if module == 'structure' and 'critique' not in ids(filtered):
-                    filtered.append('critique:brief')
-                    notes.append('模块边界检查要读方案文档，已一并开启方案与范围把关（简版）')
-                filtered.append(module)
+            if name == 'app_toggle_project_module':
+                module, enabled, mode = args.get('module'), args.get('enabled'), args.get('mode')
+                if module not in SUPPORTED_TOOLS or not isinstance(enabled, bool) or mode not in (None, 'auto', 'manual'):
+                    return self._err('不支持的模块或触发方式。')
+                base = _read_requested_tier(repo) or current
+                mods, manual, notes = _change_subscription(base['modules'], base.get('manual', []), module, enabled, mode)
+                tier = _matching_tier(mods, manual)
             else:
-                filtered = [m for m in modules if m != module]
-                if module.startswith('critique') and 'structure' in filtered:
-                    filtered = [m for m in filtered if m != 'structure']
-                    notes.append('模块边界检查依赖方案把关，已一并关闭')
-                if module == 'review' and 'security:full' in filtered:
-                    filtered = [m if m != 'security:full' else 'security:light' for m in filtered]
-                    notes.append('完整密钥拦截依赖独立评审，已降为基础密钥拦截')
-
-            new_text = f"preset={preset}\nmodules={','.join(filtered)}\n"
-            _atomic_write_text(profile_path, new_text)
-            msg = f"已{'开启' if enabled else '关闭'} {module}。" + ('；'.join(notes) + '。' if notes else '')
-            return self._ok(msg, {'ok': True, 'notes': notes, 'state': self.build_state(str(repo))})
+                tier = args.get('tier')
+                if tier not in TIER_PRESETS:
+                    return self._err('无法识别档位。')
+                mods, manual = PRESET_MODULES.get(tier, current['modules']), []
+                if tier == 'custom':
+                    manual = current.get('manual', [])
+            # Only install, removal and sealing need an assistant. Keep the entire pending selection.
+            unchanged = (tier == cur and sorted(mods) == sorted(current['modules'])
+                         and sorted(manual) == sorted(current.get('manual', [])))
+            cancel = name == 'app_request_project_tier' and args.get('cancel') is True
+            if unchanged or cancel or (tier == 'custom' and not mods):
+                request.unlink(missing_ok=True)
+            elif cur == 'light' or tier in ('heavy', 'light'):
+                cfg.mkdir(parents=True, exist_ok=True)
+                doc = {'schema': 'maus-requested-tier-1', 'tier': tier, 'from': cur, 'modules': mods, 'manual': manual,
+                       'requested_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}
+                _atomic_write_text(request, json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
+            else:
+                text = f'preset={tier}\n'
+                if tier == 'custom':
+                    text += 'modules=' + ','.join(mods) + '\n'
+                    if manual:
+                        text += 'manual=' + ','.join(manual) + '\n'
+                _atomic_write_text(profile, text)
+                request.unlink(missing_ok=True)
+            return self._ok('已更新检查设置。', {'ok': True, 'notes': notes, 'state': self.build_state(str(repo))})
 
         if name == 'record_review_score':
             track = args.get('track')
@@ -3393,37 +3489,6 @@ class MausStudioServer:
             cfg_dir.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps({'schema': 'maus-review-history-1', 'rounds': rounds[-50:]}, ensure_ascii=False, indent=2) + '\n')
             return self._ok(f'已记下第 {last + 1} 轮评审分数，MAUS Studio 总览会显示。', {'ok': True, 'round': last + 1})
-
-        if name == 'app_request_project_tier':
-            stale_err = self._check_expected_conversation(args, self._current_conv_id)
-            if stale_err is not None:
-                return stale_err
-            tier = args.get('tier')
-            if tier not in TIER_PRESETS:
-                return self._err('档位只能是 light / medium / heavy。')
-            if not ws:
-                return self._err('请先选一个项目。')
-            repo = Path(ws).expanduser().resolve()
-            if not repo.is_dir():
-                return self._err('工作区路径不存在。')
-            cfg_dir, _legacy = _resolve_project_config_dir(repo)
-            manifest_path = cfg_dir / 'manifest.sha256'
-            if manifest_path.exists() or manifest_path.is_symlink():
-                return self._err('这个项目有防篡改密封清单，档位只能在对话里让助手改。', extra={'sealed': True})
-            req_path = cfg_dir / REQUESTED_TIER_FILE
-            cur = _read_project_state(str(repo)).get('preset') or 'light'
-            cur = {'standard': 'medium', 'strict': 'heavy'}.get(cur, cur)
-            if req_path.is_symlink():
-                return self._err('档位申请文件是符号链接，拒绝写入。')
-            if tier == cur:
-                if req_path.exists():
-                    req_path.unlink()
-                return self._ok('档位和当前一致，已撤回待应用的修改。', {'ok': True, 'state': self.build_state(str(repo))})
-            cfg_dir.mkdir(parents=True, exist_ok=True)
-            doc = {'schema': 'maus-requested-tier-1', 'tier': tier, 'from': cur,
-                   'requested_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}
-            _atomic_write_text(req_path, json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
-            return self._ok('已记下要切换的档位，助手下次接手这个项目时会按它调整门禁。', {'ok': True, 'state': self.build_state(str(repo))})
 
         if name == 'app_sync_gitignore':
             if not ws:
@@ -3641,7 +3706,8 @@ class MausStudioServer:
                 live_session, _ = _read_active_session(self.projects_path.with_name('active-session.json'))
                 target_ws = live_session.get('workspace_path', '')
             if not target_ws:
-                return self._err('还没有检测到活跃对话的项目目录，可先在对话里发一条消息或输入 /maus-studio。')
+                shortcut = '$maus-studio' if self.host.profile().get('name') == 'codex' else '/maus-studio'
+                return self._err(f'还没有检测到活跃对话的项目目录，可先在对话里发一条消息或输入 {shortcut}。')
             repo = Path(target_ws).expanduser().resolve()
             if not repo.is_dir():
                 return self._err('检测到的对话项目目录已不存在。')

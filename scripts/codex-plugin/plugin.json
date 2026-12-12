@@ -1,6 +1,6 @@
 {
   "name": "make-a-useful-slop",
-  "description": "Evidence-first product review and an opt-in delivery check for Codex.",
+  "description": "Product review, project guardrails, and MAUS Studio for Codex. Type $ and select maus-studio to open Studio.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
   "mcpServers": "./.mcp.json",

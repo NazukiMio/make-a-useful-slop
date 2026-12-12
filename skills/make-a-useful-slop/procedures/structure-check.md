@@ -1,8 +1,8 @@
 # structure-check
 
-Structure check (module `structure`, requires `critique`): AI writes the Feature-Module tables and translates results into advice; the bundled script computes dependency graphs and cycles deterministically. Advisory only on all tiers (never forces edits).
+Structure check (module `structure`, independent of `critique`): AI writes the Feature-Module tables and translates results into advice; the bundled script computes dependency graphs and cycles deterministically. Advisory only on all tiers (never forces edits).
 
-## 1. Tables (written in `docs/spec/02-arch.md` "Before Coding"; required on `critique:brief` too)
+## 1. Tables (read `docs/spec/02-arch.md`; if absent, explain what is missing and propose tables without starting product critique)
 ```
 ## Feature-Module Table
 | Feature | Primary Module | Also Uses |

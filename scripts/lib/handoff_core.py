@@ -418,13 +418,13 @@ def read_profile_details(repo, guardrails_dir):
     if repo_profile_path(repo) is None:
         return None
     script = ('source "$1" && parse_profile || exit 1; '
-              'printf "%s\\n%s\\n%s\\n" "$PROFILE_PRESET" "$PROFILE_MODULES" "$PROFILE_HR"')
+              'printf "%s\\n%s\\n%s\\n%s\\n" "$PROFILE_PRESET" "$PROFILE_AUTO" "$PROFILE_HR" "$PROFILE_MANUAL"')
     result = run(repo, ['bash', '-c', script, '_', guardrails_dir / 'lib.sh'])
     if result.returncode != 0:
         return None
-    preset, modules, high_risk = (result.stdout.split('\n') + ['', '', ''])[:3]
+    preset, modules, high_risk, manual = (result.stdout.split('\n') + [''] * 4)[:4]
     return {'level': 'strict' if preset == 'heavy' else 'standard', 'preset': preset,
-            'modules': modules.split(), 'high_risk_paths': high_risk}
+            'modules': modules.split(), 'manual': manual.split(), 'high_risk_paths': high_risk}
 
 
 def guarded_repo(cwd):
@@ -450,8 +450,10 @@ def delivery_enabled(repo, guardrails_dir):
 
 
 def profile_summary(details):
-    name = '严格' if details['preset'] == 'heavy' else '标准'
+    name = TIER_NAMES[details['preset']]
     text = f"套餐={name}（preset={details['preset']}，对用户说「{name}」）；已订模块={','.join(details['modules']) or '无'}"
+    if details.get('manual'):
+        text += f"；仅在用户主动要求时运行={','.join(details['manual'])}（平时不触发）"
     if details['high_risk_paths']:
         text += f"；high_risk_paths={details['high_risk_paths']}"
     return text + '。未订的模块不要执行；用户要增减模块时按 onboarding.md 改 profile 并记进 decisions.md。'
@@ -688,7 +690,7 @@ def _learning_mode_line(mode):
     return ''
 
 
-TIER_NAMES = {'light': '轻量', 'medium': '标准', 'heavy': '严格'}
+TIER_NAMES = {'light': '轻量', 'medium': '标准', 'heavy': '严格', 'custom': '自定义'}
 
 
 def requested_tier_note(repo):

@@ -1,3 +1,14 @@
+const defaults = {
+  light: [],
+  medium: ['gate', 'delivery', 'critique:brief', 'review', 'security:light'],
+  heavy: ['gate', 'delivery', 'critique:full', 'review', 'structure', 'security:full'],
+};
+
+function previewTier(project, tier, modules, manual = []) {
+  if (tier === 'light' || tier === 'heavy') project.requested_tier = { tier, modules, manual };
+  else Object.assign(project, { preset: tier, modules, manual, requested_tier: null, package_label: tier === 'medium' ? '标准' : '自定义' });
+}
+
 const SAMPLE_DOSSIER_SPECIMEN = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--ui-bg:#f6f4ec;--ui-surface:#ffffff;--ui-surface-muted:#ebe6d7;--ui-border:#141413;--ui-text:#141413;--ui-text-muted:#4b4942;--ui-accent:#d9381e;--ui-accent-contrast:#fffdf7}
 *{box-sizing:border-box}
@@ -355,7 +366,7 @@ export function createStandaloneAdapter() {
       profile_exists: true,
       package_label: '标准',
       preset: 'medium',
-      modules: ['delivery', 'review', 'security:light', 'ui', 'prompt'],
+      modules: ['gate', 'delivery', 'critique:brief', 'review', 'security:light'],
       high_risk_paths: '',
       sealed: false,
       seal_reason: '',
@@ -650,25 +661,38 @@ export function createStandaloneAdapter() {
       fixture.custom_tools = { schema: 'maus-custom-tools-1', tools, updated_at: '2026-12-05' };
       return { ok: true, state: clone() };
     },
-    async toggleProjectModule(_ws, mod, enabled) {
-      const ids = (list) => list.map((m) => m.split(':', 1)[0]);
-      let mods = fixture.project.modules;
-      if (enabled) {
-        mods = mods.filter((m) => m.split(':', 1)[0] !== mod.split(':', 1)[0]);
-        if (mod === 'security:full' && !ids(mods).includes('review')) mods.push('review');
-        if (mod === 'structure' && !ids(mods).includes('critique')) mods.push('critique:brief');
-        mods.push(mod);
-      } else {
-        mods = mods.filter((m) => m !== mod);
-        if (mod.startsWith('critique')) mods = mods.filter((m) => m !== 'structure');
-        if (mod === 'review') mods = mods.map((m) => (m === 'security:full' ? 'security:light' : m));
+    async toggleProjectModule(_ws, mod, enabled, _conv, mode) {
+      const project = fixture.project;
+      const base = project.requested_tier || project;
+      const id = mod.split(':')[0];
+      const modules = base.modules.filter((m) => m.split(':')[0] !== id);
+      const manual = new Set(base.manual || []);
+      const notes = [];
+      if (enabled) modules.push(mod);
+      if (!enabled || mode === 'auto') manual.delete(id);
+      if (enabled && mode === 'manual') manual.add(id);
+      if (modules.includes('security:full')) {
+        if (id === 'review' && !enabled) {
+          modules[modules.indexOf('security:full')] = 'security:light';
+          notes.push('完整安全检查需要独立评审，已降为基础检查');
+        } else if (!modules.includes('review')) {
+          modules.push('review');
+          if (manual.has('security')) manual.add('review');
+          notes.push('已自动订阅完整安全检查的前置模块「独立评审把关」');
+        } else if (manual.has('review') && !manual.has('security')) {
+          if (id === 'security' && mode === 'auto') manual.delete('review');
+          else manual.add('security');
+        }
       }
-      fixture.project.modules = mods;
-      return { ok: true, state: clone() };
+      const tier = !manual.size && Object.keys(defaults).find((key) =>
+        modules.length === defaults[key].length && modules.every((m) => defaults[key].includes(m))) || 'custom';
+      previewTier(project, tier, modules, [...manual]);
+      return { ok: true, notes, state: clone() };
     },
-    async requestProjectTier(_ws, tier) {
-      const cur = fixture.project.preset || 'light';
-      fixture.project.requested_tier = tier === cur ? null : { tier, requested_at: new Date().toISOString() };
+    async requestProjectTier(_ws, tier, _conv, cancel) {
+      const p = fixture.project;
+      if (cancel) p.requested_tier = null;
+      else previewTier(p, tier, defaults[tier] || p.modules, tier === 'custom' ? p.manual : []);
       return { ok: true, state: clone() };
     },
     async syncGitignore(payload = {}) {

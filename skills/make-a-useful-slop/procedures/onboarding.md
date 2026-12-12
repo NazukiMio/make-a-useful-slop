@@ -9,18 +9,18 @@ Set project package before coding and user report tier before the first report. 
 
 ## 2. Ask at Most 2 Questions (missing items only; use host native selector per adapter, else numbered options)
 1. **Package** (replaces bootstrap step 1; never ask twice): Do a 10s risk screen (auth/money/privacy/public writes), propose 1 recommended package with a 1-sentence reason. User can confirm or add/remove modules; restate final selection.
-   - **Light**: web toys, single-file scripts -> `lite.md`, no gates; may add critique or light security only (recommend Standard for anything else).
+   - **Light**: web toys, single-file scripts -> `lite.md`, no gates.
+   - **Custom**: `preset=custom`, e.g. `modules=ui` alone. Copy requested modules/manual arrays as CSV. `gate` = engineering checks.
    - **Standard** (default recommendation; daily tools & iterative products): `preset=medium` = `delivery`, `critique:brief`, `review`, `security:light`; add `critique:full` for long-lived products.
    - **Strict** (auth/money/privacy/core libs): `preset=heavy` = Standard + `critique:full`, `structure`, `security:full`, sealed gates; mention 1–2 extra approvals upfront (sealing, installing `gitleaks`).
    - On Standard/Strict, recommend optional modules when matching files appear: `prompt` for AI-facing text (`SKILL.md`, `prompts/`, persistent AI instruction files -> `prompt-check.md` section 1); `ui` for web frontend files (HTML/CSS/JSX/TSX/Vue/Svelte/Astro -> `frontend.md`).
-   - Dependencies: `structure` requires `critique`; `security:full` requires `review`. Auto-add/drop dependents and notify in 1 sentence. If a sensitive repo omits `security:full`, remind once and record outcome in `decisions.md`.
+   - Auto-add `review` for `security:full` (both automatic if security is automatic) and notify. If a sensitive repo omits `security:full`, remind once and record outcome in `decisions.md`.
 2. **Report tier**: Show the 3 examples below **rendered naturally in the user's language**, noting they are sample phrasing (not their project), and recommend `plain`:
    - `plain`: "Once you delete a record, it's gone forever—one misclick wipes last month's bill and you have to retype it. Suggest adding an Undo button—add it?"
    - `balanced`: "Record deletion is permanent with no undo (impact: list page delete action). Suggest a 5-second undo toast—add it?"
    - `technical`: "`DELETE /records/:id` hard-deletes with no soft-delete or undo window; repro: delete any row and refresh. Suggest soft-delete + undo toast."
-
 ## 3. Persist
-- Write package and module changes to `docs/spec/decisions.md` (format in `product-critique.md`). For Standard/Strict, continue to `bootstrap.md`. Editing `profile` triggers plugin confirmation (no-dialog clients ask user to approve gate config edits); sealed repos (`heavy` or `high_risk_paths`) also require `maus-gate reseal`.
+- Write package and module changes to `docs/spec/decisions.md` (format in `product-critique.md`). For Standard/Strict/Custom, continue to `bootstrap.md`. Editing `profile` triggers plugin confirmation (no-dialog clients ask user to approve gate config edits); sealed repos (`heavy` or `high_risk_paths`) also require `maus-gate reseal`.
 - Write report tier to `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` (or `$MAUS_CONFIG_DIR/prefs.json`): `{"report": "plain|balanced|technical", "ask": "brief|thorough", "lang": "<auto, e.g. zh, en>", "preference_learning": "unset|off|ask|silent_promote|silent_wait", "updated_at": "YYYY-MM-DD"}`. Default to `plain` if skipped. Never ask for `lang` (plugin auto-records `lang_auto` from prose; explicit switch updates `lang` and removes `lang_auto`). When `preference_learning` is `unset`, append a 4-option opt-in (`off` / `ask` / `silent_promote` / `silent_wait`) per `spokesperson.md` (stop asking once set). Keep in-session in read-only sandboxes; never write secrets or project data.
 - **Never persist interruption preference**: honor session-only phrasing (e.g., "going to sleep, use recommendations") via `product-critique.md` unattended rules; expires when session ends.
 

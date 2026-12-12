@@ -11,8 +11,14 @@ GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 resolve_config_dir
 
 SINCE_REF=""
+INCLUDE_MANUAL=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --include-manual)
+      [ "$#" -ge 2 ] || exit 2
+      INCLUDE_MANUAL=$2
+      shift 2
+      ;;
     --since)
       [ "$#" -ge 2 ] || {
         echo "[verify] --since requires a commit ref." >&2
@@ -22,7 +28,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h | --help)
-      echo "Usage: maus-gate verify [--since <ancestor-ref>]"
+      echo "Usage: maus-gate verify [--since <ancestor-ref>] [--include-manual <module>]"
       exit 0
       ;;
     *)
@@ -64,8 +70,18 @@ PROFILE_LEVEL=$(read_profile) || PROFILE_LEVEL="invalid"
 HR_PATTERNS=""
 PROFILE_MODULES=""
 if [ "$PROFILE_LEVEL" != "invalid" ]; then
-  HR_PATTERNS=$(read_high_risk_paths)
-  PROFILE_MODULES=$(read_modules)
+  parse_profile || exit 2
+  HR_PATTERNS=$PROFILE_HR
+  if [ -n "$INCLUDE_MANUAL" ]; then
+    case "$INCLUDE_MANUAL" in
+      gate|ui|prompt|security) ;;
+      *) echo "Use the corresponding MAUS procedure for this module." >&2; exit 2 ;;
+    esac
+    has_module "$INCLUDE_MANUAL" "$PROFILE_MANUAL" || { echo "Unknown manual module" >&2; exit 2; }
+    for item in $PROFILE_MODULES; do
+      if [ "${item%%:*}" = "$INCLUDE_MANUAL" ]; then PROFILE_AUTO="$PROFILE_AUTO $item"; fi
+    done
+  fi
 fi
 
 SEAL_REQUIRED=false
@@ -143,7 +159,9 @@ GL_CONFIG=""
 [ -f templates/.gitleaks.toml ] && GL_CONFIG="templates/.gitleaks.toml"
 [ -f .gitleaks.toml ] && GL_CONFIG=".gitleaks.toml"
 GITLEAKS_EXIT=0
-if command -v gitleaks >/dev/null 2>&1; then
+if [ "$SEAL_REQUIRED" = false ] && ! scan_enabled; then
+  GITLEAKS_EXIT=127
+elif command -v gitleaks >/dev/null 2>&1; then
   if [ -n "$GL_CONFIG" ]; then
     gitleaks git --redact --no-banner --config="$GL_CONFIG" . || GITLEAKS_EXIT=$?
   else
@@ -165,19 +183,21 @@ PY_FILES=()
 GO_FILES=()
 OTHER_CODE=()
 ALL_CODE=()
-while IFS= read -r -d '' f; do
-  kind=$(code_kind "$f")
-  [ "$kind" = none ] && continue
-  [ -f "$f" ] || continue
-  is_infra_path "$f" && continue
-  ALL_CODE+=("$f")
-  case "$kind" in
-    ts) TS_FILES+=("$f") ;;
-    py) PY_FILES+=("$f") ;;
-    go) GO_FILES+=("$f") ;;
-    other) OTHER_CODE+=("$f") ;;
-  esac
-done < <(git -c core.quotePath=false ls-files -z)
+if engineering_enabled; then
+  while IFS= read -r -d '' f; do
+    kind=$(code_kind "$f")
+    [ "$kind" = none ] && continue
+    [ -f "$f" ] || continue
+    is_infra_path "$f" && continue
+    ALL_CODE+=("$f")
+    case "$kind" in
+      ts) TS_FILES+=("$f") ;;
+      py) PY_FILES+=("$f") ;;
+      go) GO_FILES+=("$f") ;;
+      other) OTHER_CODE+=("$f") ;;
+    esac
+  done < <(git -c core.quotePath=false ls-files -z)
+fi
 
 SUPPRESS=""
 for f in "${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}"; do
@@ -201,7 +221,7 @@ lint_tool() {
     LINT_EXIT=1
   }
 }
-validate_linter_exceptions || LINT_EXIT=1
+if engineering_enabled; then validate_linter_exceptions || LINT_EXIT=1; fi
 unit() {
   local runner=$1 rc=0
   shift
@@ -324,7 +344,7 @@ if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   fi
 fi
 
-if has_module prompt "$PROFILE_MODULES"; then
+if has_module prompt "$PROFILE_AUTO"; then
   if [ -f "$PROMPT_BUDGET_FILE" ]; then
     lint python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE"
   else
@@ -333,7 +353,7 @@ if has_module prompt "$PROFILE_MODULES"; then
   fi
 fi
 
-if has_module ui "$PROFILE_MODULES"; then
+if has_module ui "$PROFILE_AUTO"; then
   UI_RT_STATUS="not_configured"
   UI_RT_EXIT=0
   UI_RT_NOTES=""
@@ -430,7 +450,7 @@ if [ -n "$HR_PATTERNS" ] && [ -n "$CHANGED_FILES" ]; then
 fi
 HR_JSON=$(to_array "$HR_MATCHES")
 AUDIT_REQUIRED=false
-if has_module security:full "$PROFILE_MODULES" || [ "$HR_JSON" != "[]" ]; then
+if has_module security:full "$PROFILE_AUTO" || [ "$HR_JSON" != "[]" ]; then
   AUDIT_REQUIRED=true
 fi
 

@@ -48,25 +48,6 @@ function computeSyncFingerprint(data = {}) {
   }
 }
 
-function toggleModuleList(mods, name, enabled) {
-  // Mirrors the gate's dependency rules (src/guardrails/lib.sh normalize_modules).
-  const ids = (list) => list.map((m) => m.split(':', 1)[0]);
-  const notes = [];
-  let out;
-  if (enabled) {
-    const prefix = name.split(':', 1)[0];
-    out = mods.filter((m) => m.split(':', 1)[0] !== prefix);
-    if (name === 'security:full' && !ids(out).includes('review')) { out.push('review'); notes.push('已一并开启独立评审'); }
-    if (name === 'structure' && !ids(out).includes('critique')) { out.push('critique:brief'); notes.push('已一并开启方案与范围把关'); }
-    out.push(name);
-  } else {
-    out = mods.filter((m) => m !== name);
-    if (name.startsWith('critique') && out.includes('structure')) { out = out.filter((m) => m !== 'structure'); notes.push('模块边界检查已一并关闭'); }
-    if (name === 'review' && out.includes('security:full')) { out = out.map((m) => (m === 'security:full' ? 'security:light' : m)); notes.push('密钥拦截已降为基础'); }
-  }
-  return { modules: out, notes };
-}
-
 export function createStudioStore(adapter) {
   if (!adapter || typeof adapter.getState !== 'function') {
     throw new Error('createStudioStore requires a valid transport adapter.');
@@ -1836,26 +1817,28 @@ export function createStudioStore(adapter) {
       }
     },
 
-    async toggleProjectModule(moduleName, enabled) {
+    async runStructure() {
+      if (!adapter.runStructure) return { ok: false, error: '请在连接项目的 Studio 中运行检查' };
+      return runOptimistic(null, () => adapter.runStructure(state.data.project.workspace_path), '结构检查已更新');
+    },
+
+    async toggleProjectModule(moduleName, enabled, mode) {
       if (state.data.project.sealed) {
         state.errorMessage = '当前项目已启用严格防篡改锁定（只读），不可直接修改。';
         emit();
         return { ok: false, error: state.errorMessage };
       }
       const expectedConvId = state.data.focused_conversation?.conversation_id || '';
-      const plan = toggleModuleList(state.data.project.modules || [], moduleName, enabled);
-      return runOptimistic(
-        () => { state.data.project.modules = plan.modules; },
-        () => adapter.toggleProjectModule(state.data.project.workspace_path, moduleName, enabled, expectedConvId),
-        plan.notes.length ? `已更新，${plan.notes.join('，')}` : '项目规则已更新',
-      );
+      return runOptimistic(null,
+        () => adapter.toggleProjectModule(state.data.project.workspace_path, moduleName, enabled, expectedConvId, mode),
+        '项目规则已更新');
     },
 
-    async requestProjectTier(tier) {
+    async requestProjectTier(tier, cancel = false) {
       const ws = state.data.project?.workspace_path || '';
       if (!ws || typeof adapter.requestProjectTier !== 'function') return { ok: false };
       try {
-        const res = await adapter.requestProjectTier(ws, tier, state.data.focused_conversation?.conversation_id || '');
+        const res = await adapter.requestProjectTier(ws, tier, state.data.focused_conversation?.conversation_id || '', cancel);
         if (res?.state) applyServerState(res.state);
         emit();
         return { ok: true };

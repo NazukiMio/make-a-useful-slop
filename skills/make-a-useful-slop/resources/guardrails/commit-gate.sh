@@ -53,8 +53,9 @@ if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only
   die "$MANIFEST_FILE deletion blocked. To re-seal instead: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
 fi
 
-PROFILE_LEVEL=$(read_profile --staged) || die "Invalid $PROFILE_FILE: $(profile_problem --staged). Expected preset=medium|heavy, optional modules=..., optional high_risk_paths=... Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
-HR_PATHS=$(read_high_risk_paths --staged)
+PROFILE_LEVEL=$(read_profile --staged) || die "Invalid $PROFILE_FILE: $(profile_problem --staged). Expected preset=medium|heavy|custom, optional modules=..., optional high_risk_paths=... Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
+parse_profile --staged || die "$PROFILE_ERROR"
+HR_PATHS=$PROFILE_HR
 check_gate_version --staged || exit 1
 if [ -f "$MANIFEST_FILE" ]; then
   need shasum "install shasum"
@@ -73,7 +74,9 @@ if [ -f "$MANIFEST_FILE" ]; then
     die "$MANIFEST_FILE checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
 fi
 
-validate_linter_exceptions || die "Invalid $LINTER_EXCEPTIONS_FILE. Fix or remove it before committing."
+if engineering_enabled; then
+  validate_linter_exceptions || die "Invalid $LINTER_EXCEPTIONS_FILE. Fix or remove it before committing."
+fi
 
 # From here on every check runs, so one commit attempt lists all blockers; the verdict comes at the end.
 BLOCKERS=0
@@ -97,28 +100,30 @@ command -v python3 >/dev/null 2>&1 || die "Missing python3."
 
 # Step 1: secret scan (mandatory in strict/high-risk/sealed; opportunistic in lightweight standard)
 GL_HINT="Secret scan failed. A real secret: remove it and load it from the environment. A false positive: a human adds the Fingerprint line from the finding above to .gitleaksignore."
-if command -v gitleaks >/dev/null 2>&1; then
-  GL_CONFIG=""
-  if [ -f .gitleaks.toml ]; then
-    GL_CONFIG=".gitleaks.toml"
-  elif [ -f templates/.gitleaks.toml ]; then
-    GL_CONFIG="templates/.gitleaks.toml"
-  elif [ -f "$GATE_HOME/../templates/.gitleaks.toml" ]; then
-    GL_CONFIG="$GATE_HOME/../templates/.gitleaks.toml"
-  fi
-  if [ -n "$GL_CONFIG" ]; then
-    gitleaks git --staged --redact --no-banner --config="$GL_CONFIG" . || block "$GL_HINT"
+if scan_enabled || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ] || [ "$PROFILE_LEVEL" = strict ]; then
+  if command -v gitleaks >/dev/null 2>&1; then
+    GL_CONFIG=""
+    if [ -f .gitleaks.toml ]; then
+      GL_CONFIG=".gitleaks.toml"
+    elif [ -f templates/.gitleaks.toml ]; then
+      GL_CONFIG="templates/.gitleaks.toml"
+    elif [ -f "$GATE_HOME/../templates/.gitleaks.toml" ]; then
+      GL_CONFIG="$GATE_HOME/../templates/.gitleaks.toml"
+    fi
+    if [ -n "$GL_CONFIG" ]; then
+      gitleaks git --staged --redact --no-banner --config="$GL_CONFIG" . || block "$GL_HINT"
+    else
+      gitleaks git --staged --redact --no-banner . || block "$GL_HINT"
+    fi
+  elif [ "$PROFILE_LEVEL" = "strict" ] || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ]; then
+    have_tool gitleaks "brew install gitleaks"
   else
-    gitleaks git --staged --redact --no-banner . || block "$GL_HINT"
+    echo "[commit-gate] Note: gitleaks not installed; skipping secret scan in lightweight standard mode (install: brew install gitleaks)." >&2
   fi
-elif [ "$PROFILE_LEVEL" = "strict" ] || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ]; then
-  have_tool gitleaks "brew install gitleaks"
-else
-  echo "[commit-gate] Note: gitleaks not installed; skipping secret scan in lightweight standard mode (install: brew install gitleaks)." >&2
 fi
 
 # Step 2b: length limits and wording rules for text written for AI (module prompt)
-if has_module prompt "$(read_modules --staged)"; then
+if has_module prompt "$PROFILE_AUTO"; then
   if git cat-file -e ":$PROMPT_BUDGET_FILE" 2>/dev/null; then
     python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || block
   elif { [ -f "$PROMPT_BUDGET_FILE" ] && [ ! -L "$PROMPT_BUDGET_FILE" ]; } && { is_local_only_file "$PROMPT_BUDGET_FILE" || [ "$LEGACY_CONFIG" -eq 1 ]; }; then
@@ -129,13 +134,15 @@ if has_module prompt "$(read_modules --staged)"; then
 fi
 
 # Step 2c: static UI style & accessibility guardrails (module ui)
-if has_module ui "$(read_modules --staged)"; then
+if has_module ui "$PROFILE_AUTO"; then
   if [ -f "$GATE_HOME/ui-check.py" ]; then
     python3 -I -B "$GATE_HOME/ui-check.py" --staged || block
   else
     block "Module 'ui' is on but $GATE_HOME/ui-check.py is missing."
   fi
 fi
+
+engineering_enabled || finish
 
 # Step 3: partition staged files
 TS_FILES=()

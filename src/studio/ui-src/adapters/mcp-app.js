@@ -75,22 +75,13 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
     getPackDetail: (packId, source) => callTool('app_get_pack_detail', { pack_id: packId, source }),
     deletePersonalPack: (packId, workspacePath = '') =>
       callTool('app_delete_personal_pack', { pack_id: packId, workspace_path: workspacePath }),
-    toggleProjectModule: (workspacePath, moduleName, enabled, expectedConversationId = '') =>
-      callTool(
-        'app_toggle_project_module',
-        expectedConversationId
-          ? {
-              workspace_path: workspacePath,
-              module: moduleName,
-              enabled,
-              expected_conversation_id: expectedConversationId,
-            }
-          : { workspace_path: workspacePath, module: moduleName, enabled },
-      ),
-    requestProjectTier: (workspacePath, tier, expectedConversationId = '') =>
-      callTool('app_request_project_tier', expectedConversationId
-        ? { workspace_path: workspacePath, tier, expected_conversation_id: expectedConversationId }
-        : { workspace_path: workspacePath, tier }),
+    runStructure: (workspace_path) => callTool('app_run_structure', { workspace_path }),
+    toggleProjectModule: (workspace_path, module, enabled, expected_conversation_id = '', mode) =>
+      callTool('app_toggle_project_module', { workspace_path, module, enabled,
+        ...(mode ? { mode } : {}), ...(expected_conversation_id ? { expected_conversation_id } : {}) }),
+    requestProjectTier: (workspace_path, tier, expected_conversation_id = '', cancel = false) =>
+      callTool('app_request_project_tier', { workspace_path, tier,
+        ...(cancel ? { cancel } : {}), ...(expected_conversation_id ? { expected_conversation_id } : {}) }),
     selectProject: (workspacePath) => callTool('app_select_project', { workspace_path: workspacePath }),
     syncGitignore: (payload) => callTool('app_sync_gitignore', payload),
     removeProject: (workspacePath) => callTool('app_remove_project', { workspace_path: workspacePath }),

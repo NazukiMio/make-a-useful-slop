@@ -240,6 +240,7 @@ EOF
 
 write_shortcut_skills() {
   local skills_root=$1 prefix=$2 target_name=$3 include_studio=${4:-false}
+  local shortcut_mark=${5:-/}
   local d
 
   d="$skills_root/${prefix}-new-style"
@@ -249,7 +250,7 @@ write_shortcut_skills() {
 name: ${prefix}-new-style
 description: Extract a URL, screenshot, design file, or local UI into a reusable MAUS personal style card — works standalone without a target repo.
 ---
-# /${prefix}-new-style
+# ${shortcut_mark}${prefix}-new-style
 
 1. Immediately read \`../$target_name/procedures/frontend-extract.md\` inside this plugin directory (never search the user's target workspace for \`frontend-extract.md\`).
 2. **Standalone by default**: Do NOT require a git repository, target project, or \`.maus/profile\`. Run directly in an empty or scratch conversation.
@@ -266,7 +267,7 @@ EOF
 name: ${prefix}-onboarding
 description: Register the current repository into MAUS Studio and configure Light, Standard, or Strict guardrails.
 ---
-# /${prefix}-onboarding
+# ${shortcut_mark}${prefix}-onboarding
 
 1. If an active workspace exists, register and open it for the user via \`open_maus_studio\` (when available) or record the repository root in \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/projects.json\`.
 2. Immediately read and follow \`../$target_name/procedures/onboarding.md\` inside this plugin directory (never search the workspace for plugin procedures).
@@ -279,7 +280,7 @@ EOF
 name: ${prefix}-upgrade
 description: Upgrade an older MAUS repository (legacy .guardrails/ or outdated hook/gate/CI) to the decoupled .maus/ layout with preview-first confirmation.
 ---
-# /${prefix}-upgrade
+# ${shortcut_mark}${prefix}-upgrade
 
 1. Immediately read and follow \`../$target_name/procedures/upgrade.md\` inside this plugin directory (never search the workspace for \`upgrade.md\`).
 2. Always run read-only inspection (\`maus-gate migrate --dry-run\` plus hook/CI status) and get 1 user confirmation before changing repository files; never auto-commit unrelated edits.
@@ -292,7 +293,7 @@ EOF
 name: ${prefix}-tools
 description: Connect or register external design tools (Figma, Stitch) or memory plugins (e.g. ValiseMemo) into MAUS without editing repo configs.
 ---
-# /${prefix}-tools
+# ${shortcut_mark}${prefix}-tools
 
 1. **Standalone by default**: Works with or without a target project.
 2. Connect or register external tools as zero-secret JSON descriptors under \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/tools/<tool-id>.json\` (strictly forbid API keys, tokens, cookies, or passwords).
@@ -423,7 +424,8 @@ PY
   cp "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
   write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
-  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop true
+  write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop false '$'
+  cp -R "$source_dir/skills/." "$plugin_dir/skills/"
   python3 "$source_dir/package_marketplace.py" publish "$dest" "$UPGRADE" "$stage"
   register_active_gate "$dest/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails"
   if [ "$UPGRADE" = true ]; then
