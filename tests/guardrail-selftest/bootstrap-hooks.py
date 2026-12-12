@@ -8,7 +8,7 @@ import sys
 
 
 skill, sandbox = map(Path, sys.argv[1:])
-assets = skill / 'resources'
+assets = Path(os.environ['MAUS_RUNTIME_HOME'])
 procedure = (skill / 'procedures/bootstrap.md').read_text()
 detect, activate = re.findall(r'^```sh\n(.*?)^```$', procedure, re.M | re.S)
 gate_dir = assets / 'guardrails'

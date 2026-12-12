@@ -9,15 +9,11 @@ import tempfile
 import time
 from pathlib import Path
 
-
-def _load_core():
-    hooks_dir = Path(__file__).resolve().parent
-    if str(hooks_dir) not in sys.path:
-        sys.path.insert(0, str(hooks_dir))
-    return importlib.import_module('handoff_core')
-
-
-_core = _load_core()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+RUNTIME = importlib.import_module('runtime_bridge').locate()
+sys.path.insert(0, str(RUNTIME / 'lib'))
+_core = importlib.import_module('handoff_core')
+_sessions = importlib.import_module('sessions')
 check_report = _core.check_report
 git_root = _core.git_root
 read_profile = _core.read_profile
@@ -29,7 +25,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 _OFFICIAL_SKILL = PLUGIN_ROOT / 'skills/make-a-useful-slop-official'
 SKILL_NAME = 'make-a-useful-slop-official' if _OFFICIAL_SKILL.is_dir() else 'make-a-useful-slop'
 SKILL_ALIAS = 'maus-o' if SKILL_NAME == 'make-a-useful-slop-official' else 'maus'
-GUARDRAILS = PLUGIN_ROOT / 'skills' / SKILL_NAME / 'resources/guardrails'
+GUARDRAILS = RUNTIME / 'guardrails'
 
 
 def resolve_cwd(event):
@@ -343,6 +339,7 @@ def handle_stop(event, cwd):
 
 
 def handle(event):
+    _sessions.record(_core, 'antigravity-official' if SKILL_ALIAS == 'maus-o' else 'antigravity', event, resolve_cwd(event))
     name = event.get('hookEventName')
     cwd = resolve_cwd(event)
     if name == 'SessionStart':

@@ -60,6 +60,9 @@ expect_block() {
 
 export MAUS_GATE_HOME="$REPO/src/guardrails"
 export XDG_CONFIG_HOME="$SANDBOX/xdg"
+MAUS_RUNTIME_HOME="$(cd "$SANDBOX" && pwd -P)/runtime"
+export MAUS_RUNTIME_HOME
+export MAUS_NO_BROWSER=1
 export MAUS_BIN_DIR="$SANDBOX/maus-bin"
 export PATH="$MAUS_BIN_DIR:$PATH"
 
@@ -1709,13 +1712,13 @@ else skip "decoupled E2E suite" "needs gitleaks and jq"; fi
 
 echo "== 8 static checks, schema self-validation, resources sync, installer & isolation"
 if have shellcheck; then
-  if (cd "$REPO" && shellcheck -x src/guardrails/*.sh src/guardrails/maus-gate src/guardrails/pre-commit scripts/install-skill.sh tests/guardrail-selftest/run.sh); then pass "shellcheck clean"; else fail "shellcheck"; fi
+  if (cd "$REPO" && shellcheck -x src/guardrails/*.sh src/guardrails/maus-gate src/guardrails/pre-commit scripts/install-skill.sh scripts/package-runtime.sh tests/guardrail-selftest/run.sh); then pass "shellcheck clean"; else fail "shellcheck"; fi
 else skip "shellcheck" "brew install shellcheck"; fi
 if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
 if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
@@ -1798,7 +1801,8 @@ if [ "$RC" -eq 0 ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/gemini-official.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/claude.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/codex.md" ] \
-  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$AGY_DIR/skills/make-a-useful-slop/resources/guardrails" >/dev/null; then
+  && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/resources" ] \
+  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$MAUS_RUNTIME_HOME/guardrails" >/dev/null; then
   pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent + maus alias"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" subagent 2>&1); RC=$?
   expect_ok "Antigravity hooks enforce guardrails and on-request delivery checks"
@@ -1820,7 +1824,8 @@ if [ "$RC" -eq 0 ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/gemini.md" ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/claude.md" ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/codex.md" ] \
-  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$AGY_OFF_DIR/skills/make-a-useful-slop-official/resources/guardrails" >/dev/null; then
+  && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/resources" ] \
+  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$MAUS_RUNTIME_HOME/guardrails" >/dev/null; then
   pass "installer --target antigravity-official isolates gemini-official adapter + no agents/ + maus-o alias + coexists with antigravity"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_OFF_DIR" "$SANDBOX" official 2>&1); RC=$?
   expect_ok "Antigravity Official Edition hooks, aliases, and built-in/swarm review detection pass"
@@ -1925,16 +1930,19 @@ SC_BAD=""
 for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET/make-a-useful-slop/skills/make-a-useful-slop" \
   "$CLAUDE_MARKET/make-a-useful-slop/skills/make-a-useful-slop" "$AGY_DIR/skills/make-a-useful-slop" \
   "$AGY_OFF_DIR/skills/make-a-useful-slop-official"; do
-  v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])' 2>&1)
-  [ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
-  python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`：b' "$RP_FIXTURE/artifacts/review-pack.md" \
-    || SC_BAD="$SC_BAD $d=review_pack"
-  [ -f "$d/resources/templates/ui-presets/manifest.json" ] && python3 "$d/tools/ui_artboard.py" --list-presets >/dev/null 2>&1 \
-    && python3 "$d/tools/ui_audit_board.py" --out "$SANDBOX/audit-smoke.html" >/dev/null 2>&1 \
-    && python3 "$d/tools/ui_taste.py" --store "$SANDBOX/taste-smoke" show >/dev/null 2>&1 \
-    || SC_BAD="$SC_BAD $d=ui_tools"
-  rm -rf "$RP_FIXTURE/artifacts"
+  if [ -e "$d/tools" ] || [ -e "$d/resources" ]; then SC_BAD="$SC_BAD $d=duplicate"; fi
+  grep -q 'MAUS_RUNTIME_HOME' "$d/procedures/structure-check.md" || SC_BAD="$SC_BAD $d=missing-reference"
 done
+d="$MAUS_RUNTIME_HOME"
+v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])' 2>&1)
+[ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
+python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`：b' "$RP_FIXTURE/artifacts/review-pack.md" \
+  || SC_BAD="$SC_BAD $d=review_pack"
+[ -f "$d/templates/ui-presets/manifest.json" ] && python3 "$d/tools/ui_artboard.py" --list-presets >/dev/null 2>&1 \
+  && python3 "$d/tools/ui_audit_board.py" --out "$SANDBOX/audit-smoke.html" >/dev/null 2>&1 \
+  && python3 "$d/tools/ui_taste.py" --store "$SANDBOX/taste-smoke" show >/dev/null 2>&1 \
+  || SC_BAD="$SC_BAD $d=ui_tools"
+rm -rf "$RP_FIXTURE/artifacts"
 LEAK=$(for d in "$CLAUDE_DIR" "$CODEX_DIR" "$CODEX_MARKET" "$CLAUDE_MARKET" "$AGY_DIR" "$AGY_OFF_DIR" "$MD_DEST"; do
   [ -d "$d" ] || echo "missing install dir: $d"
   find "$d" \( -path '*/docs/*' -o -name AGENTS.md -o -name CLAUDE.md \) -print
@@ -1943,7 +1951,7 @@ done)
 if [ -z "$LEAK" ]; then pass "installed packages carry no repo docs, research or audit references"
 else fail "repo docs leaked into installed packages" "$LEAK"; fi
 if [ -z "$SC_BAD" ] && [ ! -e "$MD_DEST/tools" ]; then
-  pass "structure check and review pack run from every installed location (claude, codex, both plugins, antigravity); markdown-only ships none"
+  pass "shared runtime supplies structure check and review pack for every installed location (claude, codex, both plugins, antigravity); markdown-only ships none"
 else fail "structure check from installed locations" "$SC_BAD"; fi
 
 FOREIGN="$SANDBOX/foreign-dir"
@@ -1965,7 +1973,7 @@ for t in custom antigravity; do
 done
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$MD_DEST" 2>&1)
 RC=$?
-if [ "$RC" -eq 0 ] && [ -d "$MD_DEST/resources" ]; then pass "installer re-installs over its own previous install"; else fail "installer reinstall over MAUS dir" "$OUT"; fi
+if [ "$RC" -eq 0 ] && [ ! -e "$MD_DEST/resources" ] && [ -f "$MAUS_RUNTIME_HOME/guardrails/lib.sh" ] && grep -q MAUS_RUNTIME_HOME "$MD_DEST/procedures/bootstrap.md"; then pass "installer re-installs over its own previous install"; else fail "installer reinstall over MAUS dir" "$OUT"; fi
 
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$FOREIGN" --uninstall 2>&1); RC=$?
 if [ "$RC" -ne 0 ] && [ -f "$FOREIGN/thesis.txt" ]; then pass "uninstall refuses a non-MAUS folder"; else fail "uninstall removed a non-MAUS folder (rc=$RC)" "$OUT"; fi
@@ -1981,7 +1989,9 @@ if [ "$RC" -eq 0 ] && [ ! -e "$SANDBOX_HOME/.claude/skills/make-a-useful-slop" ]
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target antigravity-official --uninstall 2>&1); RC=$?
 if [ "$RC" -eq 0 ] && [ ! -e "$AGY_OFF_DIR" ] && [ -d "$AGY_DIR" ]; then pass "uninstall --target antigravity-official removes only the official plugin"; else fail "uninstall --target antigravity-official" "$OUT"; fi
 
-echo "== 8b multi-client active-gate registration & uninstall fallback"
+OUT=$(python3 -IB "$REPO/tests/guardrail-selftest/runtime.py" 2>&1); RC=$?
+expect_ok "frozen Runtime, offline bootstrap, concurrent web clients, sessions and failed upgrade"
+echo "== 8b multi-client shared gate registration and uninstall"
 MC_HOME="$SANDBOX/mc-home"
 MC_XDG="$MC_HOME/.config"
 MC_BIN="$MC_HOME/.local/bin"
@@ -1990,13 +2000,13 @@ OUT1=$(HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" env -u M
 OUT2=$(HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" env -u MAUS_CONFIG_DIR bash "$REPO/scripts/install-skill.sh" --target claude 2>&1)
 MC_ACT=$(cat "$MC_XDG/make-a-useful-slop/active-gate" 2>/dev/null || true)
 MC_WHICH=$(HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" PATH="$MC_BIN:/usr/bin:/bin" env -u MAUS_GATE_HOME -u MAUS_CONFIG_DIR "$MC_BIN/maus-gate" which 2>/dev/null || true)
-if [ "$MC_ACT" = "$MC_HOME/.claude/skills/make-a-useful-slop/resources/guardrails" ] && [ "$MC_WHICH" = "$MC_ACT" ]; then
+if [ "$MC_ACT" = "$MAUS_RUNTIME_HOME/guardrails" ] && [ "$MC_WHICH" = "$MC_ACT" ]; then
   pass "installer updates active-gate and ~/.local/bin/maus-gate across clients"
 else fail "multi-client active-gate (act=$MC_ACT which=$MC_WHICH)" "$OUT1 $OUT2"; fi
 HOME="$MC_HOME" XDG_CONFIG_HOME="$MC_XDG" MAUS_BIN_DIR="$MC_BIN" env -u MAUS_CONFIG_DIR bash "$REPO/scripts/install-skill.sh" --target claude --uninstall >/dev/null 2>&1
 MC_ACT2=$(cat "$MC_XDG/make-a-useful-slop/active-gate" 2>/dev/null || true)
-if [ "$MC_ACT2" = "$MC_HOME/.gemini/config/plugins/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails" ]; then
-  pass "uninstall falls back active-gate to next remaining installed client"
+if [ "$MC_ACT2" = "$MAUS_RUNTIME_HOME/guardrails" ]; then
+  pass "uninstall keeps the shared runtime gate available"
 else fail "active-gate fallback after uninstall ($MC_ACT2)"; fi
 
 CLAUDE_GONE="$SANDBOX/claude-market-uninstall"

@@ -700,7 +700,7 @@ assert sync_res.returncode == 0, sync_res.stderr
 installed_dest = sandbox / 'brief-install'
 inst_res = run(['bash', str(repo / 'scripts' / 'install-skill.sh'), '--target', 'custom', '--dest', str(installed_dest)], cwd=repo)
 assert inst_res.returncode == 0, inst_res.stderr
-res = run([sys.executable, '-I', '-B', str(installed_dest / 'tools' / 'ui_brief.py'), 'probe', '--category', 'workbench', '--repo', str(probe_repo)], cwd=repo)
+res = run([sys.executable, '-I', '-B', str(Path(os.environ['MAUS_RUNTIME_HOME']) / 'tools' / 'ui_brief.py'), 'probe', '--category', 'workbench', '--repo', str(probe_repo)], cwd=repo)
 assert res.returncode == 0 and json.loads(res.stdout)['category'] == 'workbench', res.stderr
 
 # (h) Regression checks: symlink escape blocked, malformed personal manifest skipped, default XDG store resolved

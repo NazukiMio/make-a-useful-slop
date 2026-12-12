@@ -23,7 +23,10 @@ UNSAFE_CSS_RE = re.compile(r'</\s*style\b|<\s*script\b', re.IGNORECASE)
 def default_presets_dir():
     """Locate presets under installed resources/ or source repo templates/."""
     script_dir = Path(__file__).resolve().parent
-    installed = script_dir.parent / 'resources' / 'templates' / 'ui-presets'
+    root = script_dir.parent
+    if not (root / 'manifest.json').is_file():
+        root = root / 'resources'
+    installed = root / 'templates' / 'ui-presets'
     if (installed / 'manifest.json').is_file():
         return installed
     repo_fallback = script_dir.parents[2] / 'templates' / 'ui-presets'

@@ -567,7 +567,7 @@ export function startWorkshop(rootEl, getState, actions) {
       const [meta, cls] = p.exists === false ? ['目录不存在', 'is-amber'] : verifyText(p.verify_summary);
       return `<li><button class="proj" type="button" data-proj="${esc(p.workspace_path)}" aria-current="${p.workspace_path === ws()}">
       <span class="sq ${cls}"></span>
-      <span class="proj-name">${esc(p.name || baseName(p.workspace_path))}<small>${esc(p.package_label || '')}</small></span><span class="proj-meta">${esc(meta)}</span></button></li>`;
+      <span class="proj-name">${esc(p.name || baseName(p.workspace_path))}<small>${esc([p.package_label, ...(p.harnesses || [])].filter(Boolean).join(' · '))}</small></span><span class="proj-meta">${esc(meta)}</span></button></li>`;
     }).join('') : `<li class="status">还没有登记项目。在对话里运行 ${q(shortcut('-onboarding', 'maus'))} 登记当前仓库</li>`;
     const pr = project();
     $('#upgrade').hidden = !(pr.loaded && pr.legacy_layout);
@@ -2202,11 +2202,12 @@ export function startWorkshop(rootEl, getState, actions) {
       if (ws()) actions.loadCanvas();
     } else {
       const cs = JSON.stringify(pr.canvas_summary || null);
-      if (lastCanvasSig && cs !== lastCanvasSig) {
+      const changed = ws() && lastCanvasSig && cs !== lastCanvasSig;
+      lastCanvasSig = cs; // loadCanvas can synchronously trigger another render.
+      if (changed) {
         if (openId) canvasStale = true; // reload once the editor closes
         else actions.loadCanvas();
       }
-      lastCanvasSig = cs;
     }
     if (!lastCanvasSig) lastCanvasSig = JSON.stringify(pr.canvas_summary || null);
     const live = { ...pr, canvas_summary: undefined };

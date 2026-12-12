@@ -64,7 +64,16 @@ PACK_META_KEYS = (
 )
 
 
+_BASE = Path(__file__).resolve().parents[1]
+_RUNTIME = _BASE if (_BASE / 'manifest.json').is_file() else None
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(_RUNTIME / 'lib' if _RUNTIME else _BASE.parent / 'scripts/lib'))
+sessions = importlib.import_module('sessions')
+
+
 def _find_repo_or_plugin_root():
+    if _RUNTIME:
+        return None, None
     here = Path(__file__).resolve()
     plugin_root = here.parents[1]
     if (plugin_root / 'skills').is_dir():
@@ -75,7 +84,7 @@ def _find_repo_or_plugin_root():
 
 def _load_skill_tool(module_name, filename):
     plugin_root, repo_root = _find_repo_or_plugin_root()
-    candidates = []
+    candidates = [_RUNTIME / 'tools' / filename] if _RUNTIME else []
     if plugin_root is not None:
         for skill_dir in sorted((plugin_root / 'skills').glob('make-a-useful-slop*')):
             candidates.append(skill_dir / 'tools' / filename)
@@ -98,6 +107,8 @@ PROFILE_BUNDLE = _load_skill_tool('maus_profile_bundle', 'profile_bundle.py')
 def _resolve_builtin_dir(explicit):
     if explicit:
         return Path(explicit).expanduser().resolve()
+    if _RUNTIME:
+        return _RUNTIME / 'templates/ui-presets'
     plugin_root, repo_root = _find_repo_or_plugin_root()
     if plugin_root is not None:
         for skill_dir in sorted((plugin_root / 'skills').glob('make-a-useful-slop*')):
@@ -116,7 +127,7 @@ def _resolve_builtin_dir(explicit):
 
 def _resolve_version():
     plugin_root, repo_root = _find_repo_or_plugin_root()
-    candidates = []
+    candidates = [_RUNTIME / 'VERSION'] if _RUNTIME else []
     if plugin_root is not None:
         for skill_dir in sorted((plugin_root / 'skills').glob('make-a-useful-slop*')):
             candidates.append(skill_dir / 'resources' / 'guardrails' / 'VERSION')
@@ -1224,11 +1235,16 @@ def _read_active_session(session_path):
     return live, recents
 
 
-def _enrich_saved_projects(entries):
+def _enrich_saved_projects(entries, active=None):
     out = []
+    active = active or {}
+    known = {item.get('workspace_path') for item in entries}
+    # A running task is visible even before the project has been saved. Never persist it here.
+    entries = [*entries, *({'workspace_path': wp, 'name': Path(wp).name} for wp in active if wp not in known)]
     for item in entries:
         wp = item.get('workspace_path', '')
         enriched = dict(item)
+        enriched['harnesses'] = active.get(wp, [])
         cand = Path(wp).expanduser()
         if cand.is_dir():
             ps = _read_project_state(wp)
@@ -2247,6 +2263,8 @@ def _read_review_history(ws):
 
 class MausStudioServer:
     def __init__(self, args):
+        self.browser_request = False
+        self.browser_workspace = ''
         self.title = args.title
         self.store_dir = Path(args.store).expanduser().resolve() if args.store else UI_TASTE.default_store_dir()
         self.prefs_path = SPOKESPERSON._resolve_config_arg(args.prefs, _default_prefs_path)
@@ -2262,7 +2280,10 @@ class MausStudioServer:
             else _default_design_libraries_path()
         )
         self.builtin_dir = _resolve_builtin_dir(args.builtin_dir)
-        self.skill_dir = _resolve_skill_dir()
+        self.skill_dir = _resolve_skill_dir() if not _RUNTIME else None
+        if _RUNTIME and getattr(args, 'host_adapter', None):
+            root = Path(args.host_adapter).resolve().parents[1] / 'skills'
+            self.skill_dir = next(root.glob('make-a-useful-slop*'), None)
         self.structure_cache = {}
         self.shortcut_prefix = (
             'maus-o'
@@ -2311,7 +2332,7 @@ class MausStudioServer:
     def _structure(self, repo, *, refresh=False, auto=False):
         cached = self.structure_cache.get(repo)
         if refresh or (auto and (not cached or time.monotonic() - cached[0] > 120)):
-            summary, files = _structure_result(repo, self.skill_dir)
+            summary, files = _structure_result(repo, _RUNTIME or self.skill_dir)
             self.structure_cache.pop(repo, None)
             if len(self.structure_cache) >= 8:
                 self.structure_cache.pop(next(iter(self.structure_cache)))
@@ -2478,7 +2499,7 @@ class MausStudioServer:
             'design_tools': design_tools,
             'host_plugins': host_plugins,
             'packs': _collect_packs(self.store_dir, self.builtin_dir),
-            'saved_projects': _enrich_saved_projects(projects_doc.get('projects', [])),
+            'saved_projects': _enrich_saved_projects(projects_doc.get('projects', []), sessions.active(self.projects_path.parent)),
             'focused_conversation': focused_payload,
             'live_session': (
                 {
@@ -3236,7 +3257,8 @@ class MausStudioServer:
         if name == 'open_maus_studio':
             state = self.build_state(ws, persist_explicit=bool(ws))
             n_packs = len(state['packs'])
-            hint = self.host.open_hint()
+            self.browser_workspace = state['project'].get('workspace_path', '')
+            hint = '' if self.browser_request else self.host.open_hint()
             return self._ok(
                 f"已打开 {self.title}（已加载 {n_packs} 套风格包，汇报档位为 {state['prefs']['report']}）。" + (hint or ''),
                 state,
@@ -4584,7 +4606,7 @@ class MausStudioServer:
                 sys.stdout.flush()
 
 
-def main(argv=None):
+def create_server(argv=None):
     parser = argparse.ArgumentParser(description='MAUS Studio stdio MCP App server')
     parser.add_argument('--title', default='MAUS Studio', help='Display title for UI entrypoints')
     parser.add_argument('--store', default=None, help='Override ui-taste directory')
@@ -4601,7 +4623,11 @@ def main(argv=None):
     parser.add_argument('--app-data-dir', default=None, help='Host app data directory, passed to the host adapter')
     parser.add_argument('--host-adapter', default=None, help='Path to a harness host_adapter.py (default: next to this file)')
     args = parser.parse_args(argv)
-    MausStudioServer(args).serve()
+    return MausStudioServer(args)
+
+
+def main(argv=None):
+    create_server(argv).serve()
     return 0
 
 

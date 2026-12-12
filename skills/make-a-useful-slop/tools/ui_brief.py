@@ -27,7 +27,10 @@ REQUIRED_SECTIONS = (
 def default_catalog_path():
     """Locate design-tools.json under installed resources/ or source repo templates/."""
     script_dir = Path(__file__).resolve().parent
-    installed = script_dir.parent / 'resources' / 'templates' / 'ui-presets' / 'design-tools.json'
+    root = script_dir.parent
+    if not (root / 'manifest.json').is_file():
+        root = root / 'resources'
+    installed = root / 'templates' / 'ui-presets' / 'design-tools.json'
     if installed.is_file():
         return installed
     repo_fallback = script_dir.parents[2] / 'templates' / 'ui-presets' / 'design-tools.json'

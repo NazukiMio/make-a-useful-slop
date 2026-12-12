@@ -25,7 +25,8 @@ for pdir, expected_title in ((agy_dir, 'MAUS Studio'), (agy_off_dir, 'MAUS Studi
     assert expected_title in studio['args'], (pdir, studio['args'])
     assert (pdir / 'mcp' / 'maus_mcp_server.py').is_file()
     assert (pdir / 'mcp' / 'host_adapter.py').is_file(), 'antigravity install must ship its host adapter'
-    html_file = pdir / 'mcp' / 'studio.html'
+    assert not (pdir / 'mcp/studio.html').exists()
+    html_file = Path(os.environ['MAUS_RUNTIME_HOME']) / 'studio/studio.html'
     assert html_file.is_file()
     html_text = html_file.read_text(encoding='utf-8')
     assert len(html_text.encode('utf-8')) < 1024 * 1024, 'studio.html exceeds 1 MiB'
@@ -509,7 +510,7 @@ assert st76['project_habits']['habits'] == [], 'remove_from_project=True must re
 assert raw8[77]['structuredContent']['state']['spokesperson']['preference_learning'] == 'declined'
 
 # Verify spokesperson.py CLI works standalone from packaged skill tools
-spokesperson_cli = agy_dir / 'skills' / 'make-a-useful-slop' / 'tools' / 'spokesperson.py'
+spokesperson_cli = Path(os.environ['MAUS_RUNTIME_HOME']) / 'tools' / 'spokesperson.py'
 assert spokesperson_cli.is_file()
 cli_show = subprocess.run(
     ['python3', '-I', '-B', str(spokesperson_cli), '--workspace', str(ws_named), 'show'],
@@ -1337,7 +1338,7 @@ assert any(h['id'] == 'no-fluff' for h in impr[231]['structuredContent']['state'
 assert impr[232].get('isError') is True
 
 # Verify standalone profile_bundle.py CLI works from packaged skill dir
-pb_cli = agy_dir / 'skills' / 'make-a-useful-slop' / 'tools' / 'profile_bundle.py'
+pb_cli = Path(os.environ['MAUS_RUNTIME_HOME']) / 'tools' / 'profile_bundle.py'
 assert pb_cli.is_file()
 pb_out = subprocess.run(['python3', '-I', '-B', str(pb_cli), 'export'], capture_output=True, text=True, env=env_fresh, check=True)
 assert json.loads(pb_out.stdout)['schema'] == 'maus-profile-bundle-1'

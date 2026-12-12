@@ -40,7 +40,7 @@ assert 'name: maus-studio\n' in maus_studio and 'open_maus_studio' in maus_studi
 
 mcp_cfg = json.loads((plugin / '.mcp.json').read_text(encoding='utf-8'))
 assert mcp_cfg['mcpServers']['studio']['args'] == ['-B', '${CLAUDE_PLUGIN_ROOT}/mcp/maus_mcp_server.py', '--title', 'MAUS Studio']
-assert (plugin / 'mcp/maus_mcp_server.py').is_file() and (plugin / 'mcp/studio.html').is_file()
+assert (plugin / 'mcp/maus_mcp_server.py').is_file() and not (plugin / 'mcp/studio.html').exists()
 mcp_reqs = [
     {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}},
     {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
@@ -119,7 +119,7 @@ def web_studio_checks():
         status, page = http(f'{base}/studio?t={token}')
         assert status == 200 and b'<iframe' in page and b'ui/initialize' in page
         status, html = http(f'{base}/studio.html?t={token}')
-        assert status == 200 and html == (plugin / 'mcp/studio.html').read_bytes()
+        assert status == 200 and html == (Path(os.environ['MAUS_RUNTIME_HOME']) / 'studio/studio.html').read_bytes()
         assert http(f'{base}/studio?t=wrong')[0] == 403
         assert http(f'{base}/studio?t={token}', host='evil.example')[0] == 403
         state_call = {'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {}}}
@@ -263,7 +263,7 @@ assert '套餐=严格（preset=heavy' in context['additionalContext'] and 'high_
 assert 'maus-reviewer' in context['additionalContext']
 assert '未定汇报档位' in context['additionalContext'] and '大白话优先' in context['additionalContext']
 prefs_file = xdg / 'make-a-useful-slop/prefs.json'
-prefs_file.parent.mkdir(parents=True)
+prefs_file.parent.mkdir(parents=True, exist_ok=True)
 prefs_file.write_text('{"report": "technical", "updated_at": "2026-11-27"}')
 started = hook('SessionStart', repo, source='startup')['hookSpecificOutput']['additionalContext']
 assert '汇报档位=technical' in started and '提问节奏=brief' in started and '未记录回复语言' in started

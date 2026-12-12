@@ -59,7 +59,10 @@ def default_store_dir():
 
 def default_builtin_dir():
     script_dir = Path(__file__).resolve().parent
-    installed = script_dir.parent / 'resources' / 'templates' / 'ui-presets'
+    root = script_dir.parent
+    if not (root / 'manifest.json').is_file():
+        root = root / 'resources'
+    installed = root / 'templates' / 'ui-presets'
     if (installed / 'manifest.json').is_file():
         return installed
     return script_dir.parents[2] / 'templates' / 'ui-presets'

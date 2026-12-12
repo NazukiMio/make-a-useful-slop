@@ -61,6 +61,7 @@ shutil.copytree(marketplace, legacy)
 legacy_plugin = legacy / 'make-a-useful-slop'
 legacy_marker = legacy_plugin / '.maus-package.json'
 core = legacy_plugin / 'hooks/handoff_core.py'
+core.write_text('# Legacy embedded runtime\n')
 py_compile.compile(str(core), doraise=True)
 bytecode_dir = core.parent / '__pycache__'
 legacy_hook = legacy_plugin / 'hooks/handoff.py'
@@ -132,7 +133,7 @@ hook_config.write_bytes(original_hook_config)
 failing_bin = sandbox / 'codex-staging-failure-bin'
 failing_bin.mkdir()
 failing_cp = failing_bin / 'cp'
-failing_cp.write_text('#!/bin/bash\ncase "$1" in\n  */handoff_core.py) exit 77 ;;\nesac\nexec /bin/cp "$@"\n')
+failing_cp.write_text('#!/bin/bash\ncase "$1" in\n  */launcher.py) exit 77 ;;\nesac\nexec /bin/cp "$@"\n')
 failing_cp.chmod(0o755)
 failed = subprocess.run(install_args(legacy, '--upgrade'), check=False, cwd=sandbox,
                         env={**upgrade_env, 'PATH': f'{failing_bin}{os.pathsep}{upgrade_env["PATH"]}'},
@@ -145,7 +146,7 @@ assert legacy_marker.read_bytes() == older_marker
 updated = package(legacy, '--upgrade')
 assert 'review Hook trust again' in updated, updated
 assert not (legacy_plugin / '.DS_Store').exists()
-assert legacy_marker.read_bytes() != older_marker and (legacy_plugin / 'hooks/handoff_core.py').is_file()
+assert legacy_marker.read_bytes() != older_marker and not (legacy_plugin / 'hooks/handoff_core.py').exists()
 assert not bytecode_dir.exists()
 assert legacy_hook.read_bytes() == (marketplace / 'make-a-useful-slop/hooks/handoff.py').read_bytes()
 assert legacy_index.read_bytes() == index_bytes and legacy_index.stat().st_ino == index_inode
@@ -178,7 +179,7 @@ assert manifest['name'] == 'make-a-useful-slop'
 assert manifest['mcpServers'] == './.mcp.json'
 codex_mcp = json.loads((plugin / '.mcp.json').read_text(encoding='utf-8'))
 assert codex_mcp['mcpServers']['studio']['args'] == ['-B', str((plugin / 'mcp/maus_mcp_server.py').resolve()), '--title', 'MAUS Studio']
-assert (plugin / 'mcp/maus_mcp_server.py').is_file() and (plugin / 'mcp/studio.html').is_file()
+assert (plugin / 'mcp/maus_mcp_server.py').is_file() and not (plugin / 'mcp/studio.html').exists()
 codex_studio = (plugin / 'skills/maus-studio/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus-studio\n' in codex_studio and 'open_maus_studio' in codex_studio
 for shortcut in ('maus-new-style', 'maus-onboarding', 'maus-studio', 'maus-tools', 'maus-upgrade'):
@@ -201,9 +202,8 @@ mcp_proc = subprocess.run(
 )
 mcp_res = {obj['id']: obj['result'] for obj in (json.loads(ln) for ln in mcp_proc.stdout.splitlines() if ln.strip())}
 codex_tools = {t['name']: t for t in mcp_res[2]['tools']}
-assert codex_tools['open_maus_studio']['_meta']['ui']['resourceUri'] == 'ui://maus/studio.html'
-assert codex_tools['open_maus_studio']['_meta']['openai/ui']['preferredModelDisplayMode'] == 'fullscreen'
-assert 'com.google.antigravity/ui' not in codex_tools['open_maus_studio']['_meta'], 'Antigravity entrypoints leaked into Codex install'
+assert not codex_tools['open_maus_studio'].get('_meta')
+assert 'http://127.0.0.1:' in mcp_res[4]['content'][0]['text']
 assert mcp_res[3]['contents'][0]['mimeType'] == 'text/html;profile=mcp-app'
 assert mcp_res[4]['structuredContent']['host']['name'] == 'codex'
 assert mcp_res[4]['structuredContent']['active_workspace'] == str(sandbox.resolve())

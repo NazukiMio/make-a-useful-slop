@@ -27,3 +27,6 @@ docs/research/frontend-research-02.md
 artifacts/
 .maus/preferences.json
 # MAUS-END
+
+# Frozen MAUS release media
+/dist/maus/

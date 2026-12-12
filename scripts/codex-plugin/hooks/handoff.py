@@ -7,21 +7,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-
-def _load_core():
-    hooks_dir = Path(__file__).resolve().parent
-    if str(hooks_dir) not in sys.path:
-        sys.path.insert(0, str(hooks_dir))
-    return importlib.import_module('handoff_core')
-
-
-_core = _load_core()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+RUNTIME = importlib.import_module('runtime_bridge').locate()
+sys.path.insert(0, str(RUNTIME / 'lib'))
+_core = importlib.import_module('handoff_core')
+_sessions = importlib.import_module('sessions')
 _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 git_root = _core.git_root
 read_profile = _core.read_profile
 
-GUARDRAILS = Path(__file__).resolve().parents[1] / 'skills/make-a-useful-slop/resources/guardrails'
+GUARDRAILS = RUNTIME / 'guardrails'
 
 
 def is_default_turn(event, submitted_at):
@@ -83,6 +79,7 @@ def pre_tool_use(event, data):
 
 
 def handle(event):
+    _sessions.record(_core, 'codex', event, event.get('cwd'))
     name = event.get('hook_event_name')
     data = os.environ.get('PLUGIN_DATA')
     if name == 'PreToolUse':

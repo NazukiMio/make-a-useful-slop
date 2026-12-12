@@ -5,6 +5,10 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 GUARDRAILS_SRC="$REPO/src/guardrails"
 SKILL_SRC="$REPO/skills/make-a-useful-slop"
 RES_DIR="$SKILL_SRC/resources"
+RUNTIME="${MAUS_RUNTIME_HOME:-$HOME/.local/share/maus/runtime}"
+ensure_runtime() {
+  python3 -I -B "$REPO/scripts/lib/runtime.py" install "$RUNTIME"
+}
 MAUS_VERSION=$(tr -d '[:space:]' <"$GUARDRAILS_SRC/VERSION")
 
 die() {
@@ -16,6 +20,7 @@ usage() {
   cat <<'EOF'
 Usage:
   scripts/install-skill.sh --sync
+  scripts/install-skill.sh --runtime-only
   scripts/install-skill.sh --check-sync
   scripts/install-skill.sh --pack-gate <dest.tar.gz> [--dry-run]
   scripts/install-skill.sh --target <antigravity|antigravity-official|antigravity-skill|claude|claude-plugin|codex|codex-plugin|all|custom> [options]
@@ -26,13 +31,14 @@ Options:
   --upgrade               Update a managed local marketplace (claude-plugin and codex-plugin only)
   --uninstall             Remove what --target installed (refuses folders that are not MAUS installs)
   --markdown-only         Omit resources/ scripts and configs (for no-script harnesses)
-  --link                  Symlink skill instead of copying snapshot (disables frozen v(N) judge)
+  --link                  Legacy flag, installs a frozen snapshot
   --dry-run               Print planned operations without writing files
   -h, --help              Show this help message
 EOF
 }
 
 check_sync() {
+  if [ ! -f "$GUARDRAILS_SRC/maus-gate" ] && [ -f "$REPO/maus-runtime.tar.gz" ]; then return 0; fi
   [ -d "$RES_DIR/guardrails" ] || die "Missing $RES_DIR/guardrails. Run: scripts/install-skill.sh --sync"
   [ ! -e "$RES_DIR/.guardrails" ] || die "Legacy $RES_DIR/.guardrails present. Run: scripts/install-skill.sh --sync"
   [ -d "$RES_DIR/templates" ] || die "Missing $RES_DIR/templates. Run: scripts/install-skill.sh --sync"
@@ -76,7 +82,7 @@ install_maus_gate_bin() {
     printf '[install-skill] WARNING: cannot write to %s; invoke maus-gate from %s/maus-gate.\n' "$bin_dir" "$gate_dir" >&2
     return 0
   }
-  if cp "$gate_dir/maus-gate" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$bin_dir/maus-gate"; then
+  if printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$gate_dir/maus-gate" >"$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$bin_dir/maus-gate"; then
     return 0
   else
     rm -f "$tmp"
@@ -256,7 +262,7 @@ description: Extract a URL, screenshot, design file, or local UI into a reusable
 2. **Standalone by default**: Do NOT require a git repository, target project, or \`.maus/profile\`. Run directly in an empty or scratch conversation.
 3. **Board-first vs. lightweight routing**: If a write-capable design board (Figma, Penpot, Pencil, Stitch) is connected and \`extraction_mode\` is not \`maus_light\`, default to reproducing a **private template** (layout skeleton, variables, components — never raster illustrations) in that board first and pulling tokens back to MAUS with \`design_library_ref\`, while letting the user pick **"不做画板版本，制作简单的 MAUS 版"** anytime. For sync-from-board requests, read directly from \`design_library_ref.location\` and update in-place keeping the same \`id\`.
 4. Produce the six-piece pack from section 4 of that procedure: manifest fields (\`plain_summary\`, \`color_rationale\`, \`copy_voice\`, \`not_for\`, \`anti_slop\`, tags), \`DESIGN.md\`, \`theme.css\` (light + \`[data-theme="dark"]\`, contrast-checked), a self-contained \`specimen.html\` (inline \`<style>\` only, NO \`<link rel="stylesheet">\`, with \`<section data-slide="showcase">\` for a 1024×1024 stage), and \`art.svg\` + \`art-dark.svg\` square abstract covers. Default \`name\` to \`<Case Name> Reproducted\` when reproducing a reference case unless the user gives a name.
-5. Save directly via MCP tool \`save_style_pack\` (with \`art_svg\`/\`art_dark_svg\`, plus \`design_library_ref\` when a private board template was created; zero sandbox prompts), or fallback to \`python3 ../$target_name/tools/ui_taste.py save-dossier --art ... --art-dark ...\` into \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/ui-taste/packs/<id>/\`.
+5. Save directly via MCP tool \`save_style_pack\` (with \`art_svg\`/\`art_dark_svg\`, plus \`design_library_ref\` when a private board template was created; zero sandbox prompts), or fallback to \`python3 \${MAUS_RUNTIME_HOME:-\$HOME/.local/share/maus/runtime}/tools/ui_taste.py save-dossier --art ... --art-dark ...\` into \`\${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/ui-taste/packs/<id>/\`.
 6. Before saying done, run the procedure's render check: specimen and both covers viewed in a real browser, nothing colliding with the gallery's tag and name corners.
 EOF
 
@@ -339,10 +345,23 @@ Path(sys.argv[2]).write_text(json.dumps(renamed, indent=2, ensure_ascii=False) +
 PY
 }
 
-# Shared Studio server + UI (src/studio) plus the harness's own host adapter, if it ships one.
+# Only the stdio entry point and host-specific integration belong in a plugin.
 copy_studio() {
   local harness_dir="$1" out_dir="$2"
-  cp "$REPO/src/studio/maus_mcp_server.py" "$REPO/src/studio/studio.html" "$out_dir/"
+  cp "$REPO/scripts/lib/runtime_bridge.py" "$out_dir/../runtime_bridge.py"
+  if [ -f "$REPO/maus-runtime.tar.gz" ]; then
+    python3 -IB - "$REPO" "$out_dir/../runtime_bridge.py" "${MAUS_RELEASE_HOME:-$REPO}" <<'PYEOF'
+import hashlib, json, sys
+from pathlib import Path
+base, bridge, release = map(Path, sys.argv[1:])
+manifest = json.loads((base / 'manifest.json').read_text())
+files = ['scripts/install-skill.sh', 'scripts/lib/runtime.py', 'scripts/lib/atomic_dir.py', 'manifest.json']
+pins = {name: hashlib.sha256((base / name).read_bytes()).hexdigest() for name in files}
+meta = {'path': str(release), 'pins': pins, 'created': manifest['created'], 'build': manifest['build']}
+bridge.write_text(bridge.read_text().replace('RELEASE = None', 'RELEASE = ' + repr(meta)))
+PYEOF
+  fi
+  cp "$REPO/scripts/lib/launcher.py" "$out_dir/maus_mcp_server.py"
   if [ -f "$harness_dir/mcp/host_adapter.py" ]; then
     cp "$harness_dir/mcp/host_adapter.py" "$out_dir/"
   fi
@@ -373,7 +392,15 @@ copy_filtered_skill() {
     cp "$SKILL_SRC/adapters/$adapter.md" "$dest_skill/adapters/$adapter.md"
   fi
   if [ "$md_only" != "true" ]; then
-    (cd "$SKILL_SRC" && tar --exclude='.DS_Store' --exclude='__pycache__' -cf - resources tools) | (cd "$dest_skill" && tar -xf -)
+    python3 -IB - "$dest_skill" <<'PYEOF'
+from pathlib import Path
+import sys
+home = '${MAUS_RUNTIME_HOME:-$HOME/.local/share/maus/runtime}'
+for path in Path(sys.argv[1]).rglob('*.md'):
+    text = path.read_text().replace('<skill-dir>/tools/', home + '/tools/')
+    text = text.replace('resources/templates/', home + '/templates/').replace('`resources/` inside this skill dir', '`' + home + '/`')
+    path.write_text(text)
+PYEOF
   fi
 }
 
@@ -408,7 +435,7 @@ package_codex_plugin() (
   cp "$source_dir/plugin.json" "$plugin_dir/.codex-plugin/plugin.json"
   stamp_version "$plugin_dir/.codex-plugin/plugin.json"
   copy_studio "$source_dir" "$plugin_dir/mcp"
-  python3 -I -B - "$plugin_dir/.mcp.json" "$dest/make-a-useful-slop/mcp/maus_mcp_server.py" <<'PY'
+  python3 -I -B - "$plugin_dir/.mcp.json" "${MAUS_PACKAGE_CODEX_DEST:-$dest}/make-a-useful-slop/mcp/maus_mcp_server.py" <<'PY'
 import json, sys
 from pathlib import Path
 Path(sys.argv[1]).write_text(json.dumps({
@@ -421,13 +448,13 @@ Path(sys.argv[1]).write_text(json.dumps({
 }, indent=2) + '\n', encoding='utf-8')
 PY
   cp -R "$source_dir/hooks" "$plugin_dir/hooks"
-  cp "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" codex false
   write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
   write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop false '$'
   cp -R "$source_dir/skills/." "$plugin_dir/skills/"
+  ensure_runtime
   python3 "$source_dir/package_marketplace.py" publish "$dest" "$UPGRADE" "$stage"
-  register_active_gate "$dest/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails"
+  register_active_gate "$RUNTIME/guardrails"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Codex marketplace source -> %s\n' "$dest"
     printf '[install-skill] Refresh the installed copy in Codex when ready. Then start a new chat and review Hook trust again in /hooks or Settings > Hooks.\n'
@@ -464,14 +491,14 @@ package_claude_plugin() (
   stamp_version "$plugin_dir/.claude-plugin/plugin.json"
   cp "$source_dir/.mcp.json" "$plugin_dir/.mcp.json"
   copy_studio "$source_dir" "$plugin_dir/mcp"
-  cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$source_dir/hooks/register.jsx" "$REPO/scripts/lib/handoff_core.py" \
-    "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$plugin_dir/hooks/"
+  cp "$source_dir/hooks/hooks.json" "$source_dir/hooks/maus_hook.py" "$source_dir/hooks/register.jsx" "$plugin_dir/hooks/"
   cp "$source_dir/agents/maus-reviewer.md" "$plugin_dir/agents/maus-reviewer.md"
   copy_filtered_skill "$plugin_dir/skills/make-a-useful-slop" claude false
   write_alias_skill "$plugin_dir/skills/maus" maus make-a-useful-slop
   write_shortcut_skills "$plugin_dir/skills" maus make-a-useful-slop true
+  ensure_runtime
   python3 "$source_dir/package.py" publish "$dest" "$UPGRADE" "$stage"
-  register_active_gate "$dest/make-a-useful-slop/skills/make-a-useful-slop/resources/guardrails"
+  register_active_gate "$RUNTIME/guardrails"
   if [ "$UPGRADE" = true ]; then
     printf '[install-skill] Upgraded Claude marketplace source -> %s\n' "$dest"
     printf '[install-skill] Claude Code reads this folder directly. Start a new session to load it (after /reload-plugins alone, reconnect studio under /mcp).\n'
@@ -613,7 +640,8 @@ install_one() {
   fi
 
   if [ "$link_mode" = "true" ]; then
-    printf '[install-skill] WARNING: --link disables frozen v(N) judge isolation during self-hosting.\n' >&2
+    link_mode=false
+    printf '[install-skill] Legacy --link now installs a frozen snapshot.\n' >&2
   fi
 
   if [ "$dry_run" = "true" ]; then
@@ -636,19 +664,12 @@ install_one() {
       cp "$agy_src/hooks.json" "$stage/hooks.json"
       mkdir -p "$stage/hooks" "$stage/agents"
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
-      cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
-      cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
       cp "$agy_src/agents/maus-reviewer.md" "$stage/agents/maus-reviewer.md"
       cp "$agy_src/mcp_config.json" "$stage/mcp_config.json"
       mkdir -p "$stage/mcp"
       copy_studio "$agy_src" "$stage/mcp"
     fi
-    if [ "$link_mode" = "true" ]; then
-      mkdir -p "$stage/skills"
-      ln -s "$SKILL_SRC" "$stage/skills/make-a-useful-slop"
-    else
-      copy_filtered_skill "$stage/skills/make-a-useful-slop" "$adapter" "$md_only"
-    fi
+    copy_filtered_skill "$stage/skills/make-a-useful-slop" "$adapter" "$md_only"
     write_alias_skill "$stage/skills/maus" maus make-a-useful-slop
     write_shortcut_skills "$stage/skills" maus make-a-useful-slop true
   elif [ "$target" = "antigravity-official" ]; then
@@ -660,38 +681,23 @@ install_one() {
       write_official_hooks_json "$agy_src/hooks.json" "$stage/hooks.json"
       mkdir -p "$stage/hooks"
       cp "$agy_src/hooks/maus_hook.py" "$stage/hooks/maus_hook.py"
-      cp "$REPO/scripts/lib/handoff_core.py" "$stage/hooks/handoff_core.py"
-      cp "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/policy.py" "$stage/hooks/"
       write_official_mcp_config "$agy_src/mcp_config.json" "$stage/mcp_config.json"
       mkdir -p "$stage/mcp"
       copy_studio "$agy_src" "$stage/mcp"
     fi
-    if [ "$link_mode" = "true" ]; then
-      mkdir -p "$stage/skills"
-      ln -s "$SKILL_SRC" "$stage/skills/make-a-useful-slop-official"
-    else
-      copy_filtered_skill "$stage/skills/make-a-useful-slop-official" "$adapter" "$md_only"
-      rebrand_official_skill "$stage/skills/make-a-useful-slop-official"
-    fi
+    copy_filtered_skill "$stage/skills/make-a-useful-slop-official" "$adapter" "$md_only"
+    rebrand_official_skill "$stage/skills/make-a-useful-slop-official"
     write_alias_skill "$stage/skills/maus-o" maus-o make-a-useful-slop-official
     write_shortcut_skills "$stage/skills" maus-o make-a-useful-slop-official true
   else
-    if [ "$link_mode" = "true" ]; then
-      rm -rf "$stage"
-      ln -s "$SKILL_SRC" "$stage"
-    else
-      copy_filtered_skill "$stage" "$adapter" "$md_only"
-    fi
+    copy_filtered_skill "$stage" "$adapter" "$md_only"
   fi
 
+  if [ "$md_only" != true ]; then ensure_runtime; fi
   atomic_swap "$stage" "$dest"
   trap - RETURN
   if [ "$md_only" != "true" ] && [ "$target" != "custom" ]; then
-    case "$target" in
-      antigravity) register_active_gate "$dest/skills/make-a-useful-slop/resources/guardrails" ;;
-      antigravity-official) register_active_gate "$dest/skills/make-a-useful-slop-official/resources/guardrails" ;;
-      antigravity-skill | claude | codex) register_active_gate "$dest/resources/guardrails" ;;
-    esac
+    register_active_gate "$RUNTIME/guardrails"
   fi
   printf '[install-skill] Installed (%s) -> %s [adapter=%s, markdown_only=%s, link=%s]\n' \
     "$target" "$dest" "$adapter" "$md_only" "$link_mode"
@@ -713,6 +719,11 @@ PACK_DEST=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --runtime-only)
+      [ -z "$MODE" ] || die "Conflicting mode flags"
+      shift
+      MODE=runtime-only
+      ;;
     --sync)
       [ -z "$MODE" ] || die "Conflicting mode flags"
       MODE="sync"
@@ -782,6 +793,12 @@ if [ "$UPGRADE" = "true" ] && { [ "$MODE" != "install" ] || { [ "$TARGET" != "co
 fi
 
 case "$MODE" in
+  runtime-only)
+    if [ "$DRY_RUN" = true ]; then echo "[dry-run] runtime=$RUNTIME"; exit 0; fi
+    check_sync
+    ensure_runtime
+    register_active_gate "$RUNTIME/guardrails"
+    ;;
   sync)
     sync_resources
     ;;

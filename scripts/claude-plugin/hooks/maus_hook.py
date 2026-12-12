@@ -7,14 +7,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-HOOKS_DIR = Path(__file__).resolve().parent
-if str(HOOKS_DIR) not in sys.path:
-    sys.path.insert(0, str(HOOKS_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+RUNTIME = importlib.import_module('runtime_bridge').locate()
+sys.path.insert(0, str(RUNTIME / 'lib'))
 _core = importlib.import_module('handoff_core')
+_sessions = importlib.import_module('sessions')
 _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 
-GUARDRAILS = HOOKS_DIR.parent / 'skills/make-a-useful-slop/resources/guardrails'
+GUARDRAILS = RUNTIME / 'guardrails'
 
 
 def event_cwd(event):
@@ -257,6 +258,8 @@ HANDLERS = {
 if __name__ == '__main__':
     try:
         payload = json.load(sys.stdin)
+        if isinstance(payload, dict):
+            _sessions.record(_core, 'claude', payload, event_cwd(payload))
         handler = HANDLERS.get(payload.get('hook_event_name')) if isinstance(payload, dict) else None
         response = handler(payload) if handler else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):

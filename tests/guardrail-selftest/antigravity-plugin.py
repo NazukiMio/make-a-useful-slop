@@ -27,7 +27,8 @@ assert hooks_cfg[f'{hook_prefix}-guard']['PreToolUse'][0]['matcher'] == ('read_f
                                                                 'multi_replace_file_content|edit_file|create_file|delete_file')
 assert set(hooks_cfg[f'{hook_prefix}-handoff'].keys()) == {'PreInvocation', 'PostInvocation', 'Stop'}
 assert (plugin / 'hooks/maus_hook.py').is_file()
-assert (plugin / 'hooks/handoff_core.py').is_file()
+assert not (plugin / 'hooks/handoff_core.py').exists()
+assert (Path(os.environ['MAUS_RUNTIME_HOME']) / 'lib/handoff_core.py').is_file()
 assert not (plugin / 'hooks/handoff-mode.txt').exists()
 
 alias_skill = (plugin / 'skills' / expected_alias / 'SKILL.md').read_text(encoding='utf-8')
