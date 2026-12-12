@@ -1574,7 +1574,9 @@ ws_empty.mkdir()
 custom_calls = [
     (ws_custom, 'app_get_state', {}),
     (ws_custom, 'app_toggle_project_module', dict(module='structure', enabled=True, mode='manual')),
+    (ws_custom, 'app_get_structure', {}),
     (ws_custom, 'app_run_structure', {}),
+    (ws_custom, 'app_get_structure', {}),
     (ws_custom, 'app_get_state', {}),
     (ws_custom, 'app_toggle_project_module', dict(module='security:full', enabled=True)),
     (ws_custom, 'app_toggle_project_module', dict(module='review', enabled=True, mode='manual')),
@@ -1593,10 +1595,18 @@ custom_proc = subprocess.run(
     text=True, capture_output=True, env=env, check=True)
 responses = [json.loads(line)['result']['structuredContent'] for line in custom_proc.stdout.splitlines()]
 assert all(r.get('ok') is not False for r in responses), [r.get('error') for r in responses]
+detail = responses.pop(4)
+cold = responses.pop(2)
+assert cold['summary'] is None and cold['files'] == []
+assert {f['path']: (f['module'], f['lines']) for f in detail['files']} == {
+    'src/entry/index.js': ('entry', 1), 'src/store/index.js': ('store', 1)}
 states = [r['state']['project'] for r in responses]
 assert states[0]['modules'] == ['ui']
 assert states[1]['modules'] == ['ui', 'structure'] and states[1]['structure'] is None
 proof = states[2]['structure']
+assert detail['summary'] == proof and 'files' not in proof
+assert 0 <= proof['score'] < 8 and all(e['cycle'] for e in proof['edges'])
+assert all(d['preview'] == [1] and d['count'] == 1 for d in proof['districts'])
 assert proof == states[3]['structure'] and proof['verdict'] == 'tangled', proof
 assert len(proof['edges']) == 2 and all('index.js:1' in edge['evidence'] for edge in proof['edges']), proof
 assert 'review' in states[4]['modules'] and '前置模块' in responses[4]['notes'][0]

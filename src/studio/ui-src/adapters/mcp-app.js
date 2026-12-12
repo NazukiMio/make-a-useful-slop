@@ -75,6 +75,7 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
     getPackDetail: (packId, source) => callTool('app_get_pack_detail', { pack_id: packId, source }),
     deletePersonalPack: (packId, workspacePath = '') =>
       callTool('app_delete_personal_pack', { pack_id: packId, workspace_path: workspacePath }),
+    getStructure: (workspace_path) => callTool('app_get_structure', { workspace_path }),
     runStructure: (workspace_path) => callTool('app_run_structure', { workspace_path }),
     toggleProjectModule: (workspace_path, module, enabled, expected_conversation_id = '', mode) =>
       callTool('app_toggle_project_module', { workspace_path, module, enabled,

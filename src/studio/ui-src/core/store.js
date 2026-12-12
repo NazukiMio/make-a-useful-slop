@@ -1817,6 +1817,12 @@ export function createStudioStore(adapter) {
       }
     },
 
+    async getStructure() {
+      const ws = state.data.project.workspace_path;
+      const result = await adapter.getStructure(ws);
+      return ws === state.data.project.workspace_path ? result : null;
+    },
+
     async runStructure() {
       if (!adapter.runStructure) return { ok: false, error: '请在连接项目的 Studio 中运行检查' };
       return runOptimistic(null, () => adapter.runStructure(state.data.project.workspace_path), '结构检查已更新');

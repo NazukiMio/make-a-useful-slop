@@ -469,9 +469,11 @@ def py_imports(node, type_only=False):
             yield from py_imports(child, type_only)
 
 
-def imports_of(repo, rel, resolver):
+def imports_of(repo, rel, resolver, sizes=None):
     try:
         text = read_text(repo / rel)
+        if sizes is not None:
+            sizes[rel] = text.count('\n') + int(bool(text) and not text.endswith('\n'))
     except OSError as error:
         return [(0, f'(无法读取：{error.strerror})', 'unresolved', False)]
     found = []
@@ -551,11 +553,11 @@ def build_order(nodes, edges):
     return order
 
 
-def code_edges(repo, files, owner, resolver):
+def code_edges(repo, files, owner, resolver, sizes=None):
     graph, unresolved = {}, []
     for rel in files:
         hops = []
-        for line, label, target, type_only in imports_of(repo, rel, resolver):
+        for line, label, target, type_only in imports_of(repo, rel, resolver, sizes):
             if target == 'unresolved':
                 unresolved.append({'file': rel, 'line': line, 'import': label})
             elif target != 'ignore' and target != rel:
@@ -597,7 +599,7 @@ def pairs_of(edges):
     return {(a, b) for a in edges for b in edges[a]}
 
 
-def check(repo, arch, mode):
+def check(repo, arch, mode, city=False):
     primary, uses, globs, shared = parse_tables(read_text(arch))
     nodes = sorted(primary)
     design = {module: set(used) for module, used in uses.items() if used}
@@ -614,7 +616,11 @@ def check(repo, arch, mode):
         return result
     owner, shared_files, ambiguous, empty = assign(files, ownership, nodes)
     resolver = Resolver(repo, all_files, files)
-    runtime, typed, evidence, unresolved = code_edges(repo, files, owner, resolver)
+    sizes = {} if city else None
+    runtime, typed, evidence, unresolved = code_edges(repo, files, owner, resolver, sizes)
+    if city:
+        result['files'] = [{'path': rel, 'lines': sizes.get(rel), 'module': owner.get(rel),
+                            'shared': rel in shared_files} for rel in files]
     unmapped = [f for f in files if f not in owner and f not in shared_files]
     counted = len(files) - len(shared_files)
     ratio = round(len(unmapped) / counted, 3) if counted else 0.0
@@ -644,6 +650,7 @@ def check(repo, arch, mode):
 
 def main():
     parser = argparse.ArgumentParser(description='MakeAUsefulSlop structure check (feature/module matrix).')
+    parser.add_argument('--city', action='store_true', help='Include file ownership and physical line counts for Studio.')
     parser.add_argument('--repo', default='.')
     parser.add_argument('--arch', default='docs/spec/02-arch.md')
     parser.add_argument('--mode', choices=('auto', 'design', 'code'), default='auto')
@@ -653,7 +660,7 @@ def main():
     try:
         if not arch.is_file():
             raise TableError([f'找不到 {args.arch}。'])
-        result = check(repo, arch, args.mode)
+        result = check(repo, arch, args.mode, args.city)
     except TableError as error:
         print(json.dumps({'verdict': 'table_error', 'errors': error.args[0]}, ensure_ascii=False, indent=2))
         return 2

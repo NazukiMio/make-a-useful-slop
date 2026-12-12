@@ -592,22 +592,56 @@ def _parse_profile_file(profile_path):
     return preset, modules, fields.get('high_risk_paths', ''), manual
 
 
+def _structure_score(data):
+    """MAUS heuristic. The design table alone cannot establish code independence."""
+    if data['mode'] != 'code' or data['verdict'] == 'incomplete':
+        return None
+    nodes, edges = data['modules'], data['edges']
+    if data['verdict'] == 'independent':
+        return 10.0
+    n = len(nodes)
+    density = len(edges) / max(1, n * (n - 1))
+    drift = sum(len(items) for items in data['drift'].values())
+    mismatch = drift / max(1, len(edges) + len(data['type_only_edges']) + len(data['drift']['table_only']))
+    if data['verdict'] == 'ordered':
+        return round(9.9 - 1.4 * density - 0.5 * mismatch, 1)
+    cyclic = sum(len(group) for group in data['cycles'])
+    internal = sum(edge['cycle'] for edge in edges)
+    return round(max(0, 7.9 - 3 * cyclic / n - 2 * internal / len(edges) - density - mismatch), 1)
+
+
+def _structure_snapshot(data):
+    files = data.get('files', [])
+    cycles = data['cycles']
+    for edge in data['edges']:
+        edge['cycle'] = any(edge['from'] in group and edge['to'] in group for group in cycles)
+    districts = []
+    for name in data['modules']:
+        owned = [f for f in files if f['module'] == name]
+        sizes = sorted((f['lines'] for f in owned if f['lines'] is not None), reverse=True)
+        districts.append({'name': name, 'count': len(owned), 'lines': sum(sizes), 'preview': sizes[:9]})
+    summary = {k: data[k] for k in ('verdict', 'mode', 'cycles', 'edges')}
+    summary.update(score=_structure_score(data), districts=districts, coverage=data.get('coverage'),
+                   unresolved=data.get('unresolved_count', 0), empty=data.get('empty_modules', []),
+                   drift=sum(len(items) for items in data.get('drift', {}).values()),
+                   checked_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    return summary, files
+
+
 def _structure_result(repo, skill_dir):
     if not skill_dir:
-        return {'error': '找不到结构检查工具'}
+        return {'error': '找不到结构检查工具'}, []
     try:
         proc = subprocess.run([sys.executable, '-I', '-B', str(skill_dir / 'tools' / 'structure_check.py'),
-                               '--repo', str(repo)], capture_output=True, text=True, timeout=12)
+                               '--city', '--repo', str(repo)], capture_output=True, text=True, timeout=12)
         data = json.loads(proc.stdout)
         if data.get('verdict') == 'table_error':
-            return {'error': ' '.join(data['errors'])}
+            return {'error': ' '.join(data['errors'])}, []
         if proc.returncode or data.get('verdict') not in ('independent', 'ordered', 'tangled', 'incomplete'):
-            return {'error': '结构检查未完成'}
-        cycles = data.get('cycles', [])
-        edges = [e for e in data.get('edges', []) if any(e['from'] in c and e['to'] in c for c in cycles)]
-        return {'verdict': data['verdict'], 'mode': data['mode'], 'cycles': cycles, 'edges': edges}
+            return {'error': '结构检查未完成'}, []
+        return _structure_snapshot(data)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return {'error': '结构检查未完成，请重试'}
+        return {'error': '结构检查未完成，请重试'}, []
 
 
 def _change_subscription(modules, manual, module, enabled, mode):
@@ -2291,6 +2325,16 @@ class MausStudioServer:
             return self.html_override
         return Path(__file__).resolve().parent / 'studio.html'
 
+    def _structure(self, repo, *, refresh=False, auto=False):
+        cached = self.structure_cache.get(repo)
+        if refresh or (auto and (not cached or time.monotonic() - cached[0] > 120)):
+            summary, files = _structure_result(repo, self.skill_dir)
+            self.structure_cache.pop(repo, None)
+            if len(self.structure_cache) >= 8:
+                self.structure_cache.pop(next(iter(self.structure_cache)))
+            cached = self.structure_cache[repo] = (time.monotonic(), summary, files)
+        return cached[1:] if cached else (None, [])
+
     def build_state(self, workspace_path='', persist_explicit=False, allow_cwd_fallback=True, active_conv_id=None):
         eff_conv_id = (self._current_conv_id if active_conv_id is None else active_conv_id) or ''
         projects_doc = _read_projects(self.projects_path)
@@ -2406,11 +2450,8 @@ class MausStudioServer:
             project_state['review_history'] = _read_review_history(ws_path)
             project_state['requested_tier'] = _read_requested_tier(ws_path)
             if 'structure' in project_state['modules']:
-                stamp, result = self.structure_cache.get(ws_path, (0, None))
-                if 'structure' not in project_state.get('manual', []) and (not result or time.monotonic() - stamp > 120):
-                    result = _structure_result(ws_path, self.skill_dir)
-                    self.structure_cache[ws_path] = (time.monotonic(), result)
-                project_state['structure'] = result
+                auto = 'structure' not in project_state.get('manual', [])
+                project_state['structure'] = self._structure(ws_path, auto=auto)[0]
         else:
             project_state['verify_summary'] = dict(VERIFY_UNKNOWN)
             project_state['review_history'] = []
@@ -2663,6 +2704,13 @@ class MausStudioServer:
                     'required': ['tier'],
                     'additionalProperties': False,
                 },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_get_structure',
+                'description': 'Read cached file paths and sizes for the structure page without running analysis.',
+                'inputSchema': {'type': 'object', 'properties': {'workspace_path': {'type': 'string'}},
+                                'required': ['workspace_path'], 'additionalProperties': False},
                 '_meta': app_only,
             },
             {
@@ -3390,11 +3438,14 @@ class MausStudioServer:
             shutil.rmtree(target_dir)
             return self._ok(f'已删除个人风格包 {pack_id}。', {'ok': True, 'state': self.build_state(ws)})
 
-        if name == 'app_run_structure':
+        if name in ('app_run_structure', 'app_get_structure'):
             if not ws or 'structure' not in _read_project_state(ws)['modules']:
                 return self._err('请先订阅模块边界检查。')
             repo = Path(ws).expanduser().resolve()
-            self.structure_cache[repo] = (time.monotonic(), _structure_result(repo, self.skill_dir))
+            if name == 'app_get_structure':
+                summary, files = self._structure(repo)
+                return self._ok('已读取结构快照', {'ok': True, 'summary': summary, 'files': files})
+            self._structure(repo, refresh=True)
             return self._ok('结构检查已更新', {'ok': True, 'state': self.build_state(str(repo))})
 
         if name in ('app_toggle_project_module', 'app_request_project_tier'):

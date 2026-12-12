@@ -45,7 +45,32 @@ function buildMiniSpecimenDoc(title, sub, rowA, descA, rowB, descB, lightVars) {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>:root{${vars}}*{box-sizing:border-box}html,body{margin:0;width:1024px;height:768px;overflow:hidden;background:var(--ui-bg);color:var(--ui-text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.w{padding:44px 48px;display:flex;flex-direction:column;gap:24px}.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid var(--ui-border);padding-bottom:16px}.btn{background:var(--ui-accent);color:var(--ui-accent-contrast);padding:10px 18px;font-weight:800;border-radius:var(--ui-radius,4px)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.card{border:1.5px solid var(--ui-border);background:var(--ui-surface);padding:22px;border-radius:var(--ui-radius,4px)}</style></head><body><section data-slide="showcase"><div class="w"><div class="top"><div><div style="font-size:14px;color:var(--ui-text-muted)">${sub}</div><h1 style="margin:6px 0 0;font-size:38px">${title}</h1></div><span class="btn">开始记录</span></div><div class="grid"><div class="card"><strong style="font-size:20px">${rowA}</strong><p style="color:var(--ui-text-muted);margin:8px 0 0">${descA}</p></div><div class="card"><strong style="font-size:20px">${rowB}</strong><p style="color:var(--ui-text-muted);margin:8px 0 0">${descB}</p></div></div></div></section></body></html>`;
 }
 
+// Self-contained example only. Connected projects always use the local checker's snapshot.
+function exampleCity() {
+  const names = ['订单', '支付', '购物车', '通知', '商品', '库存', '账户'];
+  const paths = ['orders', 'payment', 'cart', 'notify', 'catalog', 'stock', 'account'];
+  const imports = [
+    [0,1,'checkout.ts:42'], [1,0,'callback.ts:18'], [0,2,'cart.ts:29'], [0,5,'stock.ts:8'],
+    [1,3,'receipt.ts:31'], [1,6,'user.ts:12'], [2,4,'items.ts:18'], [2,6,'user.ts:7'], [4,5,'stock.ts:24'],
+  ];
+  const edges = imports.map(([a,b,path], i) => ({from:names[a],to:names[b],cycle:i<2,
+    evidence:paths[a]+'/'+path+' → '+paths[b]+'/index.ts'}));
+  const files = [];
+  const districts = names.map((name,i)=>{
+    const entries = imports.filter(([a])=>a===i).map(([, ,path])=>path.split(':')[0]);
+    const list = [...entries, 'index.ts','actions.ts','api.ts','validation.ts','events.ts','service.ts','types.ts','schema.ts','views.tsx','utils.ts','config.ts'];
+    const lines = list.map((file,j)=>{
+      const size = Math.round([815,612,248,172,510,311,428][i]*[1,.49,.36,.15,.23,.7,.27,.12,.43,.09,.08,.23,.34,.19,.15][j]);
+      files.push({path:paths[i]+'/'+file,lines:size,module:name});
+      return size;
+    });
+    return {name,count:list.length,lines:lines.reduce((a,b)=>a+b,0),preview:lines.sort((a,b)=>b-a).slice(0,9)};
+  });
+  return {files,summary:{sample:true, mode:'code',verdict:'tangled',cycles:[['订单','支付']],score:6.4, districts,edges}};
+}
+
 export function createStandaloneAdapter() {
+  const example = exampleCity();
   const fixture = {
     version: '0.8.0-beta',
     title: 'MAUS Studio (独立预览)',
@@ -364,9 +389,10 @@ export function createStandaloneAdapter() {
       loaded: true,
       workspace_path: '/workspace/MakeAUsefulSlop',
       profile_exists: true,
-      package_label: '标准',
-      preset: 'medium',
-      modules: ['gate', 'delivery', 'critique:brief', 'review', 'security:light'],
+      package_label: '自定义',
+      preset: 'custom',
+      modules: [...defaults.medium, 'structure'],
+      structure: example.summary,
       high_risk_paths: '',
       sealed: false,
       seal_reason: '',
@@ -460,6 +486,8 @@ export function createStandaloneAdapter() {
 
   return {
     isStandalone: true,
+    async getStructure() { return example; },
+    async runStructure() { return { ok: true, state: clone() }; },
     async getCanvasState() {
       return { ok: true, ...canvasClone(), summary: canvasSummary() };
     },

@@ -804,3 +804,30 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(pStore.getState().openDrawers.habitFormOpen, true);
   assert.equal(pStore.getState().uiDrafts.habitForm.editingId, 'modal-added-habit');
 });
+
+import { blocks, citySVG, layoutDistricts } from './kits/workshop/city.js';
+
+test('city renders real paths safely and keeps a deterministic layout for one to seven districts', () => {
+  const files = [{ module: 'A', path: 'src/<b>"|.js', lines: 52 }];
+  const s = { districts: [], edges: [], cycles: [] };
+  for (const name of 'ABCDEFG') {
+    s.districts.push({ name, count: name === 'A' ? 1 : 0, preview: name === 'A' ? [52] : [] });
+    const map = citySVG(s, files);
+    assert.deepEqual(map.targets, files);
+    assert.equal(map.html, citySVG(s, files).html);
+    assert.match(map.html, /src\/&lt;b&gt;&quot;\|.js/);
+    assert.doesNotMatch(map.html, /NaN|undefined|<b>/);
+    assert.doesNotMatch(citySVG(s, [], { mini: true }).html, /data-filename/);
+  }
+  s.cycles = [['A', 'G']];
+  assert.deepEqual(layoutDistricts(s).slice(-2).map(d => d.name).sort(), ['A', 'G']);
+});
+
+test('large districts bound the number of blocks and retain all files when drilling in', () => {
+  const files = Array.from({ length: 1001 }, (_, i) => ({ module: 'm', path: 'src/' + (i % 40) + '/' + i + '.ts', lines: i }));
+  const groups = blocks(files);
+  assert.equal(groups.length, 16);
+  assert.equal(new Set(groups.flatMap(g => g.files)).size, files.length);
+  const s = { districts: [{ name: 'm', count: files.length, preview: [1000] }], edges: [], cycles: [] };
+  assert.deepEqual(citySVG(s, files, { focus: 0, page: 27 }).targets.map(f => f.lines).sort(), files.slice(972).map(f => f.lines).sort());
+});

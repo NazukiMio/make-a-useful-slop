@@ -1,3 +1,4 @@
+import { createCity, citySummary } from './city-page.js';
 import { SHELL } from './shell.js';
 import { esc, fitStages, packKeyOf, packSwatches, safeSwatch, thumbNode } from './thumb.js';
 
@@ -533,6 +534,7 @@ export function startWorkshop(rootEl, getState, actions) {
         <div style="min-width:0"><h2 id="rp-title">第 ${rpIdx + 1} 轮 · ${esc(r.d)}</h2><p class="lead">${esc(r.sum || '这一轮没有写摘要')}</p></div>
         <div class="rp-score">${r.s.toFixed(1)}<small> / 10</small><em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? '首次评审' : `比上轮 ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}`}</em></div>
       </div>
+      ${project().modules?.includes('structure') ? `<button class="city-score" type="button" data-city-open>${citySummary(project().structure, false)}</button>` : ''}
       <div class="rp-foot">
         <div class="nav"><button class="chip is-ghost" type="button" data-rp-step="-1" ${rpIdx === 0 ? 'disabled' : ''}>← 上一轮</button><button class="chip is-ghost" type="button" data-rp-step="1" ${rpIdx === list.length - 1 ? 'disabled' : ''}>下一轮 →</button></div>
         <div class="nav">${rpIdx === list.length - 1 && r.status !== 'pass' && r.sum ? '<button class="chip is-primary" type="button" id="rp-fix">让助手处理</button>' : ''}<button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
@@ -557,6 +559,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (v.status === 'pass') return [`验收通过 ${v.passed}/${v.passed + v.failed}`, ''];
     return [`验收未过：${v.top_failure || `${v.failed} 项`}`, 'is-amber'];
   }
+  let citySignature = '';
   function renderProjects() {
     const list = D().saved_projects || [];
     $('#proj-count').textContent = `${list.length} 个`;
@@ -568,15 +571,17 @@ export function startWorkshop(rootEl, getState, actions) {
     }).join('') : `<li class="status">还没有登记项目。在对话里运行 ${q(shortcut('-onboarding', 'maus'))} 登记当前仓库</li>`;
     const pr = project();
     $('#upgrade').hidden = !(pr.loaded && pr.legacy_layout);
-    const result = pr.structure;
-    const labels = { independent: '独立解耦', ordered: '依赖有序', tangled: '存在循环依赖', incomplete: '分析不完整' };
-    $('#structure-row').hidden = !pr.modules?.includes('structure');
-    $('#structure-status').textContent = result?.error ? '检查未完成' : labels[result?.verdict] || '尚未检查';
-    $('#structure-status').classList.toggle('is-pending', !!result?.error || ['tangled', 'incomplete'].includes(result?.verdict));
-    $('#structure-run').textContent = result ? '重新检查' : '立即检查';
-    const detail = result?.error || (result?.mode === 'design' ? '依据架构设计表' : result ? '依据项目代码' : '');
-    $('#structure-detail').innerHTML = esc(detail) + (result?.edges || []).map((edge) =>
-      `<div>${esc(edge.from)} → ${esc(edge.to)}${edge.evidence ? ` · <code>${esc(edge.evidence)}</code>` : ''}</div>`).join('');
+    if (pr.modules?.includes('structure')) {
+      const signature = JSON.stringify([ws(),pr.structure]);
+      if (citySignature !== signature) {
+        citySignature = signature;
+        $('#city-card').innerHTML = citySummary(pr.structure, true);
+      }
+    }
+    if (openModalEl === MODALS.city) {
+      if (city.workspace !== ws() || !pr.modules?.includes('structure')) closeModal(true);
+      else city.update(pr.structure);
+    }
     const v = pr.verify_summary;
     const vr = $('#verify-row');
     vr.hidden = !pr.loaded || !v || v.status === 'unknown';
@@ -651,18 +656,18 @@ export function startWorkshop(rootEl, getState, actions) {
   /* ---------------- Overview: packing layout + FLIP ---------------- */
   const MOD_EL = Object.fromEntries($$('[data-mod]').map((el) => [el.dataset.mod, el]));
   function present() {
-    return { drafts: drafts().length > 0, chart: anyReviews(), projects: true, pending: todos().length > 0, backup: true };
+    return { drafts: drafts().length > 0, chart: anyReviews(), city: project().modules?.includes('structure'), projects: true, pending: todos().length > 0, backup: true };
   }
   function plan() {
     const has = present();
     if (mqNarrow.matches) {
-      const order = ['drafts', 'pending', 'chart', 'backup', 'projects'].filter((m) => has[m]);
+      const order = ['drafts', 'pending', 'chart', 'city', 'projects', 'backup'].filter((m) => has[m]);
       return { cols: 1, items: order.map((m) => [m, 1]) };
     }
     const wide = !mqMid.matches;
     const cols = wide ? 12 : 6;
-    const pref = wide ? { drafts: 5, chart: 7, projects: 5, pending: 4, backup: 3 } : { drafts: 6, chart: 6, projects: 6, pending: 3, backup: 3 };
-    const order = ['drafts', 'chart', 'projects', 'pending', 'backup'].filter((m) => has[m]);
+    const pref = wide ? { drafts: 5, chart: 7, city: has.pending ? 3 : 5, projects: has.city && has.pending ? 3 : 4, pending: 3, backup: 3 } : { drafts: 6, chart: 6, city: 3, projects: 3, pending: 3, backup: 3 };
+    const order = ['drafts', 'chart', 'city', 'projects', 'pending', 'backup'].filter((m) => has[m]);
     const rows = []; let row = []; let used = 0;
     order.forEach((m) => { const s = Math.min(pref[m], cols); if (used + s > cols) { rows.push(row); row = []; used = 0; } row.push([m, s]); used += s; });
     if (row.length) rows.push(row);
@@ -1769,18 +1774,22 @@ export function startWorkshop(rootEl, getState, actions) {
   });
   on($('#tier-undo'), 'click', () => actions.requestProjectTier(curTier(), true));
   on($('#tier-apply'), 'click', () => { const t = project().requested_tier?.tier; if (t) sendToChat(tierAsk(t), '改档位请求'); });
-  async function checkStructure() {
-    const res = await actions.runStructure();
-    const result = project().structure;
-    toast(res.ok ? result?.error || $('#structure-status').textContent : res.error, null, !res.ok || !!result?.error);
-    if (res.ok) $('#structure-row').open = true;
+  const city = createCity({ $, on, actions, project, projName, hideTip, toast });
+  let returnToReport = null;
+  function showCity(trigger) {
+    returnToReport = openModalEl === MODALS.report ? { trigger: lastTrigger, index: rpIdx, track: ui.track } : null;
+    hideTip();
+    openModal('city', trigger);
+    city.open();
   }
-  on($('#structure-run'), 'click', checkStructure);
-  on($('#structure-row'), 'toggle', () => layout(true));
+  on(rootEl, 'click', (e) => {
+    const trigger = e.target.closest('[data-city-open]');
+    if (trigger) showCity(trigger);
+  });
   on($('#check-list'), 'click', async (e) => {
     const run = e.target.closest('[data-run]');
     if (run) {
-      if (run.dataset.run === 'structure') return checkStructure();
+      if (run.dataset.run === 'structure') { showCity(run); await city.run(); return; }
       const m = MODULES.find((x) => x.id === run.dataset.run);
       const command = ['ui', 'gate', 'security', 'prompt'].includes(m.id) ? `请使用 maus-gate verify --include-manual ${m.id}。` : '';
       return sendToChat(`请只为项目「${ws()}」运行一次「${m.name}」(${modKey(m)}) 及其必要前置检查，按 MAUS 对应流程报告结果，保留仅手动设置。${command}`, '手动检查');
@@ -1942,12 +1951,12 @@ export function startWorkshop(rootEl, getState, actions) {
   }
   const tipEl = $('#tip'); let tipFor = null; let tipTimer = 0;
   function showTip(el, x) {
-    const [t, d = ''] = el.dataset.tip.split('|');
+    const [t, d = ''] = el.dataset.filename ? [el.dataset.filename, el.dataset.tip] : el.dataset.tip.split('|');
     if (tipFor !== el) { tipEl.innerHTML = `<strong>${esc(t)}</strong>${esc(d)}`; tipFor = el; }
     const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
     const r = el.getBoundingClientRect();
     const left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2));
-    let top = r.top - h - 10; if (top < 8) top = r.bottom + 10;
+    let top = r.top - h - 10; if (top < 8) top = Math.min(innerHeight - h - 8, r.bottom + 10);
     tipEl.style.transform = `translate(${left}px, ${top}px)`;
     tipEl.classList.add('is-on');
   }
@@ -1968,7 +1977,7 @@ export function startWorkshop(rootEl, getState, actions) {
   on(window, 'scroll', () => { if (tipFor) hideTip(); }, { passive: true });
 
   /* ---------------- Modal system ---------------- */
-  const MODALS = { backup: $('#m-backup'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), copy: $('#m-copy') };
+  const MODALS = { city: $('#m-city'), backup: $('#m-backup'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), copy: $('#m-copy') };
   let openModalEl = null; let lastTrigger = null;
   function openModal(name, trigger) {
     if (openModalEl) closeModal(true);
@@ -1985,6 +1994,16 @@ export function startWorkshop(rootEl, getState, actions) {
     const m = openModalEl; openModalEl = null;
     m.classList.remove('is-open');
     root.style.overflow = '';
+    if (m === MODALS.city) {
+      city.close();
+      if (!silent && returnToReport) {
+        const { trigger, index, track } = returnToReport;
+        returnToReport = null;
+        ui.track = track;
+        openReport(index, trigger);
+        return;
+      }
+    }
     if (m === MODALS.copy && S.copyFallbackModal) actions.closeCopyFallbackModal();
     if (!silent && lastTrigger && document.contains(lastTrigger)) lastTrigger.focus({ preventScroll: true });
   }
@@ -2013,7 +2032,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const box = openModalEl.querySelector('.modal-box');
     if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
     if (e.key === 'Tab') {
-      const f = $$('button:not([disabled]), input, textarea, select, [tabindex="0"]', box).filter((n) => n.offsetParent !== null && !n.closest('[hidden]'));
+      const f = $$('button:not([disabled]), input, textarea, select, [tabindex="0"]', box).filter((n) => n.getClientRects().length && !n.closest('[hidden]'));
       if (!f.length) return;
       if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
       else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
