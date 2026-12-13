@@ -450,6 +450,50 @@ EOF
       && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
       pass "verify: test files that were never run are listed in tests_not_run and fail overall_pass"
     else fail "verify: tests_not_run (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
+
+    new_repo polyglot-js-tests-only
+    mkdir -p "$R/tests"
+    printf '{"name":"poly","private":true,"scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/package.json"
+    printf 'export const n: number = 1;\n' >"$R/a.ts"
+    printf 'export const t: boolean = true;\n' >"$R/tests/a.test.ts"
+    printf 'def helper() -> int:\n    return 1\n' >"$R/helper.py"
+    gate
+    expect_ok "polyglot: commit passes with JS test and helper.py"
+    gcommit "polyglot-helper"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 0 ] && [ "$(jq -r '[.lint_exit, .test_exit, (.tests_not_run | length), .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,0,0,true" ]; then
+      pass "polyglot: JS tests/ dir + helper.py no longer triggers false Python tests_not_run"
+    else fail "polyglot: js tests + helper.py (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
+
+    new_repo polyglot-unittest-pass
+    mkdir -p "$R/scripts" "$R/tests"
+    printf '{"name":"poly","private":true,"scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/package.json"
+    printf 'export const n: number = 1;\n' >"$R/a.ts"
+    printf 'export const t: boolean = true;\n' >"$R/a.test.ts"
+    printf 'def add(a: int, b: int) -> int:\n    return a + b\n' >"$R/scripts/calc.py"
+    printf 'import unittest\nfrom scripts.calc import add\n\nclass TestCalc(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n' >"$R/tests/test_calc.py"
+    gcommit "polyglot-unittest-pass"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -eq 0 ] && [ "$(jq -r '[.lint_exit, .test_exit, (.tests_not_run | length), .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,0,0,true" ]; then
+      pass "polyglot: unittest.TestCase runs without pyproject.toml and passes"
+    else fail "polyglot: unittest pass (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
+
+    new_repo polyglot-unittest-fail
+    mkdir -p "$R/scripts" "$R/tests"
+    printf '{"name":"poly","private":true,"scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/package.json"
+    printf 'export const n: number = 1;\n' >"$R/a.ts"
+    printf 'export const t: boolean = true;\n' >"$R/a.test.ts"
+    printf 'def add(a: int, b: int) -> int:\n    return a - b\n' >"$R/scripts/calc.py"
+    printf 'import unittest\nfrom scripts.calc import add\n\nclass TestCalc(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n' >"$R/tests/test_calc.py"
+    gcommit "polyglot-unittest-fail"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+    JSON="$R/artifacts/verify-report.json"
+    if [ "$RC" -ne 0 ] && [ "$(jq -r '[.test_exit, .overall_pass] | map(tostring) | join(",")' "$JSON")" = "1,false" ] \
+      && printf '%s' "$OUT" | grep -q 'AssertionError'; then
+      pass "polyglot: failing unittest.TestCase reports test_exit=1 and overall_pass=false"
+    else fail "polyglot: unittest fail (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
   else skip "project-declared checks" "needs node, npm and jq"; fi
 
   echo "== 6d commit gate lists every blocker in one run"
@@ -1262,6 +1306,9 @@ printf 'preset=custom\nmodules=ui\n' >"$R/.maus/profile"
 printf 'def broken(:\n' >"$R/broken.py"
 gate
 expect_ok "custom UI alone skips engineering checks"
+if printf '%s' "$OUT" | grep -q "no automatic 'gate' module"; then
+  pass "custom UI alone warns that automatic gate is off"
+else fail "custom UI commit gate warning" "$OUT"; fi
 printf 'preset=custom\nmodules=gate,structure,critique:brief,prompt,ui\nmanual=gate,structure,critique,prompt\n' >"$R/.maus/profile"
 gate
 expect_ok "manual modules stay out of commit"
@@ -1269,6 +1316,9 @@ if have jq; then
   (cd "$R" && git commit -qm manual)
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   expect_ok "manual engineering and prompt skipped by verify"
+  if printf '%s' "$OUT" | grep -q "no automatic 'gate' module"; then
+    pass "verify warns when custom profile has no automatic gate"
+  else fail "custom verify warning" "$OUT"; fi
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify --include-manual prompt 2>&1); RC=$?
   expect_block "manual prompt runs on demand" "prompt-budget"
 fi

@@ -1370,6 +1370,13 @@ button[data-tip] { cursor: pointer; }
 .tier-pend p { margin: 0; flex: 1; min-width: 16em; color: var(--ink-2); }
 .tier-pend strong { color: var(--ink); margin-right: 2px; }
 .tier-pend .acts { display: flex; gap: 8px; }
+.seal-draft { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--amber) 10%, var(--plane)); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.seal-draft[hidden] { display: none; }
+.seal-draft-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.seal-draft-head strong { display: block; font-size: 13.5px; color: var(--ink); }
+.seal-draft-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.seal-draft-head .acts { display: flex; gap: 8px; flex-shrink: 0; }
+.seal-prompt { width: 100%; resize: vertical; background: var(--plane-sunk); color: var(--ink); font-size: 12px; line-height: 1.5; cursor: text; }
 .rf-cfg { border-top: 1px solid var(--line); margin-top: 4px; }
 
 /* MIT structure overview and full-page detail */

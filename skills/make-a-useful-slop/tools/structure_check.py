@@ -337,7 +337,8 @@ class Resolver:
                 continue
             if isinstance(data, dict) and isinstance(data.get('name'), str):
                 entries = [data.get(k) for k in ('source', 'module', 'main', 'types') if isinstance(data.get(k), str)]
-                found.append((data['name'], normalize(Path(rel).parent.as_posix()) or '', entries))
+                exports = data.get('exports')
+                found.append((data['name'], normalize(Path(rel).parent.as_posix()) or '', entries, exports))
         return sorted(found, key=lambda item: -len(item[0]))
 
     def load_go_modules(self):
@@ -408,42 +409,142 @@ class Resolver:
                 return normalized
         return None
 
+    def is_ignored_path(self, base):
+        if base is None:
+            return False
+        for candidate in self.js_candidates(base):
+            normalized = normalize(candidate)
+            if normalized and any(rule.match(normalized) for rule in self.rules):
+                return True
+        return False
+
+    def _export_targets(self, value):
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, list):
+            out = []
+            for item in value:
+                out.extend(self._export_targets(item))
+            return out
+        if isinstance(value, dict):
+            order = ('source', 'types', 'import', 'default', 'require', 'browser', 'node')
+            seen = set()
+            out = []
+            for key in (*order, *value.keys()):
+                if key in seen or key not in value:
+                    continue
+                seen.add(key)
+                out.extend(self._export_targets(value[key]))
+            return out
+        return []
+
+    def _resolve_export_targets(self, exports, rest):
+        subpath = '.' if not rest else f'./{rest}'
+        if isinstance(exports, (str, list)):
+            return self._export_targets(exports) if subpath == '.' else []
+        if not isinstance(exports, dict):
+            return []
+        keys = [k for k in exports if isinstance(k, str)]
+        if keys and all(not k.startswith('.') for k in keys):
+            return self._export_targets(exports) if subpath == '.' else []
+        if subpath in exports:
+            return self._export_targets(exports[subpath])
+        best_match = None
+        best_len = -1
+        for pat, val in exports.items():
+            if not isinstance(pat, str) or pat.count('*') != 1:
+                continue
+            prefix, suffix = pat.split('*', 1)
+            if subpath.startswith(prefix) and subpath.endswith(suffix) and len(subpath) >= len(prefix) + len(suffix):
+                score = len(prefix) + len(suffix)
+                if score > best_len:
+                    best_len = score
+                    star = subpath[len(prefix):len(subpath) - len(suffix) if suffix else len(subpath)]
+                    best_match = (val, star)
+        if best_match is None:
+            return []
+        val, star = best_match
+        return [target.replace('*', star) for target in self._export_targets(val)]
+
+    def _workspace_js(self, folder, target):
+        bases = [join(folder, target)]
+        cleaned = re.sub(r'\.d\.ts$|\.[cm]?jsx?$', '', target)
+        if cleaned != target:
+            bases.append(join(folder, cleaned))
+        stripped = target.lstrip('./')
+        for prefix in ('dist/', 'build/', 'lib/'):
+            if stripped.startswith(prefix):
+                src_target = 'src/' + stripped[len(prefix):]
+                bases.append(join(folder, src_target))
+                src_cleaned = re.sub(r'\.d\.ts$|\.[cm]?jsx?$', '', src_target)
+                if src_cleaned != src_target:
+                    bases.append(join(folder, src_cleaned))
+                break
+        for base in bases:
+            found = self.first_js(base)
+            if found:
+                return found
+        return None
+
     def resolve_js(self, rel, spec):
         spec = spec.split('?', 1)[0]
         last = spec.rsplit('/', 1)[-1]
         asset = '.' in last and not last.endswith(JS_EXTS)
         if spec.startswith('.'):
-            found = self.first_js(join(Path(rel).parent.as_posix(), spec))
-            return found or ('ignore' if asset else 'unresolved')
+            base = join(Path(rel).parent.as_posix(), spec)
+            found = self.first_js(base)
+            if found:
+                return found
+            return 'ignore' if (asset or self.is_ignored_path(base)) else 'unresolved'
         config = self.ts_config(normalize(Path(rel).parent.as_posix()) or '') or {}
         for key, targets in (config.get('paths') or {}).items():
             prefix = key.removesuffix('*')
             if (key.endswith('*') and spec.startswith(prefix)) or spec == key:
                 rest = spec[len(prefix):] if key.endswith('*') else ''
                 root = config['base_url'] if config.get('base_url') is not None else config.get('paths_dir', '')
+                ignored_hit = False
                 for target in targets if isinstance(targets, list) else []:
-                    found = self.first_js(join(root, str(target).replace('*', rest)))
+                    base = join(root, str(target).replace('*', rest))
+                    found = self.first_js(base)
                     if found:
                         return found
-                return 'ignore' if asset else 'unresolved'
+                    if self.is_ignored_path(base):
+                        ignored_hit = True
+                return 'ignore' if (asset or ignored_hit) else 'unresolved'
         if config.get('base_url') is not None:
-            found = self.first_js(join(config['base_url'], spec))
+            base = join(config['base_url'], spec)
+            found = self.first_js(base)
             if found:
                 return found
-        for name, folder, entries in self.workspaces:
+            if self.is_ignored_path(base):
+                return 'ignore'
+        for name, folder, entries, exports in self.workspaces:
             if spec == name or spec.startswith(name + '/'):
                 rest = spec[len(name):].strip('/')
+                if exports is not None:
+                    for target in self._resolve_export_targets(exports, rest):
+                        found = self._workspace_js(folder, target)
+                        if found:
+                            return found
                 bases = [join(folder, rest), join(folder, 'src', rest)] if rest else [
                     *(join(folder, e) for e in entries), join(folder, 'index'), join(folder, 'src/index')]
                 for base in bases:
                     found = self.first_js(base) or self.first_js(base and re.sub(r'\.d\.ts$|\.[cm]?jsx?$', '', base))
                     if found:
                         return found
+                if self.is_ignored_path(join(folder, rest) if rest else join(folder, 'index')):
+                    return 'ignore'
                 return 'ignore' if asset else 'unresolved'
         if spec.startswith(('@/', '~/', '#')):
             return 'unresolved'
         if spec.split('/')[0] in self.top_dirs:
-            return self.first_js(normalize(spec)) or 'unresolved'
+            base = normalize(spec)
+            found = self.first_js(base)
+            if found:
+                return found
+            return 'ignore' if self.is_ignored_path(base) else 'unresolved'
         return 'ignore'
 
     def py_roots(self, top):

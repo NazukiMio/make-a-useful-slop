@@ -6,6 +6,15 @@ import { fileURLToPath } from 'node:url';
 
 import { createStandaloneAdapter } from './adapters/standalone.js';
 import { createKitRegistry, REQUIRED_VIEWS } from './core/kit-contract.js';
+import {
+  PRESET_MODULES,
+  applyDraftModuleChange,
+  applyDraftTier,
+  buildSealedChangePrompt,
+  createBaseDraft,
+  isDraftDirty,
+  matchingTier,
+} from './core/sealed-draft.js';
 import { createStudioStore } from './core/store.js';
 import {
   canonicalLearningMode,
@@ -842,4 +851,66 @@ test('city explains coverage and import blockers separately and escapes project 
     assert.ok(report.includes(value), value);
   assert.doesNotMatch(incompleteReasons({ unresolved: 1 }), /超过/);
   assert.doesNotMatch(incompleteReasons({ coverage }), /引用未解析/);
+});
+
+test('sealed-draft supports tier preview, custom module rules, and specific prompt generation', () => {
+  const heavyProj = {
+    preset: 'heavy',
+    display_tier: 'heavy',
+    modules: [...PRESET_MODULES.heavy],
+    manual: [],
+  };
+  const base = createBaseDraft(heavyProj);
+  assert.equal(isDraftDirty(heavyProj, base), false);
+
+  const previewMedium = applyDraftTier(base, 'medium');
+  assert.equal(previewMedium.tier, 'medium');
+  assert.deepEqual(previewMedium.modules, PRESET_MODULES.medium);
+  assert.equal(isDraftDirty(heavyProj, previewMedium), true);
+
+  const previewLight = applyDraftTier(previewMedium, 'light');
+  assert.equal(previewLight.tier, 'light');
+  assert.deepEqual(previewLight.modules, []);
+  const lightPrompt = buildSealedChangePrompt({
+    workspacePath: '/repo/demo',
+    shortcutPrefix: 'maus',
+    currentTier: 'heavy',
+    baseModules: heavyProj.modules,
+    baseManual: [],
+    draft: previewLight,
+    sealMissing: false,
+  });
+  assert.match(lightPrompt, /\/maus-onboarding/);
+  assert.match(lightPrompt, /preset=light/);
+  assert.match(lightPrompt, /轻量档/);
+  assert.match(lightPrompt, /已封存/);
+
+  const backToHeavy = applyDraftTier(previewLight, 'heavy');
+  assert.equal(isDraftDirty(heavyProj, backToHeavy), false);
+
+  // Customizing from heavy: disable review -> security:full downgrades to security:light; toggle ui manual.
+  const noReview = applyDraftModuleChange(base, 'review', false);
+  assert.ok(noReview.modules.includes('security:light') && !noReview.modules.includes('security:full'));
+  assert.ok(noReview.notes.length >= 1);
+  const withUiManual = applyDraftModuleChange(noReview, 'ui', true, 'manual');
+  assert.equal(matchingTier(withUiManual.modules, withUiManual.manual), 'custom');
+
+  const customPrompt = buildSealedChangePrompt({
+    workspacePath: '/repo/demo',
+    shortcutPrefix: 'maus-o',
+    currentTier: 'heavy',
+    baseModules: heavyProj.modules,
+    baseManual: [],
+    draft: withUiManual,
+    sealMissing: true,
+    moduleNames: { review: '独立评审把关', security: '敏感密钥拦截', ui: '前端设计与视觉检查' },
+  });
+  assert.match(customPrompt, /\/maus-o-onboarding/);
+  assert.match(customPrompt, /preset=custom/);
+  assert.match(customPrompt, /manual=ui/);
+  assert.match(customPrompt, /新增开启：前端设计与视觉检查 \(ui\) \[仅手动\]/);
+  assert.match(customPrompt, /关闭移除：独立评审把关 \(review\)/);
+  assert.match(customPrompt, /强度调整：敏感密钥拦截 \(security:full -> security:light\)/);
+  assert.match(customPrompt, /封条缺失/);
+  assert.match(customPrompt, /maus-gate reseal/);
 });

@@ -1699,3 +1699,31 @@ hist = srs[425]['structuredContent']['state']['project']['review_history']
 assert [(r['round'], r['score'], r['status']) for r in hist] == [(1, 6.5, 'UNSHIPPABLE'), (2, 8.4, 'SHIPPABLE')], hist
 assert hist[0]['summary'] == 'Hero text overlaps the art'
 assert 'visibility' not in (tools['record_review_score'].get('_meta') or {}).get('ui', {}), 'record_review_score must be callable by the assistant'
+
+# Historically sealed repo whose seal files were deleted must stay sealed in Studio state
+ws_was_sealed = sandbox / 'mcp-ws-was-sealed'
+(ws_was_sealed / '.maus').mkdir(parents=True)
+(ws_was_sealed / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_was_sealed / '.maus' / 'manifest.sha256').write_text('0' * 64 + '  .maus/profile\n', encoding='utf-8')
+(ws_was_sealed / '.maus' / 'gate2.sha').write_text('0' * 40 + '\n', encoding='utf-8')
+subprocess.run(['git', '-C', str(ws_was_sealed), 'init', '-q'], check=True)
+subprocess.run(['git', '-C', str(ws_was_sealed), 'config', 'user.email', 'test@example.com'], check=True)
+subprocess.run(['git', '-C', str(ws_was_sealed), 'config', 'user.name', 'Test'], check=True)
+subprocess.run(['git', '-C', str(ws_was_sealed), 'add', '.'], check=True)
+subprocess.run(['git', '-C', str(ws_was_sealed), 'commit', '-q', '-m', 'seal'], check=True)
+subprocess.run(['git', '-C', str(ws_was_sealed), 'rm', '-q', '.maus/manifest.sha256', '.maus/gate2.sha'], check=True)
+subprocess.run(['git', '-C', str(ws_was_sealed), 'commit', '-q', '-m', 'strip-seal'], check=True)
+
+seal_reqs = [
+    {'jsonrpc': '2.0', 'id': 431, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_was_sealed)}}},
+    {'jsonrpc': '2.0', 'id': 432, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_was_sealed), 'module': 'review', 'enabled': False}}},
+]
+proc_seal = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in seal_reqs) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+sr = {o['id']: o['result'] for o in (json.loads(l) for l in proc_seal.stdout.splitlines() if l.strip())}
+ps_was = sr[431]['structuredContent']['state']['project']
+assert ps_was['sealed'] is True and ps_was['seal_missing'] is True and ps_was['editable'] is False, ps_was
+assert sr[432].get('isError') is True and sr[432]['structuredContent'].get('sealed') is True, sr[432]

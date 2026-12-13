@@ -1765,6 +1765,72 @@ def _write_maus_gitignore(ws: Path, ignore_artifacts: bool, ignore_preferences: 
     _atomic_write_text(gi_path, '\n'.join(new_lines) + '\n')
 
 
+_SEAL_HISTORY_CACHE = {}
+
+
+def _git_head_marker(ws):
+    dotgit = ws / '.git'
+    git_dir = None
+    if dotgit.is_dir():
+        git_dir = dotgit
+    elif dotgit.is_file():
+        try:
+            text = dotgit.read_text(encoding='utf-8', errors='replace').strip()
+            if text.startswith('gitdir:'):
+                cand = Path(text.split(':', 1)[1].strip())
+                git_dir = cand if cand.is_absolute() else (ws / cand).resolve()
+        except OSError:
+            git_dir = None
+    if git_dir is not None and git_dir.is_dir():
+        try:
+            head_raw = (git_dir / 'HEAD').read_text(encoding='utf-8', errors='replace').strip()
+            if head_raw.startswith('ref:'):
+                ref_name = head_raw.split(':', 1)[1].strip()
+                ref_file = git_dir / ref_name
+                if ref_file.is_file():
+                    return ref_file.read_text(encoding='utf-8', errors='replace').strip()
+                packed = git_dir / 'packed-refs'
+                if packed.is_file():
+                    for line in packed.read_text(encoding='utf-8', errors='replace').splitlines():
+                        if not line.startswith('#') and line.endswith(' ' + ref_name):
+                            return line.split(' ', 1)[0].strip()
+                return f'unborn:{ref_name}'
+            if head_raw:
+                return head_raw
+        except OSError:
+            pass
+    try:
+        res = subprocess.run(['git', '-C', str(ws), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=2, check=False)
+        return res.stdout.strip() if res.returncode == 0 else ''
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def _sealed_in_git_history(ws):
+    marker = _git_head_marker(ws)
+    if not marker or marker.startswith('unborn:'):
+        return False
+    cache_key = (str(ws), marker)
+    if cache_key in _SEAL_HISTORY_CACHE:
+        return _SEAL_HISTORY_CACHE[cache_key]
+    try:
+        res = subprocess.run(
+            [
+                'git', '-C', str(ws), 'log', '-n', '1', '--format=%H', '--',
+                '.maus/manifest.sha256', '.maus/gate2.sha', '.maus/gate2-init.sha',
+                '.guardrails/manifest.sha256', '.guardrails/gate2.sha', '.guardrails/gate2-init.sha',
+            ],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        found = res.returncode == 0 and bool(res.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        found = False
+    if len(_SEAL_HISTORY_CACHE) >= 64:
+        _SEAL_HISTORY_CACHE.clear()
+    _SEAL_HISTORY_CACHE[cache_key] = found
+    return found
+
+
 def _read_project_state(workspace_path):
     if not workspace_path or not isinstance(workspace_path, str):
         return {
@@ -1776,6 +1842,7 @@ def _read_project_state(workspace_path):
             'modules': [],
             'high_risk_paths': '',
             'sealed': False,
+            'seal_missing': False,
             'seal_reason': '',
             'editable': False,
             'gitignore': _default_maus_gitignore(),
@@ -1794,6 +1861,7 @@ def _read_project_state(workspace_path):
             'modules': [],
             'high_risk_paths': '',
             'sealed': False,
+            'seal_missing': False,
             'seal_reason': '',
             'editable': False,
             'gitignore': _default_maus_gitignore(),
@@ -1802,12 +1870,19 @@ def _read_project_state(workspace_path):
         }
     cfg_dir, legacy_layout = _resolve_project_config_dir(ws)
     profile_path = cfg_dir / 'profile'
-    manifest_path = cfg_dir / 'manifest.sha256'
-    manifest_exists = manifest_path.exists() or manifest_path.is_symlink()
+    seal_files_present = any(
+        (cfg_dir / fname).exists() or (cfg_dir / fname).is_symlink()
+        for fname in ('manifest.sha256', 'gate2.sha', 'gate2-init.sha')
+    )
+    history_sealed = (not seal_files_present) and _sealed_in_git_history(ws)
     gitignore_state = _read_maus_gitignore(ws)
     frontend_pack = _summarize_frontend_pack(ws)
     design_brief = _summarize_design_brief(ws)
     if not profile_path.is_file() or profile_path.is_symlink():
+        sealed = seal_files_present or history_sealed
+        reason = '检测到安全防篡改清单' if seal_files_present else (
+            'Git 历史曾密封（仅删工作区封条不会解封，验收仍会拦截；需执行 maus-gate reseal 重新封存）' if history_sealed else ''
+        )
         return {
             'loaded': True,
             'workspace_path': str(ws),
@@ -1818,22 +1893,25 @@ def _read_project_state(workspace_path):
             'preset': '',
             'modules': [],
             'high_risk_paths': '',
-            'sealed': manifest_exists,
-            'seal_reason': '检测到安全防篡改清单' if manifest_exists else '',
+            'sealed': sealed,
+            'seal_missing': history_sealed,
+            'seal_reason': reason,
             'editable': False,
             'gitignore': gitignore_state,
             'frontend_pack': frontend_pack,
             'design_brief': design_brief,
         }
     preset, modules, high_risk_paths, manual = _parse_profile_file(profile_path)
-    sealed = preset in ('heavy', 'strict') or bool(high_risk_paths) or manifest_exists
+    sealed = preset in ('heavy', 'strict') or bool(high_risk_paths) or seal_files_present or history_sealed
     reasons = []
     if preset in ('heavy', 'strict'):
         reasons.append('严格档项目')
     if high_risk_paths:
         reasons.append('已配置高风险路径')
-    if manifest_exists:
+    if seal_files_present:
         reasons.append('存在防篡改密封清单')
+    if history_sealed:
+        reasons.append('Git 历史曾密封（仅删工作区封条不会解封，验收仍会拦截；需执行 maus-gate reseal 重新封存）')
     display_tier = preset
     if not sealed and preset in ('custom', 'medium'):
         match = _matching_tier(modules, manual)
@@ -1853,6 +1931,7 @@ def _read_project_state(workspace_path):
         'manual': manual,
         'high_risk_paths': high_risk_paths,
         'sealed': sealed,
+        'seal_missing': history_sealed,
         'seal_reason': ' / '.join(reasons),
         'editable': (not sealed) and (preset in ('medium', 'custom')),
         'gitignore': gitignore_state,
@@ -3466,7 +3545,12 @@ class MausStudioServer:
                 return self._err('项目配置路径是符号链接，拒绝写入。')
             current = _read_project_state(str(repo))
             if current['sealed']:
-                return self._err('该项目已密封，请在对话中调整。', extra={'sealed': True})
+                msg = (
+                    '该项目 Git 历史曾密封但工作区封条缺失（删文件不会解封），请先在对话中处理或重新封存。'
+                    if current.get('seal_missing')
+                    else '该项目已密封，请在对话中调整。'
+                )
+                return self._err(msg, extra={'sealed': True, 'seal_missing': bool(current.get('seal_missing'))})
             if current['profile_exists'] and not current['editable']:
                 return self._err('无法识别当前项目配置。')
             cur = current['preset'] or 'light'

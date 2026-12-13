@@ -1,3 +1,10 @@
+import {
+  applyDraftModuleChange,
+  applyDraftTier,
+  buildSealedChangePrompt,
+  createBaseDraft,
+  isDraftDirty,
+} from '../../core/sealed-draft.js';
 import { createCity, citySummary } from './city-page.js';
 import { SHELL } from './shell.js';
 import { esc, fitStages, packKeyOf, packSwatches, safeSwatch, thumbNode } from './thumb.js';
@@ -1711,26 +1718,73 @@ export function startWorkshop(rootEl, getState, actions) {
   });
 
   /* ---------------- Settings: checks ---------------- */
-  const selection = () => project().requested_tier || project();
+  let sealedDraft = null;
+  let sealedDraftWs = '';
+  const MODULE_NAME_MAP = Object.fromEntries(MODULES.map((m) => [m.id, m.name]));
+  const curTier = () => { const p = project().display_tier || project().preset; return ({ strict: 'heavy', standard: 'medium' })[p] || p || 'light'; };
+  const syncSealedDraftScope = () => {
+    const pr = project();
+    if (!pr.loaded || !pr.sealed || pr.workspace_path !== sealedDraftWs) {
+      sealedDraft = null;
+      sealedDraftWs = pr.workspace_path || '';
+    }
+  };
+  const selection = () => {
+    syncSealedDraftScope();
+    if (project().sealed && sealedDraft) return sealedDraft;
+    return project().requested_tier || project();
+  };
   const modKey = (m) => (selection().modules || []).find((k) => k === m.id || k.startsWith(`${m.id}:`));
   function renderChecks() {
     const pr = project();
-    const tier = pr.requested_tier?.tier || curTier();
+    syncSealedDraftScope();
+    const dirty = !!(pr.sealed && sealedDraft && isDraftDirty(pr, sealedDraft));
+    if (pr.sealed && sealedDraft && !dirty) sealedDraft = null;
+    const activeSel = pr.sealed && dirty ? sealedDraft : (pr.requested_tier || pr);
+    const tier = (pr.sealed && dirty ? sealedDraft.tier : pr.requested_tier?.tier) || curTier();
     $$('#tier-seg [data-tier]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tier === tier)));
-    const req = pr.loaded && pr.requested_tier;
+    const req = pr.loaded && !pr.sealed && pr.requested_tier;
     $('#tier-pend').hidden = !req;
     if (req) {
       $('#tier-pend-t').textContent = `待应用：${TIER_NAME[req.tier]}`;
       $('#tier-pend-s').textContent = `（现在是${TIER_NAME[curTier()]}）。已写进项目的 .maus/requested-tier.json，助手下次接手这个项目时会按它装好或拆掉对应的门禁。`;
     }
+    const showSealDraft = !!(pr.loaded && pr.sealed && dirty);
+    $('#seal-draft').hidden = !showSealDraft;
+    if (showSealDraft) {
+      $('#seal-draft-t').textContent = pr.seal_missing
+        ? '门禁历史曾封存且封条缺失，修改需要通过验证'
+        : '门禁已封存，修改需要通过验证';
+      $('#seal-draft-s').textContent = pr.seal_missing
+        ? '当前工作区封条缺失，以下提示词已包含补全封存与验证要求；确认后点击发送，取消则还原。'
+        : '以下提示词会根据你当前选择的档位与模块实时生成；确认无误再发送，取消则还原当前设置。';
+      $('#seal-prompt').value = buildSealedChangePrompt({
+        workspacePath: ws(),
+        shortcutPrefix: D().shortcut_prefix || 'maus',
+        currentTier: curTier(),
+        baseModules: pr.modules || [],
+        baseManual: pr.manual || [],
+        draft: sealedDraft,
+        sealMissing: !!pr.seal_missing,
+        moduleNames: MODULE_NAME_MAP,
+        tierNames: TIER_NAME,
+      });
+    } else {
+      $('#seal-prompt').value = '';
+    }
     syncSlides(ui.view === 'settings');
     const sec = $('#s-check').closest('section');
     if (!pr.loaded) { $('#tier-desc').textContent = '先在顶部选一个项目'; $('#check-fold').hidden = true; $('#tier-seg').hidden = true; return; }
     $('#check-fold').hidden = false; $('#tier-seg').hidden = false;
-    const mods = selection().modules || [];
-    const editable = !pr.sealed && (!pr.profile_exists || pr.editable !== false);
-    $('#tier-desc').textContent = pr.sealed ? `${pr.package_label} · 已密封，点档位会请助手改`
-      : `${TIER_NAME[tier] || pr.package_label} · ${mods.length} 项开启`;
+    const mods = activeSel.modules || [];
+    const editable = pr.sealed || (!pr.profile_exists || pr.editable !== false);
+    const hasAutoGate = mods.includes('gate') && !(activeSel.manual || []).includes('gate');
+    const customNoGate = tier === 'custom' && !hasAutoGate;
+    $('#tier-desc').textContent = pr.seal_missing
+      ? `${TIER_NAME[tier] || pr.package_label} · 门禁历史曾封存且封条缺失，修改需通过验证${dirty ? '（预览中 · 未发送）' : ''}`
+      : pr.sealed
+        ? `${TIER_NAME[tier] || pr.package_label} · 门禁已封存，修改需通过验证${dirty ? '（预览中 · 未发送）' : ''}`
+        : `${TIER_NAME[tier] || pr.package_label} · ${mods.length} 项开启${customNoGate ? ' · 未开自动工程门禁' : ''}`;
     const row = (m) => {
       const key = modKey(m);
       const isOn = !!key;
@@ -1739,11 +1793,11 @@ export function startWorkshop(rootEl, getState, actions) {
       const levels = m.levels && isOn && canEdit
         ? `<span class="seg" role="group" aria-label="${m.name}强度">${m.levels.map((l, i) => `<button type="button" data-level="${m.id}:${l}" aria-pressed="${l === lvl}">${m.levelNames[i]}</button>`).join('')}</span>`
         : (m.levels && isOn ? `<span class="mod-st">${m.levelNames[m.levels.indexOf(lvl)] || ''}</span>` : '');
-      const manual = selection().manual?.includes(m.id);
+      const manual = activeSel.manual?.includes(m.id);
       const trigger = isOn && canEdit ? `<span class="seg" role="group" aria-label="${m.name}触发方式">
         <button type="button" data-mode="auto" data-id="${m.id}" aria-pressed="${!manual}">自动</button>
         <button type="button" data-mode="manual" data-id="${m.id}" aria-pressed="${!!manual}">仅手动</button></span>` : '';
-      const run = manual && isOn && !req ? `<button class="chip" type="button" data-run="${m.id}">运行</button>` : '';
+      const run = manual && isOn && !req && !dirty ? `<button class="chip" type="button" data-run="${m.id}">运行</button>` : '';
       const ctl = canEdit
         ? `<button class="switch" type="button" role="switch" aria-checked="${isOn}" data-mod-toggle="${m.id}" aria-label="${m.name}"></button>`
         : `<span class="mod-st${isOn ? ' is-on' : ''}">${isOn ? '开启' : '未开'}</span>`;
@@ -1753,15 +1807,25 @@ export function startWorkshop(rootEl, getState, actions) {
       <div class="grp-title">附加</div>${MODULES.filter((m) => m.group === 'addon').map(row).join('')}`;
     sec.dataset.sealed = String(!!pr.sealed);
   }
-  const curTier = () => { const p = project().display_tier || project().preset; return ({ strict: 'heavy', standard: 'medium' })[p] || p || 'light'; };
   function tierAsk(tier) {
-    return `${shortcut('-onboarding')} 请把项目「${ws()}」的自动检查档位从「${TIER_NAME[curTier()]}」改成「${TIER_NAME[tier]}」（preset=${tier}）。${project().sealed ? "项目已密封，请保留密封保护。" : "请按项目里的 requested-tier.json 应用全部模块及触发方式。"}先告诉我会改哪些文件，等我确认再改，改完删掉这个记录。`;
+    const sealNote = project().seal_missing
+      ? '该项目 Git 历史曾密封但当前工作区封条缺失（删文件不会解封，验收会报篡改），请先确认重新封存（maus-gate reseal）后再调整。'
+      : (project().sealed ? '项目已密封，请保留密封保护。' : '请按项目里的 requested-tier.json 应用全部模块及触发方式。');
+    return `${shortcut('-onboarding')} 请把项目「${ws()}」的自动检查档位从「${TIER_NAME[curTier()]}」改成「${TIER_NAME[tier]}」（preset=${tier}）。${sealNote}先告诉我会改哪些文件，等我确认再改，改完删掉这个记录。`;
   }
   on($('#tier-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-tier]'); if (!b) return;
     const pr = project();
-    if (pr.sealed) { sendToChat(tierAsk(b.dataset.tier), '改档位请求'); return; }
     const want = b.dataset.tier;
+    if (pr.sealed) {
+      syncSealedDraftScope();
+      const base = sealedDraft || createBaseDraft(pr);
+      const next = applyDraftTier(base, want);
+      sealedDraft = isDraftDirty(pr, next) ? next : null;
+      if (want === 'custom') $('#check-fold').open = true;
+      renderChecks();
+      return;
+    }
     if (want === 'custom') {
       $('#check-fold').open = true;
       $$('#tier-seg [data-tier]').forEach((el) => el.setAttribute('aria-pressed', String(el === b)));
@@ -1774,6 +1838,16 @@ export function startWorkshop(rootEl, getState, actions) {
   });
   on($('#tier-undo'), 'click', () => actions.requestProjectTier(curTier(), true));
   on($('#tier-apply'), 'click', () => { const t = project().requested_tier?.tier; if (t) sendToChat(tierAsk(t), '改档位请求'); });
+  on($('#seal-cancel'), 'click', () => {
+    sealedDraft = null;
+    renderChecks();
+    toast('已取消草稿修改');
+  });
+  on($('#seal-send'), 'click', async () => {
+    const prompt = ($('#seal-prompt').value || '').trim();
+    if (!prompt) return;
+    await sendToChat(prompt, '修改密封订阅');
+  });
   const city = createCity({ $, on, actions, project, projName, hideTip, toast });
   let returnToReport = null;
   function showCity(trigger) {
@@ -1797,6 +1871,29 @@ export function startWorkshop(rootEl, getState, actions) {
     const mode = e.target.closest('[data-mode]');
     const tg = e.target.closest('[data-mod-toggle]');
     const lv = e.target.closest('[data-level]');
+    const pr = project();
+    if (pr.sealed && (mode || tg || lv)) {
+      syncSealedDraftScope();
+      const base = sealedDraft || createBaseDraft(pr);
+      let next = null;
+      if (mode) {
+        next = applyDraftModuleChange(base, modKey({ id: mode.dataset.id }), true, mode.dataset.mode);
+      } else if (tg) {
+        const m = MODULES.find((x) => x.id === tg.dataset.modToggle);
+        const key = modKey(m);
+        next = key
+          ? applyDraftModuleChange(base, key, false)
+          : applyDraftModuleChange(base, m.levels ? `${m.id}:${m.levels[0]}` : m.id, true);
+      } else if (lv) {
+        next = applyDraftModuleChange(base, lv.dataset.level, true);
+      }
+      if (next) {
+        sealedDraft = isDraftDirty(pr, next) ? { tier: next.tier, modules: next.modules, manual: next.manual } : null;
+        renderChecks();
+        if (next.notes?.length) toast(next.notes.join('，'));
+      }
+      return;
+    }
     let res = null;
     if (mode) {
       res = await actions.toggleProjectModule(modKey({ id: mode.dataset.id }), true, mode.dataset.mode);
@@ -2224,7 +2321,7 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
     if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;

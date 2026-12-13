@@ -456,6 +456,8 @@ def profile_summary(details):
         text += f"；仅在用户主动要求时运行={','.join(details['manual'])}（平时不触发）"
     if details['high_risk_paths']:
         text += f"；high_risk_paths={details['high_risk_paths']}"
+    if details['preset'] == 'custom' and 'gate' not in details['modules']:
+        text += '（注意：custom 未含自动 gate，工程门禁已关闭；若基于标准档微调请保留 gate）'
     return text + '。未订的模块不要执行；用户要增减模块时按 onboarding.md 改 profile 并记进 decisions.md。'
 
 

@@ -263,6 +263,35 @@ out = run(sample, '--city')
 assert out['score'] is None and out['verdict'] == 'incomplete', out
 assert out['coverage']['top_unmapped_dirs'] == [{'path': 'other/', 'count': 25}], out
 
+# Exercise package.json exports resolution in a JS/TS monorepo (root, exact subpath, wildcard, and mitignore).
+mono = repo(table([('底层能力', '核心', '—'), ('上层应用', '应用', '核心')],
+                  [('核心', 'packages/core/**'), ('应用', 'packages/app/**')]), {
+    'packages/core/package.json': json.dumps({
+        'name': '@demo/core',
+        'exports': {
+            '.': {'types': './dist/index.d.ts', 'import': './dist/index.js'},
+            './utils': {'default': './src/helpers/utils.ts'},
+            './*': {'import': './dist/*.js'},
+        },
+    }),
+    'packages/core/src/index.ts': 'export const ok = 1;\n',
+    'packages/core/src/helpers/utils.ts': 'export const util = 2;\n',
+    'packages/core/src/sub/extra.ts': 'export const extra = 3;\n',
+    'packages/app/package.json': json.dumps({'name': '@demo/app'}),
+    'packages/app/src/main.ts': (
+        "import { ok } from '@demo/core';\n"
+        "import { util } from '@demo/core/utils';\n"
+        "import { extra } from '@demo/core/sub/extra';\n"
+        "import { fixture } from './fixtures/mock';\n"
+        "export const out = ok + util + extra + fixture;\n"
+    ),
+    'packages/app/src/fixtures/mock.ts': 'export const fixture = 0;\n',
+    '.maus/mitignore': '**/fixtures/**\n',
+})
+out = run(mono, '--city')
+assert out['verdict'] == 'ordered' and out['order'] == ['核心', '应用'], out
+assert out['unresolved'] == [] and isinstance(out['score'], (int, float)), out
+
 # Exercise the maintained architecture table and project rules, including in a clean checkout.
 project = Path(__file__).resolve().parents[2]
 out = run(project, '--city')

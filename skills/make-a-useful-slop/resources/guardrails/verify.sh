@@ -197,6 +197,8 @@ if engineering_enabled; then
       other) OTHER_CODE+=("$f") ;;
     esac
   done < <(git -c core.quotePath=false ls-files -z)
+elif [ "$PROFILE_PRESET" = custom ]; then
+  echo "[verify] Note: preset=custom has no automatic 'gate' module; engineering lint/test checks are skipped. Add 'gate' to modules= in .maus/profile to enable them." >&2
 fi
 
 SUPPRESS=""
@@ -264,8 +266,20 @@ if [ "${#GO_FILES[@]}" -gt 0 ]; then
 fi
 if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS"; then
   check_plain_py "${PY_FILES[@]}" || LINT_EXIT=1
-  if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
-    not_run "Python test files found but pytest was not run (no pyproject.toml; add one so verify can run them)"
+  if has_py_tests; then
+    py_kind=$(py_unittest_probe)
+    case "$py_kind" in
+      unittest_only)
+        unit 'python3 -m unittest' run_py_unittest
+        ;;
+      mixed)
+        unit 'python3 -m unittest' run_py_unittest
+        not_run "Python pytest test files found but pytest was not run (no pyproject.toml; add one so verify can run them)"
+        ;;
+      *)
+        not_run "Python test files found but pytest was not run (no pyproject.toml; add one so verify can run them)"
+        ;;
+    esac
   else
     echo '[verify] pytest: command not run (no pyproject.toml, no test files found).' >&2
   fi
@@ -285,7 +299,7 @@ elif [ "${#PY_FILES[@]}" -gt 0 ]; then
     if [ "$py_fallback" -eq 1 ]; then
       lint check_plain_py --quiet "${PY_FILES[@]}"
     fi
-    if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
+    if has_py_tests; then
       unit pytest run_py pytest -q
     else
       echo '[verify] pytest: command not run (no test files found).' >&2

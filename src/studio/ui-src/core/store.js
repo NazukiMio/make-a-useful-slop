@@ -143,6 +143,7 @@ export function createStudioStore(adapter) {
         modules: [],
         high_risk_paths: '',
         sealed: false,
+        seal_missing: false,
         seal_reason: '',
         editable: false,
         gitignore: {

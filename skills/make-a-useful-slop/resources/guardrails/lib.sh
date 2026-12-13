@@ -907,7 +907,135 @@ run_js() {
 # has_files <glob> <glob>: any non-vendored file matching either name pattern.
 has_files() {
   [ -n "$(find . \( -name node_modules -o -path ./.git -o -name .venv -o -path ./artifacts -o -path ./templates \) -prune -o \
-    \( -name "$1" -o -name "$2" \) -print | head -n 1)" ]
+    -type f \( -name "$1" -o -name "$2" \) -print | head -n 1)" ]
+}
+
+has_py_tests() {
+  has_files 'test_*.py' '*_test.py'
+}
+
+py_unittest_probe() {
+  python3 -I -B - <<'PYEOF'
+import ast
+from pathlib import Path
+
+SKIP = {'node_modules', '.git', '.venv', 'venv', 'artifacts', 'templates', '__pycache__', 'dist', 'build'}
+files = []
+for p in sorted(Path('.').rglob('*.py')):
+    if any(part in SKIP for part in p.parts):
+        continue
+    if p.name.startswith('test_') or p.name.endswith('_test.py'):
+        files.append(p)
+
+if not files:
+    print('none')
+    raise SystemExit(0)
+
+def base_name(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return ''
+
+def classify(path):
+    try:
+        tree = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
+    except (OSError, SyntaxError, ValueError):
+        return 'non_unittest'
+    has_tc = False
+    has_pytest_only = False
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            if any(base_name(b) in ('TestCase', 'IsolatedAsyncioTestCase') for b in node.bases):
+                has_tc = True
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):
+            has_pytest_only = True
+        elif isinstance(node, ast.Import):
+            if any(alias.name == 'pytest' or alias.name.startswith('pytest.') for alias in node.names):
+                has_pytest_only = True
+        elif isinstance(node, ast.ImportFrom):
+            if node.module and (node.module == 'pytest' or node.module.startswith('pytest.')):
+                has_pytest_only = True
+    if has_tc and not has_pytest_only:
+        return 'unittest'
+    return 'non_unittest'
+
+kinds = {classify(f) for f in files}
+if kinds == {'unittest'}:
+    print('unittest_only')
+elif 'unittest' in kinds:
+    print('mixed')
+else:
+    print('pytest_only')
+PYEOF
+}
+
+run_py_unittest() {
+  python3 -B - <<'PYEOF'
+import ast, os, sys, unittest
+from pathlib import Path
+
+cwd = os.getcwd()
+if cwd not in sys.path:
+    sys.path.insert(0, cwd)
+
+SKIP = {'node_modules', '.git', '.venv', 'venv', 'artifacts', 'templates', '__pycache__', 'dist', 'build'}
+files = []
+for p in sorted(Path('.').rglob('*.py')):
+    if any(part in SKIP for part in p.parts):
+        continue
+    if p.name.startswith('test_') or p.name.endswith('_test.py'):
+        files.append(p)
+
+def base_name(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return ''
+
+def is_unittest_file(path):
+    try:
+        tree = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
+    except (OSError, SyntaxError, ValueError):
+        return False
+    has_tc = False
+    has_pytest_only = False
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and any(base_name(b) in ('TestCase', 'IsolatedAsyncioTestCase') for b in node.bases):
+            has_tc = True
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):
+            has_pytest_only = True
+        elif isinstance(node, ast.Import) and any(a.name == 'pytest' or a.name.startswith('pytest.') for a in node.names):
+            has_pytest_only = True
+        elif isinstance(node, ast.ImportFrom) and node.module and (node.module == 'pytest' or node.module.startswith('pytest.')):
+            has_pytest_only = True
+    return has_tc and not has_pytest_only
+
+def is_pkg_dir(path):
+    cur = path
+    while cur != Path('.') and str(cur) not in ('', '.'):
+        if not (cur / '__init__.py').is_file():
+            return False
+        cur = cur.parent
+    return True
+
+loader = unittest.TestLoader()
+suite = unittest.TestSuite()
+for f in files:
+    if is_unittest_file(f):
+        parent = str(f.parent) if str(f.parent) else '.'
+        top = '.' if (parent == '.' or is_pkg_dir(f.parent)) else parent
+        suite.addTests(loader.discover(start_dir=parent, pattern=f.name, top_level_dir=top))
+
+if suite.countTestCases() == 0:
+    print('[verify] unittest: 0 test cases loaded.', file=sys.stderr)
+    sys.exit(1)
+
+result = unittest.TextTestRunner(verbosity=1).run(suite)
+sys.exit(0 if result.testsRun > 0 and result.wasSuccessful() else 1)
+PYEOF
 }
 
 # js_pm: the package manager the lockfile names (npm when there is none).

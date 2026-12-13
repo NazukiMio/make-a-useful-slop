@@ -142,7 +142,12 @@ if has_module ui "$PROFILE_AUTO"; then
   fi
 fi
 
-engineering_enabled || finish
+if ! engineering_enabled; then
+  if [ "$PROFILE_PRESET" = custom ]; then
+    echo "[guardrails] Note: preset=custom has no automatic 'gate' module; engineering checks are skipped." >&2
+  fi
+  finish
+fi
 
 # Step 3: partition staged files
 TS_FILES=()
@@ -233,7 +238,7 @@ elif [ "${#PY_FILES[@]}" -gt 0 ]; then
     if [ "$py_fallback" -eq 1 ]; then
       check_plain_py --quiet "${PY_FILES[@]}" || block
     fi
-    if [ -d tests ] || has_files 'test_*.py' '*_test.py'; then
+    if has_py_tests; then
       run_py pytest -q
       rc=$?
       [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || block

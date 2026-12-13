@@ -10,7 +10,7 @@ Set project package before coding and user report tier before the first report. 
 ## 2. Ask at Most 2 Questions (missing items only; use host native selector per adapter, else numbered options)
 1. **Package** (replaces bootstrap step 1; never ask twice): Do a 10s risk screen (auth/money/privacy/public writes), propose 1 recommended package with a 1-sentence reason. User can confirm or add/remove modules; restate final selection.
    - **Light**: web toys, single-file scripts -> `lite.md`, no gates.
-   - **Custom**: `preset=custom`, e.g. `modules=ui` alone. Copy requested modules/manual arrays as CSV. `gate` = engineering checks.
+   - **Custom**: `preset=custom`, e.g. `modules=ui` alone. Copy requested modules/manual arrays as CSV. `gate` = engineering checks (keep `gate` when customizing from Standard/Strict unless user explicitly asks to turn off engineering checks).
    - **Standard** (default recommendation; daily tools & iterative products): `preset=medium` = `delivery`, `critique:brief`, `review`, `security:light`; add `critique:full` for long-lived products.
    - **Strict** (auth/money/privacy/core libs): `preset=heavy` = Standard + `critique:full`, `structure`, `security:full`, sealed gates; mention 1–2 extra approvals upfront (sealing, installing `gitleaks`).
    - On Standard/Strict, recommend optional modules when matching files appear: `prompt` for AI-facing text (`SKILL.md`, `prompts/`, persistent AI instruction files -> `prompt-check.md` section 1); `ui` for web frontend files (HTML/CSS/JSX/TSX/Vue/Svelte/Astro -> `frontend.md`).
