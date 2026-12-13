@@ -27,7 +27,7 @@ Sections 3–4 run only for new features, new sections, or restructuring; typos 
 - **Lost rules**: Diff removed must/must-not clauses and confirm each moved intentionally or was meant to be deleted.
 - **Internal label leaks**: Verify user-facing guidance never instructs AI to echo internal labels or filenames verbatim.
 - **Always-on cost**: Compare total always-loaded tokens before/after; move rare-case text to on-demand files.
-- **Vague wording**: Replace or delete criteria-free hedges ("appropriately", "as needed", "try to").
+- **Vague wording & attention bloat**: Replace or delete criteria-free hedges ("appropriately", "as needed", "try to") and "never do X" bans on unbuilt ideas absent from the codebase (keep only existing-behavior boundaries or real failure guards).
 
 ## 4. Scenario Smoke Test (before delivery when editing covered files)
 - Store scenarios in `docs/spec/prompt-scenarios.md`: `| User prompt & repo state | Expected first step |` (max 12 rows; draft 3–5 rows on first enablement for user approval in Decisions).
