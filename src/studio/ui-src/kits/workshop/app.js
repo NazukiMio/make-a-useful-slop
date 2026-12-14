@@ -35,7 +35,12 @@ const NAV = [
 ];
 const TITLES = { home: '总览', canvas: '画板与批注', styles: '风格画廊', tools: '工具台', settings: '设置' };
 export const ROUTE_TO_VIEW = { welcome: 'home', styles: 'styles', styleDetail: 'styles', interaction: 'canvas', tools: 'tools', project: 'settings' };
-const TRACK = { fe: { name: '前端体验', src: '真实浏览器截图盲审' }, eng: { name: '工程审计', src: '代码与设计独立评审' } };
+const TRACK = {
+  fe: { name: '前端体验', src: '真实浏览器截图盲审' },
+  eng: { name: '工程审计', src: '代码与设计独立评审' },
+  arch: { name: '结构公理', src: '模块依赖与单向边界检查' },
+};
+const HARNESS_LABEL = { auto: '自动', claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 const MODULES = [
   { id: 'gate', name: '通用提交检查', note: '检查代码规范、语法和测试', group: 'core' },
   { id: 'delivery', name: '真实运行验证', note: '交付前真跑测试', group: 'core' },
@@ -471,6 +476,9 @@ export function startWorkshop(rootEl, getState, actions) {
       sum: r.summary || '',
       status: r.status || '',
       round: r.round,
+      report_path: r.report_path || '',
+      dimensions: Array.isArray(r.dimensions) ? r.dimensions : [],
+      finding_counts: r.finding_counts && typeof r.finding_counts === 'object' ? r.finding_counts : null,
     }));
   }
   const anyReviews = () => (project().review_history || []).length > 0;
@@ -487,10 +495,15 @@ export function startWorkshop(rootEl, getState, actions) {
   let barsPinned = true;
   function syncBarsFade() { const sc = $('#bars-old'); sc.classList.toggle('fade-l', sc.scrollLeft > 2); }
   function renderChart(animate) {
-    const fe = reviews('fe').length, eng = reviews('eng').length;
-    if (!reviews(ui.track).length && (fe || eng)) ui.track = fe ? 'fe' : 'eng';
-    $('#track-seg').hidden = !(fe && eng);
-    $$('#track-seg [data-track]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.track === ui.track)));
+    const activeTracks = ['fe', 'eng', 'arch'].filter((k) => reviews(k).length > 0);
+    if (!reviews(ui.track).length && activeTracks.length) ui.track = activeTracks[0];
+    $('#track-seg').hidden = activeTracks.length < 2;
+    $('#track-seg').style.setProperty('--n', String(Math.max(activeTracks.length, 2)));
+    $$('#track-seg [data-track]').forEach((b) => {
+      const k = b.dataset.track;
+      b.hidden = activeTracks.length >= 2 && !activeTracks.includes(k);
+      b.setAttribute('aria-pressed', String(k === ui.track));
+    });
     syncSlides(animate);
     $('#chart-desc').textContent = `${TRACK[ui.track].src} · 满分 10`;
     const list = reviews();
@@ -530,17 +543,41 @@ export function startWorkshop(rootEl, getState, actions) {
   on($('#track-seg'), 'click', (e) => { const b = e.target.closest('[data-track]'); if (!b || b.dataset.track === ui.track) return; ui.track = b.dataset.track; renderChart(true); });
 
   let rpIdx = 0;
+  let rpReportCache = {};
   function renderReport() {
     const list = reviews(); const r = list[rpIdx]; if (!r) return;
     const prev = list[rpIdx - 1]; const delta = prev ? r.s - prev.s : null;
     const T = TRACK[ui.track];
-    const other = ui.track === 'fe' ? 'eng' : 'fe';
+    const otherTracks = ['fe', 'eng', 'arch'].filter((k) => k !== ui.track && reviews(k).length);
+    const other = otherTracks[0] || '';
+    const dimsHtml = r.dimensions.length
+      ? `<div class="rp-sec"><small>分项维度</small><div class="rp-dims">${r.dimensions.map((dm) => {
+        const val = Math.max(0, Math.min(10, Number(dm.score) || 0));
+        return `<span>${esc(dm.name)}</span><span class="tr"><i class="${val < 7 ? 'lo' : ''}" style="--v:${val}"></i></span><span class="v num">${val.toFixed(1)}</span>`;
+      }).join('')}</div></div>`
+      : '';
+    const countsEntries = r.finding_counts ? Object.entries(r.finding_counts) : [];
+    const countsHtml = countsEntries.length
+      ? `<div class="rp-sec"><small>问题分布</small><ul class="rp-list">${countsEntries.map(([k, v]) => `<li><span class="sev ${/block|high|crit|must/i.test(k) ? 'must' : ''}">${esc(k)}</span><span>${esc(String(v))} 项</span></li>`).join('')}</ul></div>`
+      : '';
+    const rpKey = `${ws()}:${r.report_path}`;
+    const loadedRep = r.report_path ? rpReportCache[rpKey] : null;
+    const reportSec = r.report_path
+      ? `<div class="rp-sec"><small>完整报告 · ${esc(r.report_path)}</small>${
+        loadedRep
+          ? (loadedRep.error
+            ? `<p class="status is-err">${esc(loadedRep.error)}</p>`
+            : `<pre class="rp-pre">${esc(loadedRep.content || '')}</pre>${loadedRep.truncated ? '<small>已按 256 KiB 截断显示</small>' : ''}`)
+          : '<div><button class="chip" type="button" id="rp-full">查看完整报告</button></div>'
+      }</div>`
+      : '';
     $('#rp-box').innerHTML = `
       <div class="rp-head">
-        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${T.src}</span>${reviews(other).length ? `<button class="rp-switch" type="button" id="rp-switch" style="margin-left:auto">看${TRACK[other].name}</button>` : ''}</div>
+        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${T.src}</span>${other ? `<button class="rp-switch" type="button" id="rp-switch" data-next-track="${other}" style="margin-left:auto">看${TRACK[other].name}</button>` : ''}</div>
         <div style="min-width:0"><h2 id="rp-title">第 ${rpIdx + 1} 轮 · ${esc(r.d)}</h2><p class="lead">${esc(r.sum || '这一轮没有写摘要')}</p></div>
         <div class="rp-score">${r.s.toFixed(1)}<small> / 10</small><em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? '首次评审' : `比上轮 ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}`}</em></div>
       </div>
+      ${dimsHtml}${countsHtml}${reportSec}
       ${project().modules?.includes('structure') ? `<button class="city-score" type="button" data-city-open>${citySummary(project().structure, false)}</button>` : ''}
       <div class="rp-foot">
         <div class="nav"><button class="chip is-ghost" type="button" data-rp-step="-1" ${rpIdx === 0 ? 'disabled' : ''}>← 上一轮</button><button class="chip is-ghost" type="button" data-rp-step="1" ${rpIdx === list.length - 1 ? 'disabled' : ''}>下一轮 →</button></div>
@@ -548,12 +585,23 @@ export function startWorkshop(rootEl, getState, actions) {
       </div>`;
   }
   function openReport(i, trigger) { rpIdx = i; renderReport(); hideTip(); openModal('report', trigger); }
-  on(rootEl, 'click', (e) => {
+  on(rootEl, 'click', async (e) => {
     const b = e.target.closest('#bars .bar'); if (b) { openReport(+b.dataset.round, b); return; }
     if (e.target.closest('#open-report')) { openReport(reviews().length - 1, e.target.closest('#open-report')); return; }
     const st = e.target.closest('[data-rp-step]');
     if (st) { rpIdx = Math.max(0, Math.min(reviews().length - 1, rpIdx + +st.dataset.rpStep)); renderReport(); const again = $(`[data-rp-step="${st.dataset.rpStep}"]`); (again.disabled ? $('#rp-box [data-close]') : again).focus(); return; }
-    if (e.target.closest('#rp-switch')) { ui.track = ui.track === 'fe' ? 'eng' : 'fe'; renderChart(true); rpIdx = reviews().length - 1; renderReport(); $('#rp-switch').focus(); return; }
+    const sw = e.target.closest('#rp-switch');
+    if (sw) { ui.track = sw.dataset.nextTrack || 'eng'; renderChart(true); rpIdx = reviews().length - 1; renderReport(); $('#rp-switch')?.focus(); return; }
+    if (e.target.closest('#rp-full')) {
+      const r = reviews()[rpIdx]; if (!r || !r.report_path) return;
+      const btn = $('#rp-full'); if (btn) { btn.disabled = true; btn.textContent = '读取中…'; }
+      const res = await actions.getReviewReport(r.report_path);
+      rpReportCache[`${ws()}:${r.report_path}`] = res?.ok
+        ? { content: res.content || '', truncated: Boolean(res.truncated) }
+        : { error: res?.error || '读取报告失败。' };
+      renderReport();
+      return;
+    }
     if (e.target.closest('#rp-fix')) {
       const r = reviews()[rpIdx];
       sendToChat(`[MAUS Studio 评审欠缺项]\n项目：${ws()}\n类型：${TRACK[ui.track].name}（第 ${rpIdx + 1} 轮，${r.d}，${r.s} 分）\n评审摘要：${r.sum}\n请先列出要改的地方给我确认，再动手。`, '评审欠缺项');
@@ -1910,6 +1958,34 @@ export function startWorkshop(rootEl, getState, actions) {
     if (res?.ok) toast(res.result?.notes?.join('，') || (project().requested_tier ? '已保存，待应用' : '已自动保存检查设置'));
   });
 
+  function renderRoutePill() {
+    const pill = $('#route-pill');
+    if (!pill) return;
+    const rt = D().delivery_route || {};
+    const prefH = D().prefs?.preferred_harness || rt.preferred_harness || 'auto';
+    const direct = Boolean(rt.direct_ready || S.hostCapabilities?.message);
+    const hostLabel = HARNESS_LABEL[rt.launch_host] || rt.launch_host || '';
+    const targetLabel = HARNESS_LABEL[prefH] || prefH;
+    const active = Array.isArray(rt.active_harnesses) ? rt.active_harnesses : [];
+    pill.hidden = false;
+    pill.classList.toggle('is-direct', direct);
+    pill.classList.toggle('is-copy', !direct);
+    const label = direct
+      ? `直连${hostLabel ? ` · ${hostLabel}` : ''}`
+      : `独立 · ${prefH !== 'auto' ? `目标 ${targetLabel}` : (active.length ? `在线 ${active.join('/')}` : '复制发送')}`;
+    pill.innerHTML = `<span class="sq" aria-hidden="true"></span><span>${esc(label)}</span>`;
+    const tipTitle = direct ? '已连接对话' : '未直连对话（将复制发送）';
+    const tipBody = active.length ? `当前项目在线工具：${active.join('、')}` : '点此前往设置页调整默认目标工具';
+    pill.dataset.tip = `${tipTitle}|${tipBody}`;
+    const det = $('#route-detail');
+    if (det) {
+      det.textContent = active.length
+        ? `当前项目在线：${active.join('、')} · ${direct ? '支持直连发送' : '当前页面以复制发给目标助手'}`
+        : (direct ? '当前由插件宿主拉起，可直接发回对话' : '独立打开面板时标明复制或发送给哪个助手');
+    }
+  }
+  on($('#route-pill'), 'click', () => go('settings'));
+
   /* ---------------- Settings: learning, prefs ---------------- */
   function renderLearn() {
     const mode = D().spokesperson?.learning_mode || 'unset';
@@ -1917,12 +1993,18 @@ export function startWorkshop(rootEl, getState, actions) {
     const p = D().prefs || {};
     $$('#report-seg [data-report]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.report === (p.report || 'plain'))));
     $$('#ask-seg [data-ask]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ask === (p.ask || 'brief'))));
+    $$('#ambition-seg [data-ambition]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ambition === (p.ambition || 'base'))));
+    $$('#harness-seg [data-harness]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.harness === (p.preferred_harness || 'auto'))));
+    $$('#branch-seg [data-branch]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.branch === (p.branch_policy || 'major'))));
+    const ac = $('#set-autocommit');
+    if (ac) ac.setAttribute('aria-checked', String(p.auto_commit_non_main === true));
     const rf = reframe();
     $('#set-reframe').setAttribute('aria-checked', String(rf.on));
     $('#rf-cfg').hidden = !rf.on;
     $$('#rf-when [data-rf-when]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rfWhen === rf.when)));
     $$('#rf-depth [data-rf-depth]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rfDepth === rf.depth)));
     $$('#rf-show [data-rf-show]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rfShow === rf.show)));
+    renderRoutePill();
     syncSlides(false);
   }
   function reframe() {
@@ -1955,6 +2037,26 @@ export function startWorkshop(rootEl, getState, actions) {
     const b = e.target.closest('[data-ask]'); if (!b) return;
     const res = await actions.savePrefs({ ask: b.dataset.ask });
     if (res && res.ok) toast('已自动保存：开工前提问');
+  });
+  on($('#ambition-seg'), 'click', async (e) => {
+    const b = e.target.closest('[data-ambition]'); if (!b) return;
+    const res = await actions.savePrefs({ ambition: b.dataset.ambition });
+    if (res && res.ok) toast('已自动保存：能力上限');
+  });
+  on($('#harness-seg'), 'click', async (e) => {
+    const b = e.target.closest('[data-harness]'); if (!b) return;
+    const res = await actions.savePrefs({ preferred_harness: b.dataset.harness });
+    if (res && res.ok) toast('已自动保存：默认目标工具');
+  });
+  on($('#branch-seg'), 'click', async (e) => {
+    const b = e.target.closest('[data-branch]'); if (!b) return;
+    const res = await actions.savePrefs({ branch_policy: b.dataset.branch });
+    if (res && res.ok) toast('已自动保存：新分支倾向');
+  });
+  on($('#set-autocommit'), 'click', async () => {
+    const cur = D().prefs?.auto_commit_non_main === true;
+    const res = await actions.savePrefs({ auto_commit_non_main: !cur });
+    if (res && res.ok) toast(!cur ? '已开启：main 以外自动提交' : '已关闭：main 以外自动提交');
   });
 
   /* ---------------- Habits ---------------- */
@@ -2321,7 +2423,7 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.delivery_route, S.hostCapabilities, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
     if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;

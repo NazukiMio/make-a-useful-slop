@@ -64,7 +64,14 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       }
       return initialStructured;
     },
-    getState: (workspacePath = '') => callTool('app_get_state', workspacePath ? { workspace_path: workspacePath } : {}),
+    getState: (workspacePath = '', stateRev = '') => {
+      const args = {};
+      if (workspacePath) args.workspace_path = workspacePath;
+      if (stateRev) args.state_rev = stateRev;
+      return callTool('app_get_state', args);
+    },
+    getReviewReport: (workspacePath, reportPath) =>
+      callTool('app_get_review_report', { workspace_path: workspacePath, report_path: reportPath }),
     savePrefs: (payload) => callTool('app_save_prefs', payload),
     saveTasteProfile: (payload) => callTool('app_save_taste_profile', payload),
     saveHabits: (habits, workspacePath = '') => callTool('app_save_habits', { habits, workspace_path: workspacePath }),

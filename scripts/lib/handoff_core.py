@@ -10,6 +10,7 @@ LEGACY_SCHEMA_VERSIONS = {'5.0'}
 REPORT_TIERS = ('plain', 'balanced', 'technical')
 ASK_STYLES = ('brief', 'thorough')
 AMBITION_MODES = ('base', 'boost', 'wild')
+BRANCH_POLICIES = ('off', 'major', 'always')
 WAITING_STATE = re.compile(
     r'(?:(?:正在)?(?:等待|等着|等)(?:后台|异步)?[^，,。.;；！!？?\n]{0,18}'
     r'(?:测试|检查|验证|构建|运行|子代理|审稿|结果|任务)|'
@@ -169,16 +170,31 @@ def ambition_context(prefs):
     return ''
 
 
+def git_workflow_context(prefs):
+    raw_bp = str((prefs or {}).get('branch_policy') or 'major').strip().lower()
+    bp = raw_bp if raw_bp in BRANCH_POLICIES else 'major'
+    if bp == 'always':
+        parts = [' 分支习惯=改代码即开新分支：除单行文案微调外，改代码前先切新分支（核心架构变动必开新分支）。']
+    elif bp == 'off':
+        parts = [' 分支习惯=不自动开分支（但涉及核心架构变动时仍须先提醒并切新分支，除非用户明确要求直接改当前分支）。']
+    else:
+        parts = [' 分支习惯=大改开新分支：新功能、跨多文件（>3文件）或涉及核心架构（02-arch/门禁/Hook/跨模块契约）变动前，先切新分支再动手。']
+    if (prefs or {}).get('auto_commit_non_main') is True:
+        parts.append(' 非主干自动提交已开：当前分支不是 main/master 且本轮验证全过、不混入无关文件时，交付前自动按本轮改动 commit（不跳过 pre-commit，不自动 push）。')
+    return ''.join(parts)
+
+
 def report_context():
     prefs = read_prefs()
     tier, ask = prefs.get('report'), prefs.get('ask')
     ask = ask if ask in ASK_STYLES else 'brief'
     rf = reframe_context(prefs)
     amb = ambition_context(prefs)
+    git_wf = git_workflow_context(prefs)
     self_ev = '所有对人说明必须自明（直接给出对象、动作与结果/对比，不绕弯、不靠翻上下文猜）。'
     if tier in REPORT_TIERS:
-        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb
-    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb
+        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf
+    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb + git_wf
 
 
 def bounce_reason(message):

@@ -1727,3 +1727,68 @@ sr = {o['id']: o['result'] for o in (json.loads(l) for l in proc_seal.stdout.spl
 ps_was = sr[431]['structuredContent']['state']['project']
 assert ps_was['sealed'] is True and ps_was['seal_missing'] is True and ps_was['editable'] is False, ps_was
 assert sr[432].get('isError') is True and sr[432]['structuredContent'].get('sealed') is True, sr[432]
+
+# Phase 2A: git workflow & harness prefs, active_plans, state_rev short-circuit, arch track + on-demand review report
+(ws_score / 'docs' / 'spec' / 'plans').mkdir(parents=True, exist_ok=True)
+(ws_score / 'docs' / 'spec' / 'plans' / 'active-p2.md').write_text('# Phase 2 Plan\n- 状态：进行中\n', encoding='utf-8')
+(ws_score / 'artifacts').mkdir(parents=True, exist_ok=True)
+(ws_score / 'artifacts' / 'arch-report.md').write_text('# Arch Report\nAll clear.\n', encoding='utf-8')
+(ws_score / 'secret.md').write_text('TOP_SECRET\n', encoding='utf-8')
+os.symlink(ws_score / 'secret.md', ws_score / 'artifacts' / 'evil-link.md')
+
+p2_reqs1 = [
+    {'jsonrpc': '2.0', 'id': 441, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {
+        'ambition': 'boost', 'preferred_harness': 'antigravity', 'branch_policy': 'always', 'auto_commit_non_main': True,
+    }}},
+    {'jsonrpc': '2.0', 'id': 442, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'ambition': 'mega'}}},
+    {'jsonrpc': '2.0', 'id': 443, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'auto_commit_non_main': 'yes'}}},
+    {'jsonrpc': '2.0', 'id': 444, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {
+        'workspace_path': str(ws_score),
+        'track': 'arch',
+        'score': 9.2,
+        'status': 'PASS',
+        'summary': 'Clean one-way dependencies',
+        'report_path': 'artifacts/arch-report.md',
+        'dimensions': [{'name': 'coupling', 'score': 9.2}],
+        'finding_counts': {'block': 0, 'warn': 1},
+    }}},
+    {'jsonrpc': '2.0', 'id': 445, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_score)}}},
+]
+proc_p2_1 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in p2_reqs1) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+p2r1 = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p2_1.stdout.splitlines() if l.strip())}
+assert p2r1[441].get('isError') is not True
+assert p2r1[442].get('isError') is True and p2r1[443].get('isError') is True
+assert p2r1[444].get('isError') is not True
+st445 = p2r1[445]['structuredContent']['state']
+prefs445 = st445['prefs']
+assert prefs445['ambition'] == 'boost' and prefs445['preferred_harness'] == 'antigravity', prefs445
+assert prefs445['branch_policy'] == 'always' and prefs445['auto_commit_non_main'] is True, prefs445
+assert st445['delivery_route']['preferred_harness'] == 'antigravity', st445['delivery_route']
+assert any(p['path'] == 'docs/spec/plans/active-p2.md' and p['status'] == 'active' for p in st445['project']['active_plans']), st445['project']['active_plans']
+arch_rows = [r for r in st445['project']['review_history'] if r['track'] == 'arch']
+assert len(arch_rows) == 1 and arch_rows[0]['report_path'] == 'artifacts/arch-report.md', arch_rows
+assert arch_rows[0]['dimensions'] == [{'name': 'coupling', 'score': 9.2}] and arch_rows[0]['finding_counts'] == {'block': 0, 'warn': 1}
+rev445 = st445.get('state_rev')
+assert isinstance(rev445, str) and len(rev445) == 16, st445
+
+p2_reqs2 = [
+    {'jsonrpc': '2.0', 'id': 446, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_score), 'state_rev': rev445}}},
+    {'jsonrpc': '2.0', 'id': 447, 'method': 'tools/call', 'params': {'name': 'app_get_review_report', 'arguments': {'workspace_path': str(ws_score), 'report_path': 'artifacts/arch-report.md'}}},
+    {'jsonrpc': '2.0', 'id': 448, 'method': 'tools/call', 'params': {'name': 'app_get_review_report', 'arguments': {'workspace_path': str(ws_score), 'report_path': '../secret.md'}}},
+    {'jsonrpc': '2.0', 'id': 449, 'method': 'tools/call', 'params': {'name': 'app_get_review_report', 'arguments': {'workspace_path': str(ws_score), 'report_path': 'artifacts/evil-link.md'}}},
+]
+proc_p2_2 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in p2_reqs2) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+p2r2 = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p2_2.stdout.splitlines() if l.strip())}
+sc446 = p2r2[446]['structuredContent']
+assert sc446.get('unchanged') is True and 'state' not in sc446 and sc446.get('state_rev') == rev445, sc446
+sc447 = p2r2[447]['structuredContent']
+assert p2r2[447].get('isError') is not True and '# Arch Report' in sc447['content'] and sc447['truncated'] is False, sc447
+assert p2r2[448].get('isError') is True and p2r2[449].get('isError') is True, (p2r2[448], p2r2[449])

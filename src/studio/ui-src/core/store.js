@@ -34,6 +34,7 @@ function computeSyncFingerprint(data = {}) {
       auto_followed: Boolean(data.auto_followed),
       project: data.project || {},
       saved_projects: data.saved_projects || [],
+      delivery_route: data.delivery_route || {},
       prefs: data.prefs || {},
       taste_profile: data.taste_profile || {},
       habits: data.habits || {},
@@ -55,6 +56,7 @@ export function createStudioStore(adapter) {
 
   let syncInFlight = null;
   let mutationEpoch = 0;
+  let lastStateRev = '';
   let localSkinOverride = '';
   let localThemeOverride = '';
   const listeners = new Set();
@@ -88,7 +90,18 @@ export function createStudioStore(adapter) {
     hostCapabilities: { message: false, openLinks: true },
     recentQuickChats: [],
     data: {
-      prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, preference_learning: 'unset', updated_at: '' },
+      prefs: {
+        report: 'plain',
+        ask: 'brief',
+        ambition: 'base',
+        preferred_harness: 'auto',
+        branch_policy: 'major',
+        auto_commit_non_main: false,
+        lang: 'zh',
+        lang_auto: false,
+        preference_learning: 'unset',
+        updated_at: '',
+      },
       taste_profile: {
         schema: 'ui-taste-1',
         default_mode: 'standard',
@@ -157,7 +170,9 @@ export function createStudioStore(adapter) {
         },
         frontend_pack: { present: false, path: '', sections: {} },
         design_brief: { present: false, path: '', title: '', sections: {} },
+        active_plans: [],
       },
+      delivery_route: { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false },
     },
     packDetails: {},
     lastExportBundleJson: '',
@@ -397,6 +412,7 @@ export function createStudioStore(adapter) {
 
   function applyServerState(serverData) {
     if (!serverData || typeof serverData !== 'object') return;
+    if (typeof serverData.state_rev === 'string') lastStateRev = serverData.state_rev;
     if (serverData.version) state.version = serverData.version;
     if (serverData.title) state.title = serverData.title;
     const habitsDoc = serverData.habits || {
@@ -449,6 +465,9 @@ export function createStudioStore(adapter) {
         ? serverData.summary_counts
         : (state.data.summary_counts || {}),
       host: (serverData.host && typeof serverData.host === 'object') ? serverData.host : (state.data.host || {}),
+      delivery_route: (serverData.delivery_route && typeof serverData.delivery_route === 'object')
+        ? serverData.delivery_route
+        : (state.data.delivery_route || { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false }),
       capabilities: (serverData.capabilities && typeof serverData.capabilities === 'object')
         ? serverData.capabilities
         : (state.data.capabilities || {}),
@@ -1017,10 +1036,12 @@ export function createStudioStore(adapter) {
           if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
           if (copied) {
             state.copyFallbackModal = null;
+            const prefH = state.data.prefs?.preferred_harness || 'auto';
+            const targetHint = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[prefH] || '';
             setAutoToast(
               isQuick
                 ? `已复制「${label}」— 点左上角「新建对话」（无需选项目）粘贴发送即可，拆完自动入库 Studio。`
-                : `已复制「${label}」，可直接在对话中粘贴发送。`,
+                : `已复制「${label}」${targetHint ? `（目标：${targetHint}）` : ''}，可直接在对话中粘贴发送。`,
             );
             emit();
             return { ok: true, method: 'clipboard' };
@@ -1030,12 +1051,14 @@ export function createStudioStore(adapter) {
         }
       }
       if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
+      const prefH = state.data.prefs?.preferred_harness || 'auto';
+      const targetHint = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[prefH] || '助手';
       state.copyFallbackModal = {
         label: String(label || '指令'),
         text: content,
         reason: isQuick
           ? '当前为侧边栏全局视图（宿主限制不能直接发消息），请复制下方指令后点左上角「新建对话」（无需选项目）粘贴发送：'
-          : '当前面板无法自动发送或写入剪贴板，请复制下方内容发给助手：',
+          : `当前未直连对话，请复制下方内容发给 ${targetHint}：`,
       };
       emit();
       return { ok: false, method: 'modal' };
@@ -1186,9 +1209,13 @@ export function createStudioStore(adapter) {
       const task = (async () => {
         const startEpoch = mutationEpoch;
         try {
-          const res = await adapter.getState('');
+          const res = await adapter.getState('', silent && background ? lastStateRev : '');
           if (mutationEpoch !== startEpoch) {
             return { ok: true, stale: true };
+          }
+          if (res && res.unchanged) {
+            if (typeof res.state_rev === 'string') lastStateRev = res.state_rev;
+            return { ok: true, unchanged: true };
           }
           if (res && res.state) {
             if (silent && background && computeSyncFingerprint(res.state) === prevFp) {
@@ -2079,6 +2106,18 @@ export function createStudioStore(adapter) {
         state.errorMessage = err?.message || '批注发送失败。';
         emit();
         return { ok: false, error: state.errorMessage };
+      }
+    },
+
+    async getReviewReport(reportPath) {
+      const ws = state.data.project?.workspace_path || '';
+      if (!ws || !reportPath || typeof adapter.getReviewReport !== 'function') {
+        return { ok: false, error: '当前项目未加载或缺少报告路径。' };
+      }
+      try {
+        return await adapter.getReviewReport(ws, reportPath);
+      } catch (err) {
+        return { ok: false, error: err?.message || '读取评审报告失败。' };
       }
     },
   };

@@ -7,7 +7,9 @@ server falls back to NullHostAdapter.
 
 import argparse
 import base64
+import copy
 import datetime
+import hashlib
 import importlib.util
 import json
 import math
@@ -315,6 +317,10 @@ def _read_prefs(prefs_path):
     base = {
         'report': 'plain',
         'ask': 'brief',
+        'ambition': 'base',
+        'preferred_harness': 'auto',
+        'branch_policy': 'major',
+        'auto_commit_non_main': False,
         'lang': '',
         'lang_auto': False,
         'preference_learning': 'unset',
@@ -335,6 +341,14 @@ def _read_prefs(prefs_path):
         out['report'] = data['report']
     if data.get('ask') in ('brief', 'thorough'):
         out['ask'] = data['ask']
+    if data.get('ambition') in SPOKESPERSON.AMBITION_MODES:
+        out['ambition'] = data['ambition']
+    if data.get('preferred_harness') in SPOKESPERSON.HARNESS_CHOICES:
+        out['preferred_harness'] = data['preferred_harness']
+    if data.get('branch_policy') in SPOKESPERSON.BRANCH_POLICIES:
+        out['branch_policy'] = data['branch_policy']
+    if isinstance(data.get('auto_commit_non_main'), bool):
+        out['auto_commit_non_main'] = data['auto_commit_non_main']
     if isinstance(data.get('lang'), str):
         out['lang'] = data['lang']
     if data.get('lang_auto') is True:
@@ -1320,6 +1334,63 @@ def _extract_mcp_server_keys(cfg_path):
     return [str(k).strip() for k in servers if str(k).strip()]
 
 
+_DISCOVERY_CACHE = {}
+_CATALOG_JSON_CACHE = {}
+_SKILL_DIR_CACHE = {}
+_BIN_CACHE = {}
+
+
+def _stat_mtime_ns(path):
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _discovery_fingerprint(scan_plugin_roots, scan_mcp_files):
+    items = []
+    for p_root in scan_plugin_roots:
+        st = _stat_mtime_ns(p_root)
+        items.append(('r', str(p_root), st))
+        if st is not None and p_root.is_dir() and not p_root.is_symlink():
+            try:
+                for entry in sorted(p_root.iterdir()):
+                    if entry.is_dir() and not entry.is_symlink():
+                        items.append(('d', entry.name, _stat_mtime_ns(entry)))
+            except OSError:
+                pass
+    for cfg_file in scan_mcp_files:
+        items.append(('m', str(cfg_file), _stat_mtime_ns(cfg_file)))
+    return tuple(items)
+
+
+def _cached_which(bin_name):
+    now = time.monotonic()
+    hit = _BIN_CACHE.get(bin_name)
+    if hit is not None and now - hit[0] < 30.0:
+        return hit[1]
+    found = bool(shutil.which(bin_name))
+    _BIN_CACHE[bin_name] = (now, found)
+    return found
+
+
+def _cached_skill_subdirs(sdir):
+    st = _stat_mtime_ns(sdir)
+    if st is None or not sdir.is_dir() or sdir.is_symlink():
+        return frozenset()
+    key = str(sdir)
+    hit = _SKILL_DIR_CACHE.get(key)
+    if hit is not None and hit[0] == st:
+        return hit[1]
+    try:
+        names = frozenset(e.name for e in sdir.iterdir() if e.is_dir())
+    except OSError:
+        names = frozenset()
+    _SKILL_DIR_CACHE[key] = (st, names)
+    return names
+
+
 def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspace_path='', host_roots_and_mcps=None):
     """Discover installed host plugins and MCP server names safely (metadata/keys only, zero secrets)."""
     explicit_plugins = []
@@ -1381,6 +1452,12 @@ def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspa
         if ws.is_dir() and _is_safe_repo_match(ws, ws_mcp):
             scan_mcp_files.append(ws_mcp)
 
+    cache_key = (tuple(str(p) for p in scan_plugin_roots), tuple(str(m) for m in scan_mcp_files))
+    fp = _discovery_fingerprint(scan_plugin_roots, scan_mcp_files)
+    cached = _DISCOVERY_CACHE.get(cache_key)
+    if cached is not None and cached[0] == fp:
+        return copy.deepcopy(cached[1])
+
     self_ids = {'make-a-useful-slop', 'make-a-useful-slop-official'}
     host_tokens = []
     host_plugins = []
@@ -1431,6 +1508,7 @@ def _discover_host_plugins_and_mcps(plugins_dirs=None, mcp_configs=None, workspa
         for skey in _extract_mcp_server_keys(cfg_file):
             host_tokens.append((skey.lower(), f'host-mcp:{skey}', ''))
 
+    _DISCOVERY_CACHE[cache_key] = (fp, copy.deepcopy((host_tokens, host_plugins)))
     return host_tokens, host_plugins
 
 
@@ -1563,12 +1641,18 @@ def _load_design_tools_catalog(builtin_dir, workspace_path='', host_tokens=None,
     if not builtin_dir:
         return []
     cat_path = builtin_dir / 'design-tools.json'
-    if not cat_path.is_file():
+    cat_st = _stat_mtime_ns(cat_path)
+    if cat_st is None or not cat_path.is_file():
         return []
-    try:
-        data = json.loads(cat_path.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError):
-        return []
+    cached_cat = _CATALOG_JSON_CACHE.get(str(cat_path))
+    if cached_cat is not None and cached_cat[0] == cat_st:
+        data = cached_cat[1]
+    else:
+        try:
+            data = json.loads(cat_path.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            return []
+        _CATALOG_JSON_CACHE[str(cat_path)] = (cat_st, data)
     raw_tools = data.get('tools')
     if not isinstance(raw_tools, list):
         return []
@@ -1590,7 +1674,7 @@ def _load_design_tools_catalog(builtin_dir, workspace_path='', host_tokens=None,
             if tag not in via:
                 via.append(tag)
         for b in t.get('probe_bins', []):
-            if b and shutil.which(str(b)):
+            if b and _cached_which(str(b)):
                 tag = f'cli-bin:{b}'
                 if tag not in via:
                     via.append(tag)
@@ -1606,12 +1690,13 @@ def _load_design_tools_catalog(builtin_dir, workspace_path='', host_tokens=None,
                 except OSError:
                     continue
         matched_skills = []
+        skill_dir_sets = [(sdir, _cached_skill_subdirs(sdir)) for sdir in s_dirs]
         for sname in t.get('probe_skill_names', []):
             if not isinstance(sname, str) or not sname.strip():
                 continue
             clean_s = sname.strip()
-            for sdir in s_dirs:
-                if (sdir / clean_s).is_dir():
+            for _sdir, subnames in skill_dir_sets:
+                if clean_s in subnames:
                     tag = f'host-skill:{clean_s}'
                     if tag not in via:
                         via.append(tag)
@@ -2310,6 +2395,95 @@ def _read_verify_summary(ws):
     return unknown
 
 
+REVIEW_REPORT_MAX_BYTES = 262_144
+_PLAN_CLOSED_RE = re.compile(r'(?:状态|status)\s*[:：]\s*(?:已完成|已归档|done|archived|completed)\b', re.IGNORECASE)
+
+
+def _resolve_safe_artifact_report(repo, raw_rel):
+    if not isinstance(raw_rel, str):
+        raise ValueError('report_path 必须是字符串。')
+    rel = raw_rel.strip().replace('\\', '/')
+    if not rel or len(rel) > 240 or rel.startswith('/'):
+        raise ValueError('report_path 必须是相对路径。')
+    parts = Path(rel).parts
+    if not parts or parts[0] != 'artifacts' or '..' in parts or not rel.lower().endswith('.md'):
+        raise ValueError('report_path 必须位于 artifacts/ 下且为 .md 文件。')
+    art_root = repo / 'artifacts'
+    if art_root.is_symlink():
+        raise ValueError('artifacts 目录不能是符号链接。')
+    cur = repo
+    for part in parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError('report_path 不能包含符号链接。')
+    if not art_root.exists():
+        return Path(*parts).as_posix(), (repo / Path(*parts))
+    art_resolved = art_root.resolve()
+    target = (repo / Path(*parts)).resolve()
+    if art_resolved not in target.parents:
+        raise ValueError('report_path 越界，必须位于 artifacts/ 内。')
+    return Path(*parts).as_posix(), target
+
+
+def _clean_dimensions(raw, max_score=10.0):
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:12]:
+        if not isinstance(item, dict):
+            continue
+        name = re.sub(r'\s+', ' ', str(item.get('name') or '')).strip()[:40]
+        sc = _finite(item.get('score'))
+        if not name or sc is None:
+            continue
+        out.append({'name': name, 'score': round(min(max(sc, 0.0), max_score), 2)})
+    return out
+
+
+def _clean_finding_counts(raw):
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in list(raw.items())[:8]:
+        key = re.sub(r'\s+', ' ', str(k or '')).strip()[:24]
+        if not key or not isinstance(v, int) or isinstance(v, bool) or v < 0:
+            continue
+        out[key] = v
+    return out
+
+
+def _read_active_plans(ws):
+    if not ws:
+        return []
+    plans_dir = Path(ws) / 'docs' / 'spec' / 'plans'
+    if plans_dir.is_symlink() or not plans_dir.is_dir():
+        return []
+    out = []
+    try:
+        files = sorted(plans_dir.glob('*.md'))
+    except OSError:
+        return []
+    for p in files[:10]:
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            head = '\n'.join(p.read_text(encoding='utf-8', errors='replace')[:1024].splitlines()[:10])
+        except OSError:
+            continue
+        title = p.stem
+        for line in head.splitlines():
+            if line.startswith('# '):
+                title = line[2:].strip()[:80] or title
+                break
+        closed = bool(_PLAN_CLOSED_RE.search(head))
+        out.append({
+            'path': f'docs/spec/plans/{p.name}',
+            'title': title,
+            'status': 'done' if closed else 'active',
+        })
+    return out
+
+
 def _read_review_history(ws):
     cfg_dir, _ = _resolve_project_config_dir(ws)
     doc, _found = _read_health_json(ws, cfg_dir.name, 'review-history.json')
@@ -2328,15 +2502,28 @@ def _read_review_history(ws):
             continue
         score = min(max(score, 0.0), max_score)
         rnd = r.get('round')
-        out.append({
+        rec = {
             'round': rnd if isinstance(rnd, int) and not isinstance(rnd, bool) else len(out) + 1,
-            'track': r.get('track') if r.get('track') in ('fe', 'eng') else 'eng',
+            'track': r.get('track') if r.get('track') in ('fe', 'eng', 'arch') else 'eng',
             'score': score,
             'max_score': max_score,
             'status': r['status'][:16] if isinstance(r.get('status'), str) else '',
             'updated_at': r['updated_at'][:32] if isinstance(r.get('updated_at'), str) else '',
             'summary': r['summary'][:300] if isinstance(r.get('summary'), str) else '',
-        })
+        }
+        if isinstance(r.get('report_path'), str) and r['report_path'].strip():
+            try:
+                norm_rp, _ = _resolve_safe_artifact_report(Path(ws), r['report_path'])
+                rec['report_path'] = norm_rp
+            except ValueError:
+                pass
+        dims = _clean_dimensions(r.get('dimensions'), max_score)
+        if dims:
+            rec['dimensions'] = dims
+        counts = _clean_finding_counts(r.get('finding_counts'))
+        if counts:
+            rec['finding_counts'] = counts
+        out.append(rec)
     return out[-REVIEW_HISTORY_LIMIT:]
 
 
@@ -2532,6 +2719,7 @@ class MausStudioServer:
             project_state['verify_summary'] = _read_verify_summary(ws_path)
             project_state['review_history'] = _read_review_history(ws_path)
             project_state['requested_tier'] = _read_requested_tier(ws_path)
+            project_state['active_plans'] = _read_active_plans(ws_path)
             if 'structure' in project_state['modules']:
                 auto = 'structure' not in project_state.get('manual', [])
                 project_state['structure'] = self._structure(ws_path, auto=auto)[0]
@@ -2539,6 +2727,7 @@ class MausStudioServer:
             project_state['verify_summary'] = dict(VERIFY_UNKNOWN)
             project_state['review_history'] = []
             project_state['requested_tier'] = None
+            project_state['active_plans'] = []
         project_state['canvas_summary'] = canvas_summary
         habit_rows = habits_doc.get('habits', []) if isinstance(habits_doc, dict) else []
         candidate_rows = habits_doc.get('candidates', []) if isinstance(habits_doc, dict) else []
@@ -2552,7 +2741,17 @@ class MausStudioServer:
             'pending_annotations': canvas_summary['pending_annotations'],
         }
         summary_counts['pending_actions'] = summary_counts['pending_habits'] + summary_counts['ready_drafts']
-        return {
+        active_sessions_map = sessions.active(self.projects_path.parent)
+        host_prof = self.host.profile()
+        host_name = str(host_prof.get('name') or '')
+        delivery_route = {
+            'launch_host': host_name,
+            'panel_mode': self.host.panel_mode(),
+            'preferred_harness': prefs_doc.get('preferred_harness', 'auto'),
+            'active_harnesses': active_sessions_map.get(eff_ws, []) if eff_ws else [],
+            'direct_ready': bool(host_name not in ('', 'standalone') and (not self.browser_request or host_name == 'claude')),
+        }
+        payload = {
             'version': self.version,
             'title': self.title,
             'prefs': prefs_doc,
@@ -2574,11 +2773,12 @@ class MausStudioServer:
             'skill_dir': str(self.skill_dir) if self.skill_dir else '',
             'shortcut_prefix': self.shortcut_prefix,
             'quick_chat_backend': self.host.quick_chat_backend(),
-            'host': self.host.profile(),
+            'host': host_prof,
+            'delivery_route': delivery_route,
             'design_tools': design_tools,
             'host_plugins': host_plugins,
             'packs': _collect_packs(self.store_dir, self.builtin_dir),
-            'saved_projects': _enrich_saved_projects(projects_doc.get('projects', []), sessions.active(self.projects_path.parent)),
+            'saved_projects': _enrich_saved_projects(projects_doc.get('projects', []), active_sessions_map),
             'focused_conversation': focused_payload,
             'live_session': (
                 {
@@ -2602,6 +2802,10 @@ class MausStudioServer:
             'summary_counts': summary_counts,
             'capabilities': {'inject_message': False},
         }
+        payload['state_rev'] = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        ).hexdigest()[:16]
+        return payload
 
     def tool_definitions(self):
         defs = self._core_tool_definitions()
@@ -2639,7 +2843,10 @@ class MausStudioServer:
                 'description': 'Load current MAUS taste profile, packs, user preferences, and optional project state.',
                 'inputSchema': {
                     'type': 'object',
-                    'properties': {'workspace_path': {'type': 'string'}},
+                    'properties': {
+                        'workspace_path': {'type': 'string'},
+                        'state_rev': {'type': 'string'},
+                    },
                     'additionalProperties': False,
                 },
                 '_meta': app_only,
@@ -2672,6 +2879,10 @@ class MausStudioServer:
                     'properties': {
                         'report': {'type': 'string', 'enum': ['plain', 'balanced', 'technical']},
                         'ask': {'type': 'string', 'enum': ['brief', 'thorough']},
+                        'ambition': {'type': 'string', 'enum': ['base', 'boost', 'wild']},
+                        'preferred_harness': {'type': 'string', 'enum': ['auto', 'claude', 'codex', 'antigravity']},
+                        'branch_policy': {'type': 'string', 'enum': ['off', 'major', 'always']},
+                        'auto_commit_non_main': {'type': 'boolean'},
                         'lang': {'type': 'string'},
                         'reframe': {
                             'type': 'object',
@@ -3199,15 +3410,32 @@ class MausStudioServer:
                     'type': 'object',
                     'properties': {
                         'workspace_path': {'type': 'string'},
-                        'track': {'type': 'string', 'enum': ['fe', 'eng'], 'description': 'fe = visual/frontend review, eng = engineering review.'},
+                        'track': {'type': 'string', 'enum': ['fe', 'eng', 'arch'], 'description': 'fe = visual/frontend review, eng = engineering review, arch = structure review.'},
                         'score': {'type': 'number'},
                         'max_score': {'type': 'number', 'description': 'Defaults to 10.'},
                         'status': {'type': 'string', 'description': 'Reviewer verdict word, e.g. SHIPPABLE, UNSHIPPABLE, PASS, BLOCK.'},
                         'summary': {'type': 'string', 'description': 'One sentence: the most important finding.'},
+                        'report_path': {'type': 'string', 'description': 'Optional repo-relative artifacts/*.md report path.'},
+                        'dimensions': {'type': 'array', 'items': {'type': 'object'}},
+                        'finding_counts': {'type': 'object'},
                     },
                     'required': ['workspace_path', 'track', 'score'],
                     'additionalProperties': False,
                 },
+            },
+            {
+                'name': 'app_get_review_report',
+                'description': 'Read full Markdown review report stored under artifacts/ on demand.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'workspace_path': {'type': 'string'},
+                        'report_path': {'type': 'string'},
+                    },
+                    'required': ['workspace_path', 'report_path'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
             },
             {
                 'name': 'app_get_canvas_state',
@@ -3344,7 +3572,10 @@ class MausStudioServer:
             )
 
         if name == 'app_get_state':
+            req_rev = args.get('state_rev')
             state = self.build_state(ws, persist_explicit=bool(ws))
+            if isinstance(req_rev, str) and req_rev and state.get('state_rev') == req_rev:
+                return self._ok('状态未变化。', {'ok': True, 'unchanged': True, 'state_rev': req_rev})
             return self._ok('已刷新状态。', {'ok': True, 'state': state})
 
         if name in CANVAS_TOOL_NAMES:
@@ -3594,8 +3825,8 @@ class MausStudioServer:
             track = args.get('track')
             score = args.get('score')
             max_score = args.get('max_score', 10)
-            if track not in ('fe', 'eng'):
-                return self._err('track 只能是 fe 或 eng。')
+            if track not in ('fe', 'eng', 'arch'):
+                return self._err('track 只能是 fe、eng 或 arch。')
             if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (score, max_score)) \
                     or max_score <= 0 or not 0 <= score <= max_score:
                 return self._err('score 必须是 0 到 max_score 之间的数字。')
@@ -3604,6 +3835,14 @@ class MausStudioServer:
             repo = Path(ws).expanduser().resolve()
             if not repo.is_dir():
                 return self._err('工作区路径不存在。')
+            norm_report = ''
+            if args.get('report_path'):
+                try:
+                    norm_report, _ = _resolve_safe_artifact_report(repo, args.get('report_path'))
+                except ValueError as exc:
+                    return self._err(str(exc))
+            dims = _clean_dimensions(args.get('dimensions'), float(max_score))
+            counts = _clean_finding_counts(args.get('finding_counts'))
             cfg_dir, _legacy = _resolve_project_config_dir(repo)
             path = cfg_dir / 'review-history.json'
             if cfg_dir.is_symlink() or path.is_symlink():
@@ -3617,7 +3856,7 @@ class MausStudioServer:
                 except (OSError, ValueError):
                     rounds = []
             last = max([r['round'] for r in rounds if isinstance(r.get('round'), int) and not isinstance(r.get('round'), bool)] or [0])
-            rounds.append({
+            entry = {
                 'round': last + 1,
                 'track': track,
                 'score': round(float(score), 2),
@@ -3625,10 +3864,38 @@ class MausStudioServer:
                 'status': str(args.get('status') or '')[:16],
                 'summary': re.sub(r'\s+', ' ', str(args.get('summary') or '')).strip()[:300],
                 'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
-            })
+            }
+            if norm_report:
+                entry['report_path'] = norm_report
+            if dims:
+                entry['dimensions'] = dims
+            if counts:
+                entry['finding_counts'] = counts
+            rounds.append(entry)
             cfg_dir.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps({'schema': 'maus-review-history-1', 'rounds': rounds[-50:]}, ensure_ascii=False, indent=2) + '\n')
             return self._ok(f'已记下第 {last + 1} 轮评审分数，MAUS Studio 总览会显示。', {'ok': True, 'round': last + 1})
+
+        if name == 'app_get_review_report':
+            if not ws:
+                return self._err('请提供项目路径 workspace_path。')
+            repo = Path(ws).expanduser().resolve()
+            if not repo.is_dir():
+                return self._err('工作区路径不存在。')
+            try:
+                norm_rp, target = _resolve_safe_artifact_report(repo, args.get('report_path'))
+            except ValueError as exc:
+                return self._err(str(exc))
+            if not target.is_file():
+                return self._err(f'找不到评审报告文件：{norm_rp}')
+            try:
+                with target.open('rb') as fh:
+                    raw_bytes = fh.read(REVIEW_REPORT_MAX_BYTES + 1)
+            except OSError as exc:
+                return self._err(f'读取评审报告失败：{exc.strerror or exc}')
+            truncated = len(raw_bytes) > REVIEW_REPORT_MAX_BYTES
+            text = raw_bytes[:REVIEW_REPORT_MAX_BYTES].decode('utf-8', errors='replace')
+            return self._ok('已加载评审报告。', {'ok': True, 'report_path': norm_rp, 'content': text, 'truncated': truncated})
 
         if name == 'app_sync_gitignore':
             if not ws:
@@ -4500,6 +4767,26 @@ class MausStudioServer:
             return '无效的汇报深度或提问预算设置。'
         raw_existing['report'] = report
         raw_existing['ask'] = ask
+        if 'ambition' in args:
+            amb = args.get('ambition')
+            if amb not in SPOKESPERSON.AMBITION_MODES:
+                return '能力上限模式仅支持 base、boost 或 wild。'
+            raw_existing['ambition'] = amb
+        if 'preferred_harness' in args:
+            ph = args.get('preferred_harness')
+            if ph not in SPOKESPERSON.HARNESS_CHOICES:
+                return '默认目标工具仅支持 auto、claude、codex 或 antigravity。'
+            raw_existing['preferred_harness'] = ph
+        if 'branch_policy' in args:
+            bp = args.get('branch_policy')
+            if bp not in SPOKESPERSON.BRANCH_POLICIES:
+                return '新分支倾向仅支持 off、major 或 always。'
+            raw_existing['branch_policy'] = bp
+        if 'auto_commit_non_main' in args:
+            ac = args.get('auto_commit_non_main')
+            if not isinstance(ac, bool):
+                return 'auto_commit_non_main 必须是布尔值。'
+            raw_existing['auto_commit_non_main'] = ac
         if 'studio_theme' in args:
             st_theme = args.get('studio_theme')
             if st_theme not in ('light', 'dark'):

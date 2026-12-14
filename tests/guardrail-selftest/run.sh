@@ -2152,6 +2152,12 @@ plans_dir.mkdir(parents=True, exist_ok=True)
 note = c.active_plans_note(plan_repo)
 if 'active-one.md' not in note or 'done-one.md' in note:
     bad.append(f'plans:{note}')
+for bp in ('off', 'major', 'always'):
+    gw = c.git_workflow_context({'branch_policy': bp, 'auto_commit_non_main': True})
+    if '核心架构' not in gw or '非主干自动提交已开' not in gw:
+        bad.append(f'git_wf:{bp}')
+if '非主干自动提交已开' in c.git_workflow_context({'branch_policy': 'major', 'auto_commit_non_main': False}):
+    bad.append('git_wf:autocommit_off')
 print(' | '.join(bad))
 PYEOF
 )

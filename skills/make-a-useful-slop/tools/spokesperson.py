@@ -44,6 +44,10 @@ SECRET_LIKE_KEYS = frozenset({
 ALLOWED_PREFS_KEYS = frozenset({
     'report',
     'ask',
+    'ambition',
+    'preferred_harness',
+    'branch_policy',
+    'auto_commit_non_main',
     'lang',
     'lang_auto',
     'preference_learning',
@@ -51,6 +55,9 @@ ALLOWED_PREFS_KEYS = frozenset({
     'reframe',
     'updated_at',
 })
+AMBITION_MODES = frozenset({'base', 'boost', 'wild'})
+HARNESS_CHOICES = frozenset({'auto', 'claude', 'codex', 'antigravity'})
+BRANCH_POLICIES = frozenset({'off', 'major', 'always'})
 REFRAME_CHOICES = {
     'when': ('asked', 'repeat', 'vague', 'always'),
     'depth': ('term', 'why', 'near'),

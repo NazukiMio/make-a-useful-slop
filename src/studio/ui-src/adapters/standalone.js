@@ -74,7 +74,18 @@ export function createStandaloneAdapter() {
   const fixture = {
     version: '0.8.0-beta',
     title: 'MAUS Studio (独立预览)',
-    prefs: { report: 'plain', ask: 'brief', lang: 'zh', lang_auto: false, preference_learning: 'unset', updated_at: '2026-12-05' },
+    prefs: {
+      report: 'plain',
+      ask: 'brief',
+      ambition: 'base',
+      preferred_harness: 'auto',
+      branch_policy: 'major',
+      auto_commit_non_main: false,
+      lang: 'zh',
+      lang_auto: false,
+      preference_learning: 'unset',
+      updated_at: '2026-12-05',
+    },
     taste_profile: {
       schema: 'ui-taste-1',
       default_mode: 'creative',
@@ -432,6 +443,7 @@ export function createStandaloneAdapter() {
       canvas_summary: { counts: { review: 2, ready: 0, sent: 0, archived: 0 }, review: [], ready: [], pending_annotations: 1 },
     },
     host: { name: 'standalone', message_meta_key: '', supports_new_conversation: false },
+    delivery_route: { launch_host: 'standalone', panel_mode: 'standalone', preferred_harness: 'auto', active_harnesses: [], direct_ready: false },
     capabilities: { inject_message: false },
   };
 
@@ -903,6 +915,14 @@ export function createStandaloneAdapter() {
     },
     async sendMessage() {
       return { ok: false, reason: 'standalone' };
+    },
+    async getReviewReport(workspacePath, reportPath) {
+      return {
+        ok: true,
+        report_path: reportPath || 'artifacts/review-report.md',
+        content: `# 独立预览示例报告\n\n- 路径：${reportPath || 'artifacts/review-report.md'}\n- 说明：真实项目评审全文会在连接 MCP 后端后按需从磁盘读取。`,
+        truncated: false,
+      };
     },
     async copyText(text) {
       try {
