@@ -25,6 +25,9 @@ async function bootstrap() {
       onToolResult: (payload) => {
         if (store) store.actions.applyHostState(payload);
       },
+      onTargetChannels: (channels) => {
+        if (store) store.actions.setTargetChannels(channels);
+      },
     });
     store = createStudioStore(adapter);
     try {

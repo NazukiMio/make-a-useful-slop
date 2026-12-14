@@ -38,7 +38,12 @@ iframe{display:block;border:0;width:100%;height:100%}</style></head>
   const call = (path, body) => fetch(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Maus-Token': TOKEN }, body: JSON.stringify(body),
   }).then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
+  const getJson = (path) => fetch(path, { headers: { 'X-Maus-Token': TOKEN } }).then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
   const rpc = (method, params) => call('/rpc', { method, params }).then((r) => r.data);
+  const syncChannels = async () => {
+    const r = await getJson('/channels');
+    if (r.ok && Array.isArray(r.data.channels)) post({ method: 'ui/notifications/host-context-changed', params: { targetChannels: r.data.channels } });
+  };
   dark.addEventListener('change', () => post({ method: 'ui/notifications/host-context-changed', params: { theme: dark.matches ? 'dark' : 'light' } }));
   window.addEventListener('message', async (e) => {
     if (e.source !== f.contentWindow || e.origin !== location.origin) return;
@@ -53,12 +58,15 @@ iframe{display:block;border:0;width:100%;height:100%}</style></head>
     } else if (m.method === 'ui/notifications/initialized') {
       const r = await rpc('tools/call', { name: 'open_maus_studio', arguments: {} });
       if (r.result) post({ method: 'ui/notifications/tool-result', params: r.result });
+      syncChannels();
+      setInterval(() => { if (!document.hidden) syncChannels(); }, 5000);
     } else if (m.method === 'tools/call') {
       const r = await rpc('tools/call', m.params);
       post(r.error ? { id: m.id, error: r.error } : { id: m.id, result: r.result });
     } else if (m.method === 'ui/message') {
       const text = (m.params?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\\n');
-      const r = await call('/outbox', { text });
+      const targetChannelId = String(m.params?._meta?.targetChannelId || '');
+      const r = await call('/outbox', targetChannelId ? { text, target_channel_id: targetChannelId } : { text });
       post(r.ok ? { id: m.id, result: {} } : { id: m.id, error: { code: -32000, message: r.data.error || 'not delivered' } });
     } else if (m.method === 'ui/open-link') {
       const url = String(m.params?.url || '');
@@ -93,15 +101,31 @@ def _open_in_browser(url):
 class Channel:
     """One private page capability per MCP connection. Never share a reply queue."""
 
-    def __init__(self, data):
+    def __init__(self, data, channel_id='ch-1'):
         studio = importlib.import_module('maus_mcp_server')
+        self.channel_id = channel_id
         self.server = studio.create_server(data['args'])
         self.server.browser_request = True
         self.last = time.monotonic()
         self.workspace = data['workspace']
+        self.init_workspace = data['workspace']
         self._last_drain = 0.0
         self._outbox = deque()
         self._outbox_lock = threading.Lock()
+
+    def is_drain_ready(self):
+        with self._outbox_lock:
+            return time.monotonic() - self._last_drain <= DRAIN_FRESH_SECONDS
+
+    def summary(self, is_self=False):
+        host_name = str(self.server.host.profile().get('name') or '') if self.server else ''
+        return {
+            'id': self.channel_id,
+            'host': host_name or 'standalone',
+            'workspace': self.workspace or self.init_workspace,
+            'drain_ready': self.is_drain_ready(),
+            'is_self': bool(is_self),
+        }
 
     def drain(self):
         with self._outbox_lock:
@@ -115,11 +139,12 @@ class Channel:
             return False, '消息是空的。'
         if len(text) > MESSAGE_MAX_CHARS:
             return False, '消息太长。'
-        if self.server.host.profile().get('name') != 'claude':
-            return False, '当前浏览器没有连接对话，请复制到原对话。'
+        host_name = str(self.server.host.profile().get('name') or '') if self.server else ''
         with self._outbox_lock:
             if time.monotonic() - self._last_drain > DRAIN_FRESH_SECONDS:
-                return False, 'Claude Code 里的 MAUS 侧栏没有在运行，消息没法自动发回对话。'
+                if host_name == 'claude':
+                    return False, 'Claude Code 里的 MAUS 侧栏没有在运行，消息没法自动发回对话。'
+                return False, '当前通道没有连接可接收消息的对话，请在顶部选择在线通道或复制到原对话。'
             if len(self._outbox) >= OUTBOX_LIMIT:
                 return False, '待发消息太多，请稍后再试。'
             self._outbox.append(text)
@@ -168,11 +193,15 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parts = urlsplit(self.path)
-        token = (parse_qs(parts.query).get('t') or [''])[0]
+        token = self.headers.get('X-Maus-Token', '') or (parse_qs(parts.query).get('t') or [''])[0]
         if not self._host_ok() or not self.authorize(token):
             self._send(403, 'Forbidden', 'text/plain; charset=utf-8')
             return
-        if parts.path == '/studio':
+        if parts.path == '/channels':
+            with self.server.mutex:
+                items = [ch.summary(is_self=(ch is self.channel)) for ch in self.server.channels.values()]
+            self._json(200, {'channels': items})
+        elif parts.path == '/studio':
             page = HOST_PAGE.replace('__TOKEN_JSON__', json.dumps(token)).replace('__TOKEN__', token)
             self._send(200, page, 'text/html; charset=utf-8')
         elif parts.path == '/studio.html':
@@ -217,11 +246,14 @@ class _Handler(BaseHTTPRequestHandler):
             key = body['key']
             with self.server.mutex:
                 if key not in self.server.channels:
-                    self.server.channels[key] = Channel(body)
+                    self.server.channel_seq += 1
+                    self.server.channels[key] = Channel(body, channel_id=f'ch-{self.server.channel_seq}')
                 channel = self.server.channels[key]
                 channel.workspace = body['workspace']
+                if body['workspace']:
+                    channel.init_workspace = body['workspace']
                 channel.last = self.server.last = time.monotonic()
-            self._json(200, {'ok': True})
+            self._json(200, {'ok': True, 'channel_id': channel.channel_id})
         elif self.path == '/drain':
             with self.server.mutex:
                 channel = self.server.channels.get(body['key'])
@@ -230,7 +262,16 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == '/rpc':
             self._rpc(body)
         elif path == '/outbox':
-            ok, err = self.channel.enqueue(body.get('text'))
+            target_id = body.get('target_channel_id')
+            if isinstance(target_id, str) and target_id.strip():
+                with self.server.mutex:
+                    target_ch = next((c for c in self.server.channels.values() if c.channel_id == target_id.strip()), None)
+                if target_ch is None:
+                    self._json(404, {'ok': False, 'error': '目标对话通道已离线。'})
+                    return
+                ok, err = target_ch.enqueue(body.get('text'))
+            else:
+                ok, err = self.channel.enqueue(body.get('text'))
             self._json(200 if ok else 409, {'ok': ok, 'error': err})
         else:
             self._json(404, {'error': 'not found'})
@@ -344,6 +385,7 @@ def serve(state):
     with ThreadingHTTPServer(('127.0.0.1', 0), _Handler) as server:
         server.secret = secrets.token_urlsafe(32)
         server.channels = {}
+        server.channel_seq = 0
         server.retired = False
         server.mutex = threading.RLock()
         server.timeout = 1

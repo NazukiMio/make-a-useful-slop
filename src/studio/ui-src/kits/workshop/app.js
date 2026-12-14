@@ -1963,28 +1963,50 @@ export function startWorkshop(rootEl, getState, actions) {
     if (!pill) return;
     const rt = D().delivery_route || {};
     const prefH = D().prefs?.preferred_harness || rt.preferred_harness || 'auto';
-    const direct = Boolean(rt.direct_ready || S.hostCapabilities?.message);
+    const readyChs = (S.targetChannels || []).filter((c) => c.drain_ready);
+    const chSel = $('#channel-select');
+    const selectedCh = readyChs.find((c) => c.id === S.selectedChannelId) || readyChs[0] || null;
+    if (chSel) {
+      const showPicker = readyChs.length >= 1 && (!rt.direct_ready || readyChs.length > 1);
+      chSel.hidden = !showPicker;
+      if (showPicker) {
+        chSel.innerHTML = readyChs.map((c) => {
+          const hName = HARNESS_LABEL[c.host] || c.host;
+          const wsName = baseName(c.workspace) || c.id;
+          return `<option value="${esc(c.id)}">${esc(hName)} · ${esc(wsName)}</option>`;
+        }).join('');
+        chSel.value = selectedCh ? selectedCh.id : '';
+      }
+    }
+    const crossReady = Boolean(selectedCh && readyChs.length > 0);
+    const direct = Boolean(rt.direct_ready || crossReady || S.hostCapabilities?.message);
     const hostLabel = HARNESS_LABEL[rt.launch_host] || rt.launch_host || '';
+    const chHostLabel = selectedCh ? (HARNESS_LABEL[selectedCh.host] || selectedCh.host) : '';
     const targetLabel = HARNESS_LABEL[prefH] || prefH;
     const active = Array.isArray(rt.active_harnesses) ? rt.active_harnesses : [];
     pill.hidden = false;
     pill.classList.toggle('is-direct', direct);
     pill.classList.toggle('is-copy', !direct);
-    const label = direct
+    const label = rt.direct_ready
       ? `直连${hostLabel ? ` · ${hostLabel}` : ''}`
-      : `独立 · ${prefH !== 'auto' ? `目标 ${targetLabel}` : (active.length ? `在线 ${active.join('/')}` : '复制发送')}`;
+      : crossReady
+        ? `可投递 · ${chHostLabel}`
+        : `独立 · ${prefH !== 'auto' ? `目标 ${targetLabel}` : (active.length ? `在线 ${active.join('/')}` : '复制发送')}`;
     pill.innerHTML = `<span class="sq" aria-hidden="true"></span><span>${esc(label)}</span>`;
-    const tipTitle = direct ? '已连接对话' : '未直连对话（将复制发送）';
+    const tipTitle = direct ? '已连接可投递对话' : '未直连对话（将复制发送）';
     const tipBody = active.length ? `当前项目在线工具：${active.join('、')}` : '点此前往设置页调整默认目标工具';
     pill.dataset.tip = `${tipTitle}|${tipBody}`;
     const det = $('#route-detail');
     if (det) {
       det.textContent = active.length
-        ? `当前项目在线：${active.join('、')} · ${direct ? '支持直连发送' : '当前页面以复制发给目标助手'}`
-        : (direct ? '当前由插件宿主拉起，可直接发回对话' : '独立打开面板时标明复制或发送给哪个助手');
+        ? `当前项目在线：${active.join('、')} · ${direct ? '支持直连或跨端投递' : '当前页面以复制发给目标助手'}`
+        : (direct ? '当前可向目标对话投递消息' : '独立打开面板时标明复制或发送给哪个助手');
     }
   }
   on($('#route-pill'), 'click', () => go('settings'));
+  on($('#channel-select'), 'change', (e) => {
+    if (e.target.value && typeof actions.selectTargetChannel === 'function') actions.selectTargetChannel(e.target.value);
+  });
 
   /* ---------------- Settings: learning, prefs ---------------- */
   function renderLearn() {
@@ -2423,7 +2445,7 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.delivery_route, S.hostCapabilities, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.delivery_route, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
     if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;

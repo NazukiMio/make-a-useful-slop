@@ -181,14 +181,36 @@ def shared_host_workspace_check():
     other, other_call = session(first)
     mine_proc, mine_call = session(mine)
     try:
-        other_call('open_maus_studio')  # starts the shared host from another project's session
-        url = mine_call('maus_side_pane', key='-'.join(['mine'] * 5), action='web')['structuredContent']['url']
+        other_res = other_call('open_maus_studio')  # starts the shared host from another project's session
+        other_match = re.search(r'(http://[^/\s]+)/studio\?t=([^\s（)]+)', other_res['content'][0]['text'])
+        assert other_match, other_res
+        other_base, other_token = other_match.groups()
+        mine_key = '-'.join(['mine'] * 5)
+        url = mine_call('maus_side_pane', key=mine_key, action='web')['structuredContent']['url']
         base, token = re.match(r'(http://[^/]+)/studio\?t=(.+)', url).groups()
         req = urllib.request.Request(f'{base}/rpc', json.dumps({'method': 'tools/call', 'params': {
             'name': 'open_maus_studio', 'arguments': {}}}).encode(), {'Content-Type': 'application/json', 'X-Maus-Token': token})
         with urllib.request.urlopen(req, timeout=10) as resp:
             shown = json.loads(resp.read())['result']['structuredContent']['project']['workspace_path']
         assert shown == str(mine.resolve()), shown
+
+        # Cross-channel routing: mine drains its outbox, other lists opaque /channels and delivers via target_channel_id.
+        assert mine_call('maus_side_pane', key=mine_key, action='take_outbox')['structuredContent']['messages'] == []
+        ch_req = urllib.request.Request(f'{other_base}/channels', headers={'X-Maus-Token': other_token})
+        with urllib.request.urlopen(ch_req, timeout=10) as resp:
+            ch_raw = resp.read().decode('utf-8')
+        assert token not in ch_raw and other_token not in ch_raw, 'channel list must never expose capability tokens'
+        channels = json.loads(ch_raw)['channels']
+        mine_ch = next(c for c in channels if c['workspace'] == str(mine.resolve()))
+        assert mine_ch['id'].startswith('ch-') and mine_ch['drain_ready'] is True and mine_ch['is_self'] is False, mine_ch
+        out_req = urllib.request.Request(
+            f'{other_base}/outbox',
+            json.dumps({'text': '跨端投递测试', 'target_channel_id': mine_ch['id']}).encode(),
+            {'Content-Type': 'application/json', 'X-Maus-Token': other_token},
+        )
+        with urllib.request.urlopen(out_req, timeout=10) as resp:
+            assert json.loads(resp.read())['ok'] is True
+        assert mine_call('maus_side_pane', key=mine_key, action='take_outbox')['structuredContent']['messages'] == ['跨端投递测试']
     finally:
         for proc in (other, mine_proc):
             proc.terminate()

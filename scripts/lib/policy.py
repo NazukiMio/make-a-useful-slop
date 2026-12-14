@@ -124,6 +124,10 @@ def guarded_config(rel):
         return False
     if folded == '.git/hooks/pre-commit' or folded == '.maus' or folded.startswith('.maus/'):
         return True
+    base = Path(folded).name
+    if (not folded.startswith('node_modules/') and '/node_modules/' not in folded
+            and (base == 'tsconfig.json' or CONFIG_PATTERN.match(base) is not None)):
+        return True
     return (folded in CONFIG_FILES or CONFIG_PATTERN.match(folded) is not None
             or any(folded == d or folded.startswith(d + '/') for d in CONFIG_DIRS))
 

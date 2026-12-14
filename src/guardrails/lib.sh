@@ -655,7 +655,7 @@ forbidden_symlinks() {
       printf '%s\n' "$path"
     else
       case "$path" in
-        .gitleaks.toml | .golangci.* | eslint.config.* | tsconfig.json | pyproject.toml | ruff.toml | .ruff.toml | mypy.ini | package.json | .github/workflows/*)
+        .gitleaks.toml | .golangci.* | eslint.config.* | tsconfig.json | pyproject.toml | ruff.toml | .ruff.toml | mypy.ini | package.json | .github/workflows/* | */tsconfig.json | */eslint.config.* | */package.json)
           printf '%s\n' "$path"
           ;;
       esac
@@ -675,7 +675,7 @@ check_profile_manifest() {
 
 code_kind() {
   case "$1" in
-    eslint.config.*) echo none ;;
+    eslint.config.* | */eslint.config.*) echo none ;;
     *.ts | *.tsx | *.mts | *.cts | *.js | *.jsx | *.mjs | *.cjs) echo ts ;;
     *.py | *.pyi) echo py ;;
     *.go) echo go ;;
@@ -1067,6 +1067,65 @@ if isinstance(scripts, dict):
 '
 }
 
+# subpkg_test_dirs: subfolder package.json dirs declaring a real (non-placeholder) scripts.test.
+subpkg_test_dirs() {
+  git -c core.quotePath=false ls-files -z -- ':(glob)**/package.json' | python3 -I -B -c '
+import json, re, sys
+from pathlib import Path
+
+def is_real_test(body):
+    if not isinstance(body, str):
+        return False
+    s = body.strip()
+    if not s or "no test specified" in s:
+        return False
+    low = re.sub(r"\s+", " ", s.lower())
+    if low in ("true", ":", "exit 0", "return 0"):
+        return False
+    if re.fullmatch(r"(?:printf|echo)\s+[^|&;`<>()]+", low):
+        return False
+    return True
+
+skip = {"node_modules", "dist", "build", "templates", "lab"}
+seen = set()
+for raw in sys.stdin.read().split("\0"):
+    if not raw or raw == "package.json":
+        continue
+    p = Path(raw)
+    if any(part in skip for part in p.parts):
+        continue
+    if p.is_symlink() or not p.is_file():
+        continue
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        continue
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    if isinstance(scripts, dict) and is_real_test(scripts.get("test")):
+        d = p.parent.as_posix()
+        if d not in seen:
+            seen.add(d)
+            print(d)
+'
+}
+
+run_subpkg_js_tests() {
+  local tag=$1 root_pm d sub_pm rc=0 any=0
+  root_pm=$(js_pm)
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    any=1
+    sub_pm=$(cd "$d" && js_pm)
+    [ "$sub_pm" = npm ] && sub_pm=$root_pm
+    if ! (cd "$d" && run_pkg_script "$sub_pm" test); then
+      printf "[%s] Subpackage '%s' test script failed.\n" "$tag" "$d" >&2
+      rc=1
+    fi
+  done < <(subpkg_test_dirs)
+  [ "$any" -eq 1 ] || return 2
+  return "$rc"
+}
+
 run_pkg_script() {
   local pm=$1 name=$2
   if ! command -v "$pm" >/dev/null 2>&1; then
@@ -1173,6 +1232,8 @@ ts_project_checks() {
       printf "[%s] The project's 'test' script failed (exit %s).\n" "$tag" "$rc" >&2
       TS_TEST_RC=1
     fi
+  elif [ -n "$(subpkg_test_dirs)" ]; then
+    run_subpkg_js_tests "$tag" || TS_TEST_RC=1
   elif has_files '*.test.*' '*.spec.*'; then
     if [ -f tsconfig.json ]; then
       if command -v bun >/dev/null 2>&1; then

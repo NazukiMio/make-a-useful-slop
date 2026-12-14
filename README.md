@@ -52,6 +52,6 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 
 - **Local gates catch slips, not deliberate bypasses**: the agent runs in your terminal with your permissions. For high-risk projects, real tamper resistance comes from CI on a protected branch plus `CODEOWNERS`.
 - **Some steps are instructions, not code**: the requirements check and the review depend on the agent following the skill and on what your tool supports. When something could not be tested for real, the agent has to say so.
-- **It costs more tokens up front** to save rework later; small fixes stay cheap. See [Cost and time](docs/guide/cost.md).
+- **It spends predictable extra tokens up front** to catch high-risk defects and structural rework before shipping; small fixes stay cheap. See [Cost and time](docs/guide/cost.md).
 - **Review amplifies your judgment; it does not replace your direction**: deciding what is worth building is still yours.
 - **Open-source acknowledgements**: MAUS's frontend critique, visual veto checks, and reference pixel-sampling ideas draw inspiration from [oil-ui](https://github.com/oil-oil/oil-ui) and [oil-motion-effect](https://github.com/oil-oil/dsh-oil-ui) (MIT).

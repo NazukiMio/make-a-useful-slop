@@ -55,7 +55,7 @@ ancestor() {
 indent() { sed 's/^/  /'; }
 
 write_manifest() {
-  local f
+  local f sub_cfg
   local -a sealed=()
   for f in "$CONFIG_DIR"/* .gitleaks.toml .gitleaksignore .gitattributes .golangci.* eslint.config.* tsconfig.json ruff.toml .ruff.toml mypy.ini; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
@@ -66,6 +66,14 @@ write_manifest() {
     git check-ignore -q -- "$f" && continue
     sealed+=("$f")
   done
+  while IFS= read -r -d '' sub_cfg; do
+    case "$sub_cfg" in
+      node_modules/* | */node_modules/* | dist/* | */dist/* | build/* | */build/* | tsconfig.json | eslint.config.*) continue ;;
+    esac
+    [ -f "$sub_cfg" ] && [ ! -L "$sub_cfg" ] || continue
+    git check-ignore -q -- "$sub_cfg" && continue
+    sealed+=("$sub_cfg")
+  done < <(git -c core.quotePath=false ls-files -z -- ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*')
   if [ "$LEGACY_CONFIG" -eq 0 ] && [ -d "$CONFIG_DIR/vendored" ]; then
     for f in "$CONFIG_DIR/vendored"/*; do
       [ -f "$f" ] && [ ! -L "$f" ] && [ "${f##*/}" != ".DS_Store" ] || continue

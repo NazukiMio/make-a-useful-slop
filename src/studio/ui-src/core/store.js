@@ -88,6 +88,8 @@ export function createStudioStore(adapter) {
     pendingScrollTarget: '',
     busy: false,
     hostCapabilities: { message: false, openLinks: true },
+    targetChannels: [],
+    selectedChannelId: '',
     recentQuickChats: [],
     data: {
       prefs: {
@@ -993,9 +995,10 @@ export function createStudioStore(adapter) {
 
       if (typeof adapter.sendMessage === 'function') {
         const sendTargets = isQuick ? ['new', 'current'] : ['current'];
+        const chosenCh = (state.targetChannels || []).find((c) => c.id === state.selectedChannelId && c.drain_ready);
         for (const target of sendTargets) {
           try {
-            const hostRes = await adapter.sendMessage(content, { target });
+            const hostRes = await adapter.sendMessage(content, { target, targetChannelId: chosenCh ? chosenCh.id : '' });
             if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
             if (hostRes && hostRes.ok) {
               state.copyFallbackModal = null;
@@ -1012,10 +1015,11 @@ export function createStudioStore(adapter) {
                   ...state.recentQuickChats,
                 ].slice(0, 5);
               }
+              const chHint = chosenCh && !chosenCh.is_self ? `（已跨端投递到 ${chosenCh.host}）` : '';
               setAutoToast(
                 target === 'new'
                   ? `已另开独立小对话并启动「${label}」，不打扰当前对话。`
-                  : `已直接发送「${label}」到当前对话。`,
+                  : `已直接发送「${label}」到当前对话${chHint}。`,
               );
               emit();
               return {
@@ -2107,6 +2111,41 @@ export function createStudioStore(adapter) {
         emit();
         return { ok: false, error: state.errorMessage };
       }
+    },
+
+    setTargetChannels(list) {
+      const clean = Array.isArray(list)
+        ? list.filter((c) => c && typeof c.id === 'string' && c.id).map((c) => ({
+          id: c.id,
+          host: String(c.host || 'standalone'),
+          workspace: String(c.workspace || ''),
+          drain_ready: Boolean(c.drain_ready),
+          is_self: Boolean(c.is_self),
+        }))
+        : [];
+      const ready = clean.filter((c) => c.drain_ready);
+      const ws = state.data.project?.workspace_path || '';
+      let nextSel = state.selectedChannelId;
+      if (!ready.some((c) => c.id === nextSel)) {
+        const prefH = state.data.prefs?.preferred_harness || 'auto';
+        const match = (ws && ready.find((c) => c.workspace === ws && (prefH === 'auto' || c.host === prefH)))
+          || (ws && ready.find((c) => c.workspace === ws))
+          || (prefH !== 'auto' && ready.find((c) => c.host === prefH))
+          || ready[0];
+        nextSel = match ? match.id : '';
+      }
+      const sig = JSON.stringify({ clean, nextSel });
+      if (sig === JSON.stringify({ clean: state.targetChannels, nextSel: state.selectedChannelId })) return;
+      state.targetChannels = clean;
+      state.selectedChannelId = nextSel;
+      emit();
+    },
+
+    selectTargetChannel(channelId) {
+      const clean = String(channelId || '');
+      if (clean === state.selectedChannelId) return;
+      state.selectedChannelId = clean;
+      emit();
     },
 
     async getReviewReport(reportPath) {

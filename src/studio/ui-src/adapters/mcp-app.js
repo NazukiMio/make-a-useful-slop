@@ -4,7 +4,7 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps/app-with-deps';
 
-export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
+export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels } = {}) {
   const app = new App({ name: 'MAUS Studio', version: '0.8.0-beta' });
   let initialStructured = null;
   let canSendMessage = true;
@@ -32,6 +32,9 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
     }
     if (ctx?.styles?.variables) {
       applyHostStyleVariables(ctx.styles.variables);
+    }
+    if (Array.isArray(ctx?.targetChannels) && onTargetChannels) {
+      onTargetChannels(ctx.targetChannels);
     }
   };
 
@@ -128,7 +131,8 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       callTool('app_read_draft_preview', { workspace_path: workspacePath, draft_id: draftId }),
     sendAnnotations: (payload) => callTool('app_send_annotations', payload),
     async sendMessage(text, opts = {}) {
-      if (!canSendMessage) {
+      const targetChannelId = typeof opts?.targetChannelId === 'string' ? opts.targetChannelId : '';
+      if (!canSendMessage && !targetChannelId) {
         return { ok: false, reason: 'host-no-conversation' };
       }
       if (typeof app.sendMessage !== 'function') {
@@ -145,6 +149,9 @@ export function createMcpAdapter({ onHostTheme, onToolResult } = {}) {
       };
       if (target === 'new') {
         payload._meta = { [metaKey]: { target: 'new' } };
+      }
+      if (targetChannelId) {
+        payload._meta = { ...(payload._meta || {}), targetChannelId };
       }
       const timeoutMs = target === 'new' ? 3500 : 1200;
       try {

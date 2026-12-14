@@ -1483,8 +1483,9 @@ button.city-file:hover code { color:var(--accent); }
   .city-tag { transform:scale(1.38); }
 }
 .route-pill { height: 32px; padding: 0 11px; font-size: 12px; gap: 6px; background: var(--plane); color: var(--ink-2); box-shadow: var(--plane-shadow); }
+.channel-select { height: 32px; border: 0; border-radius: 16px; padding: 0 10px; font-size: 12px; background: var(--plane); color: var(--ink); box-shadow: var(--plane-shadow); max-width: 170px; cursor: pointer; }
 .route-pill .sq { width: 7px; height: 7px; border-radius: 50%; }
 .route-pill.is-direct .sq { background: var(--accent); }
 .route-pill.is-copy .sq { background: var(--amber); }
 .rp-pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; background: var(--plane-sunk); color: var(--ink); padding: 12px; border-radius: 10px; }
-@media (max-width: 760px) { .route-pill { display: none; } }
+@media (max-width: 760px) { .route-pill, .channel-select { display: none; } }

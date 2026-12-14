@@ -127,14 +127,14 @@ if [ "$SEAL_REQUIRED" = true ]; then
       GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
         .guardrails/ ':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha' \
         ':(exclude).guardrails/manifest.sha256' \
-        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
-        .ruff.toml mypy.ini .github/workflows/)
+        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json \
+        ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*' ruff.toml .ruff.toml mypy.ini .github/workflows/)
     else
       GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
         .maus/ ':(exclude).maus/gate2.sha' ':(exclude).maus/gate2-init.sha' \
         ':(exclude).maus/manifest.sha256' ':(exclude).maus/preferences.json' \
-        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json ruff.toml \
-        .ruff.toml mypy.ini .github/workflows/)
+        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json \
+        ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*' ruff.toml .ruff.toml mypy.ini .github/workflows/)
     fi
     append_tamper "$GATE2_DIFF"
     append_tamper "$(field_tamper "$GATE2_NORM")"
@@ -314,6 +314,8 @@ if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
   check_plain_js "${TS_FILES[@]}" || LINT_EXIT=1
   if js_check_scripts | grep -qx test; then
     unit "$(js_pm) run test" run_pkg_script "$(js_pm)" test
+  elif [ -n "$(subpkg_test_dirs)" ]; then
+    run_subpkg_js_tests verify || TEST_EXIT=1
   elif has_files '*.test.*' '*.spec.*'; then
     not_run "JS test files found but package.json declares no test script"
   fi

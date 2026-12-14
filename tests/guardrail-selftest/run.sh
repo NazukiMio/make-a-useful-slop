@@ -2207,10 +2207,13 @@ OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])
 import policy as p
-print('ok' if p.guarded_config('.gitattributes') else 'fail')
+bad = [rel for rel in ('.gitattributes', 'packages/a/tsconfig.json', 'packages/a/eslint.config.mjs') if not p.guarded_config(rel)]
+if p.guarded_config('node_modules/pkg/tsconfig.json'):
+    bad.append('node_modules')
+print('ok' if not bad else ','.join(bad))
 PYEOF
 )
-if [ "$OUT" = "ok" ]; then pass "policy protects .gitattributes as guarded config"; else fail "policy .gitattributes guard" "$OUT"; fi
+if [ "$OUT" = "ok" ]; then pass "policy protects .gitattributes and subpackage configs as guarded config"; else fail "policy subpackage/gitattributes guard" "$OUT"; fi
 new_repo repo-hygiene-notice standard
 mkdir -p "$R/docs/spec/plans"
 printf '# Index\n' >"$R/docs/INDEX.md"
@@ -2221,6 +2224,71 @@ OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
 if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'unexpected root files: stray-note.md' && printf '%s' "$OUT" | grep -q 'plans missing from docs/INDEX.md: docs/spec/plans/unlisted.md'; then
   pass "verify.sh emits non-blocking repo-hygiene notices for stray root docs and unindexed plans"
 else fail "repo-hygiene notice check (rc=$RC)" "$OUT"; fi
+if have gitleaks; then
+  new_repo subpkg-tamper strict
+  mkdir -p "$R/packages/a"
+  printf '{"compilerOptions":{"strict":true}}\n' >"$R/packages/a/tsconfig.json"
+  printf 'x = 1\n' >"$R/app.py"
+  printf '[project]\nname = "subpkg-tamper"\nversion = "0.1.0"\n' >"$R/pyproject.toml"
+  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+  OUT=$(cd "$R" && "$REPO/src/guardrails/reseal.sh" 2>&1); RC=$?
+  if [ "$RC" -eq 0 ]; then
+    printf '{"compilerOptions":{"strict":false}}\n' >"$R/packages/a/tsconfig.json"
+    git -C "$R" add packages/a/tsconfig.json && git -C "$R" -c core.hooksPath=/dev/null commit -qm tamper
+    OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
+    if [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'packages/a/tsconfig.json'; then
+      pass "verify.sh catches committed tamper in monorepo subpackage tsconfig.json"
+    else fail "subpackage tamper detection (rc=$RC)" "$OUT"; fi
+  else fail "subpackage reseal setup (rc=$RC)" "$OUT"; fi
+else
+  skip "subpackage tamper detection" "needs gitleaks"
+fi
+if have node && have npm && have jq; then
+  new_repo subpkg-js-real standard
+  mkdir -p "$R/packages/ui"
+  printf '{"name":"@demo/ui","scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/packages/ui/package.json"
+  printf 'export const v = 1;\n' >"$R/packages/ui/app.js"
+  printf 'export const t = 1;\n' >"$R/packages/ui/app.test.js"
+  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+  OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(jq -r '.tests_not_run | length' "$R/artifacts/verify-report.json")" -eq 0 ]; then
+    pass "verify.sh discovers and runs real subfolder package.json test scripts"
+  else fail "subfolder real test script (rc=$RC)" "$OUT"; fi
+
+  new_repo subpkg-js-stub standard
+  mkdir -p "$R/packages/ui"
+  printf '{"name":"@demo/ui","scripts":{"test":"echo ok"}}\n' >"$R/packages/ui/package.json"
+  printf 'export const v = 1;\n' >"$R/packages/ui/app.js"
+  printf 'export const t = 1;\n' >"$R/packages/ui/app.test.js"
+  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+  OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
+  if [ "$RC" -ne 0 ] && [ "$(jq -r '.tests_not_run | length' "$R/artifacts/verify-report.json")" -ge 1 ]; then
+    pass "verify.sh rejects placeholder echo test scripts in subfolder package.json"
+  else fail "subfolder placeholder test rejection (rc=$RC)" "$OUT"; fi
+else
+  skip "subfolder package.json test discovery" "needs node, npm and jq"
+fi
+OUT=$(python3 - "$REPO/skills/make-a-useful-slop/tools" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import ui_runtime_check as u
+hard, warn = u._summarize_visual_metrics({
+    'mobile-390': {
+        'overlaps': [{'a': 'h1', 'b': 'button.cta', 'w': 20, 'h': 12}],
+        'unlabeledControls': ['button.icon'],
+        'lowContrast': [{'selector': 'p.muted', 'ratio': 2.8, 'need': 4.5}],
+        'smallTargets': [{'selector': 'a.tiny', 'w': 24, 'h': 24}],
+        'primaryActionY': 960,
+        'primaryActionAboveFold': False,
+    },
+})
+h_rules = {f['rule'] for f in hard}
+w_rules = {w['rule'] for w in warn}
+want_w = {'a11y-unlabeled-control', 'a11y-low-contrast', 'a11y-small-target', 'primary-action-below-fold'}
+print('ok' if h_rules == {'element-overlap'} and want_w <= w_rules else f'h={h_rules} w={w_rules}')
+PYEOF
+)
+if [ "$OUT" = "ok" ]; then pass "ui_runtime_check summarizes DOM overlap hard failure and a11y/fold warnings"; else fail "ui_runtime_check summary" "$OUT"; fi
 HR_RULES='src/auth/**,**/billing/*.py,cfg/?.yml,docs/a.b'
 HR_FILES=$'src/auth/a.py\nsrc/auth/x/y.ts\nsrc/authz.py\nbilling/pay.py\napp/billing/pay.py\napp/billing/sub/pay.py\ncfg/a.yml\ncfg/ab.yml\ndocs/a.b\ndocs/aXb'
 GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/guardrails/lib.sh" "$HR_RULES")

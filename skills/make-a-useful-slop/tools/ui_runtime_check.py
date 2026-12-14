@@ -182,6 +182,104 @@ VISUAL_AUDIT_JS = r'''(() => {
     }
   }
 
+  const geoEls = [];
+  for (const el of document.querySelectorAll('h1, h2, button, a[href], input:not([type="hidden"]), select')) {
+    if (!isVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    geoEls.push([el, r]);
+    if (geoEls.length >= 60) break;
+  }
+  const overlaps = [];
+  for (let i = 0; i < geoEls.length && overlaps.length < 6; i++) {
+    const [a, ra] = geoEls[i];
+    for (let j = i + 1; j < geoEls.length && overlaps.length < 6; j++) {
+      const [b, rb] = geoEls[j];
+      if (a.contains(b) || b.contains(a)) continue;
+      const ix = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+      const iy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+      if (ix >= 6 && iy >= 6) {
+        overlaps.push({ a: labelOf(a), b: labelOf(b), w: Math.round(ix), h: Math.round(iy) });
+      }
+    }
+  }
+
+  const parseRgb = (s) => {
+    const m = /rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)/i.exec(s || '');
+    if (!m) return null;
+    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+  };
+  const relLum = ([r, g, b]) => {
+    const lin = [r, g, b].map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  const resolveBg = (el) => {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const parsed = parseRgb(getComputedStyle(cur).backgroundColor);
+      if (parsed && parsed[3] >= 0.85) return parsed;
+      cur = cur.parentElement;
+    }
+    const rootBg = docEl ? parseRgb(getComputedStyle(docEl).backgroundColor) : null;
+    return (rootBg && rootBg[3] >= 0.85) ? rootBg : [255, 255, 255, 1];
+  };
+
+  const lowContrast = [];
+  const seenContrast = new Set();
+  const twC = document.createTreeWalker(document.body || docEl, NodeFilter.SHOW_TEXT);
+  let tc;
+  while ((tc = twC.nextNode()) && lowContrast.length < 8) {
+    if (!tc.nodeValue || !tc.nodeValue.trim()) continue;
+    const parent = tc.parentElement;
+    if (!parent || ['SCRIPT', 'STYLE', 'SVG', 'NOSCRIPT'].includes(parent.tagName) || !isVisible(parent)) continue;
+    const cs = getComputedStyle(parent);
+    const fg = parseRgb(cs.color);
+    if (!fg || fg[3] < 0.2) continue;
+    const bg = resolveBg(parent);
+    const l1 = relLum(fg), l2 = relLum(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const fs = parseFloat(cs.fontSize) || 14;
+    const bold = (parseInt(cs.fontWeight, 10) || 400) >= 700;
+    const need = (fs >= 24 || (bold && fs >= 18.66)) ? 3.0 : 4.5;
+    if (ratio < need) {
+      const key = labelOf(parent) + ':' + tc.nodeValue.trim().slice(0, 16);
+      if (!seenContrast.has(key)) {
+        seenContrast.add(key);
+        lowContrast.push({ selector: labelOf(parent), ratio: Number(ratio.toFixed(2)), need });
+      }
+    }
+  }
+
+  const smallTargets = [];
+  const unlabeledControls = [];
+  for (const el of document.querySelectorAll('button, a[href], input:not([type="hidden"]), select, [role="button"]')) {
+    if (!isVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if ((r.width < 44 || r.height < 44) && smallTargets.length < 8) {
+      smallTargets.push({ selector: labelOf(el), w: Math.round(r.width), h: Math.round(r.height) });
+    }
+    if ((el.tagName === 'BUTTON' || el.getAttribute('role') === 'button' || el.tagName === 'INPUT') && unlabeledControls.length < 8) {
+      const hasAria = Boolean(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title'));
+      const hasForLabel = Boolean(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) || Boolean(el.closest('label'));
+      const txt = (el.innerText || el.value || el.getAttribute('placeholder') || '').trim();
+      if (!hasAria && !hasForLabel && !txt) {
+        unlabeledControls.push(labelOf(el));
+      }
+    }
+  }
+
+  const primaryCand = document.querySelector('button.is-primary, .btn-primary, button[type="submit"], [data-primary], main button, h1');
+  let primaryActionY = null;
+  let primaryActionAboveFold = null;
+  if (primaryCand && isVisible(primaryCand)) {
+    const pr = primaryCand.getBoundingClientRect();
+    primaryActionY = Math.round(pr.bottom);
+    primaryActionAboveFold = pr.bottom <= vh;
+  }
+
   return {
     viewport: { width: vw, height: vh },
     scrollWidth: scrollW,
@@ -195,6 +293,12 @@ VISUAL_AUDIT_JS = r'''(() => {
     nestedBorderedCards,
     placeholderHero,
     anchorXCount: anchorBuckets.size,
+    overlaps,
+    lowContrast,
+    smallTargets,
+    unlabeledControls,
+    primaryActionY,
+    primaryActionAboveFold,
   };
 })()'''
 
@@ -592,6 +696,36 @@ def _summarize_visual_metrics(metrics_by_vp):
                 'viewport': vp_name,
                 'rule': 'scattered-anchors',
                 'message': f"Detected {m['anchorXCount']} distinct left X-alignment anchors on {vp_name} (target <= 3)",
+            })
+        if m.get('overlaps'):
+            hard_failures.append({
+                'viewport': vp_name,
+                'rule': 'element-overlap',
+                'message': f"Overlapping interactive/heading elements on {vp_name}: {m['overlaps'][:3]}",
+            })
+        if m.get('unlabeledControls'):
+            warnings.append({
+                'viewport': vp_name,
+                'rule': 'a11y-unlabeled-control',
+                'message': f"Controls missing accessible label on {vp_name}: {m['unlabeledControls'][:3]}",
+            })
+        if m.get('lowContrast'):
+            warnings.append({
+                'viewport': vp_name,
+                'rule': 'a11y-low-contrast',
+                'message': f"Low text contrast on {vp_name}: {m['lowContrast'][:3]}",
+            })
+        if 'mobile' in vp_name and m.get('smallTargets'):
+            warnings.append({
+                'viewport': vp_name,
+                'rule': 'a11y-small-target',
+                'message': f"Touch targets smaller than 44x44px on {vp_name}: {m['smallTargets'][:3]}",
+            })
+        if m.get('primaryActionAboveFold') is False:
+            warnings.append({
+                'viewport': vp_name,
+                'rule': 'primary-action-below-fold',
+                'message': f"Primary action bottom ({m.get('primaryActionY')}px) sits below the fold on {vp_name}",
             })
     return hard_failures, warnings
 
