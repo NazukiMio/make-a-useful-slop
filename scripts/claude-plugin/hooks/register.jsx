@@ -3,9 +3,10 @@
 // $.ui.invalidate. key is the pane's secret for the maus_side_pane tool; a reload makes a new one, which
 // the server accepts once the old key has been quiet for a few seconds.
 // Claude Code draws an MCP App inline in the
-// transcript, where it scrolls away, so the full Studio runs as a local web page
-// (mcp/host_adapter.py) and this pane stays beside the chat: project status, a
-// button that opens the page, and delivery of what the page sends back.
+// transcript, where it scrolls away, so the full Studio runs in the browser page of
+// the shared MAUS Runtime host (studio/web_server.py; mcp/host_adapter.py only
+// attaches this session to it) and this pane stays beside the chat: project status,
+// a button that opens the page, and delivery of what the page sends back.
 
 const PANE = 'maus-studio'
 const TITLE = 'MAUS Studio'

@@ -151,6 +151,52 @@ def web_studio_checks():
 
 web_studio_checks()
 
+
+def shared_host_workspace_check():
+    """The browser host is shared: a pane opened first must still show its own session's project."""
+    import re
+    import urllib.request
+
+    xdg = sandbox / 'claude-shared-xdg'
+    first, mine = sandbox / 'claude-ws-first', sandbox / 'claude-ws-mine'
+    first.mkdir()
+    mine.mkdir()
+    init = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}}
+
+    def session(project):
+        env = {**os.environ, 'MAUS_NO_BROWSER': '1', 'XDG_CONFIG_HOME': str(xdg), 'CLAUDE_PROJECT_DIR': str(project)}
+        proc = subprocess.Popen(['python3', '-I', '-B', str(plugin / 'mcp/maus_mcp_server.py')], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True, env=env)
+
+        def call(name, **args):
+            proc.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                                         'params': {'name': name, 'arguments': args}}) + '\n')
+            proc.stdin.flush()
+            return json.loads(proc.stdout.readline())['result']
+        proc.stdin.write(json.dumps(init) + '\n')
+        proc.stdin.flush()
+        proc.stdout.readline()
+        return proc, call
+
+    other, other_call = session(first)
+    mine_proc, mine_call = session(mine)
+    try:
+        other_call('open_maus_studio')  # starts the shared host from another project's session
+        url = mine_call('maus_side_pane', key='-'.join(['mine'] * 5), action='web')['structuredContent']['url']
+        base, token = re.match(r'(http://[^/]+)/studio\?t=(.+)', url).groups()
+        req = urllib.request.Request(f'{base}/rpc', json.dumps({'method': 'tools/call', 'params': {
+            'name': 'open_maus_studio', 'arguments': {}}}).encode(), {'Content-Type': 'application/json', 'X-Maus-Token': token})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            shown = json.loads(resp.read())['result']['structuredContent']['project']['workspace_path']
+        assert shown == str(mine.resolve()), shown
+    finally:
+        for proc in (other, mine_proc):
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+shared_host_workspace_check()
+
 # The side pane mod: Claude Code's own validator and tests, where the claude CLI is installed.
 if shutil.which('claude'):
     mod_copy = sandbox / 'claude-mod-check'

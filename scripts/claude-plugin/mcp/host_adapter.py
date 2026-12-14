@@ -105,6 +105,10 @@ class HostAdapter(BrowserHost):
             self._pane_seen = now
         action = args.get('action')
         if action == 'web':
+            # The shared browser host serves every harness; without a workspace it would fall back to whichever
+            # project was active last, so the pane pins this Claude Code session's project.
+            if self.server is not None and not self.server.browser_workspace:
+                self.server.browser_workspace = self.default_workspace()
             url = self.web_url()
             if not url:
                 return self._text({'ok': False, 'error': '网页版启动失败。'}, error=True)
