@@ -503,6 +503,7 @@ def main(argv=None):
             print(f"[ui-check] {f['file']}:{f['line']}: [{f['rule']}] {f['message']}", file=sys.stderr)
         print(
             '[ui-check] Fix hardcoded styles/a11y rules per procedures/frontend-craft.md, '
+            'mark single-file build outputs with linguist-generated=true in .gitattributes (ask human first), '
             'or register unavoidable exceptions in .maus/approved-suppressions.txt.',
             file=sys.stderr,
         )

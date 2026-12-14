@@ -11,7 +11,7 @@ from pathlib import Path
 import commit_guard
 
 DEFERRED = 'docs/spec/deferred.md'
-CONFIG_FILES = {'.gitleaks.toml', 'ruff.toml', '.ruff.toml', 'mypy.ini'}
+CONFIG_FILES = {'.gitleaks.toml', '.gitattributes', 'ruff.toml', '.ruff.toml', 'mypy.ini'}
 CONFIG_DIRS = ('.guardrails', '.github/workflows')
 CONFIG_PATTERN = re.compile(r'^(?:\.golangci\.[^/]+|eslint\.config\.[^/]+|\.eslintrc(?:\.[^/]+)?)$')
 GRANT_TTL = 86400

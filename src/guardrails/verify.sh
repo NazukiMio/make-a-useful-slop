@@ -468,6 +468,37 @@ if has_module security:full "$PROFILE_AUTO" || [ "$HR_JSON" != "[]" ]; then
   AUDIT_REQUIRED=true
 fi
 
+# Non-blocking repo hygiene notice: keep root clean and docs/INDEX.md in sync with plans.
+STRAY_ROOT=()
+UNINDEXED_PLANS=()
+while IFS= read -r -d '' tf; do
+  case "$tf" in
+    */*)
+      if [ -f docs/INDEX.md ] && [[ "$tf" == docs/spec/plans/*.md ]]; then
+        plan_base=${tf##*/}
+        grep -Fq "$plan_base" docs/INDEX.md || UNINDEXED_PLANS+=("$tf")
+      fi
+      ;;
+    *.tmp|*.bak)
+      STRAY_ROOT+=("$tf")
+      ;;
+    *.md)
+      case "$tf" in
+        README*.md|START*.md|INSTALL*.md|CHANGELOG*.md|CONTRIBUTING*.md|LICENSE*.md|SECURITY*.md|CODE_OF_CONDUCT*.md|DESIGN.md|SITE.md) ;;
+        *)
+          [ "${tf%.md}" = "AGENTS" ] || STRAY_ROOT+=("$tf")
+          ;;
+      esac
+      ;;
+  esac
+done < <(git -c core.quotePath=false ls-files -z)
+if [ "${#STRAY_ROOT[@]}" -gt 0 ]; then
+  echo "[verify] Notice (repo-hygiene): unexpected root files: ${STRAY_ROOT[*]} (move docs under docs/ or scratch to artifacts/)." >&2
+fi
+if [ "${#UNINDEXED_PLANS[@]}" -gt 0 ]; then
+  echo "[verify] Notice (repo-hygiene): plans missing from docs/INDEX.md: ${UNINDEXED_PLANS[*]}" >&2
+fi
+
 GITLEAKS_OK=false
 if [ "$GITLEAKS_EXIT" -eq 0 ] || { [ "$SEAL_REQUIRED" = false ] && [ "$GITLEAKS_EXIT" -eq 127 ]; }; then
   GITLEAKS_OK=true

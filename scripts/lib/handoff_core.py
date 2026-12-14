@@ -9,6 +9,15 @@ REPORT = 'artifacts/verify-report.json'
 LEGACY_SCHEMA_VERSIONS = {'5.0'}
 REPORT_TIERS = ('plain', 'balanced', 'technical')
 ASK_STYLES = ('brief', 'thorough')
+AMBITION_MODES = ('base', 'boost', 'wild')
+WAITING_STATE = re.compile(
+    r'(?:(?:正在)?(?:等待|等着|等)(?:后台|异步)?[^，,。.;；！!？?\n]{0,18}'
+    r'(?:测试|检查|验证|构建|运行|子代理|审稿|结果|任务)|'
+    r'(?:后台|异步)(?:测试|任务|子代理|检查|验证)[^，,。.;；！!？?\n]{0,12}(?:运行中|执行中|已启动))|'
+    r'\b(?:waiting (?:for|on)\b[^,.!?\n]{0,40}\b(?:tests?|checks?|subagents?|background|results?|builds?)'
+    r'|still running|running in (?:the )?background)\b',
+    re.IGNORECASE,
+)
 LANG_TAG = re.compile(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}')
 CODE_EXTS = ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 'go', 'rs', 'swift', 'c', 'cpp',
              'cc', 'h', 'hpp', 'java', 'kt', 'rb', 'sh', 'bash', 'sql',
@@ -149,14 +158,27 @@ def reframe_context(prefs):
             '本次对话里讲过的术语或用户自己已用对的，之后只写名字不再展开。')
 
 
+def ambition_context(prefs):
+    mode = str((prefs or {}).get('ambition') or 'base').strip().lower()
+    if mode == 'boost':
+        return (' 能力上限模式=boost：按 procedures/ambition-boost.md 执行——先拆旧假设直奔结构性高上限方案，'
+                '同时同步加严边界实证验证，安全与门禁不降级。')
+    if mode == 'wild':
+        return (' 能力上限模式=wild：按 procedures/ambition-boost.md（wild 档）执行——允许大刀阔斧重构与多方案实证竞争择优，'
+                '安全、密钥与验证门禁不降级。')
+    return ''
+
+
 def report_context():
     prefs = read_prefs()
     tier, ask = prefs.get('report'), prefs.get('ask')
     ask = ask if ask in ASK_STYLES else 'brief'
     rf = reframe_context(prefs)
+    amb = ambition_context(prefs)
+    self_ev = '所有对人说明必须自明（直接给出对象、动作与结果/对比，不绕弯、不靠翻上下文猜）。'
     if tier in REPORT_TIERS:
-        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。' + rf
-    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。' + rf
+        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb
+    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb
 
 
 def bounce_reason(message):
@@ -261,9 +283,15 @@ def last_assistant_text(event):
     return None
 
 
+def is_delivery_claim(text):
+    if not isinstance(text, str) or not text.strip():
+        return True
+    segments = [s.strip() for s in CLAUSE_END.split(INJECTED.sub(' ', text)) if s.strip()]
+    return any(DELIVERY.search(seg) for seg in segments if not WAITING_STATE.search(seg))
+
+
 def auto_due(repo, registration, final_text):
-    claims = not isinstance(final_text, str) or not final_text.strip() or bool(DELIVERY.search(final_text))
-    return claims and code_changed(repo, registration.get('start'))
+    return is_delivery_claim(final_text) and code_changed(repo, registration.get('start'))
 
 
 FEATURE_LINES = 150
@@ -713,6 +741,38 @@ def requested_tier_note(repo):
             "开工前先按 onboarding.md 向用户说明要改哪些文件并请确认；改完或用户取消后删掉这个文件。")
 
 
+PLAN_CLOSED_RE = re.compile(r'(?:状态|status)\s*[:：]\s*(?:已完成|已归档|done|archived|completed)\b', re.IGNORECASE)
+
+
+def active_plans_note(repo):
+    if not repo:
+        return ''
+    plans_dir = Path(repo) / 'docs' / 'spec' / 'plans'
+    if plans_dir.is_symlink() or not plans_dir.is_dir():
+        return ''
+    active = []
+    try:
+        candidates = sorted(plans_dir.glob('*.md'))
+    except OSError:
+        return ''
+    for path in candidates:
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            with path.open(encoding='utf-8', errors='replace') as fh:
+                head = '\n'.join(fh.read(1024).splitlines()[:10])
+        except OSError:
+            continue
+        if PLAN_CLOSED_RE.search(head):
+            continue
+        active.append(f'docs/spec/plans/{path.name}')
+        if len(active) >= 5:
+            break
+    if not active:
+        return ''
+    return f"进行中的计划：{', '.join(active)}（开工前先读，阶段推进后同步更新状态；新增或归档文档同步维护 docs/INDEX.md）。"
+
+
 def profile_context(repo=None, *, guarded=False):
     prefs = read_prefs()
     mode = learning_mode(prefs)
@@ -722,13 +782,16 @@ def profile_context(repo=None, *, guarded=False):
     prov = global_doc['memory_provider']
 
     tier_note = requested_tier_note(repo)
-    if not guarded and not enabled_global and not enabled_proj and not tier_note:
+    plans_note = active_plans_note(repo)
+    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note:
         if mode == 'off':
             return ''
         if mode == 'unset' and not prefs.get('report'):
             return ''
 
     blocks = [tier_note] if tier_note else []
+    if plans_note:
+        blocks.append(plans_note)
     if enabled_global or enabled_proj:
         lines = []
         for item in enabled_proj[:10]:

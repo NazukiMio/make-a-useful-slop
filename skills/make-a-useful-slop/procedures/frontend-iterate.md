@@ -3,7 +3,7 @@
 Polish loop for module `ui` after a UI or prototype is delivered: load when the user returns feedback on it (screenshots, issue lists, "still not right"), and skip §1–§3 of `frontend.md`. A new page, or feedback that changes the palette, layout skeleton, or hero visual, goes back to `frontend.md` §3 instead.
 
 ## 1. One Round = One Version
-- Prototypes: copy to the next version file (`-v<N+1>`) before editing and keep the previous one for side-by-side comparison. App code: one round per commit.
+- Prototypes: copy to `-v<N+1>` before editing and keep the previous one to compare. If a draft's layout skeleton is weak or variants only swap headers with identical lower bodies, rebuild from scratch rather than patching. App code: one round per commit.
 - Port a prototype into product code only after the user confirms its direction.
 
 ## 2. Sort Every Feedback Item Before Editing
@@ -17,7 +17,7 @@ Polish loop for module `ui` after a UI or prototype is delivered: load when the 
 - New state, fields, or APIs the UI now implies: list them, then run `product-critique.md` scope checks before building them.
 
 ## 4. Verify the Extremes Each Round
-- Run `python3 <skill-dir>/tools/ui_runtime_check.py --strict-visual --capture-dark`; its hard failures must be fixed, never waived. Capture a mid width (~1000px) and mobile dark by hand.
+- Run `python3 <skill-dir>/tools/ui_runtime_check.py --strict-visual --capture-dark`; fix hard failures, never waive. Before final sign-off, inspect at ~200% zoom for edge artifacts and optical centering (editing only flagged areas, leaving settled work intact), plus ~1000px mid-width and mobile dark.
 - Also check the real empty cold start and overloaded data (names over 60 characters, 50+ items). Reach those states with dev-only toggles kept out of product commits.
 - Layout or direction changed this round: rerun both isolated reviews (`frontend-visual-review.md`, `peo-walkthrough.md`). Small fixes: self-check the captures; the profile's review rules still apply.
 

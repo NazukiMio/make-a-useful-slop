@@ -1,0 +1,15 @@
+# ambition-boost
+
+Load ONLY when `prefs.json` sets `ambition` to `boost` or `wild`, or when the user explicitly requests maximum-leverage mode. Unlocks bolder structural solutions while keeping security, secret guards, repo hygiene, and empirical verification strictly enforced.
+
+## 1. Planning & Structural Leverage
+- Challenge conservative timelines and incremental patches before coding: ask "If designed from scratch today, what is the simplest 10x structural solution?"
+- Keep changes bounded to the agreed problem (no unrequested side-quests), and persist approved multi-step plans in `docs/spec/plans/<topic>.md` plus `docs/INDEX.md`.
+
+## 2. Coding (`boost` & `wild`)
+- **`boost`**: Prefer root-cause refactoring and deleting dead abstractions over surface patches. Turn every fixed real bug into a permanent regression or property test; identify and verify hidden invariants explicitly.
+- **`wild`**: For hard algorithmic, UX, or performance bottlenecks, prototype 2–3 distinct isolated variants, benchmark or test all of them empirically, keep only the clear winner, and delete the losing variants cleanly.
+
+## 3. Raised Verification Bar (Never Relaxed)
+- Scale verification with ambition: run boundary stress tests, failure-mode checks, and real-environment runs before claiming completion.
+- Security, secret protection, tamper seals, and human product checkpoints remain non-negotiable regardless of ambition mode.

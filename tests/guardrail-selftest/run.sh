@@ -2126,6 +2126,36 @@ print(' '.join(t for t, want in cases.items() if bool(c.DELIVERY.search(t)) != w
 PYEOF
 )
 if [ -z "$OUT" ]; then pass "auto delivery check ignores 'not finished yet' replies"; else fail "delivery claim regex misfires" "$OUT"; fi
+OUT=$(python3 - "$REPO/scripts/lib" "$SANDBOX" <<'PYEOF'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import handoff_core as c
+bad = []
+for msg in ('后台测试已启动，等待测试完成后继续。', 'Waiting for background tests to finish.', '正在等待子代理返回审稿结果'):
+    if c.is_delivery_claim(msg):
+        bad.append(f'wait:{msg}')
+for msg in ('已完成，可以试试', '', '后台测试已跑完。全部做好了'):
+    if not c.is_delivery_claim(msg):
+        bad.append(f'claim:{msg}')
+if c.ambition_context({'ambition': 'base'}) != '' or c.ambition_context({}) != '':
+    bad.append('ambition:base')
+if 'ambition-boost.md' not in c.ambition_context({'ambition': 'boost'}) or 'wild' not in c.ambition_context({'ambition': 'wild'}):
+    bad.append('ambition:boost-wild')
+if '必须自明' not in c.report_context():
+    bad.append('self-evidence')
+plan_repo = Path(sys.argv[2]) / 'plan-probe'
+plans_dir = plan_repo / 'docs' / 'spec' / 'plans'
+plans_dir.mkdir(parents=True, exist_ok=True)
+(plans_dir / 'active-one.md').write_text('# P1\n- 状态：进行中\n', encoding='utf-8')
+(plans_dir / 'done-one.md').write_text('# P2\n- 状态：已完成\n', encoding='utf-8')
+note = c.active_plans_note(plan_repo)
+if 'active-one.md' not in note or 'done-one.md' in note:
+    bad.append(f'plans:{note}')
+print(' | '.join(bad))
+PYEOF
+)
+if [ -z "$OUT" ]; then pass "stop hook skips waiting states; ambition, self-evidence, and active plans inject cleanly"; else fail "handoff_core phase1 checks" "$OUT"; fi
 OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -2167,6 +2197,24 @@ print(' | '.join(bad))
 PYEOF
 )
 if [ -z "$OUT" ]; then pass "secret files: value-printing commands ask, name-only and write-only commands pass, grants are exact"; else fail "secret file read guard misfires" "$OUT"; fi
+OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import policy as p
+print('ok' if p.guarded_config('.gitattributes') else 'fail')
+PYEOF
+)
+if [ "$OUT" = "ok" ]; then pass "policy protects .gitattributes as guarded config"; else fail "policy .gitattributes guard" "$OUT"; fi
+new_repo repo-hygiene-notice standard
+mkdir -p "$R/docs/spec/plans"
+printf '# Index\n' >"$R/docs/INDEX.md"
+printf '# Plan\n- 状态：进行中\n' >"$R/docs/spec/plans/unlisted.md"
+printf '# Stray\n' >"$R/stray-note.md"
+git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
+OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'unexpected root files: stray-note.md' && printf '%s' "$OUT" | grep -q 'plans missing from docs/INDEX.md: docs/spec/plans/unlisted.md'; then
+  pass "verify.sh emits non-blocking repo-hygiene notices for stray root docs and unindexed plans"
+else fail "repo-hygiene notice check (rc=$RC)" "$OUT"; fi
 HR_RULES='src/auth/**,**/billing/*.py,cfg/?.yml,docs/a.b'
 HR_FILES=$'src/auth/a.py\nsrc/auth/x/y.ts\nsrc/authz.py\nbilling/pay.py\napp/billing/pay.py\napp/billing/sub/pay.py\ncfg/a.yml\ncfg/ab.yml\ndocs/a.b\ndocs/aXb'
 GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/guardrails/lib.sh" "$HR_RULES")
