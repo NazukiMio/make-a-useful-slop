@@ -141,7 +141,7 @@ export function startWorkshop(rootEl, getState, actions) {
 
   let S = getState();
   const ui = {
-    view: 'home', draftIdx: 0, boardIdx: 0, track: 'fe', cat: 'all', picks: [], skipTodos: new Set(),
+    view: 'home', draftIdx: 0, boardIdx: 0, boardZoom: 1, boardCompare: false, track: 'fe', cat: 'all', picks: [], skipTodos: new Set(),
     scopePick: {}, habTab: 'active', habKind: 'all', habScope: 'all',
   };
   const D = () => S.data || {};
@@ -1508,12 +1508,39 @@ export function startWorkshop(rootEl, getState, actions) {
       : `<li class="empty-note">${d ? '还没有批注' : '没有待审草稿'}</li>`;
     renderBasket();
   }
+  function renderCompareGrid() {
+    const grid = $('#compare-grid'); if (!grid) return;
+    const list = drafts();
+    grid.innerHTML = list.map((d, idx) => {
+      const cnt = annsOf(d.id).filter((a) => !a.sent).length;
+      return `<article class="cmp-card">
+        <div class="cmp-head"><strong>${esc(d.title)}</strong><small class="num">${esc(vpLabel(d.viewport))}${cnt ? ` · ${cnt} 条批注` : ''}</small></div>
+        <div class="cmp-thumb" data-cmp-thumb="${esc(d.id)}"></div>
+        <div class="todo-acts"><button class="chip is-ghost" type="button" data-cmp-focus="${idx}">切去精标</button><button class="chip" type="button" data-cmp-approve="${esc(d.id)}">通过</button></div>
+      </article>`;
+    }).join('');
+    list.forEach((d) => { const t = grid.querySelector(`[data-cmp-thumb="${CSS.escape(d.id)}"]`); if (t) t.appendChild(previewNode(d)); });
+  }
   function renderBoard() {
     const list = drafts();
     ui.boardIdx = Math.min(ui.boardIdx, Math.max(0, list.length - 1));
+    if (list.length < 2) ui.boardCompare = false;
     const d = curDraft();
     const sig = d ? `${d.id}|${d.updated_at}` : '';
-    frame.hidden = !d; $('#board-empty').hidden = !!d;
+    const cmpBtn = $('#board-compare');
+    if (cmpBtn) { cmpBtn.hidden = list.length < 2; cmpBtn.setAttribute('aria-pressed', String(ui.boardCompare)); cmpBtn.textContent = ui.boardCompare ? '返回单页' : `同框对比 (${list.length})`; }
+    const zoomBtn = $('#board-zoom');
+    if (zoomBtn) {
+      zoomBtn.hidden = !d || ui.boardCompare;
+      zoomBtn.setAttribute('aria-pressed', String(ui.boardZoom === 2));
+      zoomBtn.textContent = ui.boardZoom === 2 ? '100% 还原' : '200% 放大';
+    }
+    const isZoomed = Boolean(d && !ui.boardCompare && ui.boardZoom === 2);
+    frame.classList.toggle('is-zoom', isZoomed);
+    stageEl.classList.toggle('is-zoom', isZoomed);
+    const cmpGrid = $('#compare-grid');
+    if (cmpGrid) cmpGrid.hidden = !ui.boardCompare || list.length < 2;
+    frame.hidden = !d || ui.boardCompare; $('#board-empty').hidden = !!d;
     const pickSel = $('#page-pick');
     pickSel.innerHTML = list.map((x, i) => `<option value="${i}">${esc(x.title)}${x.concept ? '（概念稿）' : ''}</option>`).join('') || '<option>没有待审草稿</option>';
     pickSel.value = String(ui.boardIdx); pickSel.disabled = !d;
@@ -1533,6 +1560,7 @@ export function startWorkshop(rootEl, getState, actions) {
     } else if (!openId) {
       pullWork();
     }
+    if (ui.boardCompare && list.length >= 2) { closePop(false); renderCompareGrid(); }
     renderMarks();
     renderIdx();
   }
@@ -1652,9 +1680,22 @@ export function startWorkshop(rootEl, getState, actions) {
   });
   on($('#idx'), 'click', (e) => { const b = e.target.closest('[data-ann]'); if (b) openPop(b.dataset.ann); });
   on($('#page-pick'), 'change', (e) => {
-    closePop(false); ui.boardIdx = Number(e.target.value);
+    closePop(false); ui.boardIdx = Number(e.target.value); ui.boardCompare = false;
     renderBoard();
     anim(frame, [{ opacity: 0, transform: 'scale(0.98)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: EASE_OUT });
+  });
+  on($('#board-zoom'), 'click', () => { ui.boardZoom = ui.boardZoom === 2 ? 1 : 2; renderBoard(); });
+  on($('#board-compare'), 'click', () => { ui.boardCompare = !ui.boardCompare; if (ui.boardCompare) ui.boardZoom = 1; renderBoard(); });
+  on(rootEl, 'click', async (e) => {
+    const cf = e.target.closest('[data-cmp-focus]');
+    if (cf) { ui.boardIdx = Number(cf.dataset.cmpFocus) || 0; ui.boardCompare = false; renderBoard(); return; }
+    const ca = e.target.closest('[data-cmp-approve]');
+    if (ca) {
+      const did = ca.dataset.cmpApprove;
+      const res = await actions.setDraftStatus([did], 'ready');
+      if (res.ok) toast('已通过，放进待开发');
+      renderBoard();
+    }
   });
   on($('#send-notes'), 'click', async () => {
     const saving = closePop(false);

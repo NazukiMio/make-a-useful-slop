@@ -33,6 +33,9 @@ SHARED_STATE_TOKENS = (
 )
 
 _FENCE_RE = re.compile(r'```[\s\S]*?```', re.MULTILINE)
+_NEG_LINE_RE = re.compile(
+    r'(?i)(?:forbidden\s+(?:inputs|context)|must\s+not\s+read|never\s+pass\s+or\s+read|\bskip\s+`?[A-Za-z0-9_./-]+\.md)'
+)
 _MD_LINK_RE = re.compile(r'\[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)')
 _MD_TOKEN_RE = re.compile(r'(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md)\b')
 _METHODOLOGY_NOTE = (
@@ -212,13 +215,15 @@ def _resolve_target(candidate, src_rel, known_set, skill_root, by_base):
 
 
 def extract_references(rel_path, text, known_set, by_base):
-    """Extract referenced known Markdown paths outside fenced code blocks."""
+    """Extract referenced known Markdown paths outside fenced code blocks and negative exclusions."""
     cleaned = _FENCE_RE.sub('\n', text)
+    active_lines = [ln for ln in cleaned.splitlines() if not _NEG_LINE_RE.search(ln)]
+    filtered = '\n'.join(active_lines)
     skill_root = _skill_root_of(rel_path, known_set)
     seen = set()
     ordered = []
     for regex in (_MD_LINK_RE, _MD_TOKEN_RE):
-        for match in regex.finditer(cleaned):
+        for match in regex.finditer(filtered):
             resolved = _resolve_target(match.group(1), rel_path, known_set, skill_root, by_base)
             if resolved and resolved not in seen:
                 seen.add(resolved)

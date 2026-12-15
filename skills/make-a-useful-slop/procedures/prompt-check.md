@@ -7,7 +7,7 @@ One rule per line: `limit <glob> <lines|-> <chars|-> [<tokens|->]` (last matchin
 
 | File type | Lines | Est. tokens |
 | :--- | :--- | :--- |
-| Always-triggered entry (e.g. `SKILL.md`) | 40–80 | 1200–1600 |
+| Always-triggered entry (e.g. root skill entry) | 40–80 | 1200–1600 |
 | Always-loaded persistent instruction file | 80–120 | 1500–2000 |
 | On-demand sub-file / procedure | 60–150 | 1200–2200 |
 | App runtime model prompt | 100–200 | 2000–3000 |

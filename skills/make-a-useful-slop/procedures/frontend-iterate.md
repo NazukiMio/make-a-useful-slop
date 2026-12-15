@@ -1,6 +1,6 @@
 # frontend-iterate
 
-Polish loop for module `ui` after a UI or prototype is delivered: load when the user returns feedback on it (screenshots, issue lists, "still not right"), and skip §1–§3 of `frontend.md`. A new page, or feedback that changes the palette, layout skeleton, or hero visual, goes back to `frontend.md` §3 instead.
+Polish loop for module `ui` after a UI or prototype is delivered: load when the user returns feedback on it (screenshots, issue lists, "still not right"), and skip §1–§3 of the initial UI setup flow. A new page, or feedback that changes the palette, layout skeleton, or hero visual, goes back to the initial UI setup §3 instead.
 
 ## 1. One Round = One Version
 - Prototypes: copy to `-v<N+1>` before editing and keep the previous one to compare. If a draft's layout skeleton is weak or variants only swap headers with identical lower bodies, rebuild from scratch rather than patching. App code: one round per commit.

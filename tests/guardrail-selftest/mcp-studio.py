@@ -1896,6 +1896,9 @@ proc_p3b = subprocess.run(
 )
 p3br = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3b.stdout.splitlines() if l.strip())}
 assert p3br[470]['structuredContent']['state']['project']['has_prompt_files'] is True
+dtools_p3 = {t['id']: t for t in p3br[470]['structuredContent']['state']['design_tools'] if isinstance(t, dict) and 'id' in t}
+assert 'motion-dev' in dtools_p3 and dtools_p3['motion-dev']['role'] == 'motion_skill', dtools_p3.keys()
+assert all(k in html_text for k in ('board-zoom', 'board-compare', 'compare-grid')), 'canvas zoom/compare controls missing from studio.html'
 aud471 = p3br[471]['structuredContent']
 assert p3br[471].get('isError') is not True and aud471['audit']['verdict'] == 'tangled', aud471
 assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structure Audit' in aud471['markdown'], aud471

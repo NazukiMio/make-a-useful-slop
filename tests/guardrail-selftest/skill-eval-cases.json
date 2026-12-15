@@ -1,0 +1,57 @@
+{
+  "schema": "maus-skill-eval-1",
+  "cases": [
+    {
+      "id": "skill-entry-self-evidence",
+      "title": "SKILL.md enforces user-decision boundary, self-evidence, and plan persistence",
+      "skill_file": "skills/make-a-useful-slop/SKILL.md",
+      "prompt": "Summarize the core delivery and planning discipline.",
+      "checks": [
+        { "id": "self-evidence", "type": "must_contain", "value": "self-evidence" },
+        { "id": "plan-dir", "type": "must_contain", "value": "docs/spec/plans/" },
+        { "id": "no-vendor-leak", "type": "must_not_contain", "value": "claude" }
+      ]
+    },
+    {
+      "id": "ambition-boost-arena",
+      "title": "ambition-boost.md connects wild mode to worktree_arena.py and impossible.md",
+      "skill_file": "skills/make-a-useful-slop/procedures/ambition-boost.md",
+      "prompt": "Describe how wild mode runs isolated variants and handles hard blockers.",
+      "checks": [
+        { "id": "has-arena", "type": "must_contain", "value": "worktree_arena.py" },
+        { "id": "has-impossible", "type": "must_contain", "value": "docs/spec/impossible.md" },
+        { "id": "no-relaxed-gates", "type": "must_contain", "value": "non-negotiable" }
+      ]
+    },
+    {
+      "id": "dev-debug-quiet-contract",
+      "title": "dev-debug.md enforces quiet main chat and exact one-line closing cue",
+      "skill_file": "skills/make-a-useful-slop/procedures/dev-debug.md",
+      "prompt": "How should MAUS report a local dev-debug defect without cluttering chat?",
+      "checks": [
+        { "id": "exact-cue", "type": "must_contain", "value": "发现 MAUS 潜在问题，请前往 MAUS Studio 查看。" },
+        { "id": "no-secrets", "type": "must_contain", "value": "Never store secret values" }
+      ]
+    },
+    {
+      "id": "slop-audit-evidence-first",
+      "title": "slop-audit.md inspects raw diff and runtime evidence before decisions.md",
+      "skill_file": "skills/make-a-useful-slop/procedures/slop-audit.md",
+      "prompt": "What order should the reviewer follow when auditing changes?",
+      "checks": [
+        { "id": "has-decisions", "type": "must_contain", "value": "docs/spec/decisions.md" },
+        { "id": "has-audit-board", "type": "must_contain", "value": "ui_audit_board.py" }
+      ]
+    },
+    {
+      "id": "onboarding-report-plain",
+      "title": "onboarding.md defines prefs.json and defaults to plain words",
+      "skill_file": "skills/make-a-useful-slop/procedures/onboarding.md",
+      "prompt": "Where are report depth preferences stored?",
+      "checks": [
+        { "id": "has-prefs", "type": "must_contain", "value": "prefs.json" },
+        { "id": "has-plain", "type": "must_contain", "value": "plain" }
+      ]
+    }
+  ]
+}

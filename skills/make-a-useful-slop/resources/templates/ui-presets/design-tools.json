@@ -187,6 +187,23 @@
       "pitfall": "Use for CSS/UI feel and transitions rather than AI-generated video shoots",
       "install_hint": "npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect",
       "official_url": "https://ui.oiloil.org/motion-effect/"
+    },
+    {
+      "id": "motion-dev",
+      "name": "Motion (Framer Motion)",
+      "role": "motion_skill",
+      "pricing": "open-source-free",
+      "license": "MIT",
+      "categories": ["landing", "workbench", "portfolio", "experimental"],
+      "capabilities": ["spring-physics", "layout-transitions", "reduced-motion", "micro-interactions"],
+      "probe_bins": [],
+      "probe_mcp_keywords": ["motion", "framer-motion"],
+      "probe_skill_names": ["motion", "framer-motion"],
+      "probe_repo_globs": [],
+      "best_for": "Physics-driven springs, FLIP/shared-layout transitions, and accessible reduced-motion orchestration in React/JS",
+      "pitfall": "Gate decorative springs behind prefers-reduced-motion and avoid animating layout-thrashing properties",
+      "install_hint": "npm install motion",
+      "official_url": "https://motion.dev"
     }
   ],
   "reference_sources": {

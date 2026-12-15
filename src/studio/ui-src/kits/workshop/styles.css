@@ -570,9 +570,17 @@ svg.ic-xs { width: 12px; height: 12px; }
   background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px;
   display: grid; place-items: safe center; overflow: auto; overscroll-behavior: contain;
 }
+.stage-sunk.is-zoom { place-items: start; padding: 16px; }
 .frame { position: relative; border-radius: var(--r-content); overflow: hidden; cursor: crosshair; box-shadow: 0 16px 40px -26px rgba(0,0,0,0.5); touch-action: none; user-select: none; }
 .frame[data-vp="desktop"] { width: min(calc(100% - 40px), calc((max(var(--stage-h), 420px) - 40px) * 1.6)); aspect-ratio: 16 / 10; }
 .frame[data-vp="mobile"] { height: calc(max(var(--stage-h), 420px) - 40px); aspect-ratio: 390 / 844; }
+.frame.is-zoom[data-vp="desktop"] { width: min(calc((100% - 40px) * 2), calc((max(var(--stage-h), 420px) - 40px) * 3.2)); max-width: none; flex: none; }
+.frame.is-zoom[data-vp="mobile"] { height: calc((max(var(--stage-h), 420px) - 40px) * 2); max-height: none; flex: none; }
+.cmp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; width: 100%; align-self: start; padding: 6px; }
+.cmp-card { display: grid; gap: 8px; padding: 10px; border-radius: var(--r-content); background: var(--plane); box-shadow: var(--plane-shadow); }
+.cmp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.cmp-head small { color: var(--ink-3); white-space: nowrap; }
+.cmp-thumb { position: relative; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: var(--plane-sunk); pointer-events: none; }
 .frame .mp { pointer-events: none; }
 .ann-box { position: absolute; border: 2px solid var(--accent); border-radius: 6px; background: var(--c-rgba-79-84-224-008); pointer-events: none; }
 .ann-box.is-drawing { border-style: dashed; }

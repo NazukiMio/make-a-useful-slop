@@ -1,6 +1,6 @@
 # model-routing
 
-Run ONLY when the user explicitly asks to configure model routing (or states they use custom APIs/relays). **Never proactively send this questionnaire**; when unconfigured, route by `team.md` Model Tier and disclose actual models on delivery.
+Run ONLY when the user explicitly asks to configure model routing (or states they use custom APIs/relays). **Never proactively send this questionnaire**; when unconfigured, route by the default Model Tier table and disclose actual models on delivery.
 
 ## Trigger & 4-Question Survey
 If `artifacts/model-routing.md` exists, reuse it directly (treat unlabeled endpoints as `unreviewed` and ask only Q2's trust tier). Otherwise ask these 4 questions and wait:

@@ -1,6 +1,6 @@
 # Standard Profile (`medium` / `standard`)
 
-Default tier for daily tools, UIs, CLIs, and iterative products. Follows `SKILL.md` routing and subscribed modules:
+Default tier for daily tools, UIs, CLIs, and iterative products. Follows the entry skill routing and subscribed modules:
 
 - **Tiered triggers by change risk**:
   - **Tiny fix or minor UI tweak** (1–3 files, copy/CSS polish, no new scope/auth/money/privacy/arch change): minimal diff, run targeted lint/unit check with command + exit code evidence (skip full `maus-gate verify` and review).

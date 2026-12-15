@@ -18,4 +18,4 @@ Zero-spoiler **Product Experience Officer (PEO)** black-box UX walkthrough for m
 
 ## 3. Output & Downstream Filtering
 - Record findings (`surface`, `task`, `expected`, `actual`, `severity` + viewport captures) into JSON for `ui_audit_board.py --novice-audit`.
-- Downstream engineering review (`slop-audit.md`) cross-checks raw PEO findings against `docs/spec/decisions.md`: intentional human trade-offs are marked waived; unwaived core blockers fail review (`BLOCK`). Keep PEO permanently session-isolated from any future aesthetic/attention-flow Design Experience Officer (advisory-only, no veto power).
+- Downstream engineering review (the downstream engineering audit) cross-checks raw PEO findings against `docs/spec/decisions.md`: intentional human trade-offs are marked waived; unwaived core blockers fail review (`BLOCK`). Keep PEO permanently session-isolated from any future aesthetic/attention-flow Design Experience Officer (advisory-only, no veto power).

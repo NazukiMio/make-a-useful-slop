@@ -12,10 +12,10 @@ Ask once in plain words (in the user's language): whether they want a 1-round re
 ## 3. Zero-Token Local Self-Check
 - Run available local checks by file type: `node --check`, `python3 -m py_compile`, `bash -n`; opportunistically run `shellcheck` / `gitleaks` if installed. Skip missing tools; never install new ones.
 - Run the main flow once (open page / run script) and share screenshot or output summary.
-- Deliver in the user's report tier (`onboarding.md`): what works now and how to try it.
+- Deliver in the user's report tier (per `prefs.json`): what works now and how to try it.
 
 ## 4. When to Propose Upgrading
 Pause and ask once to upgrade to Standard (never silently upgrade) if: auth/money/privacy/public writes appear; persistent user data is needed; a second independent feature or many files appear; or the user wants modules beyond critique and light security. If light security is enabled, self-check `security-check.md` Light Checklist before delivery.
 
 ## 5. Persist
-Append 1 row (`package=light`, noting critique or light security if added) to `docs/spec/decisions.md` so onboarding isn't repeated (create with `product-critique.md` table header if absent); create no other spec files. On upgrade approval, append a row (`package=standard`, noting superseded row) and run `bootstrap.md`.
+Append 1 row (`package=light`, noting critique or light security if added) to `docs/spec/decisions.md` so onboarding isn't repeated (create with `product-critique.md` table header if absent); create no other spec files. On upgrade approval, append a row (`package=standard`, noting superseded row) and initialize Standard gates.
