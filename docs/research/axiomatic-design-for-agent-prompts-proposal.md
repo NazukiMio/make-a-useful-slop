@@ -3,7 +3,8 @@
 
 > **文档用途**：供人类研究者与专用学术 AI 协作开展文献核验、形式化建模、实证实验设计与论文撰写。  
 > **编制日期**：2026-12-13  
-> **配套工程项目**：MakeAUsefulSlop (MAUS) —— 现成的真实多 Skill / Hook / Guardrail 实验平台与自指（self-hosting）研究样本。
+> **配套工程项目**：MakeAUsefulSlop (MAUS) —— 现成的真实多 Skill / Hook / Guardrail 实验平台与自指（self-hosting）研究样本。  
+> **工程实测补充**：见同目录 [axiomatic-design-for-agent-prompts-addendum-2026-12-15.md](./axiomatic-design-for-agent-prompts-addendum-2026-12-15.md)（2026-12-15 基于原型实跑与可视化体验补充）。
 
 ---
 
