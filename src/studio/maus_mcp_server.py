@@ -106,6 +106,7 @@ SPOKESPERSON = _load_skill_tool('maus_spokesperson', 'spokesperson.py')
 PROFILE_BUNDLE = _load_skill_tool('maus_profile_bundle', 'profile_bundle.py')
 MAUS_DEBUG = _load_skill_tool('maus_debug', 'maus_debug.py')
 PROMPT_AUDIT = _load_skill_tool('maus_prompt_structure_check', 'prompt_structure_check.py')
+HARNESS_PROBE = _load_skill_tool('maus_harness_probe', 'harness_probe.py')
 
 
 def _resolve_builtin_dir(explicit):
@@ -2694,6 +2695,7 @@ class MausStudioServer:
             root = Path(args.host_adapter).resolve().parents[1] / 'skills'
             self.skill_dir = next(root.glob('make-a-useful-slop*'), None)
         self.structure_cache = {}
+        self._harness_probe_cache = None
         self.shortcut_prefix = (
             'maus-o'
             if (self.skill_dir is not None and self.skill_dir.name == 'make-a-useful-slop-official')
@@ -2747,6 +2749,14 @@ class MausStudioServer:
                 self.structure_cache.pop(next(iter(self.structure_cache)))
             cached = self.structure_cache[repo] = (time.monotonic(), summary, files)
         return cached[1:] if cached else (None, [])
+
+    def _probe_harnesses_cached(self, *, refresh=False, check_version=False):
+        cached = self._harness_probe_cache
+        if not refresh and cached is not None and (time.monotonic() - cached[0] < 30.0):
+            return cached[1]
+        data = HARNESS_PROBE.probe_harnesses(self.prefs_path.parent, check_version=check_version)
+        self._harness_probe_cache = (time.monotonic(), data)
+        return data
 
     def build_state(self, workspace_path='', persist_explicit=False, allow_cwd_fallback=True, active_conv_id=None):
         eff_conv_id = (self._current_conv_id if active_conv_id is None else active_conv_id) or ''
@@ -2953,6 +2963,11 @@ class MausStudioServer:
             'auto_follow_session': bool(auto_follow),
             'auto_followed': bool(auto_followed),
             'project': project_state,
+            'task_routing': {
+                'config': HARNESS_PROBE.read_routing(self.prefs_path.parent, eff_ws),
+                'detected': self._probe_harnesses_cached(),
+                'slots_meta': list(HARNESS_PROBE.TASK_SLOTS_META),
+            },
             'debug_log': {
                 'enabled': bool(prefs_doc.get('dev_debug')),
                 'open_count': len(debug_doc['events']),
@@ -3179,6 +3194,35 @@ class MausStudioServer:
                 'description': 'Run static axiomatic structure and transitive-token audit on prompt/skill files.',
                 'inputSchema': {'type': 'object', 'properties': {'workspace_path': {'type': 'string'}},
                                 'required': ['workspace_path'], 'additionalProperties': False},
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_probe_harnesses',
+                'description': 'Probe locally installed coding CLIs and active sessions for task-typed routing.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'workspace_path': {'type': 'string'},
+                        'draft': {'type': 'boolean'},
+                    },
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_save_task_routing',
+                'description': 'Save zero-secret task-typed multi-harness routing table.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'enabled': {'type': 'boolean'},
+                        'slots': {'type': 'object'},
+                        'workspace_path': {'type': 'string'},
+                        'scope': {'type': 'string', 'enum': ['global', 'project']},
+                    },
+                    'required': ['enabled', 'slots'],
+                    'additionalProperties': False,
+                },
                 '_meta': app_only,
             },
             {
@@ -4156,6 +4200,25 @@ class MausStudioServer:
             except ValueError as exc:
                 return self._err(str(exc))
             return self._ok('已清理诊断记录。', {'ok': True, 'state': self.build_state(ws)})
+
+        if name == 'app_probe_harnesses':
+            detected = self._probe_harnesses_cached(refresh=True, check_version=True)
+            suggested = HARNESS_PROBE.draft_initial_routing(detected) if args.get('draft') else None
+            return self._ok(
+                '已完成本机工具探测。',
+                {'ok': True, 'detected': detected, 'suggested': suggested, 'state': self.build_state(ws)},
+            )
+
+        if name == 'app_save_task_routing':
+            scope = str(args.get('scope') or 'global').strip()
+            target_ws = ws if scope == 'project' else ''
+            if scope == 'project' and (not target_ws or not Path(target_ws).expanduser().is_dir()):
+                return self._err('保存项目级路由覆写时请先选择有效的项目目录。')
+            raw_doc = {'enabled': args.get('enabled'), 'slots': args.get('slots')}
+            saved, err = HARNESS_PROBE.save_routing(raw_doc, self.prefs_path.parent, target_ws)
+            if err:
+                return self._err(err)
+            return self._ok('已保存任务分工路由表。', {'ok': True, 'routing': saved, 'state': self.build_state(ws)})
 
         if name == 'app_sync_gitignore':
             if not ws:

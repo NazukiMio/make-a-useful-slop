@@ -140,6 +140,12 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
       callTool('app_clear_debug_events', { entry_id: entryId, workspace_path: workspacePath }),
     runPromptAudit: (workspacePath) =>
       callTool('app_run_prompt_audit', { workspace_path: workspacePath }),
+    probeHarnesses: (workspacePath = '', draft = false) =>
+      callTool('app_probe_harnesses', {
+        ...(workspacePath ? { workspace_path: workspacePath } : {}),
+        draft: Boolean(draft),
+      }),
+    saveTaskRouting: (payload) => callTool('app_save_task_routing', payload),
     savePrefs: (payload) => callTool('app_save_prefs', payload),
     saveTasteProfile: (payload) => callTool('app_save_taste_profile', payload),
     saveHabits: (habits, workspacePath = '') => callTool('app_save_habits', { habits, workspace_path: workspacePath }),

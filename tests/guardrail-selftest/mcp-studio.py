@@ -1925,3 +1925,42 @@ assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structu
 plain_proj = p3br[472]['structuredContent']['state']['project']
 assert plain_proj['has_prompt_files'] is False and plain_proj['prompt_audit_enabled'] is False, plain_proj
 assert p3br[473].get('isError') is True, p3br[473]
+
+# v0.9 Stage B: task-typed routing probe & zero-secret persistence in Studio
+assert 's-routing-fold' in html_text, 's-routing-fold missing from studio.html'
+rt_reqs = [
+    {'jsonrpc': '2.0', 'id': 480, 'method': 'tools/call', 'params': {'name': 'app_probe_harnesses', 'arguments': {'workspace_path': str(ws_p3), 'draft': True}}},
+    {'jsonrpc': '2.0', 'id': 481, 'method': 'tools/call', 'params': {
+        'name': 'app_save_task_routing',
+        'arguments': {
+            'enabled': True,
+            'slots': {
+                'arch': {'harness': 'gemini', 'model': 'gemini-4', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
+                'backend': {'harness': 'codex', 'model': 'gpt-5', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
+                'frontend': {'harness': 'claude', 'model': '', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
+                'tests_grunt': {'harness': 'ollama', 'model': 'qwen3', 'trust_tier': 'unreviewed', 'fallback': 'main_harness'},
+                'review': {'harness': 'claude', 'model': '', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
+            },
+            'workspace_path': str(ws_p3),
+        },
+    }},
+    {'jsonrpc': '2.0', 'id': 482, 'method': 'tools/call', 'params': {
+        'name': 'app_save_task_routing',
+        'arguments': {
+            'enabled': True,
+            'slots': {'backend': {'harness': 'codex', 'model': 'sk-secret1234567890abcdef', 'trust_tier': 'official-direct'}},
+        },
+    }},
+]
+proc_rt = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in rt_reqs) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+rtr = {o['id']: o['result'] for o in (json.loads(l) for l in proc_rt.stdout.splitlines() if l.strip())}
+assert rtr[480].get('isError') is not True and len(rtr[480]['structuredContent']['detected']) >= 5
+assert set(rtr[480]['structuredContent']['suggested']['slots']) == {'arch', 'backend', 'frontend', 'tests_grunt', 'review'}
+assert rtr[481].get('isError') is not True
+rt_state = rtr[481]['structuredContent']['state']['task_routing']
+assert rt_state['config']['enabled'] is True and rt_state['config']['slots']['backend']['harness'] == 'codex'
+assert rtr[482].get('isError') is True, 'secret-like token must be rejected by app_save_task_routing'

@@ -2207,6 +2207,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (dsum) dsum.textContent = `${dbgOpen} 条`;
     const dbadge = $('#dev-fold-badge');
     if (dbadge) dbadge.textContent = p.dev_debug === true ? (dbgOpen ? `已开启 · ${dbgOpen} 条` : '已开启') : (dbgOpen ? `${dbgOpen} 条待看` : '');
+    renderTaskRouting();
     const rf = reframe();
     $('#set-reframe').setAttribute('aria-checked', String(rf.on));
     $('#rf-cfg').hidden = !rf.on;
@@ -2268,6 +2269,91 @@ export function startWorkshop(rootEl, getState, actions) {
     if (res && res.ok) toast(!cur ? '已开启：main 以外自动提交' : '已关闭：main 以外自动提交');
   });
   let dbgIssueCache = {};
+  const FALLBACK_SLOT_META = [
+    { id: 'arch', label: '总体方案与架构', hint: '系统边界、选型与长期规划' },
+    { id: 'backend', label: '后端与核心工程', hint: '服务端逻辑、数据结构与重构' },
+    { id: 'frontend', label: '前端界面与交互', hint: '视觉审美、排版布局与微调' },
+    { id: 'tests_grunt', label: '杂活与测试脚本', hint: '样板代码、批量脚本与重复排查' },
+    { id: 'review', label: '独立只读审稿', hint: '建议与编码选用不同模型家族' },
+  ];
+  const TIER_CHOICES = [['official-direct', '官方直连'], ['vetted-third-party', '三方托管'], ['unreviewed', '本地 / 开源']];
+  function renderTaskRouting() {
+    const tr = D().task_routing || {};
+    const cfg = tr.config || { enabled: false, slots: {} };
+    const meta = (Array.isArray(tr.slots_meta) && tr.slots_meta.length) ? tr.slots_meta : FALLBACK_SLOT_META;
+    const detected = Array.isArray(tr.detected) ? tr.detected : [];
+    const onBtn = $('#set-routing-on');
+    if (onBtn) onBtn.setAttribute('aria-checked', String(cfg.enabled === true));
+    const badge = $('#routing-fold-badge');
+    if (badge) {
+      const assigned = meta.filter((m) => {
+        const s = cfg.slots?.[m.id];
+        return s && ((s.harness && s.harness !== 'main_harness') || s.model);
+      }).length;
+      badge.textContent = cfg.enabled === true ? (assigned ? `已启用 · ${assigned} 项分工` : '已启用') : '未开启';
+    }
+    const detBox = $('#routing-detected');
+    if (detBox) {
+      const ready = detected.filter((x) => x.installed || x.online);
+      detBox.innerHTML = ready.length
+        ? ready.map((x) => `<span class="rt-chip" title="${esc(x.version || x.binary || '')}">${esc(x.name)}</span>`).join('')
+        : '<span class="set-val">暂未检测到外部 CLI（将全部使用当前主工具）</span>';
+    }
+    const grid = $('#routing-slots');
+    if (grid) {
+      const choices = [{ id: 'main_harness', name: '当前主工具' }, ...detected.map((x) => ({
+        id: x.id,
+        name: `${x.name}${x.installed || x.online ? '' : '（未检测到）'}`,
+      }))];
+      grid.innerHTML = meta.map((m) => {
+        const cur = cfg.slots?.[m.id] || { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' };
+        const hOpts = choices.map((c) => `<option value="${esc(c.id)}"${c.id === (cur.harness || 'main_harness') ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+        const curH = cur.harness || 'main_harness';
+        const extraOpt = choices.some((c) => c.id === curH) ? '' : `<option value="${esc(curH)}" selected>${esc(curH)}</option>`;
+        const tOpts = TIER_CHOICES.map(([v, lbl]) => `<option value="${v}"${v === (cur.trust_tier || 'official-direct') ? ' selected' : ''}>${lbl}</option>`).join('');
+        return `<div class="rt-row" data-slot="${esc(m.id)}">
+          <div class="rt-meta"><strong>${esc(m.label)}</strong><small>${esc(m.hint || '')}</small></div>
+          <select class="rt-in" data-rt-field="harness" aria-label="${esc(m.label)} 工具">${hOpts}${extraOpt}</select>
+          <input class="rt-in" type="text" data-rt-field="model" value="${esc(cur.model || '')}" placeholder="模型别名（可选）" maxlength="80" aria-label="${esc(m.label)} 模型" />
+          <select class="rt-in" data-rt-field="trust_tier" aria-label="${esc(m.label)} 信任等级">${tOpts}</select>
+        </div>`;
+      }).join('');
+    }
+  }
+  async function commitRoutingDraft(nextCfg) {
+    const res = await actions.saveTaskRouting(nextCfg);
+    if (res && res.ok) toast('已自动保存：任务分工路由');
+  }
+  on($('#set-routing-on'), 'click', async () => {
+    const cfg = D().task_routing?.config || { enabled: false, slots: {} };
+    await commitRoutingDraft({ enabled: !(cfg.enabled === true), slots: cfg.slots || {} });
+  });
+  on($('#routing-probe-btn'), 'click', async () => {
+    const res = await actions.probeHarnesses(false);
+    if (res && res.ok) toast('已刷新本机工具探测');
+  });
+  on($('#routing-draft-btn'), 'click', async () => {
+    const res = await actions.probeHarnesses(true);
+    if (res && res.ok && res.suggested) {
+      await commitRoutingDraft({ enabled: true, slots: res.suggested.slots || {} });
+    }
+  });
+  on($('#routing-slots'), 'change', async (e) => {
+    const row = e.target.closest('[data-slot]');
+    const field = e.target.dataset?.rtField;
+    if (!row || !field) return;
+    const cfg = D().task_routing?.config || { enabled: false, slots: {} };
+    const nextSlots = JSON.parse(JSON.stringify(cfg.slots || {}));
+    const sid = row.dataset.slot;
+    const cur = nextSlots[sid] || { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' };
+    cur[field] = e.target.value.trim();
+    if (field === 'harness') {
+      const hit = (D().task_routing?.detected || []).find((x) => x.id === cur.harness);
+      if (hit?.default_trust_tier) cur.trust_tier = hit.default_trust_tier;
+    }
+    nextSlots[sid] = cur;
+    await commitRoutingDraft({ enabled: cfg.enabled === true, slots: nextSlots });
+  });
   function renderDebugModal() {
     const box = $('#dbg-box'); if (!box) return;
     const dbg = D().debug_log || {};
@@ -2707,7 +2793,7 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.debug_log, d.delivery_route, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.debug_log, d.delivery_route, d.task_routing, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
     if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;

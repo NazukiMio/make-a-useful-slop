@@ -1040,3 +1040,17 @@ test('lightweight JSON-RPC 2.0 MCP adapter handles handshake, notifications, too
     mcp.dispose();
   }
 });
+
+test('store handles v0.9 Stage B probeHarnesses and saveTaskRouting actions', async () => {
+  const adapter = createStandaloneAdapter();
+  const initial = await adapter.connect();
+  const st = createStudioStore(adapter);
+  await st.actions.init(initial);
+  const probe = await st.actions.probeHarnesses(true);
+  assert.equal(probe.ok, true);
+  assert.equal(probe.suggested.slots.backend.harness, 'codex');
+  const saved = await st.actions.saveTaskRouting({ enabled: true, slots: probe.suggested.slots });
+  assert.equal(saved.ok, true);
+  assert.equal(st.getState().data.task_routing.config.enabled, true);
+  assert.equal(st.getState().data.task_routing.config.slots.frontend.harness, 'claude');
+});
