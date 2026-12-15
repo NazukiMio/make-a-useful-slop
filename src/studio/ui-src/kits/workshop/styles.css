@@ -1494,4 +1494,7 @@ button.city-file:hover code { color:var(--accent); }
 .dbg-top small { margin-left: auto; color: var(--ink-3); }
 .dbg-sum { margin: 0; color: var(--ink); font-size: 13.5px; }
 .dbg-preview { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pa-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--plane-sunk); font-size: 12.5px; }
+.pa-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pa-num { color: var(--ink-2); white-space: nowrap; }
 @media (max-width: 760px) { .route-pill, .channel-select { display: none; } }

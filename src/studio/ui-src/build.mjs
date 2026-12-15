@@ -6,6 +6,20 @@ import esbuild from 'esbuild';
 const here = dirname(fileURLToPath(import.meta.url));
 const outHtml = resolve(here, '..', 'studio.html');
 
+const minifyShellPlugin = {
+  name: 'maus-minify-shell',
+  setup(build) {
+    build.onLoad({ filter: /kits[\\/]workshop[\\/]shell\.js$/ }, (args) => {
+      const raw = readFileSync(args.path, 'utf8');
+      const m = raw.match(/export const SHELL = (".*");\s*$/s);
+      if (!m) return null;
+      const htmlText = JSON.parse(m[1]);
+      const compact = htmlText.replace(/<!--[\s\S]*?-->/g, '').replace(/\s*\n\s*/g, ' ').trim();
+      return { contents: `export const SHELL = ${JSON.stringify(compact)};\n`, loader: 'js' };
+    });
+  },
+};
+
 const result = await esbuild.build({
   entryPoints: [resolve(here, 'main.js')],
   bundle: true,
@@ -15,6 +29,7 @@ const result = await esbuild.build({
   target: ['es2022'],
   minify: true,
   legalComments: 'none',
+  plugins: [minifyShellPlugin],
 });
 
 const jsBundle = result.outputFiles[0].text;

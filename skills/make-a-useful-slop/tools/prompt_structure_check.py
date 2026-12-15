@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Static axiomatic structure & transitive-token auditor for prompt/skill repositories."""
+
+import argparse
+import json
+import math
+import os
+import posixpath
+import re
+import sys
+from collections import Counter, deque
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+MAX_FILES = 200
+MAX_FILE_BYTES = 262_144
+SKIP_DIRS = frozenset({
+    '.git', 'node_modules', 'dist', 'build', 'artifacts', '__pycache__',
+    '.venv', 'venv', 'resources', 'templates', 'tests', 'fixtures',
+})
+ARCHIVE_PREFIXES = ('docs/archive/', 'docs/audit/', 'docs/research/')
+ROOT_ENTRY_FILES = ('SKILL.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md')
+PROMPT_ROOT_DIRS = ('skills', 'prompts', 'agents', '.claude', '.codex', '.gemini')
+SHARED_STATE_TOKENS = (
+    'prefs.json',
+    'habits.json',
+    '.maus/profile',
+    'docs/spec/decisions.md',
+    'docs/spec/deferred.md',
+    'docs/spec/impossible.md',
+    'debug-events.json',
+)
+
+_FENCE_RE = re.compile(r'```[\s\S]*?```', re.MULTILINE)
+_MD_LINK_RE = re.compile(r'\[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)')
+_MD_TOKEN_RE = re.compile(r'(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md)\b')
+_METHODOLOGY_NOTE = (
+    'T(v) 与传递加载 T_eff(v) 是静态上下文体积代理指标，'
+    '不等同于真实模型的遵循信息量 I = -log2(P)；跨文件语义冲突仍需实测与审稿复核。'
+)
+
+
+def _is_cjk(code):
+    return (
+        0x3000 <= code <= 0x303F
+        or 0x3040 <= code <= 0x30FF
+        or 0x3400 <= code <= 0x4DBF
+        or 0x4E00 <= code <= 0x9FFF
+        or 0xAC00 <= code <= 0xD7AF
+        or 0xFF00 <= code <= 0xFFEF
+    )
+
+
+def estimate_tokens(text):
+    """Offline deterministic CJK+ASCII token estimator matching prompt-check.py."""
+    if not text:
+        return 0
+    total = 0.0
+    for ch in text:
+        code = ord(ch)
+        if code < 128:
+            if ch.isalnum():
+                total += 0.25
+            elif ch.isspace():
+                total += 0.25 if ch == '\n' else 0.1
+            else:
+                total += 0.5
+        elif _is_cjk(code):
+            total += 1.3
+        else:
+            total += 1.0
+    return math.ceil(total)
+
+
+def classify_kind(rel_path):
+    """Classify a prompt file into entry, procedure, profile, adapter, agent, or prompt."""
+    low = rel_path.lower()
+    name = posixpath.basename(low)
+    parts = set(low.split('/'))
+    if 'procedures' in parts:
+        return 'procedure'
+    if 'profiles' in parts:
+        return 'profile'
+    if 'adapters' in parts:
+        return 'adapter'
+    if 'agents' in parts:
+        return 'agent'
+    if name == 'skill.md' or ('/' not in low and name in ('agents.md', 'claude.md', 'gemini.md')):
+        return 'entry'
+    return 'prompt'
+
+
+def has_prompt_files(repo):
+    """Fast non-recursive probe indicating whether a repo contains prompt/skill assets."""
+    root = Path(repo)
+    if any((root / name).is_file() for name in ROOT_ENTRY_FILES):
+        return True
+    if any((root / d).is_dir() for d in PROMPT_ROOT_DIRS):
+        return True
+    scripts_dir = root / 'scripts'
+    if scripts_dir.is_dir():
+        try:
+            for sub in scripts_dir.iterdir():
+                if not sub.is_symlink() and sub.is_dir() and (sub / 'agents').is_dir():
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def _is_human_only(text):
+    head = '\n'.join(text.splitlines()[:3])
+    return '<!-- HUMAN-ONLY' in head
+
+
+def _walk_md_files(repo_path, start_dir, found):
+    if start_dir.is_symlink() or not start_dir.is_dir():
+        return
+    for cur_root, dirs, files in os.walk(start_dir, followlinks=False):
+        cur_path = Path(cur_root)
+        rel_dir = cur_path.relative_to(repo_path).as_posix()
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in SKIP_DIRS and not (cur_path / d).is_symlink()
+            and not any((rel_dir + '/' + d + '/').startswith(p) for p in ARCHIVE_PREFIXES)
+        )
+        for fname in sorted(files):
+            if not fname.lower().endswith('.md'):
+                continue
+            fpath = cur_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            rel = fpath.relative_to(repo_path).as_posix()
+            if any(rel.startswith(p) for p in ARCHIVE_PREFIXES):
+                continue
+            found.append(rel)
+            if len(found) >= MAX_FILES:
+                return
+
+
+def discover_prompt_files(repo, roots=None):
+    """Discover Markdown prompt/skill/agent files under a repository safely."""
+    repo_path = Path(repo).expanduser().resolve()
+    found = []
+    if roots:
+        for r in roots:
+            cand = repo_path / str(r).strip()
+            if cand.is_symlink():
+                continue
+            if cand.is_file() and cand.suffix.lower() == '.md':
+                found.append(cand.relative_to(repo_path).as_posix())
+            elif cand.is_dir():
+                _walk_md_files(repo_path, cand, found)
+            if len(found) >= MAX_FILES:
+                break
+    else:
+        for name in ROOT_ENTRY_FILES:
+            cand = repo_path / name
+            if not cand.is_symlink() and cand.is_file():
+                found.append(name)
+        for d in PROMPT_ROOT_DIRS:
+            _walk_md_files(repo_path, repo_path / d, found)
+            if len(found) >= MAX_FILES:
+                break
+        scripts_dir = repo_path / 'scripts'
+        if len(found) < MAX_FILES and scripts_dir.is_dir() and not scripts_dir.is_symlink():
+            for sub in sorted(scripts_dir.iterdir()):
+                if not sub.is_symlink() and sub.is_dir() and (sub / 'agents').is_dir():
+                    _walk_md_files(repo_path, sub / 'agents', found)
+                    if len(found) >= MAX_FILES:
+                        break
+    return sorted(dict.fromkeys(found))[:MAX_FILES]
+
+
+def _skill_root_of(rel_path, entry_set):
+    cur = posixpath.dirname(rel_path)
+    while cur:
+        cand = posixpath.join(cur, 'SKILL.md')
+        if cand in entry_set:
+            return cur
+        parent = posixpath.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return ''
+
+
+def _resolve_target(candidate, src_rel, known_set, skill_root, by_base):
+    raw = candidate.strip().replace('\\', '/').lstrip('./')
+    if not raw or raw.startswith(('http://', 'https://', '/')):
+        return None
+    src_dir = posixpath.dirname(src_rel)
+    probes = [
+        posixpath.normpath(posixpath.join(src_dir, raw)) if src_dir else raw,
+    ]
+    if skill_root:
+        probes.append(posixpath.normpath(posixpath.join(skill_root, raw)))
+    probes.append(posixpath.normpath(raw))
+    for p in probes:
+        if p in known_set and p != src_rel:
+            return p
+    if '/' not in raw:
+        cands = [p for p in by_base.get(raw.lower(), ()) if p != src_rel]
+        if skill_root:
+            scoped = [p for p in cands if p.startswith(skill_root + '/')]
+            if len(scoped) == 1:
+                return scoped[0]
+        if len(cands) == 1:
+            return cands[0]
+    return None
+
+
+def extract_references(rel_path, text, known_set, by_base):
+    """Extract referenced known Markdown paths outside fenced code blocks."""
+    cleaned = _FENCE_RE.sub('\n', text)
+    skill_root = _skill_root_of(rel_path, known_set)
+    seen = set()
+    ordered = []
+    for regex in (_MD_LINK_RE, _MD_TOKEN_RE):
+        for match in regex.finditer(cleaned):
+            resolved = _resolve_target(match.group(1), rel_path, known_set, skill_root, by_base)
+            if resolved and resolved not in seen:
+                seen.add(resolved)
+                ordered.append(resolved)
+    return ordered
+
+
+def _tarjan_scc(nodes, adj):
+    index_counter = [0]
+    indices = {}
+    lowlink = {}
+    stack = []
+    on_stack = set()
+    sccs = []
+
+    def strongconnect(v):
+        indices[v] = index_counter[0]
+        lowlink[v] = index_counter[0]
+        index_counter[0] += 1
+        stack.append(v)
+        on_stack.add(v)
+        for w in adj.get(v, ()):
+            if w not in indices:
+                strongconnect(w)
+                lowlink[v] = min(lowlink[v], lowlink[w])
+            elif w in on_stack:
+                lowlink[v] = min(lowlink[v], indices[w])
+        if lowlink[v] == indices[v]:
+            comp = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                comp.append(w)
+                if w == v:
+                    break
+            if len(comp) >= 2:
+                sccs.append(sorted(comp))
+
+    sys_limit = sys.getrecursionlimit()
+    if len(nodes) + 64 > sys_limit:
+        sys.setrecursionlimit(len(nodes) + 64)
+    for node in nodes:
+        if node not in indices:
+            strongconnect(node)
+    return sorted(sccs)
+
+
+def _transitive_closure(start, adj, tokens_by_node):
+    visited = {start}
+    queue = deque([(start, 0)])
+    max_depth = 0
+    while queue:
+        cur, depth = queue.popleft()
+        max_depth = max(max_depth, depth)
+        for nxt in adj.get(cur, ()):
+            if nxt not in visited:
+                visited.add(nxt)
+                queue.append((nxt, depth + 1))
+    eff_tokens = sum(tokens_by_node.get(n, 0) for n in visited)
+    return eff_tokens, len(visited) - 1, max_depth
+
+
+def analyze_repo(repo, roots=None):
+    """Run static prompt/skill axiomatic structure audit on a repository."""
+    repo_path = Path(repo).expanduser().resolve()
+    raw_files = discover_prompt_files(repo_path, roots=roots)
+    texts = {}
+    for rel in raw_files:
+        fpath = repo_path / rel
+        try:
+            if fpath.stat().st_size > MAX_FILE_BYTES:
+                continue
+            content = fpath.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        if _is_human_only(content):
+            continue
+        texts[rel] = content
+
+    nodes = sorted(texts)
+    if not nodes:
+        return {
+            'verdict': 'empty',
+            'score': None,
+            'file_count': 0,
+            'edge_count': 0,
+            'total_tokens': 0,
+            'max_effective_tokens': 0,
+            'cycles': [],
+            'orphans': [],
+            'fanout_overload': [],
+            'shared_state_coupling': {},
+            'edges': [],
+            'nodes': [],
+            'methodology_note': _METHODOLOGY_NOTE,
+        }
+
+    known_set = set(nodes)
+    by_base = {}
+    for rel in nodes:
+        by_base.setdefault(posixpath.basename(rel).lower(), []).append(rel)
+
+    tokens_by_node = {}
+    adj = {}
+    in_deg = Counter()
+    shared_refs = {}
+    edges = []
+
+    for rel in nodes:
+        txt = texts[rel]
+        tokens_by_node[rel] = estimate_tokens(txt)
+        refs = extract_references(rel, txt, known_set, by_base)
+        adj[rel] = refs
+        for tgt in refs:
+            in_deg[tgt] += 1
+            edges.append({'from': rel, 'to': tgt})
+        st_hits = [tok for tok in SHARED_STATE_TOKENS if tok in txt]
+        for tok in st_hits:
+            shared_refs.setdefault(tok, []).append(rel)
+
+    cycles = _tarjan_scc(nodes, adj)
+    node_rows = []
+    orphans = []
+    fanout_overload = []
+
+    for rel in nodes:
+        kind = classify_kind(rel)
+        out_d = len(adj[rel])
+        in_d = in_deg[rel]
+        eff_tok, reach_cnt, depth = _transitive_closure(rel, adj, tokens_by_node)
+        shared_here = [tok for tok, files in shared_refs.items() if rel in files]
+        if kind not in ('entry', 'adapter', 'agent') and in_d == 0:
+            orphans.append(rel)
+        limit = 20 if kind == 'entry' else 8
+        if out_d > limit:
+            fanout_overload.append({'path': rel, 'out_degree': out_d, 'limit': limit})
+        node_rows.append({
+            'path': rel,
+            'kind': kind,
+            'tokens': tokens_by_node[rel],
+            'effective_tokens': eff_tok,
+            'reachable_count': reach_cnt,
+            'max_depth': depth,
+            'in_degree': in_d,
+            'out_degree': out_d,
+            'shared_state': shared_here,
+        })
+
+    node_rows.sort(key=lambda r: (-r['effective_tokens'], -r['tokens'], r['path']))
+    entry_max = max((r['effective_tokens'] for r in node_rows if r['kind'] == 'entry'), default=0)
+    max_eff = max((r['effective_tokens'] for r in node_rows), default=0)
+    max_proc = max((r['tokens'] for r in node_rows if r['kind'] == 'procedure'), default=0)
+
+    if cycles:
+        verdict = 'tangled'
+    elif entry_max > 22_000 or max_proc > 3_000:
+        verdict = 'bloated'
+    elif edges:
+        verdict = 'ordered'
+    else:
+        verdict = 'independent'
+
+    score = 10.0
+    score -= min(6.0, 3.0 * len(cycles))
+    score -= min(2.0, 0.5 * len(orphans))
+    score -= min(2.0, 0.5 * len(fanout_overload))
+    if entry_max > 18_000:
+        score -= min(2.0, (entry_max - 18_000) / 4_000)
+    score = round(max(0.0, min(10.0, score)), 1)
+
+    shared_coupling = {tok: files for tok, files in sorted(shared_refs.items()) if len(files) >= 2}
+    return {
+        'verdict': verdict,
+        'score': score,
+        'file_count': len(nodes),
+        'edge_count': len(edges),
+        'total_tokens': sum(tokens_by_node.values()),
+        'max_effective_tokens': max_eff,
+        'cycles': cycles,
+        'orphans': orphans,
+        'fanout_overload': fanout_overload,
+        'shared_state_coupling': shared_coupling,
+        'edges': edges,
+        'nodes': node_rows,
+        'methodology_note': _METHODOLOGY_NOTE,
+    }
+
+
+def format_markdown(result):
+    """Format a compact Markdown report from analyze_repo() output."""
+    if not result or result.get('verdict') == 'empty':
+        return '# Prompt Structure Audit\n\nNo prompt/skill Markdown files discovered.'
+    lines = [
+        '# Prompt & Skill Axiomatic Structure Audit',
+        '',
+        f"- **Verdict**: `{result['verdict']}` | **Score**: `{result['score']}/10`",
+        (f"- **Files**: `{result['file_count']}` | **Edges**: `{result['edge_count']}` | "
+         f"**Total T(v)**: `{result['total_tokens']}` | **Max T_eff(v)**: `{result['max_effective_tokens']}`"),
+        f"- **Note**: {result['methodology_note']}",
+        '',
+    ]
+    if result['cycles']:
+        lines.append('## Circular Jumps (SCC)')
+        for cyc in result['cycles']:
+            lines.append(f"- {' <-> '.join(cyc)}")
+        lines.append('')
+    if result['orphans']:
+        lines.append('## Unreferenced Nodes (in_degree = 0)')
+        for item in result['orphans']:
+            lines.append(f'- `{item}`')
+        lines.append('')
+    if result['fanout_overload']:
+        lines.append('## Fan-out Overload')
+        for item in result['fanout_overload']:
+            lines.append(f"- `{item['path']}` (`out={item['out_degree']}` > `{item['limit']}`)")
+        lines.append('')
+    lines.extend(['## Top Nodes by Transitive Tokens', '', '| File | Kind | T(v) | T_eff(v) | In | Out |', '| :--- | :--- | ---: | ---: | ---: | ---: |'])
+    for row in result['nodes'][:20]:
+        lines.append(
+            f"| `{row['path']}` | {row['kind']} | {row['tokens']} | {row['effective_tokens']} | "
+            f"{row['in_degree']} | {row['out_degree']} |"
+        )
+    return '\n'.join(lines) + '\n'
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Axiomatic structure & transitive-token check for prompt/skill repos.')
+    parser.add_argument('--repo', default='.')
+    parser.add_argument('--roots', nargs='*', default=None)
+    parser.add_argument('--markdown', action='store_true')
+    args = parser.parse_args(argv)
+    result = analyze_repo(args.repo, roots=args.roots)
+    if args.markdown:
+        print(format_markdown(result))
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

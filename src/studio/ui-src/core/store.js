@@ -181,6 +181,7 @@ export function createStudioStore(adapter) {
         active_plans: [],
         rollback_metrics: { total_commits: 0, revert_count: 0, fixup_count: 0, rollback_rate: null, churn_rate: null, status: 'unknown', recent_events: [] },
         impossible_tasks: { exists: false, path: 'docs/spec/impossible.md', open_count: 0, resolved_count: 0, items: [] },
+        has_prompt_files: false,
       },
       debug_log: { enabled: false, open_count: 0, entries: [] },
       delivery_route: { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false },
@@ -2198,6 +2199,18 @@ export function createStudioStore(adapter) {
         () => adapter.clearDebugEvents(entryId, ws),
         entryId ? '已忽略该诊断记录' : '已清空诊断日志',
       );
+    },
+
+    async runPromptAudit() {
+      const ws = state.data.project?.workspace_path || '';
+      if (!ws || typeof adapter.runPromptAudit !== 'function') {
+        return { ok: false, error: '当前项目未加载或不支持提示词公理审计。' };
+      }
+      try {
+        return await adapter.runPromptAudit(ws);
+      } catch (err) {
+        return { ok: false, error: err?.message || '提示词工程公理审计失败。' };
+      }
     },
   };
 

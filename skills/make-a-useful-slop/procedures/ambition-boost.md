@@ -8,7 +8,7 @@ Load ONLY when `prefs.json` sets `ambition` to `boost` or `wild`, or when the us
 
 ## 2. Coding (`boost` & `wild`)
 - **`boost`**: Prefer root-cause refactoring and deleting dead abstractions over surface patches. Turn every fixed real bug into a permanent regression or property test; identify and verify hidden invariants explicitly.
-- **`wild`**: For hard algorithmic, UX, or performance bottlenecks, prototype 2–3 distinct isolated variants, benchmark or test all of them empirically, keep only the clear winner, and delete the losing variants cleanly.
+- **`wild`**: For hard algorithmic, UX, or performance bottlenecks, isolate 2–3 competing variants with `tools/worktree_arena.py` (`init` -> parallel edits -> `evaluate` -> `select --merge --cleanup`), keeping only the empirically verified winner and removing losers cleanly.
 
 ## 3. Raised Verification Bar (Never Relaxed)
 - Scale verification with ambition: run boundary stress tests, failure-mode checks, and real-environment runs before claiming completion.

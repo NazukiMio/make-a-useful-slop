@@ -1768,10 +1768,10 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
 
 if python3 - "$REPO/src/guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
@@ -2338,6 +2338,85 @@ print('ok')
 PYEOF
 )
 if [ "$OUT" = "ok" ]; then pass "handoff_core dev_debug/impossible hooks and maus_debug CLI redaction work cleanly"; else fail "phase 3a unit checks" "$OUT"; fi
+OUT=$(python3 - "$REPO" "$REPO/skills/make-a-useful-slop/tools" "$SANDBOX" <<'PYEOF'
+import json, subprocess, sys
+from pathlib import Path
+
+repo_root = Path(sys.argv[1])
+tools_dir = Path(sys.argv[2])
+sandbox = Path(sys.argv[3])
+sys.path.insert(0, str(tools_dir))
+import prompt_structure_check as psc
+
+# 1. worktree_arena end-to-end: init -> edit/commit -> evaluate -> select --merge --cleanup
+arena_repo = sandbox / 'arena_repo'
+arena_repo.mkdir(parents=True)
+subprocess.run(['git', '-C', str(arena_repo), 'init', '-q'], check=True)
+subprocess.run(['git', '-C', str(arena_repo), 'config', 'user.email', 'a@example.com'], check=True)
+subprocess.run(['git', '-C', str(arena_repo), 'config', 'user.name', 'Arena'], check=True)
+(arena_repo / 'calc.py').write_text('def val():\n    return 0\n', encoding='utf-8')
+subprocess.run(['git', '-C', str(arena_repo), 'add', 'calc.py'], check=True)
+subprocess.run(['git', '-C', str(arena_repo), '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'seed'], check=True)
+
+arena_tool = str(tools_dir / 'worktree_arena.py')
+init_out = json.loads(subprocess.run(
+    ['python3', arena_tool, 'init', '--repo', str(arena_repo), '--name', 'perf-try', '--variants', 'fast,broken'],
+    capture_output=True, text=True, check=True,
+).stdout)['arena']
+wt_fast = Path(next(v['path'] for v in init_out['variants'] if v['name'] == 'fast'))
+wt_broken = Path(next(v['path'] for v in init_out['variants'] if v['name'] == 'broken'))
+
+(wt_fast / 'calc.py').write_text('def val():\n    return 42\n', encoding='utf-8')
+subprocess.run(['git', '-C', str(wt_fast), 'add', 'calc.py'], check=True)
+subprocess.run(['git', '-C', str(wt_fast), '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'fast variant'], check=True)
+
+(wt_broken / 'calc.py').write_text('def val():\n    return -1\n', encoding='utf-8')
+subprocess.run(['git', '-C', str(wt_broken), 'add', 'calc.py'], check=True)
+subprocess.run(['git', '-C', str(wt_broken), '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'broken variant'], check=True)
+
+eval_out = json.loads(subprocess.run(
+    ['python3', arena_tool, 'evaluate', '--repo', str(arena_repo), '--name', 'perf-try',
+     '--cmd', 'python3 -c "import calc; assert calc.val() == 42"'],
+    capture_output=True, text=True, check=True,
+).stdout)['arena']
+assert eval_out['recommended_winner'] == 'fast', eval_out
+
+sel_out = json.loads(subprocess.run(
+    ['python3', arena_tool, 'select', '--repo', str(arena_repo), '--name', 'perf-try', '--winner', 'fast', '--merge', '--cleanup'],
+    capture_output=True, text=True, check=True,
+).stdout)['arena']
+assert sel_out['merged'] is True and sel_out['cleaned'] is True
+assert 'return 42' in (arena_repo / 'calc.py').read_text(encoding='utf-8')
+assert not wt_fast.exists() and not wt_broken.exists()
+
+# 2. prompt_structure_check: clean DAG, tangled SCC + orphan, and MAUS dogfood audit
+dag_ws = sandbox / 'prompt_dag'
+(dag_ws / 'skills' / 's' / 'procedures').mkdir(parents=True)
+(dag_ws / 'skills' / 's' / 'SKILL.md').write_text('# Entry\nUse procedures/p1.md.\n', encoding='utf-8')
+(dag_ws / 'skills' / 's' / 'procedures' / 'p1.md').write_text('# P1\nLeaf procedure.\n', encoding='utf-8')
+dag_res = psc.analyze_repo(dag_ws)
+assert dag_res['verdict'] == 'ordered' and dag_res['cycles'] == [] and dag_res['score'] == 10.0, dag_res
+
+tangled_ws = sandbox / 'prompt_tangled'
+(tangled_ws / 'skills' / 's' / 'procedures').mkdir(parents=True)
+(tangled_ws / 'skills' / 's' / 'SKILL.md').write_text('# Entry\nSee procedures/a.md.\n', encoding='utf-8')
+(tangled_ws / 'skills' / 's' / 'procedures' / 'a.md').write_text('# A\nNext procedures/b.md.\n', encoding='utf-8')
+(tangled_ws / 'skills' / 's' / 'procedures' / 'b.md').write_text('# B\nBack to procedures/a.md.\n', encoding='utf-8')
+(tangled_ws / 'skills' / 's' / 'procedures' / 'orphan.md').write_text('# Orphan\nUnused.\n', encoding='utf-8')
+tang_res = psc.analyze_repo(tangled_ws)
+assert tang_res['verdict'] == 'tangled' and len(tang_res['cycles']) == 1, tang_res
+assert 'skills/s/procedures/orphan.md' in tang_res['orphans'], tang_res
+
+dog = psc.analyze_repo(repo_root)
+by_path = {n['path']: n for n in dog['nodes']}
+assert dog['file_count'] >= 30 and dog['score'] is not None
+assert by_path['skills/make-a-useful-slop/adapters/gemini.md']['kind'] == 'adapter'
+sk = by_path['skills/make-a-useful-slop/SKILL.md']
+assert sk['kind'] == 'entry' and sk['tokens'] > 0 and sk['effective_tokens'] >= sk['tokens']
+print('ok')
+PYEOF
+)
+if [ "$OUT" = "ok" ]; then pass "worktree_arena and prompt_structure_check pass end-to-end and dogfood checks"; else fail "phase 3b-1 checks" "$OUT"; fi
 HR_RULES='src/auth/**,**/billing/*.py,cfg/?.yml,docs/a.b'
 HR_FILES=$'src/auth/a.py\nsrc/auth/x/y.ts\nsrc/authz.py\nbilling/pay.py\napp/billing/pay.py\napp/billing/sub/pay.py\ncfg/a.yml\ncfg/ab.yml\ndocs/a.b\ndocs/aXb'
 GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/guardrails/lib.sh" "$HR_RULES")

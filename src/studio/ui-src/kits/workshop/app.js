@@ -655,15 +655,22 @@ export function startWorkshop(rootEl, getState, actions) {
     const imp = pr.impossible_tasks || {};
     const qr = $('#quality-row');
     if (qr) {
-      const hasQ = Boolean(pr.loaded && (rm.status && rm.status !== 'unknown' || imp.exists || (imp.open_count || 0) > 0));
-      qr.hidden = !hasQ;
-      if (hasQ) {
+      const hasPrompt = Boolean(pr.loaded && pr.has_prompt_files);
+      const hasQuality = Boolean(pr.loaded && ((rm.status && rm.status !== 'unknown') || imp.exists || (imp.open_count || 0) > 0));
+      const hasAny = hasQuality || hasPrompt;
+      qr.hidden = !hasAny;
+      const paBtn = $('#open-prompt-audit');
+      if (paBtn) paBtn.hidden = !hasPrompt;
+      const qBtn = $('#open-quality');
+      if (qBtn) qBtn.hidden = !hasQuality && !pr.loaded;
+      if (hasAny) {
         const parts = [];
         if (rm.status && rm.status !== 'unknown' && typeof rm.rollback_rate === 'number') {
           parts.push(`近 ${rm.total_commits} 次提交回滚 <strong>${Math.round(rm.rollback_rate * 100)}%</strong>（${rm.revert_count || 0} 回滚 / ${rm.fixup_count || 0} 返工）`);
         }
         if ((imp.open_count || 0) > 0) parts.push(`待重测 <strong>${imp.open_count} 项</strong>`);
         else if (imp.exists) parts.push('待重测 0 项');
+        if (hasPrompt) parts.push('含 Prompt/Skill 资产');
         $('#quality-summary').innerHTML = parts.join(' · ') || '质量追踪';
       }
     }
@@ -693,6 +700,62 @@ export function startWorkshop(rootEl, getState, actions) {
       <div class="modal-acts">${(imp.open_count || 0) > 0 ? '<button class="chip is-primary" type="button" id="ql-retest">让助手重测待攻克项</button>' : ''}</div>`;
   }
   on($('#open-quality'), 'click', (e) => { renderQualityModal(); openModal('quality', e.currentTarget); });
+  let promptAuditCache = {};
+  const PA_VERDICT = { ordered: '拓扑有序（无环）', independent: '独立无引用', tangled: '存在循环跳转（SCC）', bloated: '传递上下文过载', empty: '未发现提示词文件' };
+  function renderPromptAuditModal(loading = false) {
+    const box = $('#pa-box'); if (!box) return;
+    const rec = promptAuditCache[ws()];
+    if (loading || !rec) {
+      box.innerHTML = `<div class="plane-head" style="align-items:flex-start;flex-wrap:nowrap"><div><h2 id="pa-title">提示词工程公理审计 · ${esc(projName())}</h2><p class="lead">正在扫描提示词引用拓扑与传递 Token…</p></div><button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
+      return;
+    }
+    if (!rec.ok) {
+      box.innerHTML = `<div class="plane-head" style="align-items:flex-start;flex-wrap:nowrap"><div><h2 id="pa-title">提示词工程公理审计</h2><p class="status is-err">${esc(rec.error || '审计失败')}</p></div><button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
+      return;
+    }
+    const a = rec.audit || {};
+    const cycHtml = (a.cycles || []).length
+      ? `<div class="rp-sec"><small>循环跳转环（Tarjan SCC）</small><ul class="rp-list">${a.cycles.map((c) => `<li><span class="sev must">循环</span><span>${esc(c.join(' ↔ '))}</span></li>`).join('')}</ul></div>`
+      : '';
+    const orphHtml = (a.orphans || []).length
+      ? `<div class="rp-sec"><small>孤立节点（无上游入口引用）</small><ul class="rp-list">${a.orphans.map((o) => `<li><span class="sev">孤立</span><code>${esc(o)}</code></li>`).join('')}</ul></div>`
+      : '';
+    const fanHtml = (a.fanout_overload || []).length
+      ? `<div class="rp-sec"><small>扇出过载（超出路由阈值）</small><ul class="rp-list">${a.fanout_overload.map((f) => `<li><span class="sev">扇出 ${f.out_degree}/${f.limit}</span><code>${esc(f.path)}</code></li>`).join('')}</ul></div>`
+      : '';
+    const sharedEntries = Object.entries(a.shared_state_coupling || {});
+    const sharedHtml = sharedEntries.length
+      ? `<div class="rp-sec"><small>共享可变状态耦合</small><ul class="rp-list">${sharedEntries.map(([tok, files]) => `<li><code>${esc(tok)}</code><span>${files.length} 个文件共用</span></li>`).join('')}</ul></div>`
+      : '';
+    const rowsHtml = (a.nodes || []).slice(0, 25).map((n) => (
+      `<li class="pa-row"><span class="sev">${esc(n.kind)}</span><code class="pa-path">${esc(n.path)}</code><span class="mono pa-num">T=${n.tokens} · T_eff=${n.effective_tokens} · in ${n.in_degree}/out ${n.out_degree}</span></li>`
+    )).join('');
+    box.innerHTML = `
+      <div class="plane-head" style="align-items:flex-start;flex-wrap:nowrap">
+        <div><h2 id="pa-title">提示词工程公理审计 · ${esc(projName())}</h2><p class="lead">${esc(PA_VERDICT[a.verdict] || a.verdict || '')} · 评分 ${a.score == null ? '—' : `${a.score} / 10`} · ${a.file_count || 0} 份文件 · ${a.edge_count || 0} 条引用 · 总 T(v)=${a.total_tokens || 0} · 最大 T_eff=${a.max_effective_tokens || 0}</p></div>
+        <button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="status">${esc(a.methodology_note || '')}</p>
+      ${cycHtml}${fanHtml}${orphHtml}${sharedHtml}
+      <div class="rp-sec"><small>节点上下文加载排行（按传递 T_eff）</small><ul class="dbg-list">${rowsHtml}</ul></div>
+      <div class="modal-acts"><button class="chip is-ghost" type="button" id="pa-copy-md">复制 Markdown 报告</button><button class="chip is-primary" type="button" id="pa-rerun">重新审计</button></div>`;
+  }
+  async function loadPromptAudit(trigger) {
+    renderPromptAuditModal(true);
+    if (trigger) openModal('promptAudit', trigger);
+    const res = await actions.runPromptAudit();
+    promptAuditCache[ws()] = res || { ok: false, error: '审计失败' };
+    renderPromptAuditModal(false);
+  }
+  on($('#open-prompt-audit'), 'click', (e) => loadPromptAudit(e.currentTarget));
+  on(rootEl, 'click', async (e) => {
+    if (e.target.closest('#pa-rerun')) { await loadPromptAudit(); return; }
+    if (e.target.closest('#pa-copy-md')) {
+      const md = promptAuditCache[ws()]?.markdown || '';
+      if (!md) return;
+      try { await navigator.clipboard.writeText(md); toast('已复制提示词公理 Markdown 报告'); } catch { openCopy('复制提示词审计报告', md); }
+    }
+  });
   on(rootEl, 'click', (e) => {
     if (!e.target.closest('#ql-retest')) return;
     const imp = project().impossible_tasks || {};
@@ -2327,7 +2390,7 @@ export function startWorkshop(rootEl, getState, actions) {
   on(window, 'scroll', () => { if (tipFor) hideTip(); }, { passive: true });
 
   /* ---------------- Modal system ---------------- */
-  const MODALS = { city: $('#m-city'), backup: $('#m-backup'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), quality: $('#m-quality'), debug: $('#m-debug'), copy: $('#m-copy') };
+  const MODALS = { city: $('#m-city'), backup: $('#m-backup'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), quality: $('#m-quality'), debug: $('#m-debug'), promptAudit: $('#m-prompt-audit'), copy: $('#m-copy') };
   let openModalEl = null; let lastTrigger = null;
   function openModal(name, trigger) {
     if (openModalEl) closeModal(true);

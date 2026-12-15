@@ -938,6 +938,31 @@ export function createStandaloneAdapter() {
     async clearDebugEvents() {
       return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
     },
+    async runPromptAudit(workspacePath = '') {
+      const audit = {
+        verdict: 'ordered',
+        score: 9.5,
+        file_count: 6,
+        edge_count: 5,
+        total_tokens: 2480,
+        max_effective_tokens: 1840,
+        cycles: [],
+        orphans: [],
+        fanout_overload: [],
+        shared_state_coupling: { 'prefs.json': ['SKILL.md', 'procedures/onboarding.md'] },
+        edges: [],
+        nodes: [
+          { path: 'SKILL.md', kind: 'entry', tokens: 620, effective_tokens: 1840, reachable_count: 5, max_depth: 2, in_degree: 0, out_degree: 4, shared_state: ['prefs.json'] },
+          { path: 'procedures/onboarding.md', kind: 'procedure', tokens: 510, effective_tokens: 510, reachable_count: 0, max_depth: 0, in_degree: 1, out_degree: 0, shared_state: ['prefs.json'] },
+        ],
+        methodology_note: 'T(v) 与传递加载 T_eff(v) 是静态上下文体积代理指标，不等同于真实模型的遵循信息量 I = -log2(P)；跨文件语义冲突仍需实测与审稿复核。',
+      };
+      return {
+        ok: true,
+        audit,
+        markdown: `# Prompt & Skill Axiomatic Structure Audit (Standalone Preview: ${workspacePath || 'demo'})\n\n- Verdict: ordered | Score: 9.5/10`,
+      };
+    },
     async copyText(text) {
       try {
         if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {

@@ -948,3 +948,15 @@ test('store handles Phase 3A debug issue generation and clearing', async () => {
   assert.equal(clr.ok, true);
   assert.equal(st.getState().data.debug_log.open_count, 0);
 });
+
+test('store handles Phase 3B-1 runPromptAudit action', async () => {
+  const adapter = createStandaloneAdapter();
+  const initial = await adapter.connect();
+  const st = createStudioStore(adapter);
+  await st.actions.init(initial);
+  const res = await st.actions.runPromptAudit();
+  assert.equal(res.ok, true);
+  assert.equal(res.audit.verdict, 'ordered');
+  assert.equal(res.audit.score, 9.5);
+  assert.match(res.markdown, /Prompt & Skill Axiomatic Structure Audit/);
+});

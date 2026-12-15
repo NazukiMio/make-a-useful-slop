@@ -1879,3 +1879,23 @@ for leaked in (str(ws_p3), 'secret-client-repo', secret_home, secret_key, gh_pat
     assert leaked not in combined_iss, f'leaked sensitive string {leaked!r} in {combined_iss}'
 assert '<WORKSPACE>' in combined_iss and '<REPO>' in combined_iss and '<HOME>' in combined_iss and '<REDACTED>' in combined_iss, combined_iss
 assert p3r2[466]['structuredContent']['state']['debug_log']['open_count'] == 0
+
+# Phase 3B-1: prompt_structure_check integration in Studio
+(ws_p3 / 'skills' / 'demo' / 'procedures').mkdir(parents=True, exist_ok=True)
+(ws_p3 / 'skills' / 'demo' / 'SKILL.md').write_text('# Demo\nSee procedures/a.md.\n', encoding='utf-8')
+(ws_p3 / 'skills' / 'demo' / 'procedures' / 'a.md').write_text('# A\nRun procedures/b.md.\n', encoding='utf-8')
+(ws_p3 / 'skills' / 'demo' / 'procedures' / 'b.md').write_text('# B\nBack to procedures/a.md.\n', encoding='utf-8')
+p3b_reqs = [
+    {'jsonrpc': '2.0', 'id': 470, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_p3)}}},
+    {'jsonrpc': '2.0', 'id': 471, 'method': 'tools/call', 'params': {'name': 'app_run_prompt_audit', 'arguments': {'workspace_path': str(ws_p3)}}},
+]
+proc_p3b = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in p3b_reqs) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+p3br = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3b.stdout.splitlines() if l.strip())}
+assert p3br[470]['structuredContent']['state']['project']['has_prompt_files'] is True
+aud471 = p3br[471]['structuredContent']
+assert p3br[471].get('isError') is not True and aud471['audit']['verdict'] == 'tangled', aud471
+assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structure Audit' in aud471['markdown'], aud471
