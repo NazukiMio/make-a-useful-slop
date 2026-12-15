@@ -1,4 +1,5 @@
 # Evaluation projects, synchronized copies and starter templates.
 benchmarks/
+scripts/skill_eval.py
 skills/make-a-useful-slop/resources/
 templates/

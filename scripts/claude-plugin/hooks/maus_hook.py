@@ -187,9 +187,12 @@ def user_prompt_submit(event):
         _policy.record_grants(plugin_data(), event.get('session_id'), guarded, event.get('prompt'))
         _core.remember_language(event.get('prompt'))
     plain_repo = _core.git_root(cwd) if cwd else None
-    cue = None
+    cues = []
     if not event.get('agent_id'):
-        cue = _core.learning_turn_cue(plugin_data(), event.get('session_id'), plain_repo, event.get('prompt'))
+        cues = [c for c in (
+            _core.learning_turn_cue(plugin_data(), event.get('session_id'), plain_repo, event.get('prompt')),
+            _core.critique_turn_cue(plain_repo, event.get('prompt')),
+        ) if c]
     marker = marker_path(event)
     if marker is not None:
         marker.unlink(missing_ok=True)
@@ -208,8 +211,8 @@ def user_prompt_submit(event):
                 with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
                     json.dump(registration, pending)
                 os.replace(pending.name, marker)
-    if cue:
-        return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': cue}}
+    if cues:
+        return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': '\n'.join(cues)}}
     return None
 
 

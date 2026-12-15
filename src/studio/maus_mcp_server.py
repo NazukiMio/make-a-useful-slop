@@ -2865,7 +2865,10 @@ class MausStudioServer:
             project_state['active_plans'] = _read_active_plans(ws_path)
             project_state['rollback_metrics'] = _read_rollback_metrics(ws_path)
             project_state['impossible_tasks'] = _read_impossible_tasks(ws_path)
-            project_state['has_prompt_files'] = PROMPT_AUDIT.has_prompt_files(ws_path)
+            has_prompts = PROMPT_AUDIT.has_prompt_files(ws_path)
+            prompt_sub = 'prompt' in project_state.get('modules', [])
+            project_state['has_prompt_files'] = has_prompts
+            project_state['prompt_audit_enabled'] = bool(prompt_sub and has_prompts)
             if 'structure' in project_state['modules']:
                 auto = 'structure' not in project_state.get('manual', [])
                 project_state['structure'] = self._structure(ws_path, auto=auto)[0]
@@ -2877,6 +2880,7 @@ class MausStudioServer:
             project_state['rollback_metrics'] = dict(_IMP_EMPTY_ROLLBACK)
             project_state['impossible_tasks'] = dict(_IMP_EMPTY_TASKS)
             project_state['has_prompt_files'] = False
+            project_state['prompt_audit_enabled'] = False
         project_state['canvas_summary'] = canvas_summary
         debug_doc = MAUS_DEBUG.read_debug_log(self.debug_events_path)
         habit_rows = habits_doc.get('habits', []) if isinstance(habits_doc, dict) else []
@@ -3973,9 +3977,12 @@ class MausStudioServer:
             if not ws or not Path(ws).expanduser().is_dir():
                 return self._err('请先选择有效的项目目录。')
             repo = Path(ws).expanduser().resolve()
+            proj_st = _read_project_state(str(repo))
+            if 'prompt' not in proj_st.get('modules', []) or not PROMPT_AUDIT.has_prompt_files(repo):
+                return self._err('当前项目未订阅提示词检查（prompt）或不含可审计的提示词资产。')
             audit = PROMPT_AUDIT.analyze_repo(repo)
             md = PROMPT_AUDIT.format_markdown(audit)
-            return self._ok('提示词工程公理审计已完成。', {'ok': True, 'audit': audit, 'markdown': md})
+            return self._ok('提示词工程公理审计（Beta）已完成。', {'ok': True, 'beta': True, 'audit': audit, 'markdown': md})
 
         if name in ('app_toggle_project_module', 'app_request_project_tier'):
             stale_err = self._check_expected_conversation(args, self._current_conv_id)

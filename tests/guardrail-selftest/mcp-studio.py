@@ -1880,14 +1880,28 @@ for leaked in (str(ws_p3), 'secret-client-repo', secret_home, secret_key, gh_pat
 assert '<WORKSPACE>' in combined_iss and '<REPO>' in combined_iss and '<HOME>' in combined_iss and '<REDACTED>' in combined_iss, combined_iss
 assert p3r2[466]['structuredContent']['state']['debug_log']['open_count'] == 0
 
-# Phase 3B-1: prompt_structure_check integration in Studio
+# Phase 3B-1 & v0.9 Stage A: prompt_structure_check strict gating, default human-doc ignore, and slim Studio UI
+(ws_p3 / '.maus' / 'profile').write_text('preset=custom\nmodules=gate,prompt\n', encoding='utf-8')
+(ws_p3 / '.maus' / 'promptignore').write_text('skills/demo/procedures/skip-note.md\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'procedures').mkdir(parents=True, exist_ok=True)
 (ws_p3 / 'skills' / 'demo' / 'SKILL.md').write_text('# Demo\nSee procedures/a.md.\n', encoding='utf-8')
+(ws_p3 / 'skills' / 'demo' / 'README.md').write_text('# Demo README\nBack to procedures/a.md.\n', encoding='utf-8')
+(ws_p3 / 'skills' / 'demo' / 'procedures' / 'skip-note.md').write_text('# Local doc\nSkip me.\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'procedures' / 'a.md').write_text('# A\nRun procedures/b.md.\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'procedures' / 'b.md').write_text('# B\nBack to procedures/a.md.\n', encoding='utf-8')
+
+ws_plain = sandbox / 'p3_plain_claude'
+ws_plain.mkdir(parents=True, exist_ok=True)
+(ws_plain / 'CLAUDE.md').write_text('# Repo rules\nUse npm test.\n', encoding='utf-8')
+(ws_plain / 'README.md').write_text('# Normal App\n', encoding='utf-8')
+(ws_plain / '.maus').mkdir(parents=True, exist_ok=True)
+(ws_plain / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+
 p3b_reqs = [
     {'jsonrpc': '2.0', 'id': 470, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_p3)}}},
     {'jsonrpc': '2.0', 'id': 471, 'method': 'tools/call', 'params': {'name': 'app_run_prompt_audit', 'arguments': {'workspace_path': str(ws_p3)}}},
+    {'jsonrpc': '2.0', 'id': 472, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_plain)}}},
+    {'jsonrpc': '2.0', 'id': 473, 'method': 'tools/call', 'params': {'name': 'app_run_prompt_audit', 'arguments': {'workspace_path': str(ws_plain)}}},
 ]
 proc_p3b = subprocess.run(
     ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
@@ -1895,10 +1909,19 @@ proc_p3b = subprocess.run(
     text=True, capture_output=True, env=env, check=True,
 )
 p3br = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3b.stdout.splitlines() if l.strip())}
-assert p3br[470]['structuredContent']['state']['project']['has_prompt_files'] is True
+p3_proj = p3br[470]['structuredContent']['state']['project']
+assert p3_proj['has_prompt_files'] is True and p3_proj['prompt_audit_enabled'] is True, p3_proj
 dtools_p3 = {t['id']: t for t in p3br[470]['structuredContent']['state']['design_tools'] if isinstance(t, dict) and 'id' in t}
 assert 'motion-dev' in dtools_p3 and dtools_p3['motion-dev']['role'] == 'motion_skill', dtools_p3.keys()
-assert all(k in html_text for k in ('board-zoom', 'board-compare', 'compare-grid')), 'canvas zoom/compare controls missing from studio.html'
+assert len(html_text.encode('utf-8')) <= 650 * 1024, f'studio.html exceeded 650 KiB slim target: {len(html_text.encode("utf-8"))}'
+assert all(k in html_text for k in ('board-zoom', 'board-compare', 'compare-grid', 'city-tabs', 'city-prompt-pane', 's-dev-fold')), 'expected v0.9 Stage A controls missing from studio.html'
+assert 'id="m-prompt-audit"' not in html_text and 'id="open-prompt-audit"' not in html_text, 'removed prompt-audit homepage modal still in studio.html'
 aud471 = p3br[471]['structuredContent']
-assert p3br[471].get('isError') is not True and aud471['audit']['verdict'] == 'tangled', aud471
-assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structure Audit' in aud471['markdown'], aud471
+assert p3br[471].get('isError') is not True and aud471.get('beta') is True and aud471['audit']['verdict'] == 'tangled', aud471
+assert aud471['audit']['ignored_count'] >= 2 and aud471['audit']['promptignore_exists'] is True, aud471['audit']
+aud_paths = {n['path'] for n in aud471['audit']['nodes']}
+assert 'skills/demo/README.md' not in aud_paths and 'skills/demo/procedures/skip-note.md' not in aud_paths, aud_paths
+assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structure Audit (Beta)' in aud471['markdown'], aud471
+plain_proj = p3br[472]['structuredContent']['state']['project']
+assert plain_proj['has_prompt_files'] is False and plain_proj['prompt_audit_enabled'] is False, plain_proj
+assert p3br[473].get('isError') is True, p3br[473]

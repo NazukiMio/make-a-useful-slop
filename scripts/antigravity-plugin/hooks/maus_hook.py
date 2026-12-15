@@ -266,7 +266,10 @@ def handle_pre_invocation(event, cwd):
         _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, user_text)
         _core.remember_language(user_text)
     repo = git_root(cwd)
-    cue = _core.learning_turn_cue(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo, user_text)
+    cues = [c for c in (
+        _core.learning_turn_cue(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo, user_text),
+        _core.critique_turn_cue(repo, user_text),
+    ) if c]
     if repo is not None and read_profile(repo, GUARDRAILS) is not None and (explicit or _core.checks_enabled(repo, GUARDRAILS)):
         turn_info = inspect_transcript(event)
         marker = marker_path(event, turn_info['turn_key'])
@@ -274,8 +277,8 @@ def handle_pre_invocation(event, cwd):
             prune_markers(marker.parent)
             write_json_atomic(marker, {'repo': str(repo), 'explicit': explicit,
                                        'start': _core.code_state(repo), 'consumed': False})
-    if cue:
-        return {'injectSteps': [{'systemMessage': {'systemMessage': cue}}]}
+    if cues:
+        return {'injectSteps': [{'systemMessage': {'systemMessage': '\n'.join(cues)}}]}
     return {}
 
 

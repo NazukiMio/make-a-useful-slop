@@ -1768,10 +1768,10 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/scripts/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/scripts/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
 
 if python3 - "$REPO/src/guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
@@ -2158,6 +2158,20 @@ for bp in ('off', 'major', 'always'):
         bad.append(f'git_wf:{bp}')
 if '非主干自动提交已开' in c.git_workflow_context({'branch_policy': 'major', 'auto_commit_non_main': False}):
     bad.append('git_wf:autocommit_off')
+scope_repo = Path(sys.argv[2]) / 'scope-probe'
+(scope_repo / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
+(scope_repo / '.maus').mkdir(parents=True, exist_ok=True)
+(scope_repo / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(scope_repo / 'docs' / 'spec' / '01-scope.md').write_text('# Scope\n\n## [CUT / 本阶段冻结不加]\n- 冻结新顶层弹窗。\n', encoding='utf-8')
+fnote = c.scope_freeze_note(scope_repo)
+if '冻结新顶层弹窗' not in fnote:
+    bad.append(f'freeze:{fnote}')
+ccue_yes = c.critique_turn_cue(scope_repo, '<USER_REQUEST>\n请帮我新增一个监控弹窗\n</USER_REQUEST>')
+ccue_no = c.critique_turn_cue(scope_repo, '<USER_REQUEST>\n修一下按钮颜色\n</USER_REQUEST>')
+(scope_repo / '.maus' / 'profile').write_text('preset=custom\nmodules=gate\nmanual=critique\n', encoding='utf-8')
+ccue_manual = c.critique_turn_cue(scope_repo, '请新增一个系统模块')
+if not ccue_yes or '/maus-critique' not in ccue_yes or ccue_no is not None or ccue_manual is not None:
+    bad.append(f'critique_cue:{ccue_yes}|{ccue_no}|{ccue_manual}')
 print(' | '.join(bad))
 PYEOF
 )
@@ -2410,21 +2424,40 @@ assert 'skills/s/procedures/orphan.md' in tang_res['orphans'], 'negative-exclusi
 dog = psc.analyze_repo(repo_root)
 by_path = {n['path']: n for n in dog['nodes']}
 assert dog['file_count'] >= 30 and dog['cycles'] == [] and dog['score'] >= 7.5, dog
+assert dog['promptignore_exists'] is True and dog['ignored_count'] >= 1, dog
+assert 'README.md' not in by_path and 'docs/INDEX.md' not in by_path
 assert by_path['skills/make-a-useful-slop/adapters/gemini.md']['kind'] == 'adapter'
 sk = by_path['skills/make-a-useful-slop/SKILL.md']
 assert sk['kind'] == 'entry' and sk['tokens'] > 0 and sk['effective_tokens'] >= sk['tokens']
+
+plain_only = sandbox / 'plain_only'
+plain_only.mkdir(parents=True, exist_ok=True)
+(plain_only / 'CLAUDE.md').write_text('# Rules\n', encoding='utf-8')
+(plain_only / 'README.md').write_text('# App\n', encoding='utf-8')
+(plain_only / '.claude' / 'rules').mkdir(parents=True, exist_ok=True)
+(plain_only / '.claude' / 'rules' / 'note.md').write_text('# Note\n', encoding='utf-8')
+assert psc.has_prompt_files(plain_only) is False
+
+(dag_ws / 'README.md').write_text('# Human doc\nSee skills/s/procedures/p1.md\n', encoding='utf-8')
+(dag_ws / 'skills' / 's' / 'procedures' / 'guide.md').write_text('# Guide\nIgnore me.\n', encoding='utf-8')
+(dag_ws / '.maus').mkdir(parents=True, exist_ok=True)
+(dag_ws / '.maus' / 'promptignore').write_text('skills/s/procedures/guide.md\n../escape.md\n', encoding='utf-8')
+dag_ign = psc.analyze_repo(dag_ws)
+assert psc.has_prompt_files(dag_ws) is True
+assert 'skills/s/procedures/guide.md' not in {n['path'] for n in dag_ign['nodes']}
+assert dag_ign['ignored_count'] >= 1 and dag_ign['promptignore_exists'] is True
 print('ok')
 PYEOF
 )
 if [ "$OUT" = "ok" ]; then pass "worktree_arena and prompt_structure_check pass end-to-end and dogfood checks"; else fail "phase 3b-1 checks" "$OUT"; fi
-OUT=$(python3 - "$REPO" "$REPO/skills/make-a-useful-slop/tools" "$SANDBOX" <<'PYEOF'
+OUT=$(python3 - "$REPO" "$REPO/scripts" "$SANDBOX" <<'PYEOF'
 import json, subprocess, sys
 from pathlib import Path
 
 repo_root = Path(sys.argv[1])
-tools_dir = Path(sys.argv[2])
+scripts_dir = Path(sys.argv[2])
 sandbox = Path(sys.argv[3])
-eval_tool = str(tools_dir / 'skill_eval.py')
+eval_tool = str(scripts_dir / 'skill_eval.py')
 
 rep_out = sandbox / 'skill-eval-report.json'
 ev = subprocess.run(

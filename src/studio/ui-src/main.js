@@ -20,7 +20,19 @@ async function bootstrap() {
   if (hasHostBridge) {
     adapter = createMcpAdapter({
       onHostTheme: (theme) => {
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.style.colorScheme = theme;
+        }
         if (store) store.actions.setPreviewTheme(theme);
+      },
+      onHostStyles: (vars) => {
+        if (!vars || typeof vars !== 'object') return;
+        for (const [key, val] of Object.entries(vars)) {
+          if (typeof key === 'string' && key.startsWith('--') && val != null) {
+            document.documentElement.style.setProperty(key, String(val));
+          }
+        }
       },
       onToolResult: (payload) => {
         if (store) store.actions.applyHostState(payload);
@@ -32,6 +44,32 @@ async function bootstrap() {
     store = createStudioStore(adapter);
     try {
       initialState = await adapter.connect();
+      if (typeof ResizeObserver === 'function' && typeof adapter.sendSizeChanged === 'function') {
+        let raf = 0;
+        let lastW = 0;
+        let lastH = 0;
+        const measure = () => {
+          if (raf) return;
+          raf = requestAnimationFrame(() => {
+            raf = 0;
+            const el = document.documentElement;
+            const prev = el.style.height;
+            el.style.height = 'max-content';
+            const h = Math.ceil(el.getBoundingClientRect().height);
+            el.style.height = prev;
+            const w = Math.ceil(window.innerWidth || el.clientWidth || 0);
+            if (w !== lastW || h !== lastH) {
+              lastW = w;
+              lastH = h;
+              adapter.sendSizeChanged(w, h);
+            }
+          });
+        };
+        const ro = new ResizeObserver(measure);
+        ro.observe(document.documentElement);
+        if (document.body) ro.observe(document.body);
+        measure();
+      }
     } catch {
       adapter = createStandaloneAdapter();
       store = createStudioStore(adapter);

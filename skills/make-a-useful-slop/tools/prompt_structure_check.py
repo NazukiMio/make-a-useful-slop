@@ -20,8 +20,21 @@ SKIP_DIRS = frozenset({
     '.venv', 'venv', 'resources', 'templates', 'tests', 'fixtures',
 })
 ARCHIVE_PREFIXES = ('docs/archive/', 'docs/audit/', 'docs/research/')
+DEFAULT_HUMAN_BASENAME_RE = re.compile(
+    r'^(?:readme|start|install|changelog|contributing|license|security|code_of_conduct)(?:[._-].*)?\.md$',
+    re.IGNORECASE,
+)
+DEFAULT_HUMAN_PREFIXES = (
+    'docs/guide/',
+    'docs/human/',
+    'docs/maintainer/',
+    'docs/spec/',
+    'docs/design/',
+)
+DEFAULT_HUMAN_EXACT = frozenset({'docs/index.md'})
 ROOT_ENTRY_FILES = ('SKILL.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md')
 PROMPT_ROOT_DIRS = ('skills', 'prompts', 'agents', '.claude', '.codex', '.gemini')
+ASSET_SCAN_DIRS = ('skills', 'prompts', 'agents')
 SHARED_STATE_TOKENS = (
     'prefs.json',
     'habits.json',
@@ -94,22 +107,106 @@ def classify_kind(rel_path):
     return 'prompt'
 
 
+def _glob_regex(pattern):
+    parts = ['^']
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith('**/', i):
+            parts.append('(?:.*/)?')
+            i += 3
+        elif pattern.startswith('**', i):
+            parts.append('.*')
+            i += 2
+        elif pattern[i] == '*':
+            parts.append('[^/]*')
+            i += 1
+        elif pattern[i] == '?':
+            parts.append('[^/]')
+            i += 1
+        else:
+            parts.append(re.escape(pattern[i]))
+            i += 1
+    parts.append('$')
+    return re.compile(''.join(parts))
+
+
+def _valid_ignore_glob(pattern):
+    if not pattern or '\x00' in pattern or pattern.startswith(('/', '\\')):
+        return False
+    norm = pattern.replace('\\', '/')
+    return '..' not in norm.split('/')
+
+
+def load_promptignore_rules(repo_path):
+    """Safely load `.maus/promptignore` glob matchers; returns (rules, exists)."""
+    maus_dir = repo_path / '.maus'
+    if maus_dir.is_symlink() or not maus_dir.is_dir():
+        return [], False
+    cfg = maus_dir / 'promptignore'
+    if cfg.is_symlink() or not cfg.is_file():
+        return [], False
+    try:
+        if cfg.stat().st_size > 65_536:
+            return [], True
+        lines = cfg.read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return [], False
+    rules = []
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        pattern = line.replace('\\', '/').lstrip('./')
+        if not _valid_ignore_glob(pattern):
+            continue
+        rules.append(_glob_regex(pattern + '**' if pattern.endswith('/') else pattern))
+    return rules, True
+
+
+def is_default_human_doc(rel_path):
+    """Return True if repo-relative path is a standard human-reading document."""
+    low = rel_path.replace('\\', '/').lstrip('./').lower()
+    base = posixpath.basename(low)
+    if DEFAULT_HUMAN_BASENAME_RE.match(base):
+        return True
+    if low in DEFAULT_HUMAN_EXACT:
+        return True
+    return any(low.startswith(prefix) for prefix in ARCHIVE_PREFIXES + DEFAULT_HUMAN_PREFIXES)
+
+
+def _is_ignored_rel(rel_path, extra_rules):
+    if is_default_human_doc(rel_path):
+        return True
+    norm = rel_path.replace('\\', '/').lstrip('./')
+    return any(rule.match(norm) for rule in extra_rules)
+
+
 def has_prompt_files(repo):
-    """Fast non-recursive probe indicating whether a repo contains prompt/skill assets."""
+    """Probe whether a repo holds substantial prompt/skill assets (not just a single CLAUDE.md)."""
     root = Path(repo)
-    if any((root / name).is_file() for name in ROOT_ENTRY_FILES):
+    if not root.is_dir():
+        return False
+    if (root / 'SKILL.md').is_file() and not (root / 'SKILL.md').is_symlink():
         return True
-    if any((root / d).is_dir() for d in PROMPT_ROOT_DIRS):
+    budget = root / '.maus' / 'prompt-budget'
+    if budget.is_file() and not budget.is_symlink():
         return True
+    extra_rules, _ = load_promptignore_rules(root)
+    found = []
+    for d in ASSET_SCAN_DIRS:
+        _walk_md_files(root, root / d, found)
     scripts_dir = root / 'scripts'
-    if scripts_dir.is_dir():
+    if scripts_dir.is_dir() and not scripts_dir.is_symlink():
         try:
-            for sub in scripts_dir.iterdir():
+            for sub in sorted(scripts_dir.iterdir()):
                 if not sub.is_symlink() and sub.is_dir() and (sub / 'agents').is_dir():
-                    return True
+                    _walk_md_files(root, sub / 'agents', found)
         except OSError:
             pass
-    return False
+    kept = [rel for rel in dict.fromkeys(found) if not _is_ignored_rel(rel, extra_rules)]
+    if any(posixpath.basename(rel).lower() == 'skill.md' for rel in kept):
+        return True
+    return len(kept) >= 2
 
 
 def _is_human_only(text):
@@ -126,7 +223,7 @@ def _walk_md_files(repo_path, start_dir, found):
         dirs[:] = sorted(
             d for d in dirs
             if d not in SKIP_DIRS and not (cur_path / d).is_symlink()
-            and not any((rel_dir + '/' + d + '/').startswith(p) for p in ARCHIVE_PREFIXES)
+            and not any((rel_dir + '/' + d + '/').startswith(p) for p in ARCHIVE_PREFIXES + DEFAULT_HUMAN_PREFIXES)
         )
         for fname in sorted(files):
             if not fname.lower().endswith('.md'):
@@ -289,9 +386,14 @@ def _transitive_closure(start, adj, tokens_by_node):
 def analyze_repo(repo, roots=None):
     """Run static prompt/skill axiomatic structure audit on a repository."""
     repo_path = Path(repo).expanduser().resolve()
+    extra_rules, promptignore_exists = load_promptignore_rules(repo_path)
     raw_files = discover_prompt_files(repo_path, roots=roots)
     texts = {}
+    ignored_count = 0
     for rel in raw_files:
+        if _is_ignored_rel(rel, extra_rules):
+            ignored_count += 1
+            continue
         fpath = repo_path / rel
         try:
             if fpath.stat().st_size > MAX_FILE_BYTES:
@@ -300,6 +402,7 @@ def analyze_repo(repo, roots=None):
         except (OSError, UnicodeDecodeError):
             continue
         if _is_human_only(content):
+            ignored_count += 1
             continue
         texts[rel] = content
 
@@ -312,6 +415,8 @@ def analyze_repo(repo, roots=None):
             'edge_count': 0,
             'total_tokens': 0,
             'max_effective_tokens': 0,
+            'ignored_count': ignored_count,
+            'promptignore_exists': promptignore_exists,
             'cycles': [],
             'orphans': [],
             'fanout_overload': [],
@@ -402,6 +507,8 @@ def analyze_repo(repo, roots=None):
         'edge_count': len(edges),
         'total_tokens': sum(tokens_by_node.values()),
         'max_effective_tokens': max_eff,
+        'ignored_count': ignored_count,
+        'promptignore_exists': promptignore_exists,
         'cycles': cycles,
         'orphans': orphans,
         'fanout_overload': fanout_overload,
@@ -417,10 +524,11 @@ def format_markdown(result):
     if not result or result.get('verdict') == 'empty':
         return '# Prompt Structure Audit\n\nNo prompt/skill Markdown files discovered.'
     lines = [
-        '# Prompt & Skill Axiomatic Structure Audit',
+        '# Prompt & Skill Axiomatic Structure Audit (Beta)',
         '',
         f"- **Verdict**: `{result['verdict']}` | **Score**: `{result['score']}/10`",
-        (f"- **Files**: `{result['file_count']}` | **Edges**: `{result['edge_count']}` | "
+        (f"- **Files**: `{result['file_count']}` (ignored `{result.get('ignored_count', 0)}`) | "
+         f"**Edges**: `{result['edge_count']}` | "
          f"**Total T(v)**: `{result['total_tokens']}` | **Max T_eff(v)**: `{result['max_effective_tokens']}`"),
         f"- **Note**: {result['methodology_note']}",
         '',

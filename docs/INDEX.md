@@ -16,7 +16,9 @@
 - [docs/spec/03-frontend-pack.md](spec/03-frontend-pack.md) 与 [docs/design/](design/studio-blueprint.md)：Studio 视觉契约与设计稿
 
 ## 当前开发计划（`docs/spec/plans/`）
-- [v0.8-master-plan.md](spec/plans/v0.8-master-plan.md)：当前三阶段总计划（Phase 1：Ambition/自明性/落库/止血；Phase 2：Studio 目标 Harness 感知与门禁加固；Phase 3：Future Plan）
+- [v0.9-stage-a-plan.md](spec/plans/v0.9-stage-a-plan.md)：阶段 A 施工计划（`/maus-critique` 与自动刹车、Studio 体积瘦身、提示词公理 Beta 子页与 `.maus/promptignore`、界面降噪与收尾）
+- [v0.9-future-plan.md](spec/plans/v0.9-future-plan.md)：下一阶段 Future Plan（Studio 瘦身、任务型多 Harness Orchestrator 与中间路由、Skill 路由下沉、真跑 Eval 与 Arena 上屏）
+- [v0.8-master-plan.md](spec/plans/v0.8-master-plan.md)：v0.8 三阶段总计划（已完成 · Phase 1–3）
 - [v0.8-next-plan.md](spec/v0.8-next-plan.md)：Studio 报告抽屉、3 秒心跳瘦身与 Batch 1.5 明细（已与总计划 Phase 2 对齐）
 - [v0.8-improvement-plan.md](spec/v0.8-improvement-plan.md)：早期搬迁与源码核验明细（已合并进总计划）
 

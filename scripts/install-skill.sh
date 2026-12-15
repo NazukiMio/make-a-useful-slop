@@ -306,6 +306,20 @@ description: Connect or register external design tools (Figma, Stitch) or memory
 3. If the user is connecting a memory plugin for "My Spokesperson" (\`category: "memory"\`), read \`../$target_name/procedures/spokesperson.md\` inside this plugin directory for capabilities (\`maus-spokesperson-read\`, \`maus-spokesperson-write\`) and namespaces (\`maus:global\`, \`maus:project:<repo>\`).
 EOF
 
+  d="$skills_root/${prefix}-critique"
+  mkdir -p "$d"
+  cat >"$d/SKILL.md" <<EOF
+---
+name: ${prefix}-critique
+description: Audit repository direction, scope creep, and UI or architecture bloat before coding or expanding features.
+---
+# ${shortcut_mark}${prefix}-critique
+
+1. Immediately read and follow \`../$target_name/procedures/product-critique.md\` section 1 item 4 ("Existing Project") inside this plugin directory (explicit critique invocation counts as consent; do not re-ask).
+2. Inspect \`docs/spec/01-scope.md\` (if present), actual entry points, and recent changes to separate real user needs from over-engineered additions or dead stubs.
+3. Present at most 3 plain-language Decisions with recommended options; never delete or rewrite code before the user confirms.
+EOF
+
   if [ "$include_studio" = "true" ]; then
     d="$skills_root/${prefix}-studio"
     mkdir -p "$d"

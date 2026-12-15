@@ -37,6 +37,8 @@ maus_upgrade = (plugin / 'skills/maus-upgrade/SKILL.md').read_text(encoding='utf
 assert 'name: maus-upgrade\n' in maus_upgrade and '../make-a-useful-slop/procedures/upgrade.md' in maus_upgrade
 maus_studio = (plugin / 'skills/maus-studio/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus-studio\n' in maus_studio and 'open_maus_studio' in maus_studio
+maus_critique = (plugin / 'skills/maus-critique/SKILL.md').read_text(encoding='utf-8')
+assert 'name: maus-critique\n' in maus_critique and '../make-a-useful-slop/procedures/product-critique.md' in maus_critique
 
 mcp_cfg = json.loads((plugin / '.mcp.json').read_text(encoding='utf-8'))
 assert mcp_cfg['mcpServers']['studio']['args'] == ['-B', '${CLAUDE_PLUGIN_ROOT}/mcp/maus_mcp_server.py', '--title', 'MAUS Studio']
@@ -690,7 +692,8 @@ prompt(repo, '修一下导出的小问题')
 (repo / 'src/export_feature.py').write_text('def run():\n    return 2\n')
 assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修复') is None
 scratch.unlink()
-prompt(repo, '再加一个报表功能')
+cue_report = hook('UserPromptSubmit', repo, prompt='再加一个报表功能')
+assert '方向防膨胀提醒' in cue_report['hookSpecificOutput']['additionalContext'], cue_report
 (repo / 'src/report_feature.py').write_text('R = 1\n')
 with transcript_file.open('a') as handle:
     handle.write(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Read', 'input': {
@@ -698,7 +701,8 @@ with transcript_file.open('a') as handle:
 reading_only = hook('Stop', repo, stop_hook_active=False, last_assistant_message='报表功能做好了')
 assert reading_only['decision'] == 'block' and '没看到独立审稿' in reading_only['reason'], reading_only
 assert hook('Stop', repo, stop_hook_active=True) is None
-prompt(repo, '再加一个图表功能，做完再检查一遍')
+cue_chart = hook('UserPromptSubmit', repo, prompt='再加一个图表功能，做完再检查一遍')
+assert '方向防膨胀提醒' in cue_chart['hookSpecificOutput']['additionalContext'], cue_chart
 (repo / 'src/chart_feature.py').write_text('C = 1\n')
 mixed_review = hook('Stop', repo, stop_hook_active=False, last_assistant_message='图表功能做好了')
 assert mixed_review['decision'] == 'block' and '没看到独立审稿' in mixed_review['reason'], mixed_review

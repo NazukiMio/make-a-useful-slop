@@ -1,45 +1,88 @@
-import {
-  App,
-  applyDocumentTheme,
-  applyHostStyleVariables,
-} from '@modelcontextprotocol/ext-apps/app-with-deps';
+const PROTOCOL_VERSION = '2026-01-26';
 
-export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels } = {}) {
-  const app = new App({ name: 'MAUS Studio', version: '0.8.0-beta' });
+export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTargetChannels, hostWindow } = {}) {
+  const win = hostWindow || (typeof window !== 'undefined' ? window : null);
+  const parentWin = win && win.parent ? win.parent : null;
   let initialStructured = null;
   let canSendMessage = true;
   let canOpenLink = true;
-  // Host profile comes from the backend's state.host (set by the harness host_adapter.py).
   let hostProfile = null;
+  let nextId = 1;
+  let listenerAttached = false;
+  const pending = new Map();
+
   const rememberHost = (sc) => {
     if (!sc || typeof sc !== 'object') return;
     const host = sc.host && typeof sc.host === 'object' ? sc.host : sc.state?.host;
     if (host && typeof host === 'object') hostProfile = host;
   };
 
-  app.ontoolresult = (result) => {
-    if (result?.structuredContent && typeof result.structuredContent === 'object') {
-      initialStructured = result.structuredContent;
-      rememberHost(initialStructured);
-      if (onToolResult) onToolResult(initialStructured);
+  const post = (msg) => {
+    if (!parentWin || typeof parentWin.postMessage !== 'function') {
+      throw new Error('MCP host transport unavailable');
     }
+    parentWin.postMessage({ jsonrpc: '2.0', ...msg }, '*');
   };
 
-  app.onhostcontextchanged = (ctx) => {
-    if (ctx?.theme) {
-      applyDocumentTheme(ctx.theme);
-      if (onHostTheme) onHostTheme(ctx.theme);
-    }
-    if (ctx?.styles?.variables) {
-      applyHostStyleVariables(ctx.styles.variables);
-    }
-    if (Array.isArray(ctx?.targetChannels) && onTargetChannels) {
+  const applyContext = (ctx) => {
+    if (!ctx || typeof ctx !== 'object') return;
+    if (ctx.theme && onHostTheme) onHostTheme(ctx.theme);
+    if (ctx.styles?.variables && onHostStyles) onHostStyles(ctx.styles.variables);
+    if (Array.isArray(ctx.targetChannels) && onTargetChannels) {
       onTargetChannels(ctx.targetChannels);
     }
   };
 
+  const handleMessage = (event) => {
+    if (parentWin && event?.source && event.source !== parentWin) return;
+    const msg = event?.data;
+    if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
+    if (msg.id !== undefined && msg.method === undefined && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.error) entry.reject(new Error(msg.error?.message || `JSON-RPC error ${msg.error?.code ?? ''}`.trim()));
+      else entry.resolve(msg.result);
+      return;
+    }
+    if (msg.method === 'ui/notifications/tool-result') {
+      const sc = msg.params?.structuredContent;
+      if (sc && typeof sc === 'object') {
+        initialStructured = sc;
+        rememberHost(initialStructured);
+        if (onToolResult) onToolResult(initialStructured);
+      }
+      return;
+    }
+    if (msg.method === 'ui/notifications/host-context-changed') {
+      applyContext(msg.params);
+      return;
+    }
+    if (msg.id !== undefined && typeof msg.method === 'string') {
+      try { post({ id: msg.id, result: {} }); } catch { /* ignore post errors on teardown */ }
+    }
+  };
+
+  const request = (method, params = {}, timeoutMs = 30000) => {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`${method} timeout`));
+      }, timeoutMs);
+      pending.set(id, { resolve, reject, timer });
+      try {
+        post({ id, method, params });
+      } catch (err) {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(err);
+      }
+    });
+  };
+
   async function callTool(name, args = {}) {
-    const res = await app.callServerTool({ name, arguments: args });
+    const res = await request('tools/call', { name, arguments: args });
     const sc = res?.structuredContent;
     if (res?.isError) {
       throw new Error(sc?.error || res?.content?.[0]?.text || `工具调用失败: ${name}`);
@@ -51,21 +94,37 @@ export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels }
   return {
     isStandalone: false,
     async connect() {
-      await app.connect();
-      const caps = typeof app.getHostCapabilities === 'function' ? app.getHostCapabilities() : null;
+      if (win && !listenerAttached && typeof win.addEventListener === 'function') {
+        win.addEventListener('message', handleMessage);
+        listenerAttached = true;
+      }
+      const res = await request('ui/initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        appInfo: { name: 'MAUS Studio', version: '0.8.0-beta' },
+        appCapabilities: {},
+      }, 2500);
+      if (!res || typeof res !== 'object') {
+        throw new Error('Invalid ui/initialize response');
+      }
+      const caps = res.hostCapabilities;
       if (caps && typeof caps === 'object') {
         canSendMessage = caps.message !== undefined ? Boolean(caps.message) : false;
         canOpenLink = caps.openLinks !== undefined ? Boolean(caps.openLinks) : true;
       }
-      const ctx = app.getHostContext();
-      if (ctx?.theme) {
-        applyDocumentTheme(ctx.theme);
-        if (onHostTheme) onHostTheme(ctx.theme);
-      }
-      if (ctx?.styles?.variables) {
-        applyHostStyleVariables(ctx.styles.variables);
-      }
+      post({ method: 'ui/notifications/initialized', params: {} });
+      applyContext(res.hostContext);
       return initialStructured;
+    },
+    sendSizeChanged(width, height) {
+      try { post({ method: 'ui/notifications/size-changed', params: { width, height } }); } catch { /* ignore */ }
+    },
+    dispose() {
+      if (win && listenerAttached && typeof win.removeEventListener === 'function') {
+        win.removeEventListener('message', handleMessage);
+        listenerAttached = false;
+      }
+      for (const entry of pending.values()) clearTimeout(entry.timer);
+      pending.clear();
     },
     getState: (workspacePath = '', stateRev = '') => {
       const args = {};
@@ -141,9 +200,6 @@ export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels }
       if (!canSendMessage && !targetChannelId) {
         return { ok: false, reason: 'host-no-conversation' };
       }
-      if (typeof app.sendMessage !== 'function') {
-        return { ok: false, reason: 'host-unsupported' };
-      }
       const target = opts?.target === 'new' ? 'new' : 'current';
       const metaKey = typeof hostProfile?.message_meta_key === 'string' ? hostProfile.message_meta_key : '';
       if (target === 'new' && !metaKey) {
@@ -161,12 +217,9 @@ export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels }
       }
       const timeoutMs = target === 'new' ? 3500 : 1200;
       try {
-        const res = await Promise.race([
-          app.sendMessage(payload),
-          new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), timeoutMs)),
-        ]);
-        if (!res || res.__timeout || res.isError) {
-          return { ok: false, reason: res?.__timeout ? 'host-timeout' : 'host-rejected' };
+        const res = await request('ui/message', payload, timeoutMs);
+        if (!res || res.isError) {
+          return { ok: false, reason: 'host-rejected' };
         }
         return {
           ok: true,
@@ -174,7 +227,8 @@ export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels }
           conversationId: (metaKey && res?._meta?.[metaKey]?.conversationId) || '',
         };
       } catch (err) {
-        return { ok: false, reason: err?.message || 'host-error' };
+        const msg = err?.message || '';
+        return { ok: false, reason: msg.includes('timeout') ? 'host-timeout' : (msg || 'host-error') };
       }
     },
     async copyText(text) {
@@ -192,20 +246,18 @@ export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels }
       if (typeof url !== 'string' || !/^https:\/\/[^\s<>"']+$/i.test(url.trim())) {
         return { ok: false, reason: 'invalid-url' };
       }
-      if (!canOpenLink || typeof app.openLink !== 'function') {
+      if (!canOpenLink) {
         return { ok: false, reason: 'host-unsupported' };
       }
       try {
-        const res = await Promise.race([
-          app.openLink({ url: url.trim() }),
-          new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 250)),
-        ]);
-        if (!res || res.__timeout || res.isError) {
-          return { ok: false, reason: res?.__timeout ? 'host-timeout' : 'host-rejected' };
+        const res = await request('ui/open-link', { url: url.trim() }, 250);
+        if (!res || res.isError) {
+          return { ok: false, reason: 'host-rejected' };
         }
         return { ok: true };
       } catch (err) {
-        return { ok: false, reason: err?.message || 'host-error' };
+        const msg = err?.message || '';
+        return { ok: false, reason: msg.includes('timeout') ? 'host-timeout' : (msg || 'host-error') };
       }
     },
   };

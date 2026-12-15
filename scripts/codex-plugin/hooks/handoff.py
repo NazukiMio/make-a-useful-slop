@@ -99,7 +99,10 @@ def handle(event):
         cwd_str = event.get('cwd')
         cwd_path = Path(cwd_str) if isinstance(cwd_str, str) and Path(cwd_str).is_dir() else None
         repo = git_root(cwd_path) if cwd_path else None
-        cue = _core.learning_turn_cue(data, session, repo, event.get('prompt'))
+        cues = [c for c in (
+            _core.learning_turn_cue(data, session, repo, event.get('prompt')),
+            _core.critique_turn_cue(repo, event.get('prompt')),
+        ) if c]
         if event.get('permission_mode') != 'plan':
             explicit = _core.wants_check(event.get('prompt'))
             if (repo is not None and read_profile(repo, GUARDRAILS) is not None
@@ -116,8 +119,8 @@ def handle(event):
                                                  delete=False) as pending:
                     json.dump(registration, pending)
                 os.replace(pending.name, marker)
-        if cue:
-            return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': cue}}
+        if cues:
+            return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': '\n'.join(cues)}}
         return None
 
     if name != 'Stop':

@@ -826,6 +826,96 @@ def impossible_tasks_note(repo):
     return f'待模型升级重测档案：docs/spec/impossible.md（当前 {open_n} 项待攻克，仅在用户要求重测或撞到同类能力上限时读写）。'
 
 
+def scope_freeze_note(repo):
+    if not repo:
+        return ''
+    path = Path(repo).resolve() / 'docs' / 'spec' / '01-scope.md'
+    if path.is_symlink() or not path.is_file():
+        return ''
+    try:
+        if path.stat().st_size > 65_536:
+            return ''
+        text = path.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return ''
+    in_cut = False
+    items = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith('## '):
+            if in_cut:
+                break
+            in_cut = bool(re.search(r'(?:\[CUT|冻结|不做|Non-Goals)', line, re.IGNORECASE))
+            continue
+        if in_cut and line.startswith('- '):
+            item = re.sub(r'\s+', ' ', line[2:].strip())
+            if item:
+                items.append(item[:60] + ('…' if len(item) > 60 else ''))
+            if len(items) >= 3:
+                break
+    if not items:
+        return ''
+    joined = '；'.join(items)[:180]
+    return f'范围冻结红线（docs/spec/01-scope.md）：{joined}（新增功能或面板前先核对边界，完整体检可用 /maus-critique）。'
+
+
+def _critique_active_fast(repo):
+    p = repo_profile_path(Path(repo).resolve())
+    if p is None:
+        return False
+    try:
+        if p.stat().st_size > 8192:
+            return False
+        lines = p.read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return False
+    preset = ''
+    modules = []
+    manual = set()
+    has_modules = False
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        k, _, v = line.partition('=')
+        k, v = k.strip(), v.strip()
+        if k == 'preset':
+            preset = v
+        elif k == 'modules':
+            has_modules = True
+            modules = [x.strip() for x in v.split(',') if x.strip()]
+        elif k == 'manual':
+            manual = {x.strip().split(':', 1)[0] for x in v.split(',') if x.strip()}
+    if 'critique' in manual:
+        return False
+    if has_modules:
+        return any(m == 'critique' or m.startswith('critique:') for m in modules)
+    return preset in ('medium', 'heavy')
+
+
+CRITIQUE_EXPANSION_RE = re.compile(
+    r'(?:新增|加)(?:一个|一项|套|个)?[\u4e00-\u9fffA-Za-z0-9_-]{0,12}(?:功能|模块|面板|弹窗|子页|页面|工具|系统)|'
+    r'大改架构|全面重构|'
+    r'\b(?:add|build|create)\s+(?:a\s+)?new\s+(?:[a-z0-9_-]+\s+){0,2}(?:feature|module|panel|modal|page|tab|subsystem)\b',
+    re.IGNORECASE,
+)
+
+
+def critique_turn_cue(repo, user_text):
+    if not repo or not _critique_active_fast(repo):
+        return None
+    clean = _extract_user_prose(user_text)
+    if not clean or clean.startswith('/') or re.match(r'^<(?:task|subagent)-notification\b', clean, re.IGNORECASE):
+        return None
+    if not CRITIQUE_EXPANSION_RE.search(clean):
+        return None
+    return (
+        'MakeAUsefulSlop 方向防膨胀提醒：本轮涉及新功能或界面扩建，写代码前请先按 '
+        'procedures/product-critique.md 核对真实需求与 docs/spec/01-scope.md 冻结边界'
+        '（需要全面审计可提示或调用 /maus-critique）。'
+    )
+
+
 def profile_context(repo=None, *, guarded=False):
     prefs = read_prefs()
     mode = learning_mode(prefs)
@@ -837,7 +927,8 @@ def profile_context(repo=None, *, guarded=False):
     tier_note = requested_tier_note(repo)
     plans_note = active_plans_note(repo)
     imp_note = impossible_tasks_note(repo)
-    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note and not imp_note:
+    freeze_note = scope_freeze_note(repo) if guarded and repo else ''
+    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note and not imp_note and not freeze_note:
         if mode == 'off':
             return ''
         if mode == 'unset' and not prefs.get('report'):
@@ -846,6 +937,8 @@ def profile_context(repo=None, *, guarded=False):
     blocks = [tier_note] if tier_note else []
     if plans_note:
         blocks.append(plans_note)
+    if freeze_note:
+        blocks.append(freeze_note)
     if imp_note:
         blocks.append(imp_note)
     if enabled_global or enabled_proj:

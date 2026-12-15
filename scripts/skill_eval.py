@@ -187,7 +187,10 @@ def run_eval(cases_path, *, repo='.', runner_cmd='', timeout=60, out_path=''):
 
 
 def _load_spokesperson():
-    tool = Path(__file__).resolve().with_name('spokesperson.py')
+    here = Path(__file__).resolve()
+    tool = here.parents[1] / 'skills' / 'make-a-useful-slop' / 'tools' / 'spokesperson.py'
+    if not tool.is_file():
+        tool = here.with_name('spokesperson.py')
     spec = importlib.util.spec_from_file_location('maus_spokesperson', str(tool))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

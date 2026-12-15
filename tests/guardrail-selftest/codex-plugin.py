@@ -182,7 +182,7 @@ assert codex_mcp['mcpServers']['studio']['args'] == ['-B', str((plugin / 'mcp/ma
 assert (plugin / 'mcp/maus_mcp_server.py').is_file() and not (plugin / 'mcp/studio.html').exists()
 codex_studio = (plugin / 'skills/maus-studio/SKILL.md').read_text(encoding='utf-8')
 assert 'name: maus-studio\n' in codex_studio and 'open_maus_studio' in codex_studio
-for shortcut in ('maus-new-style', 'maus-onboarding', 'maus-studio', 'maus-tools', 'maus-upgrade'):
+for shortcut in ('maus-critique', 'maus-new-style', 'maus-onboarding', 'maus-studio', 'maus-tools', 'maus-upgrade'):
     skill = (plugin / 'skills' / shortcut / 'SKILL.md').read_text(encoding='utf-8')
     assert f'# ${shortcut}\n' in skill and f'# /{shortcut}\n' not in skill
 codex_adapter = (plugin / 'skills/make-a-useful-slop/adapters/codex.md').read_text(encoding='utf-8')

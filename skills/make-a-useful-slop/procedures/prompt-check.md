@@ -14,7 +14,7 @@ One rule per line: `limit <glob> <lines|-> <chars|-> [<tokens|->]` (last matchin
 
 - Run `maus-gate prompt-check --stats` to inspect current line/char/token counts. If an existing file exceeds defaults, add a temporary rounded per-file `limit` at the bottom so commits aren't blocked today, and flag oversized files for compression in Decisions.
 - Add `deny` rules for internal labels in user-facing output or client-specific tool names in shared files; add `need` rules for critical cross-file wiring.
-- Gate runs `prompt-check.py --staged` on commit (staged files only); `maus-gate verify` checks all files and reports stale rules matching no file.
+- Gate runs `prompt-check.py --staged` on commit (staged files only); `maus-gate verify` checks all files and reports stale rules matching no file. For prompt structure audits, exclude human docs via `resources/templates/promptignore.default` seeded into `.maus/promptignore`.
 
 ## 2. When Over Limit
 1. Compress first: delete repetition, move rare-branch prose into on-demand files, and state clearly in the entry when to load them.

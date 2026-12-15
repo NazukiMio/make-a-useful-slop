@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { createMcpAdapter } from './adapters/mcp-app.js';
 import { createStandaloneAdapter } from './adapters/standalone.js';
 import { createKitRegistry, REQUIRED_VIEWS } from './core/kit-contract.js';
 import {
@@ -949,14 +950,93 @@ test('store handles Phase 3A debug issue generation and clearing', async () => {
   assert.equal(st.getState().data.debug_log.open_count, 0);
 });
 
-test('store handles Phase 3B-1 runPromptAudit action', async () => {
+test('store handles Phase 3B-1 runPromptAudit action and prompt_audit_enabled flag', async () => {
   const adapter = createStandaloneAdapter();
   const initial = await adapter.connect();
   const st = createStudioStore(adapter);
-  await st.actions.init(initial);
+  await st.actions.init({ ...initial, project: { ...initial.project, prompt_audit_enabled: true } });
+  assert.equal(st.getState().data.project.prompt_audit_enabled, true);
   const res = await st.actions.runPromptAudit();
   assert.equal(res.ok, true);
   assert.equal(res.audit.verdict, 'ordered');
   assert.equal(res.audit.score, 9.5);
   assert.match(res.markdown, /Prompt & Skill Axiomatic Structure Audit/);
+});
+
+test('lightweight JSON-RPC 2.0 MCP adapter handles handshake, notifications, tool calls, and ui/message', async () => {
+  const listeners = new Map();
+  const posted = [];
+  const fakeParent = {
+    postMessage(msg) {
+      posted.push(msg);
+      queueMicrotask(() => {
+        const dispatch = (payload) => {
+          for (const fn of listeners.get('message') || []) {
+            fn({ source: fakeParent, data: payload });
+          }
+        };
+        if (msg.method === 'ui/initialize') {
+          dispatch({
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              protocolVersion: '2026-01-26',
+              hostInfo: { name: 'mock-host', version: '1' },
+              hostCapabilities: { serverTools: {}, message: {}, openLinks: {} },
+              hostContext: { theme: 'dark', targetChannels: [{ id: 'c1', label: 'Codex' }] },
+            },
+          });
+          dispatch({
+            jsonrpc: '2.0',
+            method: 'ui/notifications/tool-result',
+            params: { structuredContent: { version: '0.8.0-beta', host: { name: 'mock', message_meta_key: 'mock_meta' } } },
+          });
+        } else if (msg.method === 'tools/call') {
+          dispatch({
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: { structuredContent: { state: { active_workspace: '/tmp/ws' } } },
+          });
+        } else if (msg.method === 'ui/message') {
+          dispatch({
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: { _meta: { mock_meta: { conversationId: 'conv-42' } } },
+          });
+        }
+      });
+    },
+  };
+  const fakeWin = {
+    parent: fakeParent,
+    innerWidth: 800,
+    addEventListener(ev, fn) {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    removeEventListener(ev, fn) {
+      listeners.set(ev, (listeners.get(ev) || []).filter((f) => f !== fn));
+    },
+  };
+  let seenTheme = '';
+  let seenChannels = null;
+  const mcp = createMcpAdapter({
+    hostWindow: fakeWin,
+    onHostTheme: (t) => { seenTheme = t; },
+    onTargetChannels: (c) => { seenChannels = c; },
+  });
+  try {
+    const initSc = await mcp.connect();
+    assert.equal(seenTheme, 'dark');
+    assert.equal(seenChannels?.[0]?.id, 'c1');
+    assert.equal(initSc?.version, '0.8.0-beta');
+    assert.equal(posted.some((m) => m.method === 'ui/notifications/initialized'), true);
+    const st = await mcp.getState('/tmp/ws');
+    assert.equal(st.state.active_workspace, '/tmp/ws');
+    const msgRes = await mcp.sendMessage('hello', { target: 'new', targetChannelId: 'c1' });
+    assert.equal(msgRes.ok, true);
+    assert.equal(msgRes.conversationId, 'conv-42');
+  } finally {
+    mcp.dispose();
+  }
 });

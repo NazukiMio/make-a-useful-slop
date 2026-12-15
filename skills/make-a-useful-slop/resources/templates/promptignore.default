@@ -1,0 +1,16 @@
+# Default prompt/skill audit ignore rules (.maus/promptignore)
+# Human-reading documentation is excluded by default; add repo-specific docs below (one repo-relative path or glob per line).
+README*.md
+START*.md
+INSTALL*.md
+CHANGELOG*.md
+CONTRIBUTING*.md
+LICENSE*.md
+SECURITY*.md
+CODE_OF_CONDUCT*.md
+docs/guide/**
+docs/human/**
+docs/maintainer/**
+docs/spec/**
+docs/design/**
+docs/INDEX.md

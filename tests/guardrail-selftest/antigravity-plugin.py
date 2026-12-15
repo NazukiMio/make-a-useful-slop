@@ -35,6 +35,8 @@ alias_skill = (plugin / 'skills' / expected_alias / 'SKILL.md').read_text(encodi
 assert f'name: {expected_alias}' in alias_skill and f'../{expected_name}/SKILL.md' in alias_skill
 upgrade_skill = (plugin / 'skills' / f'{expected_alias}-upgrade' / 'SKILL.md').read_text(encoding='utf-8')
 assert f'name: {expected_alias}-upgrade' in upgrade_skill and f'../{expected_name}/procedures/upgrade.md' in upgrade_skill
+critique_skill = (plugin / 'skills' / f'{expected_alias}-critique' / 'SKILL.md').read_text(encoding='utf-8')
+assert f'name: {expected_alias}-critique' in critique_skill and f'../{expected_name}/procedures/product-critique.md' in critique_skill
 
 if is_official:
     assert not (plugin / 'agents').exists()
