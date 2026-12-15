@@ -13,3 +13,4 @@ Load ONLY when `prefs.json` sets `ambition` to `boost` or `wild`, or when the us
 ## 3. Raised Verification Bar (Never Relaxed)
 - Scale verification with ambition: run boundary stress tests, failure-mode checks, and real-environment runs before claiming completion.
 - Security, secret protection, tamper seals, and human product checkpoints remain non-negotiable regardless of ambition mode.
+- When a verified capability limit blocks completion after sincere retries, archive the reproducible failure (`status: open`, command, blocker) in `docs/spec/impossible.md` for future model retests instead of faking success.

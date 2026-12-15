@@ -75,6 +75,10 @@ export function createMcpAdapter({ onHostTheme, onToolResult, onTargetChannels }
     },
     getReviewReport: (workspacePath, reportPath) =>
       callTool('app_get_review_report', { workspace_path: workspacePath, report_path: reportPath }),
+    buildDebugIssue: (entryId, workspacePath = '') =>
+      callTool('app_build_debug_issue', { entry_id: entryId, workspace_path: workspacePath }),
+    clearDebugEvents: (entryId = '', workspacePath = '') =>
+      callTool('app_clear_debug_events', { entry_id: entryId, workspace_path: workspacePath }),
     savePrefs: (payload) => callTool('app_save_prefs', payload),
     saveTasteProfile: (payload) => callTool('app_save_taste_profile', payload),
     saveHabits: (habits, workspacePath = '') => callTool('app_save_habits', { habits, workspace_path: workspacePath }),

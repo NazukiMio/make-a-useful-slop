@@ -924,6 +924,20 @@ export function createStandaloneAdapter() {
         truncated: false,
       };
     },
+    async buildDebugIssue(entryId, workspacePath = '') {
+      const title = `[MAUS Debug][perf] 独立预览示例诊断 (${entryId || 'demo'})`;
+      const body = `## Summary\n独立预览模式下展示的脱敏 Issue 示例（工作区已脱敏为 <WORKSPACE>）。\n\n## Environment\n- MAUS: standalone\n- Target: ${workspacePath ? '<WORKSPACE>' : 'none'}`;
+      return {
+        ok: true,
+        entry_id: entryId || 'demo',
+        title,
+        body,
+        url: `https://github.com/NazukiMio/make-a-useful-slop/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`,
+      };
+    },
+    async clearDebugEvents() {
+      return { ok: true, state: JSON.parse(JSON.stringify(fixture)) };
+    },
     async copyText(text) {
       try {
         if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {

@@ -651,7 +651,54 @@ export function startWorkshop(rootEl, getState, actions) {
     sel.innerHTML = opts.join('') || '<option value="">未选项目</option>';
     sel.value = ws();
     $('#ws-ava').textContent = initials(projName());
+    const rm = pr.rollback_metrics || {};
+    const imp = pr.impossible_tasks || {};
+    const qr = $('#quality-row');
+    if (qr) {
+      const hasQ = Boolean(pr.loaded && (rm.status && rm.status !== 'unknown' || imp.exists || (imp.open_count || 0) > 0));
+      qr.hidden = !hasQ;
+      if (hasQ) {
+        const parts = [];
+        if (rm.status && rm.status !== 'unknown' && typeof rm.rollback_rate === 'number') {
+          parts.push(`近 ${rm.total_commits} 次提交回滚 <strong>${Math.round(rm.rollback_rate * 100)}%</strong>（${rm.revert_count || 0} 回滚 / ${rm.fixup_count || 0} 返工）`);
+        }
+        if ((imp.open_count || 0) > 0) parts.push(`待重测 <strong>${imp.open_count} 项</strong>`);
+        else if (imp.exists) parts.push('待重测 0 项');
+        $('#quality-summary').innerHTML = parts.join(' · ') || '质量追踪';
+      }
+    }
   }
+  function renderQualityModal() {
+    const box = $('#ql-box'); if (!box) return;
+    const pr = project();
+    const rm = pr.rollback_metrics || {};
+    const imp = pr.impossible_tasks || {};
+    const rbText = rm.status && rm.status !== 'unknown'
+      ? `回滚 ${(Number(rm.rollback_rate || 0) * 100).toFixed(1)}%（回滚 ${rm.revert_count || 0} / 返工 ${rm.fixup_count || 0}，统计最近 ${rm.total_commits || 0} 次非合并提交）`
+      : '当前仓库暂无可统计的非合并提交记录';
+    const evRows = (rm.recent_events || []).map((ev) => (
+      `<li><span class="sev ${ev.kind === 'revert' ? 'must' : ''}">${esc(ev.kind === 'revert' ? '回滚' : '返工')}</span><span class="mono">${esc(ev.short || '')}</span><span>${esc(ev.subject || '')}</span></li>`
+    )).join('');
+    const impItems = imp.items || [];
+    const impRows = impItems.length
+      ? impItems.map((it) => `<li><span class="sev ${it.status === 'open' ? 'must' : ''}">${it.status === 'open' ? '待攻克' : '已通过'}</span><span><strong>${esc(it.title)}</strong>${it.blocker ? ` — ${esc(it.blocker)}` : ''}${it.repro ? `（复现：<code>${esc(it.repro)}</code>）` : ''}</span></li>`).join('')
+      : '<li class="status">暂无待模型升级重测项（docs/spec/impossible.md 为空或未触发能力上限）</li>';
+    box.innerHTML = `
+      <div class="plane-head" style="align-items:flex-start;flex-wrap:nowrap">
+        <div><h2 id="ql-title">真质量与重测档案 · ${esc(projName())}</h2><p class="lead">${esc(rbText)}</p></div>
+        <button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      ${evRows ? `<div class="rp-sec"><small>近期回滚 / 返工提交</small><ul class="rp-list">${evRows}</ul></div>` : ''}
+      <div class="rp-sec"><small>待攻克档案 · ${esc(imp.path || 'docs/spec/impossible.md')}</small><ul class="rp-list">${impRows}</ul></div>
+      <div class="modal-acts">${(imp.open_count || 0) > 0 ? '<button class="chip is-primary" type="button" id="ql-retest">让助手重测待攻克项</button>' : ''}</div>`;
+  }
+  on($('#open-quality'), 'click', (e) => { renderQualityModal(); openModal('quality', e.currentTarget); });
+  on(rootEl, 'click', (e) => {
+    if (!e.target.closest('#ql-retest')) return;
+    const imp = project().impossible_tasks || {};
+    const names = (imp.items || []).filter((x) => x.status === 'open').map((x) => `- ${x.title}`).join('\n');
+    sendToChat(`[MAUS 待攻克重测]\n项目：${ws()}\n请读取 ${imp.path || 'docs/spec/impossible.md'} 并逐项复测以下当前为 open 的任务；通过后将对应条目 status 改为 retested-pass：\n${names}`, '重测待攻克项');
+  });
   on(rootEl, 'click', (e) => {
     const b = e.target.closest('[data-proj]'); if (!b) return;
     if (b.dataset.proj !== ws()) actions.selectProject(b.dataset.proj);
@@ -675,6 +722,11 @@ export function startWorkshop(rootEl, getState, actions) {
     if (live.workspace_path && !live.is_registered && !ui.skipTodos.has(`live:${live.workspace_path}`)) {
       out.push({ id: `live:${live.workspace_path}`, icon: 'plus', title: live.name || baseName(live.workspace_path), sub: '正在对话中，还没登记进 Studio', yes: '登记', no: '稍后' });
     }
+    const dbg = D().debug_log || {};
+    if ((dbg.open_count || 0) > 0) {
+      const latest = (dbg.entries || [])[(dbg.entries || []).length - 1] || {};
+      out.push({ id: 'debug-log', icon: 'spark', title: `发现 ${dbg.open_count} 条 MAUS 诊断记录`, sub: latest.summary || '本地留存的 MAUS 工具/门禁异常证据', yes: '查看并上报', no: '清空' });
+    }
     return out;
   }
   function renderTodos() {
@@ -689,6 +741,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const b = e.target.closest('[data-resolve]'); if (!b) return;
     const id = b.dataset.resolve; const yes = !!b.dataset.yes;
     if (id === 'ready') { if (yes) sendReady(readyDrafts()); else { boxTab = 'ready'; renderReady(); openModal('ready', b); } return; }
+    if (id === 'debug-log') { if (yes) { renderDebugModal(); openModal('debug', b); } else { await actions.clearDebugEvents(''); } return; }
     if (id.startsWith('cand:')) { await actions.resolveHabitCandidate(yes ? 'accept' : 'dismiss', id.slice(5)); return; }
     if (id.startsWith('live:')) {
       if (yes) await actions.bindLiveSession(id.slice(5));
@@ -2020,6 +2073,10 @@ export function startWorkshop(rootEl, getState, actions) {
     $$('#branch-seg [data-branch]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.branch === (p.branch_policy || 'major'))));
     const ac = $('#set-autocommit');
     if (ac) ac.setAttribute('aria-checked', String(p.auto_commit_non_main === true));
+    const dd = $('#set-devdebug');
+    if (dd) dd.setAttribute('aria-checked', String(p.dev_debug === true));
+    const dsum = $('#debug-sum');
+    if (dsum) dsum.textContent = `${(D().debug_log?.open_count || 0)} 条`;
     const rf = reframe();
     $('#set-reframe').setAttribute('aria-checked', String(rf.on));
     $('#rf-cfg').hidden = !rf.on;
@@ -2079,6 +2136,78 @@ export function startWorkshop(rootEl, getState, actions) {
     const cur = D().prefs?.auto_commit_non_main === true;
     const res = await actions.savePrefs({ auto_commit_non_main: !cur });
     if (res && res.ok) toast(!cur ? '已开启：main 以外自动提交' : '已关闭：main 以外自动提交');
+  });
+  let dbgIssueCache = {};
+  function renderDebugModal() {
+    const box = $('#dbg-box'); if (!box) return;
+    const dbg = D().debug_log || {};
+    const rows = [...(dbg.entries || [])].reverse();
+    const listHtml = rows.length
+      ? rows.map((item) => {
+        const iss = dbgIssueCache[item.id];
+        const previewHtml = iss
+          ? (iss.error
+            ? `<p class="status is-err">${esc(iss.error)}</p>`
+            : `<div class="dbg-preview"><pre class="rp-pre">${esc(`${iss.title}\n\n${iss.body}`)}</pre><div class="todo-acts"><button class="chip is-ghost" type="button" data-dbg-copy="${esc(item.id)}">复制脱敏正文</button><button class="chip is-primary" type="button" data-dbg-open="${esc(item.id)}">去 GitHub 提 Issue</button></div></div>`)
+          : '';
+        return `<li class="dbg-item">
+          <div class="dbg-top"><span class="sev">${esc(item.category || 'other')}</span><strong>${esc(item.tool_or_hook || 'maus')}</strong><small class="mono">${esc((item.created_at || '').slice(0, 16).replace('T', ' '))}</small></div>
+          <p class="dbg-sum">${esc(item.summary || '')}</p>
+          ${item.evidence ? `<pre class="rp-pre">${esc(item.evidence)}</pre>` : ''}
+          <div class="todo-acts"><button class="chip is-primary" type="button" data-dbg-issue="${esc(item.id)}">脱敏预览 / 提 Issue</button><button class="chip is-ghost" type="button" data-dbg-del="${esc(item.id)}">忽略</button></div>
+          ${previewHtml}
+        </li>`;
+      }).join('')
+      : '<li class="status">暂无本地诊断记录。在设置开启「开发者诊断」后，仅遇到 MAUS 真实异常时才会记入这里。</li>';
+    box.innerHTML = `
+      <div class="plane-head" style="align-items:flex-start;flex-wrap:nowrap">
+        <div><h2 id="dbg-title">开发者诊断日志（本地）</h2><p class="lead">上传前由确定性脚本自动剥离本机路径、项目名与密钥字样，你可以先看脱敏全文再决定是否提交。</p></div>
+        <button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <ul class="dbg-list">${listHtml}</ul>
+      <div class="modal-acts">${rows.length ? '<button class="chip is-ghost" type="button" id="dbg-clear-all">全部清空</button>' : ''}</div>`;
+  }
+  on($('#set-devdebug'), 'click', async () => {
+    const cur = D().prefs?.dev_debug === true;
+    const res = await actions.savePrefs({ dev_debug: !cur });
+    if (res && res.ok) toast(!cur ? '已开启：开发者诊断（Dev Debug）' : '已关闭：开发者诊断');
+  });
+  on($('#open-debug-btn'), 'click', (e) => { renderDebugModal(); openModal('debug', e.currentTarget); });
+  on(rootEl, 'click', async (e) => {
+    const issBtn = e.target.closest('[data-dbg-issue]');
+    if (issBtn) {
+      const id = issBtn.dataset.dbgIssue;
+      issBtn.disabled = true; issBtn.textContent = '脱敏生成中…';
+      const res = await actions.buildDebugIssue(id);
+      dbgIssueCache[id] = res?.ok ? res : { error: res?.error || '生成失败' };
+      renderDebugModal();
+      return;
+    }
+    const copyBtn = e.target.closest('[data-dbg-copy]');
+    if (copyBtn) {
+      const iss = dbgIssueCache[copyBtn.dataset.dbgCopy]; if (!iss) return;
+      const full = `${iss.title}\n\n${iss.body}`;
+      try { await navigator.clipboard.writeText(full); toast('脱敏 Issue 正文已复制'); } catch { openCopy('复制脱敏正文', full); }
+      return;
+    }
+    const openBtn = e.target.closest('[data-dbg-open]');
+    if (openBtn) {
+      const iss = dbgIssueCache[openBtn.dataset.dbgOpen];
+      if (iss?.url) await actions.openExternalUrl(iss.url);
+      return;
+    }
+    const delBtn = e.target.closest('[data-dbg-del]');
+    if (delBtn) {
+      delete dbgIssueCache[delBtn.dataset.dbgDel];
+      await actions.clearDebugEvents(delBtn.dataset.dbgDel);
+      renderDebugModal();
+      return;
+    }
+    if (e.target.closest('#dbg-clear-all')) {
+      dbgIssueCache = {};
+      await actions.clearDebugEvents('');
+      renderDebugModal();
+    }
   });
 
   /* ---------------- Habits ---------------- */
@@ -2198,7 +2327,7 @@ export function startWorkshop(rootEl, getState, actions) {
   on(window, 'scroll', () => { if (tipFor) hideTip(); }, { passive: true });
 
   /* ---------------- Modal system ---------------- */
-  const MODALS = { city: $('#m-city'), backup: $('#m-backup'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), copy: $('#m-copy') };
+  const MODALS = { city: $('#m-city'), backup: $('#m-backup'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), quality: $('#m-quality'), debug: $('#m-debug'), copy: $('#m-copy') };
   let openModalEl = null; let lastTrigger = null;
   function openModal(name, trigger) {
     if (openModalEl) closeModal(true);
@@ -2432,12 +2561,14 @@ export function startWorkshop(rootEl, getState, actions) {
     }
     if (!lastCanvasSig) lastCanvasSig = JSON.stringify(pr.canvas_summary || null);
     const live = { ...pr, canvas_summary: undefined };
-    const ovKey = [S.canvas, live, d.saved_projects, d.spokesperson, d.habits, d.project_habits, d.live_session, d.custom_tools, d.design_tools, (d.packs || []).length, [...ui.skipTodos]];
+    const ovKey = [S.canvas, live, d.saved_projects, d.spokesperson, d.habits, d.project_habits, d.live_session, d.debug_log, d.custom_tools, d.design_tools, (d.packs || []).length, [...ui.skipTodos]];
     if (changed('overview', ovKey) || first) {
       renderDrafts(); renderChart(false); renderProjects(); renderTodos(); renderBackupCard();
       layout(!first);
       if (openModalEl === MODALS.ready) renderReady();
       if (openModalEl === MODALS.report) renderReport();
+      if (openModalEl === MODALS.quality) renderQualityModal();
+      if (openModalEl === MODALS.debug) renderDebugModal();
     }
     if (changed('canvas', [S.canvas]) && ui.view === 'canvas') renderBoard();
     if (changed('packs', [d.packs, root.dataset.theme]) || first) {
@@ -2445,7 +2576,7 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.delivery_route, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.debug_log, d.delivery_route, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
     if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;

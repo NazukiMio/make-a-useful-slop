@@ -12,6 +12,7 @@
 - [docs/spec/01-scope.md](spec/01-scope.md)：产品范围与核心体验边界
 - [docs/spec/02-arch.md](spec/02-arch.md)：代码架构与单向依赖边界
 - [docs/spec/decisions.md](spec/decisions.md)：已拍板的长期决策账本（按时间追加）
+- [docs/spec/impossible.md](spec/impossible.md)：待模型/工具升级重测的能力边界档案（按需读取）
 - [docs/spec/03-frontend-pack.md](spec/03-frontend-pack.md) 与 [docs/design/](design/studio-blueprint.md)：Studio 视觉契约与设计稿
 
 ## 当前开发计划（`docs/spec/plans/`）

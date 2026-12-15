@@ -48,6 +48,7 @@ ALLOWED_PREFS_KEYS = frozenset({
     'preferred_harness',
     'branch_policy',
     'auto_commit_non_main',
+    'dev_debug',
     'lang',
     'lang_auto',
     'preference_learning',

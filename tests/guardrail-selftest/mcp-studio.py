@@ -1792,3 +1792,90 @@ assert sc446.get('unchanged') is True and 'state' not in sc446 and sc446.get('st
 sc447 = p2r2[447]['structuredContent']
 assert p2r2[447].get('isError') is not True and '# Arch Report' in sc447['content'] and sc447['truncated'] is False, sc447
 assert p2r2[448].get('isError') is True and p2r2[449].get('isError') is True, (p2r2[448], p2r2[449])
+
+# Phase 3A: impossible.md archive + rollback rate monitor + dev_debug redaction & issue builder
+ws_p3 = sandbox / 'secret-client-repo'
+(ws_p3 / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
+(ws_p3 / '.maus').mkdir(parents=True, exist_ok=True)
+(ws_p3 / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_p3 / 'docs' / 'spec' / 'impossible.md').write_text(
+    '# Impossible\n\n'
+    '## Fix race condition in worker pool\n'
+    '- **status**: open\n'
+    '- **date**: 2026-12-14\n'
+    '- **repro**: pytest tests/pool.py\n'
+    '- **blocker**: deadlock after 40 iterations\n\n'
+    '## Legacy AST bug\n'
+    '- **status**: retested-pass\n'
+    '- **date**: 2026-12-10\n',
+    encoding='utf-8',
+)
+(ws_p3 / 'app.py').write_text('x = 1\n', encoding='utf-8')
+subprocess.run(['git', '-C', str(ws_p3), 'init', '-q'], check=True)
+subprocess.run(['git', '-C', str(ws_p3), 'config', 'user.email', 't@example.com'], check=True)
+subprocess.run(['git', '-C', str(ws_p3), 'config', 'user.name', 'Test'], check=True)
+subprocess.run(['git', '-C', str(ws_p3), 'add', '-A'], check=True)
+subprocess.run(['git', '-C', str(ws_p3), '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'feat: initial'], check=True)
+(ws_p3 / 'app.py').write_text('x = 2\n', encoding='utf-8')
+subprocess.run(['git', '-C', str(ws_p3), 'add', 'app.py'], check=True)
+subprocess.run(['git', '-C', str(ws_p3), '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Revert "feat: initial"'], check=True)
+
+secret_home = str(Path(env['HOME']))
+secret_key = 'sk-proj-' + ('A1b2C3d4' * 3)
+gh_pat = 'ghp_' + ('Z9y8X7w6' * 3)
+p3_reqs1 = [
+    {'jsonrpc': '2.0', 'id': 460, 'method': 'tools/call', 'params': {'name': 'record_maus_debug', 'arguments': {
+        'workspace_path': str(ws_p3), 'category': 'false_positive', 'tool_or_hook': 'maus_hook.py',
+        'summary': 'blocked normal wait', 'evidence': 'waited for bg test',
+    }}},
+    {'jsonrpc': '2.0', 'id': 461, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'dev_debug': 'yes'}}},
+    {'jsonrpc': '2.0', 'id': 462, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'dev_debug': True}}},
+    {'jsonrpc': '2.0', 'id': 463, 'method': 'tools/call', 'params': {'name': 'record_maus_debug', 'arguments': {
+        'workspace_path': str(ws_p3),
+        'category': 'false_positive',
+        'tool_or_hook': 'verify.sh',
+        'summary': f'False failure in {ws_p3} (repo secret-client-repo)',
+        'evidence': f'home={secret_home}/foo ws={ws_p3}/app.py token={secret_key} pat={gh_pat}\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----',
+    }}},
+    {'jsonrpc': '2.0', 'id': 464, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_p3)}}},
+]
+proc_p3_1 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in p3_reqs1) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+p3r1 = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3_1.stdout.splitlines() if l.strip())}
+assert p3r1[460].get('isError') is True, 'record_maus_debug must fail when dev_debug is disabled'
+assert p3r1[461].get('isError') is True and p3r1[462].get('isError') is not True
+assert p3r1[463].get('isError') is not True
+entry_id = p3r1[463]['structuredContent']['entry']['id']
+st464 = p3r1[464]['structuredContent']['state']
+assert st464['prefs']['dev_debug'] is True
+assert st464['debug_log']['enabled'] is True and st464['debug_log']['open_count'] == 1
+rm464 = st464['project']['rollback_metrics']
+assert rm464['total_commits'] == 2 and rm464['revert_count'] == 1 and rm464['rollback_rate'] == 0.5, rm464
+imp464 = st464['project']['impossible_tasks']
+assert imp464['exists'] is True and imp464['open_count'] == 1 and imp464['resolved_count'] == 1, imp464
+
+p3_reqs2 = [
+    {'jsonrpc': '2.0', 'id': 465, 'method': 'tools/call', 'params': {'name': 'app_build_debug_issue', 'arguments': {
+        'workspace_path': str(ws_p3), 'entry_id': entry_id,
+    }}},
+    {'jsonrpc': '2.0', 'id': 466, 'method': 'tools/call', 'params': {'name': 'app_clear_debug_events', 'arguments': {
+        'workspace_path': str(ws_p3), 'entry_id': entry_id,
+    }}},
+]
+proc_p3_2 = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input='\n'.join(json.dumps(r) for r in p3_reqs2) + '\n',
+    text=True, capture_output=True, env=env, check=True,
+)
+p3r2 = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3_2.stdout.splitlines() if l.strip())}
+iss465 = p3r2[465]['structuredContent']
+assert p3r2[465].get('isError') is not True
+assert iss465['url'].startswith('https://github.com/NazukiMio/make-a-useful-slop/issues/new?'), iss465['url']
+combined_iss = iss465['title'] + '\n' + iss465['body']
+for leaked in (str(ws_p3), 'secret-client-repo', secret_home, secret_key, gh_pat, 'PRIVATE KEY'):
+    assert leaked not in combined_iss, f'leaked sensitive string {leaked!r} in {combined_iss}'
+assert '<WORKSPACE>' in combined_iss and '<REPO>' in combined_iss and '<HOME>' in combined_iss and '<REDACTED>' in combined_iss, combined_iss
+assert p3r2[466]['structuredContent']['state']['debug_log']['open_count'] == 0

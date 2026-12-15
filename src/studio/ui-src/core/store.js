@@ -35,6 +35,11 @@ function computeSyncFingerprint(data = {}) {
       project: data.project || {},
       saved_projects: data.saved_projects || [],
       delivery_route: data.delivery_route || {},
+      debug_log: {
+        enabled: Boolean(data.debug_log?.enabled),
+        open_count: Number(data.debug_log?.open_count || 0),
+        entries: Array.isArray(data.debug_log?.entries) ? data.debug_log.entries : [],
+      },
       prefs: data.prefs || {},
       taste_profile: data.taste_profile || {},
       habits: data.habits || {},
@@ -99,6 +104,7 @@ export function createStudioStore(adapter) {
         preferred_harness: 'auto',
         branch_policy: 'major',
         auto_commit_non_main: false,
+        dev_debug: false,
         lang: 'zh',
         lang_auto: false,
         preference_learning: 'unset',
@@ -173,7 +179,10 @@ export function createStudioStore(adapter) {
         frontend_pack: { present: false, path: '', sections: {} },
         design_brief: { present: false, path: '', title: '', sections: {} },
         active_plans: [],
+        rollback_metrics: { total_commits: 0, revert_count: 0, fixup_count: 0, rollback_rate: null, churn_rate: null, status: 'unknown', recent_events: [] },
+        impossible_tasks: { exists: false, path: 'docs/spec/impossible.md', open_count: 0, resolved_count: 0, items: [] },
       },
+      debug_log: { enabled: false, open_count: 0, entries: [] },
       delivery_route: { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false },
     },
     packDetails: {},
@@ -470,6 +479,9 @@ export function createStudioStore(adapter) {
       delivery_route: (serverData.delivery_route && typeof serverData.delivery_route === 'object')
         ? serverData.delivery_route
         : (state.data.delivery_route || { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false }),
+      debug_log: (serverData.debug_log && typeof serverData.debug_log === 'object')
+        ? serverData.debug_log
+        : (state.data.debug_log || { enabled: false, open_count: 0, entries: [] }),
       capabilities: (serverData.capabilities && typeof serverData.capabilities === 'object')
         ? serverData.capabilities
         : (state.data.capabilities || {}),
@@ -2158,6 +2170,34 @@ export function createStudioStore(adapter) {
       } catch (err) {
         return { ok: false, error: err?.message || '读取评审报告失败。' };
       }
+    },
+
+    async buildDebugIssue(entryId) {
+      const ws = state.data.project?.workspace_path || '';
+      if (!entryId || typeof adapter.buildDebugIssue !== 'function') {
+        return { ok: false, error: '缺少诊断记录 ID。' };
+      }
+      try {
+        return await adapter.buildDebugIssue(entryId, ws);
+      } catch (err) {
+        return { ok: false, error: err?.message || '生成脱敏 Issue 失败。' };
+      }
+    },
+
+    async clearDebugEvents(entryId = '') {
+      const ws = state.data.project?.workspace_path || '';
+      if (typeof adapter.clearDebugEvents !== 'function') {
+        return { ok: false, error: '当前运行环境不支持清理诊断日志。' };
+      }
+      return await runOptimistic(
+        () => {
+          const cur = state.data.debug_log || { enabled: false, open_count: 0, entries: [] };
+          const entries = entryId ? (cur.entries || []).filter((e) => e.id !== entryId) : [];
+          state.data.debug_log = { ...cur, open_count: entries.length, entries };
+        },
+        () => adapter.clearDebugEvents(entryId, ws),
+        entryId ? '已忽略该诊断记录' : '已清空诊断日志',
+      );
     },
   };
 

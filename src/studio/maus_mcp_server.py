@@ -104,6 +104,7 @@ def _load_skill_tool(module_name, filename):
 UI_TASTE = _load_skill_tool('maus_ui_taste', 'ui_taste.py')
 SPOKESPERSON = _load_skill_tool('maus_spokesperson', 'spokesperson.py')
 PROFILE_BUNDLE = _load_skill_tool('maus_profile_bundle', 'profile_bundle.py')
+MAUS_DEBUG = _load_skill_tool('maus_debug', 'maus_debug.py')
 
 
 def _resolve_builtin_dir(explicit):
@@ -321,6 +322,7 @@ def _read_prefs(prefs_path):
         'preferred_harness': 'auto',
         'branch_policy': 'major',
         'auto_commit_non_main': False,
+        'dev_debug': False,
         'lang': '',
         'lang_auto': False,
         'preference_learning': 'unset',
@@ -349,6 +351,8 @@ def _read_prefs(prefs_path):
         out['branch_policy'] = data['branch_policy']
     if isinstance(data.get('auto_commit_non_main'), bool):
         out['auto_commit_non_main'] = data['auto_commit_non_main']
+    if isinstance(data.get('dev_debug'), bool):
+        out['dev_debug'] = data['dev_debug']
     if isinstance(data.get('lang'), str):
         out['lang'] = data['lang']
     if data.get('lang_auto') is True:
@@ -2484,6 +2488,143 @@ def _read_active_plans(ws):
     return out
 
 
+_ROLLBACK_METRICS_CACHE = {}
+_REVERT_SUBJ_RE = re.compile(r'^(?:revert\b|回滚|撤销提交)|\brevert(?:ed|s)?\b', re.IGNORECASE)
+_FIXUP_SUBJ_RE = re.compile(
+    r'^(?:fixup!|squash!)|^(?:hotfix|fix)(?:\([^)]*\))?:\s*.*(?:regression|broken|rollback|revert|typo)|返工|修回退|热修',
+    re.IGNORECASE,
+)
+_IMP_HEAD_RE = re.compile(r'^##\s+(.+)$', re.MULTILINE)
+_IMP_FIELD_RE = re.compile(r'^\s*[-*]?\s*\*{0,2}(status|状态|date|日期|repro|复现|blocker|阻塞)\*{0,2}\s*[:：]\s*(.+)$', re.IGNORECASE | re.MULTILINE)
+_IMP_CLOSED_VAL_RE = re.compile(r'^(?:retested-pass|obsolete|done|closed|已通过|已废弃)\b', re.IGNORECASE)
+_IMP_EMPTY_ROLLBACK = {
+    'total_commits': 0,
+    'revert_count': 0,
+    'fixup_count': 0,
+    'rollback_rate': None,
+    'churn_rate': None,
+    'status': 'unknown',
+    'recent_events': [],
+}
+_IMP_EMPTY_TASKS = {
+    'exists': False,
+    'path': 'docs/spec/impossible.md',
+    'open_count': 0,
+    'resolved_count': 0,
+    'items': [],
+}
+
+
+def _read_rollback_metrics(ws):
+    if not ws:
+        return dict(_IMP_EMPTY_ROLLBACK)
+    ws_path = Path(ws)
+    marker = _git_head_marker(ws_path)
+    if not marker or marker.startswith('unborn:'):
+        return dict(_IMP_EMPTY_ROLLBACK)
+    cache_key = (str(ws_path), marker)
+    if cache_key in _ROLLBACK_METRICS_CACHE:
+        return dict(_ROLLBACK_METRICS_CACHE[cache_key])
+    try:
+        res = subprocess.run(
+            ['git', '-C', str(ws_path), 'log', '--no-merges', '-n', '30', '--format=%H%x1f%h%x1f%cI%x1f%s'],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return dict(_IMP_EMPTY_ROLLBACK)
+    if res.returncode != 0 or not res.stdout.strip():
+        return dict(_IMP_EMPTY_ROLLBACK)
+    rows = [ln.split('\x1f') for ln in res.stdout.splitlines() if '\x1f' in ln]
+    total = len(rows)
+    if total == 0:
+        return dict(_IMP_EMPTY_ROLLBACK)
+    revert_n = 0
+    fixup_n = 0
+    events = []
+    for parts in rows:
+        if len(parts) < 4:
+            continue
+        sha, short_sha, date_str, subj = parts[0][:40], parts[1][:12], parts[2][:32], parts[3].strip()[:140]
+        kind = ''
+        if _REVERT_SUBJ_RE.search(subj):
+            kind = 'revert'
+            revert_n += 1
+        elif _FIXUP_SUBJ_RE.search(subj):
+            kind = 'fixup'
+            fixup_n += 1
+        if kind and len(events) < 5:
+            events.append({'sha': sha, 'short': short_sha, 'date': date_str[:10], 'kind': kind, 'subject': subj})
+    out = {
+        'total_commits': total,
+        'revert_count': revert_n,
+        'fixup_count': fixup_n,
+        'rollback_rate': round(revert_n / total, 4),
+        'churn_rate': round((revert_n + fixup_n) / total, 4),
+        'status': 'warn' if (revert_n / total) >= 0.1 or (fixup_n + revert_n) >= 5 else 'ok',
+        'recent_events': events,
+    }
+    if len(_ROLLBACK_METRICS_CACHE) >= 64:
+        _ROLLBACK_METRICS_CACHE.clear()
+    _ROLLBACK_METRICS_CACHE[cache_key] = out
+    return dict(out)
+
+
+def _read_impossible_tasks(ws):
+    if not ws:
+        return dict(_IMP_EMPTY_TASKS)
+    path = Path(ws) / 'docs' / 'spec' / 'impossible.md'
+    if path.is_symlink() or not path.is_file():
+        return dict(_IMP_EMPTY_TASKS)
+    try:
+        if path.stat().st_size > 65_536:
+            return dict(_IMP_EMPTY_TASKS)
+        text = path.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return dict(_IMP_EMPTY_TASKS)
+    matches = list(_IMP_HEAD_RE.finditer(text))
+    items = []
+    open_n = 0
+    resolved_n = 0
+    for idx, m in enumerate(matches):
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+        body = text[m.end():end]
+        fields = {}
+        for fm in _IMP_FIELD_RE.finditer(body):
+            fk = fm.group(1).lower()
+            fv = fm.group(2).strip()[:200]
+            if fk in ('status', '状态'):
+                fields['status'] = fv
+            elif fk in ('date', '日期'):
+                fields['date'] = fv[:32]
+            elif fk in ('repro', '复现'):
+                fields['repro'] = fv
+            elif fk in ('blocker', '阻塞'):
+                fields['blocker'] = fv
+        raw_status = fields.get('status', 'open')
+        is_closed = bool(_IMP_CLOSED_VAL_RE.search(raw_status))
+        norm_status = 'resolved' if is_closed else 'open'
+        if is_closed:
+            resolved_n += 1
+        else:
+            open_n += 1
+        if len(items) < 20:
+            items.append({
+                'title': m.group(1).strip()[:100],
+                'status': norm_status,
+                'raw_status': raw_status[:32],
+                'date': fields.get('date', ''),
+                'repro': fields.get('repro', ''),
+                'blocker': fields.get('blocker', ''),
+            })
+    return {
+        'exists': True,
+        'path': 'docs/spec/impossible.md',
+        'open_count': open_n,
+        'resolved_count': resolved_n,
+        'items': items,
+    }
+
+
 def _read_review_history(ws):
     cfg_dir, _ = _resolve_project_config_dir(ws)
     doc, _found = _read_health_json(ws, cfg_dir.name, 'review-history.json')
@@ -2534,6 +2675,7 @@ class MausStudioServer:
         self.title = args.title
         self.store_dir = Path(args.store).expanduser().resolve() if args.store else UI_TASTE.default_store_dir()
         self.prefs_path = SPOKESPERSON._resolve_config_arg(args.prefs, _default_prefs_path)
+        self.debug_events_path = self.prefs_path.with_name('debug-events.json')
         self.habits_path = SPOKESPERSON._resolve_config_arg(args.habits, _default_habits_path)
         self.custom_tools_path = (
             Path(args.custom_tools).expanduser().resolve() if args.custom_tools else _default_custom_tools_path()
@@ -2720,6 +2862,8 @@ class MausStudioServer:
             project_state['review_history'] = _read_review_history(ws_path)
             project_state['requested_tier'] = _read_requested_tier(ws_path)
             project_state['active_plans'] = _read_active_plans(ws_path)
+            project_state['rollback_metrics'] = _read_rollback_metrics(ws_path)
+            project_state['impossible_tasks'] = _read_impossible_tasks(ws_path)
             if 'structure' in project_state['modules']:
                 auto = 'structure' not in project_state.get('manual', [])
                 project_state['structure'] = self._structure(ws_path, auto=auto)[0]
@@ -2728,7 +2872,10 @@ class MausStudioServer:
             project_state['review_history'] = []
             project_state['requested_tier'] = None
             project_state['active_plans'] = []
+            project_state['rollback_metrics'] = dict(_IMP_EMPTY_ROLLBACK)
+            project_state['impossible_tasks'] = dict(_IMP_EMPTY_TASKS)
         project_state['canvas_summary'] = canvas_summary
+        debug_doc = MAUS_DEBUG.read_debug_log(self.debug_events_path)
         habit_rows = habits_doc.get('habits', []) if isinstance(habits_doc, dict) else []
         candidate_rows = habits_doc.get('candidates', []) if isinstance(habits_doc, dict) else []
         summary_counts = {
@@ -2799,6 +2946,11 @@ class MausStudioServer:
             'auto_follow_session': bool(auto_follow),
             'auto_followed': bool(auto_followed),
             'project': project_state,
+            'debug_log': {
+                'enabled': bool(prefs_doc.get('dev_debug')),
+                'open_count': len(debug_doc['events']),
+                'entries': debug_doc['events'],
+            },
             'summary_counts': summary_counts,
             'capabilities': {'inject_message': False},
         }
@@ -2883,6 +3035,7 @@ class MausStudioServer:
                         'preferred_harness': {'type': 'string', 'enum': ['auto', 'claude', 'codex', 'antigravity']},
                         'branch_policy': {'type': 'string', 'enum': ['off', 'major', 'always']},
                         'auto_commit_non_main': {'type': 'boolean'},
+                        'dev_debug': {'type': 'boolean'},
                         'lang': {'type': 'string'},
                         'reframe': {
                             'type': 'object',
@@ -3370,6 +3523,49 @@ class MausStudioServer:
                     'required': ['mode'],
                     'additionalProperties': False,
                 },
+            },
+            {
+                'name': 'record_maus_debug',
+                'description': 'Log a verified MAUS hook/tool defect into local debug-events.json when dev_debug is enabled. Never record secrets.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'category': {'type': 'string', 'enum': list(MAUS_DEBUG.CATEGORIES)},
+                        'tool_or_hook': {'type': 'string', 'maxLength': 80},
+                        'summary': {'type': 'string', 'maxLength': 200},
+                        'evidence': {'type': 'string', 'maxLength': 1200},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['category', 'tool_or_hook', 'summary', 'evidence'],
+                    'additionalProperties': False,
+                },
+            },
+            {
+                'name': 'app_build_debug_issue',
+                'description': 'Build a deterministically sanitized GitHub issue payload and URL for one recorded debug entry.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'entry_id': {'type': 'string'},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['entry_id'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_clear_debug_events',
+                'description': 'Remove one debug event by entry_id or clear all recorded dev-debug events.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'entry_id': {'type': 'string'},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
             },
             {
                 'name': 'push_canvas_draft',
@@ -3896,6 +4092,45 @@ class MausStudioServer:
             truncated = len(raw_bytes) > REVIEW_REPORT_MAX_BYTES
             text = raw_bytes[:REVIEW_REPORT_MAX_BYTES].decode('utf-8', errors='replace')
             return self._ok('已加载评审报告。', {'ok': True, 'report_path': norm_rp, 'content': text, 'truncated': truncated})
+
+        if name == 'record_maus_debug':
+            prefs_now = _read_prefs(self.prefs_path)
+            if prefs_now.get('dev_debug') is not True:
+                return self._err('dev_debug 未开启，已跳过记录。')
+            host_name = str(self.host.profile().get('name') or '')
+            try:
+                _doc, entry = MAUS_DEBUG.record_debug_event(
+                    self.debug_events_path,
+                    category=args.get('category', 'other'),
+                    tool_or_hook=args.get('tool_or_hook', 'maus'),
+                    summary=args.get('summary', ''),
+                    evidence=args.get('evidence', ''),
+                    workspace_path=ws,
+                    maus_version=self.version,
+                    harness=host_name,
+                )
+            except ValueError as exc:
+                return self._err(str(exc))
+            return self._ok('已记录本地 MAUS 诊断事件。', {'ok': True, 'entry': entry})
+
+        if name == 'app_build_debug_issue':
+            entry_id = str(args.get('entry_id') or '').strip()
+            if not entry_id:
+                return self._err('请提供 entry_id。')
+            doc = MAUS_DEBUG.read_debug_log(self.debug_events_path)
+            hit = next((e for e in doc['events'] if e.get('id') == entry_id), None)
+            if not hit:
+                return self._err(f'找不到诊断记录：{entry_id}')
+            issue = MAUS_DEBUG.build_github_issue(hit, maus_version=self.version, workspace_path=ws)
+            return self._ok('已生成脱敏 Issue 内容。', {'ok': True, 'entry_id': entry_id, **issue})
+
+        if name == 'app_clear_debug_events':
+            entry_id = str(args.get('entry_id') or '').strip()
+            try:
+                MAUS_DEBUG.clear_debug_events(self.debug_events_path, entry_id)
+            except ValueError as exc:
+                return self._err(str(exc))
+            return self._ok('已清理诊断记录。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_sync_gitignore':
             if not ws:
@@ -4787,6 +5022,11 @@ class MausStudioServer:
             if not isinstance(ac, bool):
                 return 'auto_commit_non_main 必须是布尔值。'
             raw_existing['auto_commit_non_main'] = ac
+        if 'dev_debug' in args:
+            dd = args.get('dev_debug')
+            if not isinstance(dd, bool):
+                return 'dev_debug 必须是布尔值。'
+            raw_existing['dev_debug'] = dd
         if 'studio_theme' in args:
             st_theme = args.get('studio_theme')
             if st_theme not in ('light', 'dark'):

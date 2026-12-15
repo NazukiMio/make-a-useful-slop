@@ -914,3 +914,37 @@ test('sealed-draft supports tier preview, custom module rules, and specific prom
   assert.match(customPrompt, /封条缺失/);
   assert.match(customPrompt, /maus-gate reseal/);
 });
+
+test('store handles Phase 3A debug issue generation and clearing', async () => {
+  const adapter = createStandaloneAdapter();
+  const initial = await adapter.connect();
+  const st = createStudioStore({
+    ...adapter,
+    buildDebugIssue: async (id, ws) => ({
+      ok: true,
+      entry_id: id,
+      title: `[MAUS Debug][perf] demo (${id})`,
+      body: `ws=${ws ? '<WORKSPACE>' : ''}`,
+      url: 'https://github.com/NazukiMio/make-a-useful-slop/issues/new?title=demo',
+    }),
+    clearDebugEvents: async () => ({
+      ok: true,
+      state: { ...initial, debug_log: { enabled: true, open_count: 0, entries: [] } },
+    }),
+  });
+  await st.actions.init({
+    ...initial,
+    debug_log: {
+      enabled: true,
+      open_count: 1,
+      entries: [{ id: 'dbg-1', category: 'perf', tool_or_hook: 'mcp', summary: 'lag', evidence: '2s' }],
+    },
+  });
+  assert.equal(st.getState().data.debug_log.open_count, 1);
+  const iss = await st.actions.buildDebugIssue('dbg-1');
+  assert.equal(iss.ok, true);
+  assert.ok(iss.url.startsWith('https://github.com/NazukiMio/make-a-useful-slop/issues/new'));
+  const clr = await st.actions.clearDebugEvents('dbg-1');
+  assert.equal(clr.ok, true);
+  assert.equal(st.getState().data.debug_log.open_count, 0);
+});

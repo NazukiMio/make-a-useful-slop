@@ -184,6 +184,13 @@ def git_workflow_context(prefs):
     return ''.join(parts)
 
 
+def dev_debug_context(prefs):
+    if (prefs or {}).get('dev_debug') is not True:
+        return ''
+    return (' 开发 Debug 已开：如本轮遇到带具体工具/报错证据的 MAUS 误报、卡顿或规则冲突，'
+            '按 procedures/dev-debug.md 静默记录并在主回复末尾仅附一句「发现 MAUS 潜在问题，请前往 MAUS Studio 查看。」（无真问题则完全静默）。')
+
+
 def report_context():
     prefs = read_prefs()
     tier, ask = prefs.get('report'), prefs.get('ask')
@@ -191,10 +198,11 @@ def report_context():
     rf = reframe_context(prefs)
     amb = ambition_context(prefs)
     git_wf = git_workflow_context(prefs)
+    dbg = dev_debug_context(prefs)
     self_ev = '所有对人说明必须自明（直接给出对象、动作与结果/对比，不绕弯、不靠翻上下文猜）。'
     if tier in REPORT_TIERS:
-        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf
-    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb + git_wf
+        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf + dbg
+    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb + git_wf + dbg
 
 
 def bounce_reason(message):
@@ -758,6 +766,9 @@ def requested_tier_note(repo):
 
 
 PLAN_CLOSED_RE = re.compile(r'(?:状态|status)\s*[:：]\s*(?:已完成|已归档|done|archived|completed)\b', re.IGNORECASE)
+IMPOSSIBLE_HEAD_RE = re.compile(r'^##\s+(.+)$', re.MULTILINE)
+IMPOSSIBLE_OPEN_RE = re.compile(r'(?:status|状态)\*{0,2}\s*[:：]\s*\*{0,2}(?:open|待攻克)\*{0,2}\b', re.IGNORECASE)
+IMPOSSIBLE_CLOSED_RE = re.compile(r'(?:status|状态)\*{0,2}\s*[:：]\s*\*{0,2}(?:retested-pass|obsolete|done|closed|已通过|已废弃)\*{0,2}\b', re.IGNORECASE)
 
 
 def active_plans_note(repo):
@@ -789,6 +800,32 @@ def active_plans_note(repo):
     return f"进行中的计划：{', '.join(active)}（开工前先读，阶段推进后同步更新状态；新增或归档文档同步维护 docs/INDEX.md）。"
 
 
+def impossible_tasks_note(repo):
+    if not repo:
+        return ''
+    path = Path(repo) / 'docs' / 'spec' / 'impossible.md'
+    if path.is_symlink() or not path.is_file():
+        return ''
+    try:
+        if path.stat().st_size > 65_536:
+            return ''
+        text = path.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return ''
+    matches = list(IMPOSSIBLE_HEAD_RE.finditer(text))
+    open_n = 0
+    for idx, m in enumerate(matches):
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+        body = text[m.end():end]
+        if IMPOSSIBLE_CLOSED_RE.search(body):
+            continue
+        if IMPOSSIBLE_OPEN_RE.search(body):
+            open_n += 1
+    if open_n <= 0:
+        return ''
+    return f'待模型升级重测档案：docs/spec/impossible.md（当前 {open_n} 项待攻克，仅在用户要求重测或撞到同类能力上限时读写）。'
+
+
 def profile_context(repo=None, *, guarded=False):
     prefs = read_prefs()
     mode = learning_mode(prefs)
@@ -799,7 +836,8 @@ def profile_context(repo=None, *, guarded=False):
 
     tier_note = requested_tier_note(repo)
     plans_note = active_plans_note(repo)
-    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note:
+    imp_note = impossible_tasks_note(repo)
+    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note and not imp_note:
         if mode == 'off':
             return ''
         if mode == 'unset' and not prefs.get('report'):
@@ -808,6 +846,8 @@ def profile_context(repo=None, *, guarded=False):
     blocks = [tier_note] if tier_note else []
     if plans_note:
         blocks.append(plans_note)
+    if imp_note:
+        blocks.append(imp_note)
     if enabled_global or enabled_proj:
         lines = []
         for item in enabled_proj[:10]:
