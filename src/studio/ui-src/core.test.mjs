@@ -842,7 +842,7 @@ test('large districts bound the number of blocks and retain all files when drill
   assert.deepEqual(citySVG(s, files, { focus: 0, page: 27 }).targets.map(f => f.lines).sort(), files.slice(972).map(f => f.lines).sort());
 });
 
-import { incompleteReasons } from './kits/workshop/city-page.js';
+import { incompleteReasons, promptAuditToCity } from './kits/workshop/city-page.js';
 
 test('city explains coverage and import blockers separately and escapes project paths', () => {
   const coverage = { source_files: 120, shared: 4, unmapped: 80, unmapped_limit: 0.3, unmapped_ratio: 0.69,
@@ -1053,4 +1053,42 @@ test('store handles v0.9 Stage B probeHarnesses and saveTaskRouting actions', as
   assert.equal(saved.ok, true);
   assert.equal(st.getState().data.task_routing.config.enabled, true);
   assert.equal(st.getState().data.task_routing.config.slots.frontend.harness, 'claude');
+});
+
+test('promptAuditToCity maps prompt topology onto MIT isometric city safely', () => {
+  const converted = promptAuditToCity({
+    verdict: 'tangled',
+    score: 5.5,
+    file_count: 4,
+    edge_count: 4,
+    total_tokens: 2400,
+    max_effective_tokens: 2000,
+    ignored_count: 2,
+    promptignore_exists: true,
+    cycles: [['skills/demo/SKILL.md', 'skills/demo/procedures/a.md']],
+    orphans: ['skills/demo/prompts/extra.md'],
+    fanout_overload: [{ path: 'skills/demo/SKILL.md', out_degree: 22, limit: 20 }],
+    edges: [
+      { from: 'skills/demo/SKILL.md', to: 'skills/demo/procedures/a.md' },
+      { from: 'skills/demo/procedures/a.md', to: 'skills/demo/SKILL.md' },
+      { from: 'skills/demo/procedures/a.md', to: 'skills/demo/agents/rev.md' },
+    ],
+    nodes: [
+      { path: 'skills/demo/SKILL.md', kind: 'entry', tokens: 900, effective_tokens: 2000, in_degree: 1, out_degree: 2 },
+      { path: 'skills/demo/procedures/a.md', kind: 'procedure', tokens: 700, effective_tokens: 1800, in_degree: 1, out_degree: 2 },
+      { path: 'skills/demo/agents/rev.md', kind: 'agent', tokens: 500, effective_tokens: 500, in_degree: 1, out_degree: 0 },
+      { path: 'skills/demo/prompts/extra.md', kind: 'prompt', tokens: 300, effective_tokens: 300, in_degree: 0, out_degree: 0 },
+    ],
+  }, '# Report', '2026-12-15T20:00:00Z');
+
+  assert.equal(converted.summary.domain, 'prompt');
+  assert.equal(converted.summary.unit, 'tokens');
+  assert.ok(converted.summary.districts.length <= 7 && converted.summary.districts.length === 4);
+  assert.ok(converted.summary.edges.some((e) => e.cycle && e.from === '入口引导' && e.to === '流程规程'));
+  assert.equal(converted.files.find((f) => f.path.endsWith('SKILL.md'))?.hot, true);
+  assert.equal(converted.files.find((f) => f.path.endsWith('extra.md'))?.hot, false);
+
+  const rendered = citySVG(converted.summary, converted.files);
+  assert.ok(rendered.html.includes('T=900'), 'expected token tooltip in citySVG output');
+  assert.ok(rendered.html.includes('city-link'), 'expected dependency arc in citySVG output');
 });

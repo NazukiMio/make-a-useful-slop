@@ -1502,12 +1502,8 @@ button.city-file:hover code { color:var(--accent); }
 .dbg-top small { margin-left: auto; color: var(--ink-3); }
 .dbg-sum { margin: 0; color: var(--ink); font-size: 13.5px; }
 .dbg-preview { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.pa-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--plane-sunk); font-size: 12.5px; }
-.pa-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
-.pa-num { color: var(--ink-2); white-space: nowrap; }
 .beta-tag { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--plane-sunk); color: var(--accent); border: 1px solid var(--line); }
 .beta-banner { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--plane-sunk); color: var(--ink-2); font-size: 12.5px; margin-bottom: 12px; flex-wrap: wrap; }
-.city-prompt-pane { flex: 1; min-height: 0; overflow: auto; background: var(--plane); border-radius: 18px; padding: 18px 20px; box-shadow: var(--plane-shadow); }
 .dev-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-weight: 600; color: var(--ink-2); }
 .dev-fold > summary::-webkit-details-marker { display: none; }
 .dev-fold-body { margin-top: 14px; display: grid; gap: 12px; }

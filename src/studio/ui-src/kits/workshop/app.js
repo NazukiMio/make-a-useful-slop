@@ -634,8 +634,11 @@ export function startWorkshop(rootEl, getState, actions) {
       }
     }
     if (openModalEl === MODALS.city) {
-      if (city.workspace !== ws() || !pr.modules?.includes('structure')) closeModal(true);
-      else city.update(pr.structure);
+      if (city.workspace !== ws() || (!pr.modules?.includes('structure') && !pr.prompt_audit_enabled)) closeModal(true);
+      else {
+        city.syncTabs();
+        city.update(pr.structure);
+      }
     }
     const v = pr.verify_summary;
     const vr = $('#verify-row');
@@ -696,87 +699,9 @@ export function startWorkshop(rootEl, getState, actions) {
       <div class="modal-acts">${(imp.open_count || 0) > 0 ? '<button class="chip is-primary" type="button" id="ql-retest">让助手重测待攻克项</button>' : ''}</div>`;
   }
   on($('#open-quality'), 'click', (e) => { renderQualityModal(); openModal('quality', e.currentTarget); });
-  let promptAuditCache = {};
-  let cityTab = 'code';
-  const PA_VERDICT = { ordered: '拓扑有序（无环）', independent: '独立无引用', tangled: '存在循环跳转（SCC）', bloated: '传递上下文过载', empty: '未发现提示词文件' };
-  function renderCityPromptPane(loading = false) {
-    const box = $('#city-prompt-pane'); if (!box) return;
-    const rec = promptAuditCache[ws()];
-    const betaBanner = '<div class="beta-banner"><span class="beta-tag">Beta</span><span>学术研究验证中（实证跑通前仅供参考）；README 与文档默认排除，可在 <code>.maus/promptignore</code> 补充。</span></div>';
-    if (loading || !rec) {
-      box.innerHTML = `${betaBanner}<p class="lead">正在扫描提示词引用拓扑与传递 Token…</p>`;
-      return;
-    }
-    if (!rec.ok) {
-      box.innerHTML = `${betaBanner}<p class="status is-err">${esc(rec.error || '当前项目未开启提示词审计')}</p>`;
-      return;
-    }
-    const a = rec.audit || {};
-    const cycHtml = (a.cycles || []).length
-      ? `<div class="rp-sec"><small>循环跳转环（Tarjan SCC）</small><ul class="rp-list">${a.cycles.map((c) => `<li><span class="sev must">循环</span><span>${esc(c.join(' ↔ '))}</span></li>`).join('')}</ul></div>`
-      : '';
-    const orphHtml = (a.orphans || []).length
-      ? `<div class="rp-sec"><small>孤立节点（无上游入口引用）</small><ul class="rp-list">${a.orphans.map((o) => `<li><span class="sev">孤立</span><code>${esc(o)}</code></li>`).join('')}</ul></div>`
-      : '';
-    const fanHtml = (a.fanout_overload || []).length
-      ? `<div class="rp-sec"><small>扇出过载（超出路由阈值）</small><ul class="rp-list">${a.fanout_overload.map((f) => `<li><span class="sev">扇出 ${f.out_degree}/${f.limit}</span><code>${esc(f.path)}</code></li>`).join('')}</ul></div>`
-      : '';
-    const sharedEntries = Object.entries(a.shared_state_coupling || {});
-    const sharedHtml = sharedEntries.length
-      ? `<div class="rp-sec"><small>共享可变状态耦合</small><ul class="rp-list">${sharedEntries.map(([tok, files]) => `<li><code>${esc(tok)}</code><span>${files.length} 个文件共用</span></li>`).join('')}</ul></div>`
-      : '';
-    const rowsHtml = (a.nodes || []).slice(0, 25).map((n) => (
-      `<li class="pa-row"><span class="sev">${esc(n.kind)}</span><code class="pa-path">${esc(n.path)}</code><span class="mono pa-num">T=${n.tokens} · T_eff=${n.effective_tokens} · in ${n.in_degree}/out ${n.out_degree}</span></li>`
-    )).join('');
-    const ignoredTip = ` · 已忽略 ${a.ignored_count || 0} 份文档${a.promptignore_exists ? '（含 .maus/promptignore）' : ''}`;
-    box.innerHTML = `
-      ${betaBanner}
-      <p class="lead">${esc(PA_VERDICT[a.verdict] || a.verdict || '')} · 评分 ${a.score == null ? '—' : `${a.score} / 10`} · ${a.file_count || 0} 份文件 · ${a.edge_count || 0} 条引用 · 总 T(v)=${a.total_tokens || 0} · 最大 T_eff=${a.max_effective_tokens || 0}${esc(ignoredTip)}</p>
-      <p class="status">${esc(a.methodology_note || '')}</p>
-      ${cycHtml}${fanHtml}${orphHtml}${sharedHtml}
-      <div class="rp-sec"><small>节点上下文加载排行（按传递 T_eff）</small><ul class="dbg-list">${rowsHtml}</ul></div>
-      <div class="modal-acts"><button class="chip is-ghost" type="button" id="pa-copy-md">复制 Markdown 报告</button><button class="chip is-primary" type="button" id="pa-rerun">重新审计</button></div>`;
-  }
-  async function loadPromptAudit() {
-    renderCityPromptPane(true);
-    const res = await actions.runPromptAudit();
-    promptAuditCache[ws()] = res || { ok: false, error: '审计失败' };
-    renderCityPromptPane(false);
-  }
-  function setCityTab(nextTab = 'code') {
-    const allowPrompt = Boolean(project().prompt_audit_enabled);
-    cityTab = (nextTab === 'prompt' && allowPrompt) ? 'prompt' : 'code';
-    const tabs = $('#city-tabs');
-    if (tabs) {
-      tabs.hidden = !allowPrompt;
-      $$('[data-city-tab]', tabs).forEach((b) => {
-        const onTab = b.dataset.cityTab === cityTab;
-        b.setAttribute('aria-selected', String(onTab));
-        b.classList.toggle('is-on', onTab);
-      });
-    }
-    const grid = $('#m-city .city-grid');
-    const pane = $('#city-prompt-pane');
-    const runBtn = $('#structure-run');
-    if (grid) grid.hidden = cityTab === 'prompt';
-    if (runBtn) runBtn.hidden = cityTab === 'prompt';
-    if (pane) pane.hidden = cityTab !== 'prompt';
-    if (cityTab === 'prompt') {
-      if (promptAuditCache[ws()]?.ok) renderCityPromptPane(false);
-      else loadPromptAudit();
-    }
-  }
   on($('#city-tabs'), 'click', (e) => {
     const b = e.target.closest('[data-city-tab]');
-    if (b) setCityTab(b.dataset.cityTab);
-  });
-  on(rootEl, 'click', async (e) => {
-    if (e.target.closest('#pa-rerun')) { await loadPromptAudit(); return; }
-    if (e.target.closest('#pa-copy-md')) {
-      const md = promptAuditCache[ws()]?.markdown || '';
-      if (!md) return;
-      try { await navigator.clipboard.writeText(md); toast('已复制提示词公理 Markdown 报告'); } catch { openCopy('复制提示词审计报告', md); }
-    }
+    if (b) city.setTab(b.dataset.cityTab);
   });
   on(rootEl, 'click', (e) => {
     if (!e.target.closest('#ql-retest')) return;
@@ -2075,14 +2000,13 @@ export function startWorkshop(rootEl, getState, actions) {
     if (!prompt) return;
     await sendToChat(prompt, '修改密封订阅');
   });
-  const city = createCity({ $, on, actions, project, projName, hideTip, toast });
+  const city = createCity({ $, on, actions, project, projName, hideTip, toast, openCopy });
   let returnToReport = null;
   function showCity(trigger) {
     returnToReport = openModalEl === MODALS.report ? { trigger: lastTrigger, index: rpIdx, track: ui.track } : null;
     hideTip();
-    setCityTab('code');
     openModal('city', trigger);
-    city.open();
+    city.open('code');
   }
   on(rootEl, 'click', (e) => {
     const trigger = e.target.closest('[data-city-open]');
@@ -2785,7 +2709,7 @@ export function startWorkshop(rootEl, getState, actions) {
       if (openModalEl === MODALS.report) renderReport();
       if (openModalEl === MODALS.quality) renderQualityModal();
       if (openModalEl === MODALS.debug) renderDebugModal();
-      if (openModalEl === MODALS.city) setCityTab(pr.prompt_audit_enabled ? cityTab : 'code');
+      if (openModalEl === MODALS.city) city.syncTabs();
     }
     if (changed('canvas', [S.canvas]) && ui.view === 'canvas') renderBoard();
     if (changed('packs', [d.packs, root.dataset.theme]) || first) {

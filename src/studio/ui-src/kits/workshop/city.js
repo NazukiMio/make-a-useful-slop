@@ -280,13 +280,16 @@ export function citySVG(
       const label = file.files
         ? file.path + ' · ' + file.count + ' 个文件 · 最大文件 ' + file.files[0].path
         : file.path;
+      const unit = summary.unit || '行';
       const size =
-        file.lines === null ? '读取失败' : (file.files ? '合计 ' : '') + file.lines.toLocaleString('zh-CN') + ' 行';
+        file.tip ||
+        (file.lines === null ? '读取失败' : (file.files ? '合计 ' : '') + file.lines.toLocaleString('zh-CN') + ' ' + unit);
       const target = targets.push(file) - 1;
       const attrs = mini
         ? ''
         : `data-lot="${target}" data-tip="${esc(size)}" data-filename="${esc(label)}" tabindex="0" role="button" aria-label="${esc(label)}，${size}"`;
       const animate = !mini && (!changed || changed.has(file.path) || file.files?.some((f) => changed.has(f.path)));
+      const lotHot = typeof file.hot === 'boolean' ? file.hot : hot && rank < 5;
       out += `<g class="city-lot${animate ? ' rise' : ''}" ${attrs} style="--delay:${(u + v) * 35}ms">`;
       tower(
         (u - v) * step - (w - d) / 2,
@@ -294,7 +297,7 @@ export function citySVG(
         w,
         d,
         h,
-        hot && rank < 5,
+        lotHot,
         !mini && h > 44 && key % 3 !== 0,
       );
       out += '</g>';
