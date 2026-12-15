@@ -35,6 +35,7 @@ function computeSyncFingerprint(data = {}) {
       project: data.project || {},
       saved_projects: data.saved_projects || [],
       delivery_route: data.delivery_route || {},
+      task_routing: data.task_routing || {},
       debug_log: {
         enabled: Boolean(data.debug_log?.enabled),
         open_count: Number(data.debug_log?.open_count || 0),
@@ -186,6 +187,7 @@ export function createStudioStore(adapter) {
       },
       debug_log: { enabled: false, open_count: 0, entries: [] },
       delivery_route: { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false },
+      task_routing: { config: { schema: 'maus-routing-1', enabled: false, slots: {}, updated_at: '' }, detected: [], slots_meta: [] },
     },
     packDetails: {},
     lastExportBundleJson: '',
@@ -481,6 +483,9 @@ export function createStudioStore(adapter) {
       delivery_route: (serverData.delivery_route && typeof serverData.delivery_route === 'object')
         ? serverData.delivery_route
         : (state.data.delivery_route || { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false }),
+      task_routing: (serverData.task_routing && typeof serverData.task_routing === 'object')
+        ? serverData.task_routing
+        : (state.data.task_routing || { config: { schema: 'maus-routing-1', enabled: false, slots: {}, updated_at: '' }, detected: [], slots_meta: [] }),
       debug_log: (serverData.debug_log && typeof serverData.debug_log === 'object')
         ? serverData.debug_log
         : (state.data.debug_log || { enabled: false, open_count: 0, entries: [] }),
@@ -2212,6 +2217,48 @@ export function createStudioStore(adapter) {
       } catch (err) {
         return { ok: false, error: err?.message || '提示词工程公理审计失败。' };
       }
+    },
+
+    async probeHarnesses(draft = false) {
+      const ws = state.data.project?.workspace_path || '';
+      if (typeof adapter.probeHarnesses !== 'function') {
+        return { ok: false, error: '当前运行环境不支持本机工具探测。' };
+      }
+      try {
+        const res = await adapter.probeHarnesses(ws, Boolean(draft));
+        if (res && res.state) {
+          applyServerState(res.state);
+          emit();
+        }
+        return res;
+      } catch (err) {
+        return { ok: false, error: err?.message || '探测本机工具失败。' };
+      }
+    },
+
+    async saveTaskRouting(payload = {}) {
+      const ws = state.data.project?.workspace_path || '';
+      if (typeof adapter.saveTaskRouting !== 'function') {
+        return { ok: false, error: '当前运行环境不支持保存任务分工路由。' };
+      }
+      const nextConfig = {
+        schema: 'maus-routing-1',
+        enabled: Boolean(payload.enabled),
+        slots: payload.slots || state.data.task_routing?.config?.slots || {},
+        updated_at: state.data.task_routing?.config?.updated_at || '',
+      };
+      return await runOptimistic(
+        () => {
+          state.data.task_routing = { ...(state.data.task_routing || {}), config: nextConfig };
+        },
+        () => adapter.saveTaskRouting({
+          enabled: Boolean(payload.enabled),
+          slots: nextConfig.slots,
+          ...(payload.scope ? { scope: payload.scope } : {}),
+          ...(ws ? { workspace_path: ws } : {}),
+        }),
+        '已自动保存：任务分工路由',
+      );
     },
   };
 
