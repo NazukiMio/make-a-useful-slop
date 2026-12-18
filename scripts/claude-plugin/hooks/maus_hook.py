@@ -206,6 +206,7 @@ def user_prompt_submit(event):
                 except OSError:
                     submitted_at = 0
                 registration = {'repo': str(repo), 'explicit': explicit,
+                                'explore': (not explicit) and _core.is_explore_turn(event.get('prompt')),
                                 'start': _core.code_state(repo), 'submitted_at': submitted_at}
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:

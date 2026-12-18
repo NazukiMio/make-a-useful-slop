@@ -1,35 +1,37 @@
 # onboarding
 
-Set project package before coding and user report tier before the first report. Never ask what is already known; read-only reviewers and subagents skip onboarding and inherit the main session's report tier.
+Set the repository mode once when starting on a new repo. Never ask what is already known, and never interrupt a clear small fix with a multi-question survey. Read-only reviewers and subagents always skip onboarding.
 
-## 1. Triggers
-- First use in repo: no package entry in `docs/spec/decisions.md` and `.maus/profile` (or legacy `.guardrails/profile`) is missing or invalid.
-- User preference `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` is missing or invalid.
-- User explicitly asks to re-onboard, or `.maus/requested-tier.json` exists (package picked in Studio: confirm file changes, apply, delete it). ("Make it simpler" / "more technical" only adjusts tier per section 4.)
+## 1. When to Run
 
-## 2. Ask at Most 2 Questions (missing items only; use host native selector per adapter, else numbered options)
-1. **Package** (replaces bootstrap step 1; never ask twice): Do a 10s risk screen (auth/money/privacy/public writes), propose 1 recommended package with a 1-sentence reason. User can confirm or add/remove modules; restate final selection.
-   - **Light**: web toys, single-file scripts -> `lite.md`, no gates.
-   - **Custom**: `preset=custom`, e.g. `modules=ui` alone. Copy requested modules/manual arrays as CSV. `gate` = engineering checks (keep `gate` when customizing from Standard/Strict unless user explicitly asks to turn off engineering checks).
-   - **Standard** (default recommendation; daily tools & iterative products): `preset=medium` = `delivery`, `critique:brief`, `review`, `security:light`; add `critique:full` for long-lived products.
-   - **Strict** (auth/money/privacy/core libs): `preset=heavy` = Standard + `critique:full`, `structure`, `security:full`, sealed gates; mention 1–2 extra approvals upfront (sealing, installing `gitleaks`).
-   - On Standard/Strict, recommend optional modules: `prompt` for AI-facing text (entry skill files, `prompts/`, AI instruction files -> `prompt-check.md` s1; seed `.maus/promptignore` from `resources/templates/promptignore.default` + repo human docs); `ui` for web frontend files (HTML/CSS/JSX/TSX/Vue/Svelte/Astro -> `frontend.md`).
-   - Auto-add `review` for `security:full` (both automatic if security is automatic) and notify. If a sensitive repo omits `security:full`, remind once and record outcome in `decisions.md`.
-2. **Report tier**: Show the 3 examples below **rendered naturally in the user's language**, noting they are sample phrasing (not their project), and recommend `plain`:
-   - `plain`: "Once you delete a record, it's gone forever—one misclick wipes last month's bill and you have to retype it. Suggest adding an Undo button—add it?"
-   - `balanced`: "Record deletion is permanent with no undo (impact: list page delete action). Suggest a 5-second undo toast—add it?"
-   - `technical`: "`DELETE /records/:id` hard-deletes with no soft-delete or undo window; repro: delete any row and refresh. Suggest soft-delete + undo toast."
-## 3. Persist
-- Write package and module changes to `docs/spec/decisions.md` (format in `product-critique.md`). For Standard/Strict/Custom, continue to the repo bootstrap procedure. Editing `profile` triggers plugin confirmation (no-dialog clients ask user to approve gate config edits); sealed repos (`heavy` or `high_risk_paths`) also require `maus-gate reseal`.
-- Write report tier to `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` (or `$MAUS_CONFIG_DIR/prefs.json`): `{"report": "plain|balanced|technical", "ask": "brief|thorough", "ambition": "base|boost|wild", "lang": "<auto, e.g. zh, en>", "preference_learning": "unset|off|ask|silent_promote|silent_wait", "updated_at": "YYYY-MM-DD"}`. Defaults `plain`/`base`; switch `ambition` only on request (`lang` auto-recorded). When `preference_learning` is `unset`, append the 4-option opt-in per `spokesperson.md`. Never write secrets or project data.
-- **Never persist interruption preference**: honor session-only phrasing (e.g., "going to sleep, use recommendations") via `product-critique.md` unattended rules; expires when session ends.
+- First use in a repo: no mode/package entry exists in `docs/spec/decisions.md` and `.maus/profile` (or legacy `.guardrails/profile`) is missing or invalid.
+- The user explicitly asks to change mode/modules, or `.maus/requested-tier.json` exists (picked in Studio: confirm file changes, apply, and delete it).
 
-## 4. Ongoing Reporting
-- Always use `prefs.json` report tier and `lang` (fallback: `plain`, user's prose language) with **self-evidence**: state the concrete change, user-visible result or before/after, and next step without guesswork. UI button labels (e.g., "Commit") do not switch language.
-- Under `plain`/`balanced`, translate `BLOCK`, `NEEDS_DECISION`, `PASS`, `[KEEP]`/`[CUT_CANDIDATE]`, and module IDs into user impact—never expose raw internal tags.
-- If user says "too technical" / "simpler", immediately step down one tier and update `prefs.json`.
+## 2. Two-Speed Mode Choice (Ask at Most 1 Question)
 
-## 5. Pre-Coding Question Budget (`prefs.json` `ask`; affects pre-coding clarification only, never checkpoints or security gates)
-- `brief` (default): Max 3 questions in the opening turn (up to 2 onboarding + 1 direction/critique check). Defer CI workflows/`CODEOWNERS` to first delivery; ask `high_risk_paths` only on Strict; offer plugin/model-routing setup only if user asks.
-- `thorough`: Finish onboarding, deferred setup questions, and requirement details upfront (max 3 questions per round, multiple rounds allowed).
-- Never ask a separate question for `ask`: append one line to the first report letting the user opt into thorough upfront questions; update `ask` whenever user requests more/fewer upfront questions.
+Do a 10-second risk screen (auth, money, privacy, public writes), recommend the right mode in one sentence, and let the user confirm or customize:
+
+1. **Explore (`light` / exploration)** — *Best for prototypes, wish-first building, and single-file scripts*
+   - Zero-friction coding via `procedures/lite.md`: no `.maus/profile`, no pre-coding questionnaire, no delivery bounce. Only secret protection stays active.
+   - Upgrade to Ship anytime when the prototype is ready to maintain.
+
+2. **Ship (`standard` / `strict` / `custom`)** — *Best for daily tools, iterative products, and high-risk repos*
+   - **Standard (`preset=medium`)**: `delivery`, `critique:brief`, `review`, `security:light` plus Git commit gates.
+   - **Strict (`preset=heavy`)**: Standard + `critique:full`, `structure`, `security:full`, and sealed gates (recommended for auth/money/privacy/core libs; note upfront that sealing and `gitleaks` require 1–2 extra approvals).
+   - **Custom (`preset=custom`)**: Explicit `modules=...` and optional `manual=...` CSV (keep `gate` unless the user explicitly turns off engineering checks).
+   - Optional Ship modules: `ui` (web frontends -> `procedures/frontend.md`) and `prompt` (on-demand prompt audit -> `procedures/prompt-check.md`).
+   - If `security:full` is enabled, auto-include `review` and inform the user. If a sensitive repo omits `security:full`, remind once and record the outcome in `docs/spec/decisions.md`.
+
+## 3. Report Tone (Default Plain, Zero Extra Quiz)
+
+- Default to `plain` language matching the user's prose language automatically — **do not** force a 3-example report-tier quiz on first run unless the user asks to configure reporting style.
+- If the user asks for more or less technical detail ("simpler" / "more technical"), adjust `prefs.json` (`plain` / `balanced` / `technical`) immediately.
+- When writing `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/prefs.json` (or `$MAUS_CONFIG_DIR/prefs.json`), store:
+  `{"report": "plain|balanced|technical", "ask": "brief|thorough", "ambition": "base|boost|wild", "lang": "<auto, e.g. zh, en>", "updated_at": "YYYY-MM-DD"}`
+  Never store secrets, project data, or session interruption preferences (`Never persist interruption preference`).
+
+## 4. Persist & Ongoing Reporting
+
+- Record mode/package changes in `docs/spec/decisions.md`. For Ship (`standard` / `strict` / `custom`), continue to `procedures/bootstrap.md` (sealed repos also run `maus-gate reseal`).
+- Under `plain` / `balanced`, always lead with concrete user impact and translate internal labels (`BLOCK`, `NEEDS_DECISION`, `PASS`, `[KEEP]`/`[CUT_CANDIDATE]`, module IDs) into plain words. UI button labels (e.g., "Commit") do not switch reply language.
+- Question budget (`ask` in `prefs.json`): `brief` (default) keeps opening questions to 1–2 max and defers CI/`CODEOWNERS` setup until first delivery; `thorough` allows upfront architecture discussion only when requested.

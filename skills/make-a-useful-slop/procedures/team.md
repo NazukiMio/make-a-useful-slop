@@ -1,28 +1,36 @@
-# team (Delegation & Roles; read before subagents, verification, or review)
+# team (Single-Agent First & Review Delegation)
+
+Read before spawning any subagent or running verification/review.
+
+## Core Rule: Single-Agent Iterative Loop First
+
+Software engineering is stateful and tightly coupled. Default to a **single-agent iterative loop** in the main session: read code, edit files, run real tests/linters, read errors, and iterate.
+
+- Do **not** split routine coding, repo exploration, or test execution across multiple subagents.
+- Never offload small search/read lookups to weaker models when the main session would need the full context anyway.
+- Run all build, test, linter, `maus-gate verify`, and playbook checks **directly in the main session**.
 
 ## Model Tier (version-free)
+
 | Model Tier | Use |
 | :--- | :--- |
-| Light | Scoped searches, quick lookups, small prompt smoke checks |
-| Standard | Routine orchestration, single-module implementation, general diagnosis |
-| Deep | Core security, concurrency, complex architecture, independent review |
+| Standard | Default main-session planning, coding, diagnosis, and verification |
+| Deep | High-risk security, concurrency, complex architecture, and independent review |
 
-Match Model Tier to host models, reasoning levels, delegation support, and quota—never hardcode version numbers. On deprecation/quota exhaustion, switch to same tier first, then higher tier; if none available, report impacted work and keep evidence. For custom APIs, follow `model-routing.md`.
+Match Model Tier dynamically to host models and reasoning levels; never hardcode version numbers.
 
-## Roles
-| Role | Tier & Ownership |
-| :--- | :--- |
-| Orchestrator (main session) | Standard (Deep for complex arch). Owns scope, decisions, verification, and evidence end-to-end |
-| Domain Coder | Standard (Deep for core/high-risk). Implements feature + tests only; disjoint file scopes when parallel; briefs list only agreed deliverables and existing-feature boundaries (omit rejected new ideas) |
-| Verification (main session) | Run tests, linters, `maus-gate verify`, and normal playbook flows **directly in the main session** (never spawn a subagent just to run tests/`verify`). Truncate and start `artifacts/verify-output.log` with `HEAD <git rev-parse HEAD> clean\|dirty` for the current run (preventing multi-run bloat), append each command's output via `2>&1 \| tee -a artifacts/verify-output.log`, and inspect tail + `artifacts/verify-report.json`. Never fake E2E with in-memory mocks |
-| Independent Reviewer | Deep. Follow "Review Delegation" below and the active review checklist |
-| Targeted Researcher | Light (Deep if complex). Read-only; stop once answered |
+## Main-Session Verification Log
 
-## Cheap-Model Delegation
-Delegate only self-contained, low-context read tasks (searching a symbol, checking one file, prompt smoke). Give minimal context and request compact output (`path:line + finding`); write long output to `artifacts/` (or OS temp dir under Light) and return only the path. Skip delegation if the main model would have to re-read the same files anyway. Parallel writers must own disjoint files.
+Before claiming delivery on substantial changes:
+1. Overwrite `artifacts/verify-output.log` with header `HEAD <git rev-parse HEAD> clean|dirty`.
+2. Append each verification command via `cmd 2>&1 | tee -a artifacts/verify-output.log`.
+3. Inspect the tail and `artifacts/verify-report.json` directly. Never fake E2E runs with in-memory mocks.
 
-## Review Delegation
-- **Initial review**: Spawn a fresh read-only reviewer (no inherited conversation context, read + read-only commands only); scope, criteria, and max 2 rounds follow the active review checklist.
-- **Round-2 re-review (after fixing `BLOCK`s)**: May continue/message the same read-only reviewer with the incremental `git diff <prev_sha>..HEAD`, updated `artifacts/verify-output.log`, and updated `artifacts/verify-report.json` to save re-reading unchanged context (or spawn fresh if client lacks continuation).
-- Prefer a different model family from the coder; if unavailable, use a different tier and disclose degradation (under Strict or high-risk changes, suggest cross-tool review).
-- Disclose actual reviewer model and reasoning tier in delivery (`unknown` if hidden); never fabricate schema-less self-certification files.
+## Independent Review Delegation (Substantial / High-Risk Work Only)
+
+Spawn a subagent **only** when independent review is genuinely warranted (`review` subscribed on substantial/feature-sized or high-risk changes) or when running isolated multi-candidate bake-offs (`worktree_arena.py`).
+
+- **Initial review**: Spawn a fresh read-only reviewer (no inherited conversation history, read-only tools/commands only). Follow the active review checklist (`procedures/slop-audit.md`).
+- **Round-2 re-review (after fixing `BLOCK` findings)**: Continue/message the same read-only reviewer with the incremental `git diff <prev_sha>..HEAD`, updated `artifacts/verify-output.log`, and updated `artifacts/verify-report.json` (or spawn fresh if the host cannot continue).
+- **Cross-family preference**: On Strict or high-risk changes, prefer a different model family from the coder when available; otherwise disclose degradation.
+- Disclose the actual reviewer model and reasoning tier in delivery (`unknown` if hidden); never fabricate self-certification files.

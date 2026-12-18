@@ -1,15 +1,15 @@
 # MAUS's own rules for .maus/prompt-budget (same format as a user's .maus/prompt-budget).
 # Raising a limit is the maintainer's call; record it in docs/spec/decisions.md.
 
-# Skill & reviewer text (token-based caps: limit <glob> <lines|-> <chars|-> <tokens|->).
-limit skills/make-a-useful-slop/SKILL.md 32 - 1400
-limit skills/make-a-useful-slop/procedures/*.md 35 - 1400
-limit skills/make-a-useful-slop/procedures/frontend.md 60 - 1800
-limit skills/make-a-useful-slop/procedures/frontend-craft.md 120 - 2600
-limit skills/make-a-useful-slop/procedures/frontend-extract.md 80 - 2200
-limit skills/make-a-useful-slop/profiles/*.md 35 - 450
-limit skills/make-a-useful-slop/adapters/*.md 35 - 700
-limit scripts/*/agents/maus-reviewer.md - - 650
+# Skill & reviewer text (unpacked for clarity; generous caps prevent compressed DSL).
+limit skills/make-a-useful-slop/SKILL.md 100 - 2000
+limit skills/make-a-useful-slop/procedures/*.md 120 - 2400
+limit skills/make-a-useful-slop/procedures/frontend.md 120 - 2400
+limit skills/make-a-useful-slop/procedures/frontend-craft.md 160 - 3000
+limit skills/make-a-useful-slop/procedures/frontend-extract.md 120 - 2600
+limit skills/make-a-useful-slop/profiles/*.md 60 - 800
+limit skills/make-a-useful-slop/adapters/*.md 60 - 1000
+limit scripts/*/agents/maus-reviewer.md - - 800
 
 # User docs (bilingual EN + zh-CN, line-capped).
 limit README.md 60 -
@@ -73,7 +73,7 @@ need skills/make-a-useful-slop/procedures/slop-audit.md artifacts/verify-output\
 need skills/make-a-useful-slop/procedures/slop-audit.md prompt-check\.md
 need skills/make-a-useful-slop/procedures/slop-audit.md ui_audit_board\.py
 need skills/make-a-useful-slop/procedures/security-check.md applies strictly to
-need skills/make-a-useful-slop/procedures/team.md ## Cheap-Model Delegation
+need skills/make-a-useful-slop/procedures/team.md Single-Agent
 need skills/make-a-useful-slop/procedures/team.md Model Tier
 need skills/make-a-useful-slop/procedures/model-routing.md official-direct
 need skills/make-a-useful-slop/procedures/model-routing.md vetted-third-party
@@ -127,13 +127,11 @@ need skills/make-a-useful-slop/procedures/prompt-check.md \.maus/prompt-budget
 need skills/make-a-useful-slop/procedures/prompt-check.md Decisions
 need skills/make-a-useful-slop/procedures/prompt-check.md prompt-scenarios\.md
 deny skills/make-a-useful-slop/profiles/*.md plugin-forge
-need skills/make-a-useful-slop/adapters/*.md cheap-model delegation
+need skills/make-a-useful-slop/adapters/*.md Single-Session Default
 need skills/make-a-useful-slop/adapters/*.md procedures/team\.md
 need skills/make-a-useful-slop/adapters/*.md Model Tier
 need skills/make-a-useful-slop/adapters/claude.md AskUserQuestion
 need skills/make-a-useful-slop/adapters/gemini.md onboarding\.md
-need skills/make-a-useful-slop/adapters/gemini.md /swarm
 need skills/make-a-useful-slop/adapters/gemini-official.md onboarding\.md
-need skills/make-a-useful-slop/adapters/gemini-official.md /swarm
 need skills/make-a-useful-slop/adapters/gemini-official.md slop-audit
 need skills/make-a-useful-slop/adapters/codex.md numbered text options

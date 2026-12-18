@@ -307,6 +307,17 @@ def last_assistant_text(event):
     return None
 
 
+EXPLORE_TURN = re.compile(
+    r'(?:^|\b)(?:explore|prototype|prototyping|wish mode|spike|scratchpad)(?:\b|$)|'
+    r'(?:先做个原型|先跑个\s*demo|先试试|探索模式|许愿模式|先别管门禁)',
+    re.IGNORECASE,
+)
+
+
+def is_explore_turn(prompt):
+    return isinstance(prompt, str) and bool(EXPLORE_TURN.search(prompt))
+
+
 def is_delivery_claim(text):
     if not isinstance(text, str) or not text.strip():
         return True
@@ -315,6 +326,8 @@ def is_delivery_claim(text):
 
 
 def auto_due(repo, registration, final_text):
+    if registration.get('explore'):
+        return False
     return is_delivery_claim(final_text) and code_changed(repo, registration.get('start'))
 
 
@@ -744,7 +757,7 @@ def _learning_mode_line(mode):
     return ''
 
 
-TIER_NAMES = {'light': '轻量', 'medium': '标准', 'heavy': '严格', 'custom': '自定义'}
+TIER_NAMES = {'explore': '探索', 'light': '探索', 'medium': '标准', 'heavy': '严格', 'custom': '自定义'}
 
 
 def requested_tier_note(repo):

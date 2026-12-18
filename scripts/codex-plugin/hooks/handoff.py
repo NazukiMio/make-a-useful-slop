@@ -113,6 +113,7 @@ def handle(event):
                 except OSError:
                     submitted_at = 0
                 registration = {'repo': str(repo), 'submitted_at': submitted_at, 'explicit': explicit,
+                                'explore': (not explicit) and _core.is_explore_turn(event.get('prompt')),
                                 'start': _core.code_state(repo)}
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent,

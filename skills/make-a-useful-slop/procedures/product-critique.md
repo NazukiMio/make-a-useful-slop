@@ -1,18 +1,51 @@
 # product-critique
 
-Keep beginners on track and save experts from manual nudging: at the 5 checkpoints below, AI diagnoses first and presents 1–3 product Decisions with recommended options (never rely on users memorizing commands or requesting audits).
+Keep products focused and prevent human scope creep without slowing down clear work. At real milestones, diagnose first and present **1–3 focused Decisions** with recommended options.
 
-## 1. Five Checkpoints (progress-triggered, never timer-based)
-1. **Before Coding (`critique:brief`: plain restatement + 1 acceptance criterion + direction check only; `full`: all items)**: Restate the real problem, core workflow, and non-goals in 3–5 plain sentences; challenge conservative framing once ("Is there a simpler, cleaner structural solution if built from scratch?"); if vague, surface 1 hidden assumption and 1 objective acceptance criterion (check relevant `git log` on existing repos); run a 10s security screen (skip security checks if no auth/permissions/money/privacy/public writes); evaluate `[KEEP]` / `[CUT]` / vanity-only / missing essentials / unrealistic. **Wait for user confirmation before writing source code.**
-   - Persist: always log confirmed scope/trade-offs in `docs/spec/decisions.md` (even on `brief`), and persist multi-step or cross-session plans in `docs/spec/plans/<topic>.md` (self-evident header `Status: Active|Done`, goal, target files, acceptance checks; register/maintain in `docs/INDEX.md` <=30 lines, keeping roots tidy). Also maintain `docs/spec/01-scope.md` (<=60 lines), `docs/spec/02-arch.md` (<=80 lines; include Feature-Module & Module-Path tables per `structure-check.md` when `structure` subscribed, even on `brief`), and `docs/spec/deferred.md` (`<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`).
-   - **Plan hygiene**: Rebut rejected new proposals in chat (and optionally log why in `decisions.md`), never in coder-facing plans/specs as "never do X" unless bounding an existing feature—clean coding agents do not know rejected ideas and extra negations dilute attention.
-2. **After First Working Version (main flow runs once, before building feature #2)**: Before being asked, test the main flow as an impatient user who skipped docs—check first-screen core action visibility, plain actionable errors, and edit/undo recovery. Deliver a brief UX report + how to try it + 1–3 highest-impact UX improvements (with recommendations); polish main flow before adding features.
-3. **Scope Creep (mid-build)**: When a new top-level nav/concept, unplanned external dep, or premature "while we're here" settings page / framework / dead stub appears before the core is smooth, stop coding immediately, show a <=5-line impact comparison on the home screen & main flow, and ask: `A (Recommended): defer to docs/spec/deferred.md` / `B: build this instead`.
-4. **Existing Project (or before major expansion after main flow works)**: When reviewing an existing repo lacking `01-scope.md` or preparing major expansion: if user didn't explicitly request an audit, ask once whether to inspect direction and bloat first (recommend checking dead UI stubs, broken core flows, and cut candidates); explicit "audit/review" = consent, do not re-ask. Restate what the repo does and its core workflow in 3–5 plain sentences for user correction (read repo docs first; label code-inferred guesses explicitly), then inspect real public entry points and live runs to output `[KEEP]` / `[BROKEN_CORE]` / `[CUT_CANDIDATE]` as `NEEDS_DECISION` (translate to plain words like works / broken / removable for the user). Never delete/alter code before user decides.
-5. **Same Issue Reworked >=2 Times**: Stop patching; encode the lesson into a permanent regression/property test or propose an arch/type/lint rule via `procedures/guardrail-forger.md` section 3 rather than piling up text rules.
+## 1. Ambiguity-Gated Start (Before Coding)
 
-## 2. Decisions & Unattended Mode
-- **Question rules**: Ask 1–3 product multiple-choice Decisions max (hard cap; log extras as Pending in `decisions.md` for later). State consequences + recommended option so user can reply "use recommendations". Never paste raw lint/SHA logs to the user.
-- **Report tier** (per `prefs.json`): Lead every item with user impact; under `plain`/`balanced`, translate `BLOCK`, `NEEDS_DECISION`, `PASS`, and bracket tags (AI-only) into plain impact. Tag `observed / inferred / guessed` only on items needing a user decision. Rewrite subagent/reviewer output in the user's report tier—never forward raw.
-- **Decision log** (`docs/spec/decisions.md`): Append `| Date | Decision | Reason | Supersedes Row |` immediately after each user decision; log scope/product decisions only (not process); supersede by appending, never editing past rows; read at session start to avoid re-asking.
-- **Unattended mode** (user away): Keep all 5 checkpoints active using the **conservative recommended option**: fix reproducible `BLOCK` defects autonomously, **never delete agreed features or add unplanned features**, route creep to `deferred.md`, and batch `[CUT_CANDIDATE]` / direction choices into Decisions for when the user returns.
+Do **not** force a questionnaire when the user's goal is already clear.
+
+- **Start building immediately** when:
+  - The user gave a clear direction or concrete specification, OR
+  - The user is exploring/prototyping an idea ("a working prototype is the fastest spec").
+- **Pause and ask 1–2 Decisions first** ONLY when:
+  - There is **material ambiguity** (two reasonable interpretations would produce completely different software), OR
+  - There is an **irreversible high-cost fork** (data schema/storage choice, auth/money/privacy boundary, or destructive action).
+- When pausing to clarify (`critique:brief` or `critique:full`):
+  - Restate the real problem and core workflow in 3–5 plain sentences.
+  - Run a 10-second security screen (skip security checks if there is no auth, permissions, money, privacy, or public writes).
+  - Flag obvious vanity/fake requirements (`[KEEP]` / `[CUT]`) and ask at most 1–2 concrete Decisions.
+- **Lightweight persistence (no mandatory 5-doc upfront ceremony)**:
+  - Always log settled product/scope choices in `docs/spec/decisions.md`.
+  - Only create `docs/spec/plans/<topic>.md` (and register in `docs/INDEX.md`) for multi-step or cross-session work.
+  - Keep `docs/spec/01-scope.md` and `docs/spec/02-arch.md` optional/on-demand for larger projects (maintain `02-arch.md` tables when `structure` is subscribed).
+  - **Plan hygiene**: Rebut rejected ideas in chat (or `decisions.md`), never as "never do X" bans inside coder-facing specs unless bounding an existing feature.
+
+## 2. Three High-Leverage Checkpoints
+
+1. **After First Working Version (before building feature #2)**:
+   - Test the main flow like an impatient user who skipped the docs: check first-screen core action visibility, plain actionable errors, and edit/undo recovery.
+   - Share how to try it plus 1–3 highest-impact UX fixes (with recommendations). Polish the core flow before adding feature #2.
+
+2. **Scope Creep (mid-build)**:
+   - When an unplanned top-level concept, heavy dependency, or "while we're here" settings page pops up before the core flow works smoothly, pause briefly, show the impact on the main flow in <=5 lines, and ask:
+     - `A (Recommended)`: Park it in `docs/spec/deferred.md` (`<!-- COLD-STORAGE: DO NOT LOAD UNLESS HUMAN EXPLICITLY ASKS -->`)
+     - `B`: Build it now instead.
+
+3. **Same Issue Reworked >=2 Times**:
+   - Stop applying one-line patches. Turn the recurring failure into a permanent regression/property test, type boundary, or lint rule (see `procedures/guardrail-forger.md` §3) rather than adding prose notes.
+
+## 3. Existing Project Audit
+
+When auditing an existing repo (or before a major expansion):
+- If the user explicitly asked for an audit/review, proceed directly without re-asking. Otherwise ask once whether to inspect direction and bloat first.
+- Restate what the repo does and its core workflow in 3–5 plain sentences (label code-inferred guesses explicitly).
+- Inspect real entry points and live runs; classify findings into `[KEEP]`, `[BROKEN_CORE]`, or `[CUT_CANDIDATE]` as `NEEDS_DECISION` (translate to plain words for the user). Never delete or alter code before the user decides.
+
+## 4. Decisions, Reporting & Unattended Mode
+
+- **Hard question cap**: Ask 1–3 product multiple-choice Decisions max, each with consequences and a recommended option so the user can reply "use recommendations". Never paste raw lint or SHA logs.
+- **Plain impact first**: Lead with user impact. Translate internal tags (`BLOCK`, `NEEDS_DECISION`, `PASS`, `[KEEP]`/`[CUT_CANDIDATE]`) into plain language per `prefs.json`. Rewrite reviewer output into the user's tone — never forward raw internal tags.
+- **Decision log** (`docs/spec/decisions.md`): Append `| Date | Decision | Reason | Supersedes Row |` for product/scope decisions; supersede by appending rather than editing past rows.
+- **Unattended mode** (when the user is away): Fix reproducible `BLOCK` defects autonomously, never delete agreed features or add unplanned ones, park scope creep in `docs/spec/deferred.md`, and batch `[CUT_CANDIDATE]` / direction choices into Decisions for when the user returns.

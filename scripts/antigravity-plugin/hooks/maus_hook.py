@@ -276,6 +276,7 @@ def handle_pre_invocation(event, cwd):
         if marker is not None and not marker.exists():
             prune_markers(marker.parent)
             write_json_atomic(marker, {'repo': str(repo), 'explicit': explicit,
+                                       'explore': (not explicit) and _core.is_explore_turn(user_text),
                                        'start': _core.code_state(repo), 'consumed': False})
     if cues:
         return {'injectSteps': [{'systemMessage': {'systemMessage': '\n'.join(cues)}}]}

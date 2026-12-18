@@ -1,11 +1,21 @@
-# Standard Profile (`medium` / `standard`)
+# Standard Profile (`medium` / `standard` — Ship Mode)
 
-Default tier for daily tools, UIs, CLIs, and iterative products. Follows the entry skill routing and subscribed modules:
+Default Ship tier for daily tools, UIs, CLIs, and iterative products. Follows `SKILL.md` routing and subscribed modules with risk-tiered triggers:
 
-- **Tiered triggers by change risk**:
-  - **Tiny fix or minor UI tweak** (1–3 files, copy/CSS polish, no new scope/auth/money/privacy/arch change): minimal diff, run targeted lint/unit check with command + exit code evidence (skip full `maus-gate verify` and review).
-  - **Substantial change or new feature**: with `delivery`, commit and run `maus-gate verify` (producing `artifacts/verify-report.json`; pass `--since <pre-task-sha>` if sealed) plus `slop-audit.md` when `review` is active.
-  - **Security-sensitive change** (auth/permissions/money/privacy/public writes or `high_risk_paths` / `audit_required == true`): run security gate + checklist (`security:light` in main session; `security:full` in reviewer).
-  - **Major UI change or new screen** (`ui` active): run `frontend-visual-review.md` + `peo-walkthrough.md` with real browser captures.
-- **Base guardrails**: Custom: lint via `gate` only. Standard: `bootstrap.md` (`preset=medium`), `guardrail-forger.md` §1 only; skip `/tmp` drills and sealing unless `high_risk_paths` is set.
-- **New project / feature**: Confirm direction first. After main flow runs, polish UX via `product-critique.md` "After First Working Version" before adding features; park new ideas in `docs/spec/deferred.md`.
+## Risk-Tiered Triggers
+
+- **Tiny fix or minor UI tweak** (1–3 files, copy/CSS polish, no new scope/auth/money/privacy/arch change):
+  - Make a minimal diff and run a targeted lint/unit check with command + exit-code evidence.
+  - Skip full `maus-gate verify` and independent review.
+- **Substantial change or new feature**:
+  - When `delivery` is active, commit and run `maus-gate verify` (generating `artifacts/verify-report.json`; pass `--since <pre-task-sha>` if sealed).
+  - When `review` is active, run `procedures/slop-audit.md` after main-session verification passes.
+- **Security-sensitive change** (auth, permissions, money, privacy, public writes, `high_risk_paths`, or `audit_required == true`):
+  - Run security gate + checklist (`security:light` in the main session; `security:full` in the reviewer).
+- **Major UI change or new screen** (`ui` active):
+  - Run real-browser verification (`ui_runtime_check.py --strict-visual`) and visual review per `procedures/frontend.md`.
+
+## Guardrails & Flow
+
+- **Setup**: Custom uses lint via `gate` only. Standard runs `procedures/bootstrap.md` (`preset=medium`) and `procedures/guardrail-forger.md` §1 only; skip `/tmp` drills and sealing unless `high_risk_paths` is set.
+- **Product rhythm**: Clarify only when ambiguous; after the first working version runs, polish core UX (`procedures/product-critique.md`) before adding feature #2, and park unplanned ideas in `docs/spec/deferred.md`.
