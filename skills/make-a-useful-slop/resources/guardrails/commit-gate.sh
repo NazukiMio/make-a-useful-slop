@@ -273,7 +273,7 @@ fi
 OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
 
 if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
-  PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge) first."
+  PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Add a custom rule in .maus/lang-rules.sh first."
   covered=1
   if [ -f "$LANG_RULES_FILE" ]; then
     for f in "${OTHER_CODE[@]}"; do

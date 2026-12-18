@@ -713,7 +713,7 @@ check_plain_js() {
     swallow_hits "$@" || rc=1
   fi
   if [ -z "$has_cfg" ] && [ "$jsx" -eq 1 ]; then
-    echo "[guardrails] Note: .jsx files are not syntax-checked without eslint.config.*; run lang-forge to add one." >&2
+    echo "[guardrails] Note: .jsx files are not syntax-checked without eslint.config.*." >&2
   fi
   return "$rc"
 }
@@ -818,7 +818,7 @@ check_plain_sh() {
   local f rc=0
   for f in "$@"; do bash -n "$f" || rc=1; done
   if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error "$@" || rc=1; fi
-  echo "[guardrails] Note: shell scripts checked for syntax only (no lang-forge rule for sh)." >&2
+  echo "[guardrails] Note: shell scripts checked for syntax only (no custom .maus/lang-rules.sh rule for sh)." >&2
   return "$rc"
 }
 

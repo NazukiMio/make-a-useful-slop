@@ -349,13 +349,13 @@ if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
   if [ -f "$LANG_RULES_FILE" ]; then
     for f in "${OTHER_CODE[@]}"; do
       bash "$LANG_RULES_FILE" --covers "${f##*.}" || {
-        echo "[verify] Unguarded language file: $f. Invoke skill 'make-a-useful-slop' (procedure: lang-forge)." >&2
+        echo "[verify] Unguarded language file: $f. Add a rule in .maus/lang-rules.sh." >&2
         LINT_EXIT=1
       }
     done
     lint bash "$LANG_RULES_FILE" "${OTHER_CODE[@]}"
   else
-    echo "[verify] Unguarded language files (${OTHER_CODE[*]}). Invoke skill 'make-a-useful-slop' (procedure: lang-forge)." >&2
+    echo "[verify] Unguarded language files (${OTHER_CODE[*]}). Add a rule in .maus/lang-rules.sh." >&2
     LINT_EXIT=1
   fi
 fi
