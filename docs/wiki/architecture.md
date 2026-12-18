@@ -1,0 +1,20 @@
+# Architecture on One Page
+
+MakeAUsefulSlop combines a **thin, unpacked skill layer** with **deterministic local guardrails**, **shared cross-client hooks**, and a **local Studio MCP/Web companion**.
+
+## Layer Map
+
+| Layer | Source Path | Responsibility |
+| :--- | :--- | :--- |
+| **Skill & Procedures** | `skills/make-a-useful-slop/` | Entry `SKILL.md` (Explore/Ship two-speed routing), `profiles/`, `adapters/` (host-specific rules only), `procedures/` (on-demand workflows), `tools/` (Python CLI helpers). |
+| **Deterministic Guardrails** | `src/guardrails/` & `templates/` | Model-agnostic commit & verify gates: `maus-gate`, `pre-commit`, `commit-gate.sh`, `verify.sh`, `comment-guard.py`, `ui-check.py`, `lib.sh`, plus base linter/CI templates. Synced into `skills/.../resources/`. |
+| **Shared Hook Kernel** | `scripts/lib/` | Cross-client Python runtime: `handoff_core.py` (SessionStart/Stop cues & explore-turn bypass), `policy.py` (secret/config read-write guards), `commit_guard.py` (blocks `--no-verify` & `core.hooksPath` tampering), `runtime.py` (atomic frozen runtime install). |
+| **Host Plugins** | `scripts/{antigravity,claude,codex}-plugin/` | Thin per-client hook/MCP/agent wrappers delegating to `scripts/lib/` and the frozen runtime. |
+| **MAUS Studio** | `src/studio/` | Stdio MCP server (`maus_mcp_server.py`), loopback browser host (`web_server.py`), and bundled UI (`ui-src/` -> `studio.html`). Target v1.0 focus: Artboard spatial annotation + Delivery Proof Board. |
+| **Selftest Harness** | `tests/guardrail-selftest/` | End-to-end bash + Python tests (`run.sh` with `--suite docs|studio|all`). |
+
+## Key Invariants
+
+- **Single-agent iterative loop first**: Planning, coding, and verification run in the main session; subagents are reserved for independent review or isolated `worktree_arena` bake-offs.
+- **Client-neutral core**: Shared skill files (`SKILL.md`, `profiles/`, `procedures/`) and `src/guardrails/` never hardcode host names (`claude`, `codex`, `gemini`, `swarm`); host specifics live strictly in `adapters/` and `scripts/*-plugin/`.
+- **Frozen runtime isolation**: Installed plugins run against `~/.local/share/maus/runtime/` so developing inside this repo never breaks the user's active installed runtime.
