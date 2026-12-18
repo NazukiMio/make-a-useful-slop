@@ -19,7 +19,7 @@ Zero-friction path for wish-first prototyping, exploratory builds, web toys, and
 
 ## 4. When to Propose Graduating to Ship
 
-Pause and suggest upgrading to **Ship (Standard)** (never silently upgrade) when:
+Pause and suggest graduating to **Ship (Standard)** via `procedures/graduate.md` (never silently upgrade) when:
 - Auth, money, privacy, or public writes enter the scope;
 - Persistent user data or multiple independent features appear; or
 - The user wants deterministic Git gates, `ui`, or `review` modules.

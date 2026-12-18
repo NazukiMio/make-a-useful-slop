@@ -58,7 +58,7 @@ At session start, read `.maus/profile` (if present), `docs/spec/decisions.md`, a
   - `structure` -> `structure-check.md`
   - `ui` -> `frontend.md` (UI feedback -> `frontend-iterate.md`)
   - `prompt` -> `prompt-check.md`
-- On-demand procedures (load only when triggered): `onboarding.md`, `lite.md`, `bootstrap.md`, `upgrade.md`, `guardrail-forger.md`, `verify-forge.md`, `ambition-boost.md`, `spokesperson.md`, `frontend-extract.md`, `team.md` (before spawning any reviewer/subagent).
+- On-demand procedures (load only when triggered): `onboarding.md`, `lite.md`, `graduate.md`, `bootstrap.md`, `upgrade.md`, `guardrail-forger.md`, `verify-forge.md`, `ambition-boost.md`, `spokesperson.md`, `frontend-extract.md`, `ui-anti-slop-taste.md`, `team.md` (before spawning any reviewer/subagent).
 
 ## Implementation & Delivery
 
