@@ -16,8 +16,16 @@ Do **not** force a questionnaire when the user's goal is already clear.
   - Restate the real problem and core workflow in 3–5 plain sentences.
   - Run a 10-second security screen (skip security checks if there is no auth, permissions, money, privacy, or public writes).
   - Flag obvious vanity/fake requirements (`[KEEP]` / `[CUT]`) and ask at most 1–2 concrete Decisions.
+- **Inline Task Brief (for non-trivial Ship work — replaces heavy upfront spec files)**:
+  - Before editing on a non-trivial task, print a concise 6-part inline brief (skip for trivial 1-line fixes):
+    - **Goal**: desired outcome in 1–2 sentences (result, not intermediate steps).
+    - **Non-goals & Constraints**: explicit paths/systems not to touch, plus **Autonomous choices** (decisions allowed without interrupting the user).
+    - **Done when**: observable conditions (with numbers where possible).
+    - **Proof command**: the exact command that proves `Done when` (never generic "run the tests").
+    - **If blocked**: change approach within scope and continue; finish unblocked parts and report blockers; ask before substituting a different deliverable.
 - **Lightweight persistence (no mandatory 5-doc upfront ceremony)**:
   - Always log settled product/scope choices in `docs/spec/decisions.md`.
+  - **Code and tests win**: if docs disagree with current code, fix the docs; skip doc updates on small tasks that teach nothing durable.
   - Only create `docs/spec/plans/<topic>.md` (and register in `docs/INDEX.md`) for multi-step or cross-session work.
   - Keep `docs/spec/01-scope.md` and `docs/spec/02-arch.md` optional/on-demand for larger projects (maintain `02-arch.md` tables when `structure` is subscribed).
   - **Plan hygiene**: Rebut rejected ideas in chat (or `decisions.md`), never as "never do X" bans inside coder-facing specs unless bounding an existing feature.

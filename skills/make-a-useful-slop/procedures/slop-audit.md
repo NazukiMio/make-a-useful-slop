@@ -28,7 +28,9 @@ Independent review rests on real execution and usage evidence. The main session 
 
 3. **Inspect `git diff <diff_base>..HEAD` & tests (read `decisions.md` last)**:
    - Include `git diff --stat` and line counts.
-   - Flag useless wrappers, architecture violations, swallowed errors, N+1 queries, shallow tests, and workaround comments; filter intentional trade-offs against `docs/spec/decisions.md` only after collecting raw findings.
+   - Flag useless wrappers, stealth aliases/shims/fallbacks left behind from refactors, architecture violations, swallowed errors, N+1 queries, shallow or weakened/mocked tests, and workaround comments; filter intentional trade-offs against `docs/spec/decisions.md` only after collecting raw findings.
+   - For high-impact regressions, run an **adversarial disprove check**: ask the reviewer specifically to try to disprove the proposed root-cause diagnosis before shipping the fix.
+   - For visual bugs, verify that the before-fix view/interaction was saved and the exact same interaction was repeated after the fix.
 
 4. **On-demand overlays**:
    - `security:full` (when touching auth/permissions/money/privacy/public writes or `audit_required == true`): overlay `procedures/security-check.md`.
@@ -37,7 +39,7 @@ Independent review rests on real execution and usage evidence. The main session 
 
 ## 3. Compact Output, Self-Fix & Max 2 Review Rounds
 
-- **Compact structured findings only**: Output `verdict`, `commit/range`, and concise bullets (`[severity] location — repro command/evidence -> expected vs actual`).
+- **Compact structured findings only**: Output `verdict`, `commit/range`, concise bullets (`[severity] location — repro command/evidence -> expected vs actual`), and **one explicit line on what the review/checks did not cover**.
 - **`BLOCK`** (must attach executable repro or real-viewport coordinates): Main session fixes and re-submits round-2 by continuing/messaging the same reviewer with incremental `git diff <prev_sha>..HEAD` + fresh `artifacts/verify-output.log` and `verify-report.json`.
 - **`NEEDS_DECISION`**: Unreproducible disagreements, missing env, or product trade-offs -> format as Decisions for the user.
 - **`PASS`**: Zero `BLOCK` and zero `NEEDS_DECISION`. Record `track: eng` score (0–10, evidence-based) via `record_review_score` when available.

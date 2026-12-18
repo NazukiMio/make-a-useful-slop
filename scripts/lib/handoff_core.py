@@ -155,18 +155,15 @@ def reframe_context(prefs):
     when = REFRAME_WHEN.get(rf.get('when'), REFRAME_WHEN['repeat'])
     depth = REFRAME_DEPTH.get(rf.get('depth'), REFRAME_DEPTH['why'])
     show = REFRAME_SHOW.get(rf.get('show'), REFRAME_SHOW['tail'])
-    return (f' 意图转译已开：用户用直觉的话描述需求时，{when}把它转成行内标准术语（{depth}），{show}；'
-            '本次对话里讲过的术语或用户自己已用对的，之后只写名字不再展开。')
+    return (f' 意图转译(Reframe)已开：用户用直觉大白话描述需求时，{when}把它映射为最小精准专业术语（{depth}），{show}；'
+            '严禁堆砌大词诱发过度设计，且保留对错误前提的质疑权；讲过或用户已用对的术语不再重复展开。')
 
 
 def ambition_context(prefs):
     mode = str((prefs or {}).get('ambition') or 'base').strip().lower()
-    if mode == 'boost':
-        return (' 能力上限模式=boost：按 procedures/ambition-boost.md 执行——先拆旧假设直奔结构性高上限方案，'
-                '同时同步加严边界实证验证，安全与门禁不降级。')
-    if mode == 'wild':
-        return (' 能力上限模式=wild：按 procedures/ambition-boost.md（wild 档）执行——允许大刀阔斧重构与多方案实证竞争择优，'
-                '安全、密钥与验证门禁不降级。')
+    if mode in ('boost', 'wild'):
+        return (' 极端算子已启用：按 procedures/ambition-boost.md 选用具体可验证算子（删半码/不变量爆破/单指标循环/worktree赛马），'
+                '必须先有只读硬验证器再动手，安全与门禁不降级。')
     return ''
 
 
@@ -739,9 +736,7 @@ def format_habit_line(item, *, is_project=False):
 
 def _learning_mode_line(mode):
     if mode == 'unset':
-        return ('让 MAUS 更了解你（学习模式未设置）：本轮自然收尾时顺口问一次用户希望采用哪种模式——'
-                '完全不学习(off) / 主动提问(ask) / 静默+3次自动升级(silent_promote) / 静默+进待确认池(silent_wait)，'
-                '用户回答后立即调用 set_learning_mode（或 spokesperson.py set-learning）保存，之后不再重复询问。')
+        return ''
     if mode == 'ask':
         return ('学习模式=主动提问(ask)：仅在用户明确纠偏或手改你刚写的文件且看出可复用工程习惯时，'
                 "办完事顺口问一句是否记住；确认后调用 record_engineering_habit(action='remember') 落盘。")

@@ -1,17 +1,23 @@
-# spokesperson ("Get to Know You")
+# spokesperson (Reframe — The User's Domain-Terminology Spokesperson)
 
-Portable personal engineering-habit profile ("Get to Know You") — not an extra audit gate. Honor `MAUS_CONFIG_DIR` or `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop` across harnesses. Skip loading only when `preference_learning` is `off`/`declined`, global/project rules are empty, and `memory_provider.mode == "builtin"`.
+Turn intuitive plain-language requests into **minimal, precise engineering terminology** so the model activates its highest-precision technical latent space instead of drifting into vague conversational defaults.
 
-## 1. Four Learning Modes (`prefs.json` `preference_learning`)
-- `unset`: Ask once naturally at wrap-up (during onboarding or for legacy `prefs.json` missing this field) which mode the user wants, then save via `set_learning_mode` or `python3 tools/spokesperson.py set-learning <mode>`.
-- `off` (alias `declined`): Never observe, prompt, or auto-record new habits (manual panel edits still apply).
-- `ask` (alias `enabled`): After fixing a reusable correction or human file diff, ask once if MAUS should remember it; save only on confirmation via `record_engineering_habit(action="remember")`.
-- `silent_promote`: Stay silent (never ask). Quietly record reusable engineering habits via `record_engineering_habit(action="observe")` matching existing `candidate_id` when similar; 3 hits auto-promote to active rules.
-- `silent_wait`: Stay silent (never ask). Queue candidates via `record_engineering_habit(action="observe")` for later review in Studio.
+## 1. Why Reframe Exists
 
-## 2. Tagged Full-Profile Injection & Scope Split
-- Hooks inject `<maus-profile>` once per session with `[tags·scale]` labels so the model applies all matching habits naturally (`tags`: e.g. `docs`, `frontend`, `cli`, `backend`, `review`; `scale`: `any | light | standard | strict`).
-- **Global** (`habits.json`): strip repo paths, repo names, and feature nouns first (`scope="global"`).
-- **Current Project** (`<repo>/.maus/preferences.json`): keep repo-specific conventions scoped locally (`scope="project"`).
-- Never persist secrets, PII, or session interruption rules (`interruption`, `cadence`, `sleep_mode`, `unattended`).
-- When `memory_provider.mode == "external"`, also call registered external memory tools (`memory_search` to recall, `memory_remember` with `[MAUS全局偏好]` or `[MAUS项目偏好:<repo>]` prefix on confirmed writes); fall back silently to local JSON if unavailable.
+Models respond at the precision level of the vocabulary they receive ("vocabulary is capability"). Saying "don't charge twice if the user double-clicks" can trigger ad-hoc frontend flags, whereas reframing it as **idempotency key (`idempotency`)** immediately activates battle-tested server-side patterns.
+
+## 2. How Reframe Works
+
+When the user describes a requirement in intuitive, everyday words:
+1. **Map to the minimal exact term**: Translate the core mechanism into the standard industry term (e.g., `idempotency key`, `optimistic UI`, `property-based test`, `cursor pagination`, `backpressure`, `coyote time`) plus a 1-sentence plain explanation when first introduced.
+2. **Do not interrupt clear work**: Attach the concise term mapping inline or at the tail of the reply (matching `prefs.json` `reframe` settings when configured). Once a term is introduced or used correctly by the user, just use the term without repeating the explanation.
+3. **Never write secrets or PII** into any preference or config file.
+
+## 3. Two Hard Guardrails (Preventing the Expert-Mirroring Trap)
+
+1. **No buzzword inflation / over-engineering**:
+   - Use terminology strictly for **precision and disambiguation**, never to escalate architecture complexity.
+   - Never turn a simple local tool into "CQRS + event sourcing + microservices". Pick the smallest accurate term that fits the project's actual scale.
+2. **Never surrender premise critique to sycophancy**:
+   - Using crisp domain terms must **never** make you blindly agree with a flawed assumption.
+   - If the user's underlying premise has a real hole or simpler structural alternative, challenge the premise directly even while clarifying the terminology.

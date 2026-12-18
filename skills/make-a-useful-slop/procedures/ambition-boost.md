@@ -1,16 +1,34 @@
-# ambition-boost
+# ambition-boost (On-Demand Ambition Spells)
 
-Load ONLY when `prefs.json` sets `ambition` to `boost` or `wild`, or when the user explicitly requests maximum-leverage mode. Unlocks bolder structural solutions while keeping security, secret guards, repo hygiene, and empirical verification strictly enforced.
+Load **on demand** when the user explicitly wants to break out of conservative local patching and push a module's structural ceiling — never as a noisy background pep-talk on routine edits.
 
-## 1. Planning & Structural Leverage
-- Challenge conservative timelines and incremental patches before coding: ask "If designed from scratch today, what is the simplest 10x structural solution?"
-- Treat subtraction and structural simplification as the highest form of leverage: never pile on unrequested features or bypass frozen scope bounds in `docs/spec/01-scope.md`; persist approved multi-step plans in `docs/spec/plans/<topic>.md` plus `docs/INDEX.md`.
+**Core principle**: Extreme goals ("delete half the code without breaking anything", "make it 10x faster") are **search-direction amplifiers**, not blind acceptance criteria. **Hard prerequisite**: never run an autonomous extreme loop unless there is a **real, read-only verifier that can fail** (tests, benchmarks, or invariant checks).
 
-## 2. Coding (`boost` & `wild`)
-- **`boost`**: Prefer root-cause refactoring and deleting dead abstractions over surface patches. Turn every fixed real bug into a permanent regression or property test; identify and verify hidden invariants explicitly.
-- **`wild`**: For hard algorithmic, UX, or performance bottlenecks, isolate 2–3 competing variants with `tools/worktree_arena.py` (`init` -> parallel edits -> `evaluate` -> `select --merge --cleanup`), keeping only the empirically verified winner and removing losers cleanly.
+## Four Concrete Ambition Spells
 
-## 3. Raised Verification Bar (Never Relaxed)
-- Scale verification with ambition: run boundary stress tests, failure-mode checks, and real-environment runs before claiming completion.
-- Security, secret protection, tamper seals, and human product checkpoints remain non-negotiable regardless of ambition mode.
-- When a verified capability limit blocks completion after sincere retries, archive the reproducible failure (`status: open`, command, blocker) in `docs/spec/impossible.md` for future model retests instead of faking success.
+Pick the specific operator that fits the problem:
+
+1. **Half-Codebase Subtraction (Structural Simplification)**
+   - Goal: *"Delete redundant abstractions, wrappers, and dead paths — cut complexity sharply while keeping every real user flow and test passing."*
+   - Rule: **`Simpler wins`** — deleting code while keeping behavior and metrics equal or better is the highest-leverage win. Never leave behind stealth aliases, shims, or legacy fallbacks.
+
+2. **Invariant Blast & Property Tests**
+   - Goal: *"Identify every implicit invariant in this module, convert past bugs into permanent regression/property tests, and either prove each edge case holds or produce a concrete failing counterexample."*
+   - Rule: Never mock away the core invariant or weaken an assertion to turn a test green.
+
+3. **Metric-Driven Optimization Loop (Single-Number Push)**
+   - Fit **only** when one command prints one comparable number (latency, bundle size, test time, benchmark score) and each try takes minutes. **Never** use for subjective visual/copy work or production/real-money targets.
+   - Setup:
+     - Lock a **read-only judge** (the metric script, scoring tests, and benchmark data must never be edited by the loop).
+     - Work on an isolated branch from a clean tree; log tries to an untracked `results.tsv` (`commit`, `metric`, `seconds`, `status`, `description`).
+     - Run baseline first (`keep`), then iterate: **one hypothesis -> one commit -> run judge to `run.log` -> keep ONLY if metric improves (or stays equal with simpler code), otherwise `git reset --hard` to the last kept commit**.
+   - End with full test suite verification on the winning commit.
+
+4. **Worktree Arena Bake-Off (Parallel Isolated Candidates)**
+   - For hard architectural, algorithmic, or performance bottlenecks where two radically different designs compete, use `tools/worktree_arena.py` (`init` -> isolated edits -> `evaluate` -> `select --merge --cleanup`).
+   - Keep only the empirically verified winner and delete losing worktrees cleanly.
+
+## Non-Negotiable Boundaries & Capability Log
+
+- Security, secret protection, tamper seals, and human product checkpoints are never relaxed during extreme runs.
+- When a verified capability limit blocks completion after sincere retries, record the reproducible failure (`status: open`, exact command, blocker) in `docs/spec/impossible.md` for future model retests instead of faking success.
