@@ -437,10 +437,9 @@ def run_hook_prof(command, event):
     return json.loads(res.stdout) if res.stdout.strip() else {}
 
 
-# Legacy user (prefs.json missing preference_learning) gets one-time learning mode question even in plain_repo
+# Legacy user (prefs.json missing preference_learning) stays silent without nagging for 4-mode setup
 legacy_start = run_hook_prof(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})
-legacy_msg = legacy_start['injectSteps'][0]['systemMessage']['systemMessage']
-assert '学习模式未设置' in legacy_msg and 'silent_promote' in legacy_msg, legacy_msg
+assert not legacy_start or '学习模式未设置' not in legacy_start.get('injectSteps', [{}])[0].get('systemMessage', {}).get('systemMessage', ''), legacy_start
 
 # With enabled habit & silent_promote mode: plain_repo injects full tagged <maus-profile> + tracks human hand-edit diffs
 (prof_cfg_dir / 'prefs.json').write_text('{"report": "plain", "lang": "zh", "preference_learning": "silent_promote"}', encoding='utf-8')

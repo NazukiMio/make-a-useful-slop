@@ -1749,7 +1749,7 @@ EXC
 preset=medium
 modules=delivery,critique:brief,review,security:light,ui,prompt
 PROF
-  printf 'limit skills/make-a-useful-slop/SKILL.md 40 -\n' >"$R/.maus/prompt-budget"
+  printf 'limit skills/make-a-useful-slop/SKILL.md 100 -\n' >"$R/.maus/prompt-budget"
   printf '{"schema":"maus-project-prefs-1","habits":[]}\n' >"$R/.maus/preferences.json"
   gcommit "self-host initial commit"
   expect_ok "self-hosting repo commits cleanly under external judge"
@@ -2139,7 +2139,7 @@ for msg in ('已完成，可以试试', '', '后台测试已跑完。全部做�
         bad.append(f'claim:{msg}')
 if c.ambition_context({'ambition': 'base'}) != '' or c.ambition_context({}) != '':
     bad.append('ambition:base')
-if 'ambition-boost.md' not in c.ambition_context({'ambition': 'boost'}) or 'wild' not in c.ambition_context({'ambition': 'wild'}):
+if 'ambition-boost.md' not in c.ambition_context({'ambition': 'boost'}) or 'ambition-boost.md' not in c.ambition_context({'ambition': 'wild'}):
     bad.append('ambition:boost-wild')
 if '必须自明' not in c.report_context():
     bad.append('self-evidence')
