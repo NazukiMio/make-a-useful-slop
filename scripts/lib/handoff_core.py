@@ -155,7 +155,7 @@ def reframe_context(prefs):
     when = REFRAME_WHEN.get(rf.get('when'), REFRAME_WHEN['repeat'])
     depth = REFRAME_DEPTH.get(rf.get('depth'), REFRAME_DEPTH['why'])
     show = REFRAME_SHOW.get(rf.get('show'), REFRAME_SHOW['tail'])
-    return (f' 意图转译(Reframe)已开：用户用直觉大白话描述需求时，{when}把它映射为最小精准专业术语（{depth}），{show}；'
+    return (f' 意图转译已开（Reframe）：用户用直觉大白话描述需求时，{when}把它映射为最小精准专业术语（{depth}），{show}；'
             '严禁堆砌大词诱发过度设计，且保留对错误前提的质疑权；讲过或用户已用对的术语不再重复展开。')
 
 

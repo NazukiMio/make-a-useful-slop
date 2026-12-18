@@ -105,10 +105,7 @@ def _load_skill_tool(module_name, filename, *, optional=False):
 
 UI_TASTE = _load_skill_tool('maus_ui_taste', 'ui_taste.py')
 SPOKESPERSON = _load_skill_tool('maus_spokesperson', 'spokesperson.py')
-PROFILE_BUNDLE = _load_skill_tool('maus_profile_bundle', 'profile_bundle.py', optional=True)
-MAUS_DEBUG = _load_skill_tool('maus_debug', 'maus_debug.py', optional=True)
 PROMPT_AUDIT = _load_skill_tool('maus_prompt_structure_check', 'prompt_structure_check.py', optional=True)
-HARNESS_PROBE = _load_skill_tool('maus_harness_probe', 'harness_probe.py', optional=True)
 
 
 def _resolve_builtin_dir(explicit):
@@ -2896,7 +2893,7 @@ class MausStudioServer:
             project_state['has_prompt_files'] = False
             project_state['prompt_audit_enabled'] = False
         project_state['canvas_summary'] = canvas_summary
-        debug_doc = MAUS_DEBUG.read_debug_log(self.debug_events_path) if MAUS_DEBUG is not None else {'events': []}
+        debug_doc = {'events': []}
         habit_rows = habits_doc.get('habits', []) if isinstance(habits_doc, dict) else []
         candidate_rows = habits_doc.get('candidates', []) if isinstance(habits_doc, dict) else []
         summary_counts = {
@@ -2968,9 +2965,9 @@ class MausStudioServer:
             'auto_followed': bool(auto_followed),
             'project': project_state,
             'task_routing': {
-                'config': HARNESS_PROBE.read_routing(self.prefs_path.parent, eff_ws) if HARNESS_PROBE is not None else {'enabled': False, 'slots': {}},
-                'detected': self._probe_harnesses_cached(),
-                'slots_meta': list(HARNESS_PROBE.TASK_SLOTS_META) if HARNESS_PROBE is not None else [],
+                'config': {'enabled': False, 'slots': {}},
+                'detected': {'harnesses': [], 'active': []},
+                'slots_meta': [],
             },
             'debug_log': {
                 'enabled': bool(prefs_doc.get('dev_debug')),
@@ -3198,35 +3195,6 @@ class MausStudioServer:
                 'description': 'Run static axiomatic structure and transitive-token audit on prompt/skill files.',
                 'inputSchema': {'type': 'object', 'properties': {'workspace_path': {'type': 'string'}},
                                 'required': ['workspace_path'], 'additionalProperties': False},
-                '_meta': app_only,
-            },
-            {
-                'name': 'app_probe_harnesses',
-                'description': 'Probe locally installed coding CLIs and active sessions for task-typed routing.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'workspace_path': {'type': 'string'},
-                        'draft': {'type': 'boolean'},
-                    },
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
-            },
-            {
-                'name': 'app_save_task_routing',
-                'description': 'Save zero-secret task-typed multi-harness routing table.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'enabled': {'type': 'boolean'},
-                        'slots': {'type': 'object'},
-                        'workspace_path': {'type': 'string'},
-                        'scope': {'type': 'string', 'enum': ['global', 'project']},
-                    },
-                    'required': ['enabled', 'slots'],
-                    'additionalProperties': False,
-                },
                 '_meta': app_only,
             },
             {
@@ -3511,43 +3479,6 @@ class MausStudioServer:
                 '_meta': app_only,
             },
             {
-                'name': 'app_export_maus_profile',
-                'description': 'Export portable MAUS personal profile bundle (prefs, habits, candidates, taste profile, personal packs, design libraries, custom tools). save=true also writes it to the user Downloads folder and returns saved_path.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {'workspace_path': {'type': 'string'}, 'save': {'type': 'boolean'}},
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
-            },
-            {
-                'name': 'app_reveal_profile_backup',
-                'description': 'Show a MAUS profile backup written by app_export_maus_profile in the system file manager.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {'path': {'type': 'string'}},
-                    'required': ['path'],
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
-            },
-            {
-                'name': 'app_import_maus_profile',
-                'description': 'Validate, preview (dry_run), or import a portable MAUS personal profile bundle.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'bundle_json': {'type': 'string'},
-                        'mode': {'type': 'string', 'enum': ['merge', 'overwrite']},
-                        'dry_run': {'type': 'boolean'},
-                        'workspace_path': {'type': 'string'},
-                    },
-                    'required': ['bundle_json'],
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
-            },
-            {
                 'name': 'record_engineering_habit',
                 'description': (
                     'Record, silently observe (counting toward 3-hit auto-promotion), or remove a personal or project '
@@ -3585,49 +3516,6 @@ class MausStudioServer:
                     'required': ['mode'],
                     'additionalProperties': False,
                 },
-            },
-            {
-                'name': 'record_maus_debug',
-                'description': 'Log a verified MAUS hook/tool defect into local debug-events.json when dev_debug is enabled. Never record secrets.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'category': {'type': 'string', 'enum': list(MAUS_DEBUG.CATEGORIES) if MAUS_DEBUG is not None else ['other']},
-                        'tool_or_hook': {'type': 'string', 'maxLength': 80},
-                        'summary': {'type': 'string', 'maxLength': 200},
-                        'evidence': {'type': 'string', 'maxLength': 1200},
-                        'workspace_path': {'type': 'string'},
-                    },
-                    'required': ['category', 'tool_or_hook', 'summary', 'evidence'],
-                    'additionalProperties': False,
-                },
-            },
-            {
-                'name': 'app_build_debug_issue',
-                'description': 'Build a deterministically sanitized GitHub issue payload and URL for one recorded debug entry.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'entry_id': {'type': 'string'},
-                        'workspace_path': {'type': 'string'},
-                    },
-                    'required': ['entry_id'],
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
-            },
-            {
-                'name': 'app_clear_debug_events',
-                'description': 'Remove one debug event by entry_id or clear all recorded dev-debug events.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'entry_id': {'type': 'string'},
-                        'workspace_path': {'type': 'string'},
-                    },
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
             },
             {
                 'name': 'push_canvas_draft',
@@ -4166,70 +4054,6 @@ class MausStudioServer:
             text = raw_bytes[:REVIEW_REPORT_MAX_BYTES].decode('utf-8', errors='replace')
             return self._ok('已加载评审报告。', {'ok': True, 'report_path': norm_rp, 'content': text, 'truncated': truncated})
 
-        if name in ('record_maus_debug', 'app_build_debug_issue', 'app_clear_debug_events') and MAUS_DEBUG is None:
-            return self._err('dev_debug 模块已在 v1.0 精简移除。')
-
-        if name in ('app_probe_harnesses', 'app_save_task_routing') and HARNESS_PROBE is None:
-            return self._err('task_routing 模块已在 v1.0 精简移除。')
-
-        if name == 'record_maus_debug':
-            prefs_now = _read_prefs(self.prefs_path)
-            if prefs_now.get('dev_debug') is not True:
-                return self._err('dev_debug 未开启，已跳过记录。')
-            host_name = str(self.host.profile().get('name') or '')
-            try:
-                _doc, entry = MAUS_DEBUG.record_debug_event(
-                    self.debug_events_path,
-                    category=args.get('category', 'other'),
-                    tool_or_hook=args.get('tool_or_hook', 'maus'),
-                    summary=args.get('summary', ''),
-                    evidence=args.get('evidence', ''),
-                    workspace_path=ws,
-                    maus_version=self.version,
-                    harness=host_name,
-                )
-            except ValueError as exc:
-                return self._err(str(exc))
-            return self._ok('已记录本地 MAUS 诊断事件。', {'ok': True, 'entry': entry})
-
-        if name == 'app_build_debug_issue':
-            entry_id = str(args.get('entry_id') or '').strip()
-            if not entry_id:
-                return self._err('请提供 entry_id。')
-            doc = MAUS_DEBUG.read_debug_log(self.debug_events_path)
-            hit = next((e for e in doc['events'] if e.get('id') == entry_id), None)
-            if not hit:
-                return self._err(f'找不到诊断记录：{entry_id}')
-            issue = MAUS_DEBUG.build_github_issue(hit, maus_version=self.version, workspace_path=ws)
-            return self._ok('已生成脱敏 Issue 内容。', {'ok': True, 'entry_id': entry_id, **issue})
-
-        if name == 'app_clear_debug_events':
-            entry_id = str(args.get('entry_id') or '').strip()
-            try:
-                MAUS_DEBUG.clear_debug_events(self.debug_events_path, entry_id)
-            except ValueError as exc:
-                return self._err(str(exc))
-            return self._ok('已清理诊断记录。', {'ok': True, 'state': self.build_state(ws)})
-
-        if name == 'app_probe_harnesses':
-            detected = self._probe_harnesses_cached(refresh=True, check_version=True)
-            suggested = HARNESS_PROBE.draft_initial_routing(detected) if args.get('draft') else None
-            return self._ok(
-                '已完成本机工具探测。',
-                {'ok': True, 'detected': detected, 'suggested': suggested, 'state': self.build_state(ws)},
-            )
-
-        if name == 'app_save_task_routing':
-            scope = str(args.get('scope') or 'global').strip()
-            target_ws = ws if scope == 'project' else ''
-            if scope == 'project' and (not target_ws or not Path(target_ws).expanduser().is_dir()):
-                return self._err('保存项目级路由覆写时请先选择有效的项目目录。')
-            raw_doc = {'enabled': args.get('enabled'), 'slots': args.get('slots')}
-            saved, err = HARNESS_PROBE.save_routing(raw_doc, self.prefs_path.parent, target_ws)
-            if err:
-                return self._err(err)
-            return self._ok('已保存任务分工路由表。', {'ok': True, 'routing': saved, 'state': self.build_state(ws)})
-
         if name == 'app_sync_gitignore':
             if not ws:
                 return self._err('请先填写项目工作区路径。')
@@ -4727,80 +4551,6 @@ class MausStudioServer:
             return self._ok(
                 f'已采纳候选习惯「{res["id"]}」。',
                 {'ok': True, 'id': res['id'], 'scope': res['scope'], 'state': self.build_state(ws)},
-            )
-
-        if name in ('app_export_maus_profile', 'app_import_maus_profile') and PROFILE_BUNDLE is None:
-            return self._err('profile_bundle 模块已在 v1.0 精简移除。')
-
-        if name == 'app_export_maus_profile':
-            bundle, summary, err = PROFILE_BUNDLE.export_profile(
-                prefs_path=str(self.prefs_path),
-                habits_path=str(self.habits_path),
-                store_dir=str(self.store_dir),
-                design_libraries_path=str(self.design_libraries_path),
-                custom_tools_path=str(self.custom_tools_path),
-                tools_registry_dir=str(self.tools_registry_dir),
-            )
-            if bundle is None:
-                return self._err(err)
-            raw_json = json.dumps(bundle, ensure_ascii=False, indent=2)
-            payload = {'ok': True, 'bundle_json': raw_json, 'summary': summary}
-            if args.get('save') is True:
-                target_dir = _profile_backup_dir()
-                try:
-                    target_dir.mkdir(parents=True, exist_ok=True)
-                    stamp = datetime.datetime.now().strftime('%Y-%m-%d-%H%M%S')
-                    out = target_dir / f'maus-profile-{stamp}.json'
-                    out.write_text(raw_json + '\n', encoding='utf-8')
-                except OSError as exc:
-                    return self._err(f'备份写不进 {target_dir}：{exc}')
-                payload['saved_path'] = str(out)
-            return self._ok(
-                f'已导出完整 MAUS 个人档案（{summary["habits"]} 条习惯、{summary["packs"]} 套风格包、{summary["custom_tools"]} 个工具）。',
-                payload,
-            )
-
-        if name == 'app_reveal_profile_backup':
-            raw = args.get('path')
-            target = Path(raw).expanduser() if isinstance(raw, str) and raw.strip() else None
-            base = _profile_backup_dir()
-            if (
-                target is None or not PROFILE_BACKUP_NAME_RE.match(target.name)
-                or target.parent.resolve() != base.resolve() or not target.is_file()
-            ):
-                return self._err('只能打开 MAUS 导出的个人配置备份。')
-            if not _reveal_in_file_manager(target):
-                return self._err(f'这台电脑打不开文件管理器，文件在：{target}')
-            return self._ok('已在文件管理器里显示备份。', {'ok': True, 'path': str(target)})
-
-        if name == 'app_import_maus_profile':
-            bundle_json = args.get('bundle_json', '')
-            if not isinstance(bundle_json, str) or not bundle_json.strip():
-                return self._err('请先粘贴或选择要导入的 MAUS 档案 JSON 内容。')
-            mode_arg = str(args.get('mode') or 'merge').strip()
-            dry_run = args.get('dry_run', False)
-            if not isinstance(dry_run, bool):
-                return self._err('dry_run 必须是布尔值。')
-            summary, err = PROFILE_BUNDLE.import_profile(
-                bundle_json,
-                mode=mode_arg,
-                dry_run=dry_run,
-                prefs_path=str(self.prefs_path),
-                habits_path=str(self.habits_path),
-                store_dir=str(self.store_dir),
-                design_libraries_path=str(self.design_libraries_path),
-                custom_tools_path=str(self.custom_tools_path),
-            )
-            if summary is None:
-                return self._err(err)
-            if dry_run:
-                return self._ok(
-                    f'预览完成：预计新增 {summary["habits_added"]} 条习惯、{summary["packs_added"]} 套画板。',
-                    {'ok': True, 'summary': summary},
-                )
-            return self._ok(
-                f'已完成 MAUS 档案导入（模式：{mode_arg}）。',
-                {'ok': True, 'summary': summary, 'state': self.build_state(ws)},
             )
 
         if name == 'set_learning_mode':

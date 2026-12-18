@@ -85,8 +85,7 @@ for app_tool in (
     'app_delete_personal_pack', 'app_toggle_project_module',
     'app_select_project', 'app_remove_project', 'app_remove_registry_tool',
     'app_save_design_libraries', 'app_update_pack_tags',
-    'app_resolve_habit_candidate', 'app_export_maus_profile', 'app_import_maus_profile',
-    'app_reveal_profile_backup', 'app_request_project_tier',
+    'app_resolve_habit_candidate', 'app_request_project_tier',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
 
@@ -1278,71 +1277,6 @@ mf_ledger.update({'art_file': 'art.svg', 'art_dark_file': 'art-dark.svg'})
 (p_pack_dir / 'manifest.json').write_text(json.dumps(mf_ledger), encoding='utf-8')
 (portable_dir / 'projects.json').write_text(json.dumps({'schema': 'maus-projects-1', 'projects': [{'workspace_path': '/secret/local/path'}]}), encoding='utf-8')
 
-exp_reqs = [
-    {'jsonrpc': '2.0', 'id': 220, 'method': 'tools/call', 'params': {'name': 'app_export_maus_profile', 'arguments': {'workspace_path': str(portable_ws)}}},
-]
-proc_exp = subprocess.run(
-    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
-    input=json.dumps(exp_reqs[0]) + '\n',
-    text=True, capture_output=True, env=env_portable, check=True,
-)
-exp_res = json.loads(proc_exp.stdout.splitlines()[0])['result']
-assert exp_res.get('isError') is not True, exp_res
-backup_dir = sandbox / 'backup-downloads'
-env_backup = {**env_portable, 'MAUS_PROFILE_BACKUP_DIR': str(backup_dir)}
-proc_save = subprocess.run(
-    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
-    input='\n'.join(json.dumps(r) for r in [
-        {'jsonrpc': '2.0', 'id': 221, 'method': 'tools/call', 'params': {'name': 'app_export_maus_profile', 'arguments': {'workspace_path': str(portable_ws), 'save': True}}},
-        {'jsonrpc': '2.0', 'id': 222, 'method': 'tools/call', 'params': {'name': 'app_reveal_profile_backup', 'arguments': {'path': str(sandbox / 'elsewhere.json')}}},
-    ]) + '\n',
-    text=True, capture_output=True, env=env_backup, check=True,
-)
-save_res = {o['id']: o['result'] for o in (json.loads(l) for l in proc_save.stdout.splitlines() if l.strip())}
-saved_path = Path(save_res[221]['structuredContent']['saved_path'])
-assert saved_path.parent == backup_dir and saved_path.is_file() and saved_path.name.startswith('maus-profile-'), saved_path
-assert json.loads(saved_path.read_text(encoding='utf-8')) == json.loads(save_res[221]['structuredContent']['bundle_json'])
-assert save_res[222].get('isError') is True, 'reveal must refuse files that are not MAUS backups'
-bundle_text = exp_res['structuredContent']['bundle_json']
-bundle_obj = json.loads(bundle_text)
-assert bundle_obj['schema'] == 'maus-profile-bundle-1'
-assert 'projects' not in bundle_obj and '/secret/local/path' not in bundle_text
-assert bundle_obj['personal_packs'][0]['id'] == 'ledger-sample'
-assert bundle_obj['personal_packs'][0]['art_svg'] == ledger_art and 'art_dark_svg' not in bundle_obj['personal_packs'][0]
-assert 'art_file' not in bundle_obj['personal_packs'][0]['manifest']
-
-# Import into fresh MAUS_CONFIG_DIR: dry_run leaves disk untouched, then merge writes everything cleanly
-fresh_dir = sandbox / 'fresh-maus-cfg'
-env_fresh = {**os.environ, 'MAUS_CONFIG_DIR': str(fresh_dir), 'HOME': str(sandbox / 'empty-home2')}
-bad_secret_bundle = json.dumps({'schema': 'maus-profile-bundle-1', 'prefs': {'report': 'plain'}, 'habits': {'habits': []}, 'custom_tools': [{'id': 'bad', 'name': 'Bad', 'category': 'other', 'official_url': '', 'api_key': 'sk-proj-secret1234567890'}]})  # gitleaks:allow (fake fixture: import must reject it)
-imp_reqs = [
-    {'jsonrpc': '2.0', 'id': 230, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bundle_text, 'mode': 'merge', 'dry_run': True}}},
-    {'jsonrpc': '2.0', 'id': 231, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bundle_text, 'mode': 'merge', 'dry_run': False}}},
-    {'jsonrpc': '2.0', 'id': 232, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bad_secret_bundle, 'mode': 'merge'}}},
-]
-proc_imp = subprocess.run(
-    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
-    input='\n'.join(json.dumps(r) for r in imp_reqs) + '\n',
-    text=True, capture_output=True, env=env_fresh, check=True,
-)
-impr = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_imp.stdout.splitlines() if l.strip())}
-assert impr[230]['structuredContent']['summary']['dry_run'] is True
-assert impr[230]['structuredContent']['summary']['packs_added'] == 1
-assert impr[231]['structuredContent']['summary']['dry_run'] is False
-assert (fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'theme.css').is_file()
-assert (fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'art.svg').read_text(encoding='utf-8') == ledger_art
-assert not (fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'art-dark.svg').exists()
-fresh_mf = json.loads((fresh_dir / 'ui-taste' / 'packs' / 'ledger-sample' / 'manifest.json').read_text(encoding='utf-8'))
-assert fresh_mf.get('art_file') == 'art.svg' and 'art_dark_file' not in fresh_mf, fresh_mf
-assert any(h['id'] == 'no-fluff' for h in impr[231]['structuredContent']['state']['habits']['habits'])
-assert impr[232].get('isError') is True
-
-# Verify standalone profile_bundle.py CLI works from packaged skill dir
-pb_cli = Path(os.environ['MAUS_RUNTIME_HOME']) / 'tools' / 'profile_bundle.py'
-assert pb_cli.is_file()
-pb_out = subprocess.run(['python3', '-I', '-B', str(pb_cli), 'export'], capture_output=True, text=True, env=env_fresh, check=True)
-assert json.loads(pb_out.stdout)['schema'] == 'maus-profile-bundle-1'
-
 # Canvas drafts, annotation basket, draft status flow, project health summary
 ws_cv = sandbox / 'mcp-ws-canvas'
 (ws_cv / '.maus').mkdir(parents=True)
@@ -1820,23 +1754,9 @@ subprocess.run(['git', '-C', str(ws_p3), '-c', 'core.hooksPath=/dev/null', 'comm
 subprocess.run(['git', '-C', str(ws_p3), 'add', 'app.py'], check=True)
 subprocess.run(['git', '-C', str(ws_p3), '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Revert "feat: initial"'], check=True)
 
-secret_home = str(Path(env['HOME']))
-secret_key = 'sk-proj-' + ('A1b2C3d4' * 3)
-gh_pat = 'ghp_' + ('Z9y8X7w6' * 3)
 p3_reqs1 = [
-    {'jsonrpc': '2.0', 'id': 460, 'method': 'tools/call', 'params': {'name': 'record_maus_debug', 'arguments': {
-        'workspace_path': str(ws_p3), 'category': 'false_positive', 'tool_or_hook': 'maus_hook.py',
-        'summary': 'blocked normal wait', 'evidence': 'waited for bg test',
-    }}},
     {'jsonrpc': '2.0', 'id': 461, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'dev_debug': 'yes'}}},
     {'jsonrpc': '2.0', 'id': 462, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'dev_debug': True}}},
-    {'jsonrpc': '2.0', 'id': 463, 'method': 'tools/call', 'params': {'name': 'record_maus_debug', 'arguments': {
-        'workspace_path': str(ws_p3),
-        'category': 'false_positive',
-        'tool_or_hook': 'verify.sh',
-        'summary': f'False failure in {ws_p3} (repo secret-client-repo)',
-        'evidence': f'home={secret_home}/foo ws={ws_p3}/app.py token={secret_key} pat={gh_pat}\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----',
-    }}},
     {'jsonrpc': '2.0', 'id': 464, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_p3)}}},
 ]
 proc_p3_1 = subprocess.run(
@@ -1845,40 +1765,12 @@ proc_p3_1 = subprocess.run(
     text=True, capture_output=True, env=env, check=True,
 )
 p3r1 = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3_1.stdout.splitlines() if l.strip())}
-assert p3r1[460].get('isError') is True, 'record_maus_debug must fail when dev_debug is disabled'
 assert p3r1[461].get('isError') is True and p3r1[462].get('isError') is not True
-assert p3r1[463].get('isError') is not True
-entry_id = p3r1[463]['structuredContent']['entry']['id']
 st464 = p3r1[464]['structuredContent']['state']
-assert st464['prefs']['dev_debug'] is True
-assert st464['debug_log']['enabled'] is True and st464['debug_log']['open_count'] == 1
 rm464 = st464['project']['rollback_metrics']
 assert rm464['total_commits'] == 2 and rm464['revert_count'] == 1 and rm464['rollback_rate'] == 0.5, rm464
 imp464 = st464['project']['impossible_tasks']
 assert imp464['exists'] is True and imp464['open_count'] == 1 and imp464['resolved_count'] == 1, imp464
-
-p3_reqs2 = [
-    {'jsonrpc': '2.0', 'id': 465, 'method': 'tools/call', 'params': {'name': 'app_build_debug_issue', 'arguments': {
-        'workspace_path': str(ws_p3), 'entry_id': entry_id,
-    }}},
-    {'jsonrpc': '2.0', 'id': 466, 'method': 'tools/call', 'params': {'name': 'app_clear_debug_events', 'arguments': {
-        'workspace_path': str(ws_p3), 'entry_id': entry_id,
-    }}},
-]
-proc_p3_2 = subprocess.run(
-    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
-    input='\n'.join(json.dumps(r) for r in p3_reqs2) + '\n',
-    text=True, capture_output=True, env=env, check=True,
-)
-p3r2 = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3_2.stdout.splitlines() if l.strip())}
-iss465 = p3r2[465]['structuredContent']
-assert p3r2[465].get('isError') is not True
-assert iss465['url'].startswith('https://github.com/NazukiMio/make-a-useful-slop/issues/new?'), iss465['url']
-combined_iss = iss465['title'] + '\n' + iss465['body']
-for leaked in (str(ws_p3), 'secret-client-repo', secret_home, secret_key, gh_pat, 'PRIVATE KEY'):
-    assert leaked not in combined_iss, f'leaked sensitive string {leaked!r} in {combined_iss}'
-assert '<WORKSPACE>' in combined_iss and '<REPO>' in combined_iss and '<HOME>' in combined_iss and '<REDACTED>' in combined_iss, combined_iss
-assert p3r2[466]['structuredContent']['state']['debug_log']['open_count'] == 0
 
 # Phase 3B-1 & v0.9 Stage A: prompt_structure_check strict gating, default human-doc ignore, and slim Studio UI
 (ws_p3 / '.maus' / 'profile').write_text('preset=custom\nmodules=gate,prompt\n', encoding='utf-8')
@@ -1926,42 +1818,3 @@ assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structu
 plain_proj = p3br[472]['structuredContent']['state']['project']
 assert plain_proj['has_prompt_files'] is False and plain_proj['prompt_audit_enabled'] is False, plain_proj
 assert p3br[473].get('isError') is True, p3br[473]
-
-# v0.9 Stage B: task-typed routing probe & zero-secret persistence in Studio
-assert 's-routing-fold' in html_text, 's-routing-fold missing from studio.html'
-rt_reqs = [
-    {'jsonrpc': '2.0', 'id': 480, 'method': 'tools/call', 'params': {'name': 'app_probe_harnesses', 'arguments': {'workspace_path': str(ws_p3), 'draft': True}}},
-    {'jsonrpc': '2.0', 'id': 481, 'method': 'tools/call', 'params': {
-        'name': 'app_save_task_routing',
-        'arguments': {
-            'enabled': True,
-            'slots': {
-                'arch': {'harness': 'gemini', 'model': 'gemini-4', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
-                'backend': {'harness': 'codex', 'model': 'gpt-5', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
-                'frontend': {'harness': 'claude', 'model': '', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
-                'tests_grunt': {'harness': 'ollama', 'model': 'qwen3', 'trust_tier': 'unreviewed', 'fallback': 'main_harness'},
-                'review': {'harness': 'claude', 'model': '', 'trust_tier': 'official-direct', 'fallback': 'main_harness'},
-            },
-            'workspace_path': str(ws_p3),
-        },
-    }},
-    {'jsonrpc': '2.0', 'id': 482, 'method': 'tools/call', 'params': {
-        'name': 'app_save_task_routing',
-        'arguments': {
-            'enabled': True,
-            'slots': {'backend': {'harness': 'codex', 'model': 'sk-secret1234567890abcdef', 'trust_tier': 'official-direct'}},
-        },
-    }},
-]
-proc_rt = subprocess.run(
-    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
-    input='\n'.join(json.dumps(r) for r in rt_reqs) + '\n',
-    text=True, capture_output=True, env=env, check=True,
-)
-rtr = {o['id']: o['result'] for o in (json.loads(l) for l in proc_rt.stdout.splitlines() if l.strip())}
-assert rtr[480].get('isError') is not True and len(rtr[480]['structuredContent']['detected']) >= 5
-assert set(rtr[480]['structuredContent']['suggested']['slots']) == {'arch', 'backend', 'frontend', 'tests_grunt', 'review'}
-assert rtr[481].get('isError') is not True
-rt_state = rtr[481]['structuredContent']['state']['task_routing']
-assert rt_state['config']['enabled'] is True and rt_state['config']['slots']['backend']['harness'] == 'codex'
-assert rtr[482].get('isError') is True, 'secret-like token must be rejected by app_save_task_routing'

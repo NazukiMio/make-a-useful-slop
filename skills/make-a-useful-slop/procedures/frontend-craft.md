@@ -1,48 +1,32 @@
-# frontend-craft
+# frontend-craft (Physical Floor & Anti-Laziness Defaults)
 
-On-demand visual, layout, copy, and modern CSS craft for module `ui`. Load ONLY after `docs/spec/03-frontend-pack.md` is confirmed and you are about to write or edit UI pages, components, or stylesheets. Skip during initial discovery or pure backend work.
+Load right before writing or revising UI code when module `ui` is subscribed. These are the **default, zero-controversy physical & product floors**. For stricter anti-AI-template micro-rules (recommended mainly for weaker models or on explicit request), load optional `procedures/ui-anti-slop-taste.md`.
 
-## 1. Space-First Layout, Anchor Alignment & Progressive Disclosure
-- Honor `layout_archetype` and `Must Fold` in `docs/spec/03-frontend-pack.md`; never clone "4 KPI cards + 50/50 split".
-- **Space-first grouping & single-hero restraint**: separate groups by spacing, type hierarchy, then subtle surface tone; use borders ONLY for clickable cards, inputs, or floating panels (no card-in-card nesting or double dividers, keeping intentional structural lines only when integral to print/console/grid aesthetics). Keep one clear visual hero per view.
-- **Shared vertical anchor discipline**: align left edges of titles, body blocks, and cards onto `<= 3` X-axis anchor lines per screen; keep L0/L1/L2 **Progressive Disclosure** tight (`L0` = sole status + 1–2 primary actions on screen 1; `L1` = on-demand filters/details; `L2` = drawers/modals).
-- **Affordance & accent exclusivity**: reserve the primary CTA accent strictly for the page's sole primary action—use neutral ink/graphite for static meters and read-only counts, mute mock buttons inside thumbnail previews so they never compete with real CTAs, match instruction copy to actual control shape, and hide selection-dependent floating docks when 0 items are selected.
-- Keep primary heading, summary, and CTA above the fold on desktop (`1440px`) and key records on screen 1 at `390px`; no overview pages mirroring top nav; viewport-lock picker filters/action bars (`+ Add/Learn New` exit); in Creative mode wire 1 real state-driven domain graphic.
+## 1. Three Anti-Laziness Principles (Default Always On)
 
-## 2. Typography, CJK Craft & Realistic Data
-- Cap font families `<= 2`; set distinct size/weight/line-height steps and `font-variant-numeric: tabular-nums` on numbers/dates/tables. Preserve one `<h1>` per view and mobile inputs `>= 16px` to prevent focus zoom.
-- **CJK & bilingual legibility**: never chase "refinement" with `9–12px` muted micro-text or compressed leading. Use `14–16px` product body (`16–18px` reading) at `1.6–1.75` line-height, and `1.2–1.35` on multi-line CJK headings; never combine tight fixed `height` with heavy vertical padding on `<select>`/`<input>` (use `min-height >= 40px`, `height: auto`, `line-height >= 1.5`) so CJK strokes never clip vertically; keep compound units tight (`1,310°C`, never `° C`), wrap `number + unit` pairs (`38 秒`) with `nowrap`, and break short captions semantically to eliminate 1–2 character orphan trails.
-- **Realistic product content**: ban template numbers (`1,000`, `+10%`, `2 hours ago`, `Sample Title`, `Learn More`). Write irregular realistic metrics (`1,238`, `+1.83%`, `Yesterday 16:12`) and action verbs (`Save Draft`) grounded in one coherent domain scenario.
+AI frontends rarely fail because they are "ugly" — they fail from **narration-style laziness** and **hollow templates**:
+1. **No narration-style UI**: Replace explanatory paragraphs, "how this works" workspace banners, and text-only summaries with direct interactive controls, live previews, and real state.
+2. **No fake data or dead stubs**: Every primary control must trigger a real side effect (persisted config, backend call, clipboard/fallback). Never ship dead buttons or fabricated demo rules posing as user settings.
+3. **One real visual anchor**: Lead with concrete domain content or a real visual/interactive canvas — never hide the product behind a generic card wall or placeholder gradient blob.
 
-## 3. Color, Surfaces & Visual Asset Integration
-- Source all colors, radii, and shadows from `docs/spec/03-frontend-pack.md` tokens (`>= 4.5:1` body, `>= 3:1` large/icons; never unapproved `#hex`/Tailwind arbitrary brackets). Reserve glass/refraction finishes for interactive controls (keep base content cards matte), and back text over animated/liquid media with a subtle dark scrim or halo. In dark mode, step surface lightness + restrained borders—never bright/neon shadows.
-- **Asset-led surfaces & ground-blending**: when `brief.md` declares hero art/photography/texture/video, generate/fetch into `docs/design/assets/` BEFORE styling surrounding layout so palette and whitespace echo the asset. Match generated backdrops to `--ui-bg` or let clean alpha edges cross boundaries cleanly with low-frequency copy-safe zones (never trap hero art in thick pasted boxes or reuse the identical hero crop verbatim in the immediately adjacent section).
-- **Mandatory asset QA**: inspect every generated image for garbled text, anatomy/perspective glitches, or seams (regenerate up to 2x if flawed); optimize file weight, set explicit `width`/`height`, provide static `poster` images for video/motion, and record open-license sources in `docs/design/assets/ATTRIBUTION.md`.
+## 2. Physical & Accessibility Floor (Deterministically Verifiable)
 
-## 4. Motion Engineering & 6 Production Pitfalls
-- Lead with native CSS `@keyframes`/`transition` + domain-fit `cubic-bezier` (e.g., `cubic-bezier(0.22, 1, 0.36, 1)`, exits 30–40% faster than entries) rather than heavy animation libs or blanket zero-velocity springs.
-- Guard all 6 UI motion bugs: (1) cross-aspect containers animate uniform `scale` + `clip-path`, NEVER non-uniform `scale(sx, sy)` or large `width`/`height`; (2) collapsible sidebars fade/translate fixed-width inner content instead of squishing text via `grid-template-columns`; (3) overlay closes use interruptible `transitionend` + fallback rather than bare `setTimeout`; (4) modals lock background scroll, close on `Escape`, and restore trigger focus; (5) `@media (prefers-reduced-motion: reduce)` zeros movement/scale/loops while preserving `120–180ms` opacity fades (never `0.01ms !important` or `scale: 1`); (6) pre-hide scroll reveals synchronously before paint (zero flash-replay), load `iframe.src` immediately, and cross-slide galleries with zero blank frames.
+- **Responsive integrity**: Always include `width=device-width, initial-scale=1` (never `user-scalable=no` or `maximum-scale=1`). Enforce zero horizontal overflow (`scrollWidth <= clientWidth`) at `320px`, `390px`, and `1440px`.
+- **Contrast & legibility**: Source colors from `docs/spec/03-frontend-pack.md` (when present) passing WCAG (`>= 4.5:1` body, `>= 3:1` large/icons). Keep one `<h1>` per view and mobile inputs `>= 16px` to prevent iOS focus zoom.
+- **Usable controls & focus**: Interactive targets `>= 44x44px`; icon-only buttons have accessible names; inputs have `<label>`; modals trap and restore keyboard focus; typing focus stays continuous without tearing down the root DOM on keystrokes.
+- **Reduced motion**: Honor `@media (prefers-reduced-motion: reduce)` by disabling movement/scale loops while preserving short opacity fades.
+- **Progressive Disclosure (`L0/L1/L2`)**: Keep primary heading, summary, and #1 action above the fold on desktop (`1440px`) and mobile (`390px`), folding secondary settings into drawers/popovers (`Must Fold`).
 
-## 5. Responsive & Accessible Interaction
-- Never disable user zoom (`user-scalable=no` and `maximum-scale=1` are forbidden); always include `width=device-width, initial-scale=1`.
-- Enforce zero horizontal overflow (`scrollWidth <= clientWidth`) at `320px`, `390px`, and `1440px` (`max-width: 100%` on media, `min-width: 0` on grid/flex children).
-- Ensure interactive targets meet `>= 44x44px` (`48x48px` preferred for touch controls), every icon-only button has an accessible name, every input has an associated `<label>`, and keyboard focus stays visible and properly trapped/restored in modals.
-- **Task-fit navigation**: Navigation must harmonize with core content and remain naturally reachable when users need to switch or go back—whether sticky, auto-hiding for fullscreen reading/canvas, bottom bar, or drawer depends on the product category and design. Never force one admin-bar template onto every app.
-- **Perceivable in-viewport feedback**: Action outcomes (success, field error, fallback guidance) must be immediately perceivable in the user's current view—via button state change, inline nearby feedback, local reveal, or overlay—never silently injected off-screen. Clear stale notices on view switches and keep narrow-pane buttons legible without cramped 1-character vertical wrapping.
-- **Context continuity & scope isolation**: Keep typing focus continuous during live input (avoid tearing down the root DOM on keystrokes), isolate local preview toggles from global app theme/state, and ensure edit actions make their target immediately visible (inline or scrolled/focused).
+## 3. Four Real States Before Polish
 
-## 6. Real States Before Polish
-- Implement and verify four real states: empty (with plain next action), long-text wrap/truncate, geometry-preserving loading, and actionable field errors preserving user input.
-- **Real Side Effects & Sandboxed Fallback**: Primary actions must trigger real external effects (persisted config, host message, tool detection, or clipboard). When a sandbox blocks clipboard/send APIs, open an in-viewport selectable fallback panel.
-- **No fake placeholder config & real persistence**: Never seed personal rules panels with fabricated demo rules posing as user settings; use an honest empty state and capture rules lazily from work. Persist cross-session state in the real backend rather than ephemeral iframe storage.
+Implement and verify four real states from a real backend cold start (**No Fixture-Only** sign-off):
+1. Empty state (with a plain next action);
+2. Long-text wrap/truncate;
+3. Geometry-preserving loading state;
+4. Actionable field errors that preserve typed values and show feedback in-viewport.
 
-## 7. Interface Copy Craft & De-AI Audit
-- Follow `Copy Voice` in `03-frontend-pack.md` instead of rigid blacklists: short concrete facts/actions. Cut filler taglines, marketing adjectives, cheerleading welcome copy, headings repeated as subtitles, "how this works" workspace banners, and full-sentence explanations beside obvious controls.
-- On independent review, check every visible label ("Would a real user say this?"), flagging sci-fi/coined chart names, fake live telemetry badges, and butler/marketing slogans. Rewrite broken copy plainly; list tone trade-offs with alternatives.
-- **Audience-Matched & Concrete Copy**: Keep one coherent language matching the user (no leaked schemas/CLI flags for non-technical users). Use concrete domain labels ("Visual & Copy", "Code & Security") over vague buckets; showcase design items with previews/sliders and swatch strips rather than 4-part essays.
-- **Ban Defensive Compliance Copy & Redundant Card CTAs**: Never echo AI rules, persistence details, or negative constraints into UI headings/labels/buttons via parenthetical excuses (e.g. "(stores links only, does not host)", "(auto-added to filter)"). Make gallery preview thumbnails the direct click target without redundant "View Detail" buttons, and lead detail pages with real rendered canvases (`>= 80%` visual area) + oversized `Aa` swatch/type blocks + 1-sentence summary, hiding secondary tags/specs behind an `(i)` info drawer. Never put engineering rules inside sample previews as fake UI copy.
+## 4. Real-Host Visual Gate & Spatial Feedback
 
-## 8. Real-Host Verification, Visual Blind Review & PEO
-1. **Hard Visual Gate (`ui_runtime_check.py --strict-visual`)**: No Fixture-Only sign-off. Verify real cold-start state and real host constraints (sandboxed iframe, narrow pane, desktop, dark theme). `--strict-visual` fails non-zero on overflow, broken images, console errors, stuck `opacity: 0` regions, `< 16px` mobile inputs, or placeholder hero text, and outputs `480px`/`180px` thumbnails.
-2. **Real Side Effects & Focus Continuity**: Confirm persistence across reloads, clipboard/host actions or sandboxes, accurate tool detection, continuous input focus, task-fit navigation, and in-viewport feedback.
-3. **Visual Blind Review**: Run **Visual Blind Review** (`procedures/frontend-visual-review.md`, source-blind hard visual vetoes). Downstream engineering review filters findings against `docs/spec/decisions.md`.
+1. Run `python3 <skill-dir>/tools/ui_runtime_check.py --strict-visual` (fails non-zero on overflow, broken images, console errors, stuck `opacity: 0` regions, `< 16px` mobile inputs, or placeholder hero text; outputs `480px`/`180px` thumbnails).
+2. For visual review and spatial feedback, push rendered drafts to MAUS Studio Canvas (`push_canvas_draft`) or `artifacts/artboard.html` so the user can annotate directly with exact coordinates.
+3. Run `procedures/frontend-visual-review.md` on major UI changes; apply `procedures/ui-anti-slop-taste.md` De-AI Audit only when opted in or using weaker models.

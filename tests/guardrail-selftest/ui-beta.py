@@ -15,7 +15,6 @@ sandbox.mkdir(parents=True, exist_ok=True)
 
 guardrails_src = repo / 'src' / 'guardrails'
 maus_gate = guardrails_src / 'maus-gate'
-audit_tool = repo / 'skills' / 'make-a-useful-slop' / 'tools' / 'ui_audit_board.py'
 hook_env = {**os.environ, 'MAUS_GATE_HOME': str(guardrails_src)}
 
 
@@ -114,84 +113,6 @@ res = run(['git', 'commit', '-qm', 'ui off passes'], cwd=r_off)
 assert res.returncode == 0, res.stderr
 
 
-# 4. ui_audit_board.py embeds base64 screenshots, escapes XSS, zero external URLs
-shots = sandbox / 'shots'
-shots.mkdir()
-# 1x1 transparent PNG
-png_1x1 = base64.b64decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
-)
-(shots / 'desktop-1440.png').write_bytes(png_1x1)
-notes_file = sandbox / 'notes.json'
-notes_file.write_text(
-    json.dumps([{'title': '<script>alert(1)</script>', 'severity': 'style', 'detail': 'Drift sample'}]),
-    encoding='utf-8',
-)
-copy_file = sandbox / 'copy-audit.json'
-copy_file.write_text(
-    json.dumps([{
-        'location': 'chart-title',
-        'original': '<b>30天扣费脉冲轨</b>',
-        'suggested': '未来 30 天扣费',
-        'reason': 'Coined sci-fi label',
-    }]),
-    encoding='utf-8',
-)
-novice_file = sandbox / 'novice-audit.json'
-novice_file.write_text(
-    json.dumps([
-        {
-            'surface': 'tools-tab / 390px',
-            'task': 'Copy onboarding command',
-            'expected': 'Visible feedback or usable copy inside viewport',
-            'actual': '<script>alert(2)</script> Silent failure in sandboxed iframe',
-            'severity': 'block',
-        },
-        'malformed-non-dict-ignored',
-    ]),
-    encoding='utf-8',
-)
-verify_meta_file = sandbox / 'ui-verify-meta.json'
-verify_meta_file.write_text(
-    json.dumps({
-        'schema': 'ui-verify-1',
-        'static_pass': True,
-        'runtime_status': 'passed',
-        'files_scanned': 3,
-        'static_findings': [],
-        'cold_start_checked': True,
-        'host_constraints': ['sandboxed-iframe', '390x844'],
-    }),
-    encoding='utf-8',
-)
-audit_out = sandbox / 'audit-board.html'
-res = run(
-    [
-        sys.executable, '-I', '-B', str(audit_tool),
-        '--pack', str(r_on / 'docs' / 'spec' / '03-frontend-pack.md'),
-        '--verify-json', str(verify_meta_file),
-        '--screenshots', str(shots),
-        '--notes', str(notes_file),
-        '--copy-audit', str(copy_file),
-        '--novice-audit', str(novice_file),
-        '--out', str(audit_out),
-    ],
-    cwd=repo,
-)
-assert res.returncode == 0, res.stderr
-audit_html = audit_out.read_text(encoding='utf-8')
-assert 'data:image/png;base64,' in audit_html
-assert '<script>alert(1)</script>' not in audit_html
-assert '&lt;script&gt;alert(1)&lt;/script&gt;' in audit_html
-assert '<script>alert(2)</script>' not in audit_html
-assert '&lt;script&gt;alert(2)&lt;/script&gt;' in audit_html
-assert 'Unscripted Novice Walkthrough' in audit_html
-assert 'Silent failure in sandboxed iframe' in audit_html
-assert 'Cold-start checked:' in audit_html and 'sandboxed-iframe, 390x844' in audit_html
-assert '<b>30天扣费脉冲轨</b>' not in audit_html
-assert '&lt;b&gt;30天扣费脉冲轨&lt;/b&gt;' in audit_html
-assert '未来 30 天扣费' in audit_html
-assert 'http://' not in audit_html.lower() and 'https://' not in audit_html.lower()
 
 
 # 5. Beta v2: structural presets, distinct artboard archetypes, and ui_taste.py personal library
