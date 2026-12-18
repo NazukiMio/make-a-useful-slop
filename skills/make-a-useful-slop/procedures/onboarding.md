@@ -32,6 +32,6 @@ Do a 10-second risk screen (auth, money, privacy, public writes), recommend the 
 
 ## 4. Persist & Ongoing Reporting
 
-- Record mode/package changes in `docs/spec/decisions.md`. For Ship (`standard` / `strict` / `custom`), continue to `procedures/bootstrap.md` (sealed repos also run `maus-gate reseal`).
+- Record mode/package changes in `docs/spec/decisions.md`. For Ship (`standard` / `strict` / `custom`), continue to the repo bootstrap procedure (sealed repos also run `maus-gate reseal`).
 - Under `plain` / `balanced`, always lead with concrete user impact and translate internal labels (`BLOCK`, `NEEDS_DECISION`, `PASS`, `[KEEP]`/`[CUT_CANDIDATE]`, module IDs) into plain words. UI button labels (e.g., "Commit") do not switch reply language.
 - Question budget (`ask` in `prefs.json`): `brief` (default) keeps opening questions to 1–2 max and defers CI/`CODEOWNERS` setup until first delivery; `thorough` allows upfront architecture discussion only when requested.

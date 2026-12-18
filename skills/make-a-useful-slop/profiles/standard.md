@@ -1,6 +1,6 @@
 # Standard Profile (`medium` / `standard` — Ship Mode)
 
-Default Ship tier for daily tools, UIs, CLIs, and iterative products. Follows `SKILL.md` routing and subscribed modules with risk-tiered triggers:
+Default Ship tier for daily tools, UIs, CLIs, and iterative products. Follows the entry skill routing and subscribed modules with risk-tiered triggers:
 
 ## Risk-Tiered Triggers
 
