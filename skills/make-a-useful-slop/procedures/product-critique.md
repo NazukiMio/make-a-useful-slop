@@ -32,9 +32,9 @@ Do **not** force a questionnaire when the user's goal is already clear.
 
 ## 2. Three High-Leverage Checkpoints
 
-1. **After First Working Version (before building feature #2)**:
-   - Test the main flow like an impatient user who skipped the docs: check first-screen core action visibility, plain actionable errors, and edit/undo recovery.
-   - Share how to try it plus 1–3 highest-impact UX fixes (with recommendations). Polish the core flow before adding feature #2.
+1. **First Working Version**:
+   - Before reporting it, test the main flow like an impatient user who skipped the docs: check first-screen core action visibility, plain actionable errors, and edit/undo recovery. Fix what falls inside the requested scope.
+   - Keep working through the requested scope; include how to try it plus 1–3 highest-impact UX suggestions (with recommendations) in the delivery report.
 
 2. **Scope Creep (mid-build)**:
    - When an unplanned top-level concept, heavy dependency, or "while we're here" settings page pops up before the core flow works smoothly, pause briefly, show the impact on the main flow in <=5 lines, and ask:

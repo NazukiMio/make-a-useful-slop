@@ -55,7 +55,7 @@ need skills/make-a-useful-slop/SKILL.md procedures/lite\.md
 need skills/make-a-useful-slop/SKILL.md `prompt` -> `prompt-check\.md`
 need skills/make-a-useful-slop/SKILL.md `ui` -> `frontend\.md`
 need skills/make-a-useful-slop/procedures/product-critique.md Existing Project
-need skills/make-a-useful-slop/procedures/product-critique.md After First Working Version
+need skills/make-a-useful-slop/procedures/product-critique.md First Working Version
 need skills/make-a-useful-slop/procedures/product-critique.md Scope Creep
 need skills/make-a-useful-slop/procedures/product-critique.md Same Issue Reworked >=2 Times
 need skills/make-a-useful-slop/procedures/product-critique.md Unattended mode
