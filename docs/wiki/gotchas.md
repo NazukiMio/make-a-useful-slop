@@ -20,3 +20,11 @@
 
 6. **Two prompt-budget configs exist during self-testing**
    - *Context*: `--suite docs` runs `prompt-check.py` against both `.maus/prompt-budget` (local) and `tests/guardrail-selftest/prompt-budget` (tracked). Keep both updated when changing skill wiring rules.
+
+7. **Never leave `__pycache__` inside `scripts/*-plugin/hooks/`**
+   - *Symptom*: Running `python3 -m py_compile` on plugin hook scripts creates `hooks/__pycache__/`, causing `codex-plugin.py` upgrade checks to fail (`custom or missing package files: hooks/__pycache__`).
+   - *Fix*: Run Python checks with `-B` (`python3 -I -B`) or remove `scripts/*-plugin/hooks/__pycache__`.
+
+8. **Manual `install-skill.sh` with a temp `MAUS_RUNTIME_HOME` overwrites `~/.local/bin/maus-gate`**
+   - *Symptom*: If you test `install-skill.sh` manually with `MAUS_RUNTIME_HOME=$(mktemp -d)/rt` without isolating `HOME`, `~/.local/bin/maus-gate` points to the deleted temp dir and breaks subsequent `run.sh` commits.
+   - *Fix*: Isolate `HOME` during manual installer tests, or point `~/.local/bin/maus-gate` back to `~/.local/share/maus/runtime/guardrails/maus-gate`.

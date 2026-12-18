@@ -6,7 +6,7 @@ MakeAUsefulSlop combines a **thin, unpacked skill layer** with **deterministic l
 
 | Layer | Source Path | Responsibility |
 | :--- | :--- | :--- |
-| **Skill & Procedures** | `skills/make-a-useful-slop/` | Entry `SKILL.md` (Explore/Ship two-speed routing), `profiles/`, `adapters/` (host-specific rules only), `procedures/` (on-demand workflows), `tools/` (Python CLI helpers). |
+| **Skill & Procedures** | `skills/make-a-useful-slop/` | Entry `SKILL.md` (Explore/Ship two-speed routing), `profiles/`, `adapters/` (host-specific rules only), `procedures/` (on-demand workflows incl. `graduate.md`, `ui-anti-slop-taste.md`), `tools/` (Python CLI helpers incl. `maus_erosion.py`, `hard_verify_runner.py`, `ui_runtime_check.py`, `review_pack.py`). |
 | **Deterministic Guardrails** | `src/guardrails/` & `templates/` | Model-agnostic commit & verify gates: `maus-gate`, `pre-commit`, `commit-gate.sh`, `verify.sh`, `comment-guard.py`, `ui-check.py`, `lib.sh`, plus base linter/CI templates. Synced into `skills/.../resources/`. |
 | **Shared Hook Kernel** | `scripts/lib/` | Cross-client Python runtime: `handoff_core.py` (SessionStart/Stop cues & explore-turn bypass), `policy.py` (secret/config read-write guards), `commit_guard.py` (blocks `--no-verify` & `core.hooksPath` tampering), `runtime.py` (atomic frozen runtime install). |
 | **Host Plugins** | `scripts/{antigravity,claude,codex}-plugin/` | Thin per-client hook/MCP/agent wrappers delegating to `scripts/lib/` and the frozen runtime. |
