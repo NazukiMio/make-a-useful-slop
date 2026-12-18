@@ -19,7 +19,7 @@ Polish loop for module `ui` after a UI or prototype is delivered: load when the 
 ## 4. Verify the Extremes Each Round
 - Run `python3 <skill-dir>/tools/ui_runtime_check.py --strict-visual --capture-dark`; fix hard failures, never waive. Before final sign-off, inspect at ~200% zoom for edge artifacts and optical centering (editing only flagged areas, leaving settled work intact), plus ~1000px mid-width and mobile dark.
 - Also check the real empty cold start and overloaded data (names over 60 characters, 50+ items). Reach those states with dev-only toggles kept out of product commits.
-- Layout or direction changed this round: rerun both isolated reviews (`frontend-visual-review.md`, `peo-walkthrough.md`). Small fixes: self-check the captures; the profile's review rules still apply.
+- Layout or direction changed this round: rerun `frontend-visual-review.md`. Small fixes: self-check the captures; the profile's review rules still apply.
 
 ## 5. Motion Timing
 - Feedback starts within 100 ms of input; eased motion must reach its target before it reads as lag (most UI transitions under 400 ms). View changes overlap outgoing and incoming views so no blank frame appears. Reduced motion keeps fades only.

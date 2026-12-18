@@ -364,7 +364,7 @@ EOF
   new_repo other
   printf 'fn main() {}\n' >"$R/main.rs"
   gate
-  expect_block "unguarded language points to forge skill" "Invoke skill 'make-a-useful-slop' (procedure: lang-forge)"
+  expect_block "unguarded language points to custom lang-rules" ".maus/lang-rules.sh"
   # shellcheck disable=SC2016
   printf '#!/usr/bin/env bash\ncase "$2" in rs) exit 0 ;; *) [ "$1" = "--covers" ] && exit 1 ;; esac\nexit 0\n' >"$R/.maus/lang-rules.sh"
   chmod +x "$R/.maus/lang-rules.sh"
@@ -562,7 +562,7 @@ EOF
   new_repo plain-sh-strict strict
   printf '#!/usr/bin/env bash\necho hi\n' >"$R/run.sh"
   gate
-  expect_block "strict: .sh without a lang-forge rule still blocked" "lang-forge"
+  expect_block "strict: .sh without a custom lang-rules rule still blocked" "lang-rules.sh"
 
   echo "== 7 --no-verify tamper caught by verify"
   if $HAVE_PY; then
@@ -1768,10 +1768,10 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/harness_probe.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/scripts/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/scripts/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
-if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/maus_debug.py" "$REPO/skills/make-a-useful-slop/tools/harness_probe.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/scripts/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
+if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/scripts/skill_eval.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
 
 if python3 - "$REPO/src/guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
@@ -1989,7 +1989,6 @@ v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c
 python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`：b' "$RP_FIXTURE/artifacts/review-pack.md" \
   || SC_BAD="$SC_BAD $d=review_pack"
 [ -f "$d/templates/ui-presets/manifest.json" ] && python3 "$d/tools/ui_artboard.py" --list-presets >/dev/null 2>&1 \
-  && python3 "$d/tools/ui_audit_board.py" --out "$SANDBOX/audit-smoke.html" >/dev/null 2>&1 \
   && python3 "$d/tools/ui_taste.py" --store "$SANDBOX/taste-smoke" show >/dev/null 2>&1 \
   || SC_BAD="$SC_BAD $d=ui_tools"
 rm -rf "$RP_FIXTURE/artifacts"
@@ -2303,19 +2302,15 @@ print('ok' if h_rules == {'element-overlap'} and want_w <= w_rules else f'h={h_r
 PYEOF
 )
 if [ "$OUT" = "ok" ]; then pass "ui_runtime_check summarizes DOM overlap hard failure and a11y/fold warnings"; else fail "ui_runtime_check summary" "$OUT"; fi
-OUT=$(python3 - "$REPO/scripts/lib" "$REPO/skills/make-a-useful-slop/tools" "$SANDBOX" <<'PYEOF'
-import json, os, subprocess, sys
+OUT=$(python3 - "$REPO/scripts/lib" "$SANDBOX" <<'PYEOF'
+import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-sys.path.insert(1, sys.argv[2])
 import handoff_core as h
-import maus_debug as md
 
-assert h.dev_debug_context({'dev_debug': False}) == ''
-dbg_msg = h.dev_debug_context({'dev_debug': True})
-assert 'procedures/dev-debug.md' in dbg_msg and '发现 MAUS 潜在问题，请前往 MAUS Studio 查看。' in dbg_msg, dbg_msg
+assert h.dev_debug_context({'dev_debug': True}) == ''
 
-tmp = Path(sys.argv[3]) / 'p3_unit'
+tmp = Path(sys.argv[2]) / 'p3_unit'
 (tmp / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
 assert h.impossible_tasks_note(tmp) == ''
 (tmp / 'docs' / 'spec' / 'impossible.md').write_text(
@@ -2323,35 +2318,10 @@ assert h.impossible_tasks_note(tmp) == ''
 )
 note = h.impossible_tasks_note(tmp)
 assert 'docs/spec/impossible.md' in note and '1 项待攻克' in note, note
-
-sym = tmp / 'sym-debug.json'
-target = tmp / 'real-debug.json'
-target.write_text('{}\n', encoding='utf-8')
-os.symlink(target, sym)
-try:
-    md.record_debug_event(sym, category='perf', tool_or_hook='mcp', summary='slow')
-    raise AssertionError('expected symlink refusal')
-except ValueError:
-    pass
-
-dbg_file = tmp / 'debug-events.json'
-rc = subprocess.run(
-    ['python3', str(Path(sys.argv[2]) / 'maus_debug.py'), '--file', str(dbg_file), 'record',
-     '--category', 'perf', '--tool', 'maus_mcp_server.py', '--summary', 'slow poll in /Users/alice/private-app',
-     '--evidence', 'api_key=supersecret999'],
-    capture_output=True, text=True, check=True,
-)
-eid = json.loads(rc.stdout)['entry']['id']
-iss = subprocess.run(
-    ['python3', str(Path(sys.argv[2]) / 'maus_debug.py'), '--file', str(dbg_file), 'issue', '--id', eid, '--workspace', '/Users/alice/private-app'],
-    capture_output=True, text=True, check=True,
-)
-data = json.loads(iss.stdout)
-assert 'supersecret999' not in data['body'] and '/Users/alice/private-app' not in data['title'], data
 print('ok')
 PYEOF
 )
-if [ "$OUT" = "ok" ]; then pass "handoff_core dev_debug/impossible hooks and maus_debug CLI redaction work cleanly"; else fail "phase 3a unit checks" "$OUT"; fi
+if [ "$OUT" = "ok" ]; then pass "handoff_core impossible hooks work cleanly"; else fail "phase 3a unit checks" "$OUT"; fi
 OUT=$(python3 - "$REPO" "$REPO/skills/make-a-useful-slop/tools" "$SANDBOX" <<'PYEOF'
 import json, subprocess, sys
 from pathlib import Path
@@ -2509,56 +2479,6 @@ print('ok')
 PYEOF
 )
 if [ "$OUT" = "ok" ]; then pass "skill_eval binary judge and nightly habit proposal work end-to-end"; else fail "skill_eval checks" "$OUT"; fi
-OUT=$(python3 - "$REPO" "$SANDBOX" <<'PYEOF'
-import importlib.util, json, os, sys
-from pathlib import Path
-
-repo_root = Path(sys.argv[1])
-sandbox = Path(sys.argv[2])
-probe_path = repo_root / 'skills' / 'make-a-useful-slop' / 'tools' / 'harness_probe.py'
-spec = importlib.util.spec_from_file_location('maus_harness_probe', str(probe_path))
-hp = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(hp)
-
-cfg = sandbox / 'routing-cfg'
-detected = hp.probe_harnesses(cfg)
-draft = hp.draft_initial_routing(detected)
-assert set(draft['slots']) == {'arch', 'backend', 'frontend', 'tests_grunt', 'review'}
-saved, err = hp.save_routing({
-    'enabled': True,
-    'slots': {
-        'arch': {'harness': 'gemini', 'model': 'gemini-4', 'trust_tier': 'official-direct'},
-        'backend': {'harness': 'codex', 'model': 'gpt-5', 'trust_tier': 'official-direct'},
-        'tests_grunt': {'harness': 'ollama', 'model': 'qwen3', 'trust_tier': 'unreviewed'},
-    },
-}, cfg)
-assert not err and saved['enabled'] is True
-assert hp.resolve_slot(saved, 'tests_grunt', sensitive=False)['harness'] == 'ollama'
-deg = hp.resolve_slot(saved, 'tests_grunt', sensitive=True)
-assert deg['harness'] == 'main_harness' and deg['degraded'] is True
-
-bad1, e1 = hp.save_routing({'enabled': True, 'slots': {'arch': {'harness': 'gemini', 'api_key': 'nope'}}}, cfg)
-bad2, e2 = hp.save_routing({'enabled': True, 'slots': {'arch': {'harness': 'gemini', 'model': 'sk-1234567890abcdef1234'}}}, cfg)
-assert bad1 is None and '敏感字段' in e1 and bad2 is None and '疑似密钥' in e2
-
-sys.path.insert(0, str(repo_root / 'scripts' / 'lib'))
-import handoff_core as hc
-old_cfg = os.environ.get('MAUS_CONFIG_DIR')
-os.environ['MAUS_CONFIG_DIR'] = str(cfg)
-try:
-    note = hc.task_routing_note()
-    assert '任务分工路由' in note and '后端→codex(gpt-5)' in note, note
-    dis, err_d = hp.save_routing({'enabled': False, 'slots': {}}, cfg)
-    assert not err_d and hc.task_routing_note() == ''
-finally:
-    if old_cfg is None:
-        os.environ.pop('MAUS_CONFIG_DIR', None)
-    else:
-        os.environ['MAUS_CONFIG_DIR'] = old_cfg
-print('ok')
-PYEOF
-)
-if [ "$OUT" = "ok" ]; then pass "harness_probe task-routing, secret guard, sensitivity fallback, and hook summary pass"; else fail "harness_probe checks" "$OUT"; fi
 HR_RULES='src/auth/**,**/billing/*.py,cfg/?.yml,docs/a.b'
 HR_FILES=$'src/auth/a.py\nsrc/auth/x/y.ts\nsrc/authz.py\nbilling/pay.py\napp/billing/pay.py\napp/billing/sub/pay.py\ncfg/a.yml\ncfg/ab.yml\ndocs/a.b\ndocs/aXb'
 GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/guardrails/lib.sh" "$HR_RULES")

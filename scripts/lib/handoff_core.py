@@ -185,10 +185,7 @@ def git_workflow_context(prefs):
 
 
 def dev_debug_context(prefs):
-    if (prefs or {}).get('dev_debug') is not True:
-        return ''
-    return (' 开发 Debug 已开：如本轮遇到带具体工具/报错证据的 MAUS 误报、卡顿或规则冲突，'
-            '按 procedures/dev-debug.md 静默记录并在主回复末尾仅附一句「发现 MAUS 潜在问题，请前往 MAUS Studio 查看。」（无真问题则完全静默）。')
+    return ''
 
 
 def report_context():

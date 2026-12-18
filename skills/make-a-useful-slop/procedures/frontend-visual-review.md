@@ -1,6 +1,6 @@
 # frontend-visual-review
 
-Source-blind **Visual Blind Review** for module `ui`. Run in an isolated visual session—NEVER inside the coding session or mixed with UX walkthrough (`peo-walkthrough.md`). Judge against top-craft teams in the target category; mark defects you see, never invent praise, and never prescribe source CSS edits.
+Source-blind **Visual Blind Review** for module `ui`. Run in an isolated visual session—NEVER inside the coding session. Judge against top-craft teams in the target category; mark defects you see, never invent praise, and never prescribe source CSS edits.
 
 ## 1. Blind Handoff Rules (Strict Context Wall)
 - **Allowed inputs ONLY**: current viewport captures (`desktop-1440.png`, `mobile-390.png`, dark capture if present), `480px`/`180px` thumbnails (`thumb-desktop-480.png`, `thumb-mobile-180.png`), a 1-sentence product fact blurb, 5-axis target tone, and hard brand constraints (plus `DESIGN.md` for existing-app polish). Do NOT pass coder prose "visual north stars".

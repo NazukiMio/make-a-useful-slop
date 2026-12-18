@@ -84,7 +84,7 @@ def _find_repo_or_plugin_root():
     return None, repo_root
 
 
-def _load_skill_tool(module_name, filename):
+def _load_skill_tool(module_name, filename, *, optional=False):
     plugin_root, repo_root = _find_repo_or_plugin_root()
     candidates = [_RUNTIME / 'tools' / filename] if _RUNTIME else []
     if plugin_root is not None:
@@ -98,15 +98,17 @@ def _load_skill_tool(module_name, filename):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return mod
+    if optional:
+        return None
     raise FileNotFoundError(f'Could not locate skills/make-a-useful-slop/tools/{filename}')
 
 
 UI_TASTE = _load_skill_tool('maus_ui_taste', 'ui_taste.py')
 SPOKESPERSON = _load_skill_tool('maus_spokesperson', 'spokesperson.py')
-PROFILE_BUNDLE = _load_skill_tool('maus_profile_bundle', 'profile_bundle.py')
-MAUS_DEBUG = _load_skill_tool('maus_debug', 'maus_debug.py')
-PROMPT_AUDIT = _load_skill_tool('maus_prompt_structure_check', 'prompt_structure_check.py')
-HARNESS_PROBE = _load_skill_tool('maus_harness_probe', 'harness_probe.py')
+PROFILE_BUNDLE = _load_skill_tool('maus_profile_bundle', 'profile_bundle.py', optional=True)
+MAUS_DEBUG = _load_skill_tool('maus_debug', 'maus_debug.py', optional=True)
+PROMPT_AUDIT = _load_skill_tool('maus_prompt_structure_check', 'prompt_structure_check.py', optional=True)
+HARNESS_PROBE = _load_skill_tool('maus_harness_probe', 'harness_probe.py', optional=True)
 
 
 def _resolve_builtin_dir(explicit):
@@ -2751,6 +2753,8 @@ class MausStudioServer:
         return cached[1:] if cached else (None, [])
 
     def _probe_harnesses_cached(self, *, refresh=False, check_version=False):
+        if HARNESS_PROBE is None:
+            return {'harnesses': [], 'active': []}
         cached = self._harness_probe_cache
         if not refresh and cached is not None and (time.monotonic() - cached[0] < 30.0):
             return cached[1]
@@ -2892,7 +2896,7 @@ class MausStudioServer:
             project_state['has_prompt_files'] = False
             project_state['prompt_audit_enabled'] = False
         project_state['canvas_summary'] = canvas_summary
-        debug_doc = MAUS_DEBUG.read_debug_log(self.debug_events_path)
+        debug_doc = MAUS_DEBUG.read_debug_log(self.debug_events_path) if MAUS_DEBUG is not None else {'events': []}
         habit_rows = habits_doc.get('habits', []) if isinstance(habits_doc, dict) else []
         candidate_rows = habits_doc.get('candidates', []) if isinstance(habits_doc, dict) else []
         summary_counts = {
@@ -2964,9 +2968,9 @@ class MausStudioServer:
             'auto_followed': bool(auto_followed),
             'project': project_state,
             'task_routing': {
-                'config': HARNESS_PROBE.read_routing(self.prefs_path.parent, eff_ws),
+                'config': HARNESS_PROBE.read_routing(self.prefs_path.parent, eff_ws) if HARNESS_PROBE is not None else {'enabled': False, 'slots': {}},
                 'detected': self._probe_harnesses_cached(),
-                'slots_meta': list(HARNESS_PROBE.TASK_SLOTS_META),
+                'slots_meta': list(HARNESS_PROBE.TASK_SLOTS_META) if HARNESS_PROBE is not None else [],
             },
             'debug_log': {
                 'enabled': bool(prefs_doc.get('dev_debug')),
@@ -3588,7 +3592,7 @@ class MausStudioServer:
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
-                        'category': {'type': 'string', 'enum': list(MAUS_DEBUG.CATEGORIES)},
+                        'category': {'type': 'string', 'enum': list(MAUS_DEBUG.CATEGORIES) if MAUS_DEBUG is not None else ['other']},
                         'tool_or_hook': {'type': 'string', 'maxLength': 80},
                         'summary': {'type': 'string', 'maxLength': 200},
                         'evidence': {'type': 'string', 'maxLength': 1200},
@@ -4162,6 +4166,12 @@ class MausStudioServer:
             text = raw_bytes[:REVIEW_REPORT_MAX_BYTES].decode('utf-8', errors='replace')
             return self._ok('已加载评审报告。', {'ok': True, 'report_path': norm_rp, 'content': text, 'truncated': truncated})
 
+        if name in ('record_maus_debug', 'app_build_debug_issue', 'app_clear_debug_events') and MAUS_DEBUG is None:
+            return self._err('dev_debug 模块已在 v1.0 精简移除。')
+
+        if name in ('app_probe_harnesses', 'app_save_task_routing') and HARNESS_PROBE is None:
+            return self._err('task_routing 模块已在 v1.0 精简移除。')
+
         if name == 'record_maus_debug':
             prefs_now = _read_prefs(self.prefs_path)
             if prefs_now.get('dev_debug') is not True:
@@ -4718,6 +4728,9 @@ class MausStudioServer:
                 f'已采纳候选习惯「{res["id"]}」。',
                 {'ok': True, 'id': res['id'], 'scope': res['scope'], 'state': self.build_state(ws)},
             )
+
+        if name in ('app_export_maus_profile', 'app_import_maus_profile') and PROFILE_BUNDLE is None:
+            return self._err('profile_bundle 模块已在 v1.0 精简移除。')
 
         if name == 'app_export_maus_profile':
             bundle, summary, err = PROFILE_BUNDLE.export_profile(

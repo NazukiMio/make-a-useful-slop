@@ -30,3 +30,6 @@ artifacts/
 
 # Frozen MAUS release media
 /dist/maus/
+
+# External reference clones (local research only)
+docs/research/_external/

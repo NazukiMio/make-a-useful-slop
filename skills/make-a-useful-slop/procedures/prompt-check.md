@@ -1,35 +1,24 @@
-# prompt-check
+# prompt-check (On-Demand Prompt Auditor)
 
-Prompt budget check (module `prompt`, opt-in on any package): for repos whose product is AI-facing text (skills, prompt libraries, persistent AI instruction files). Gate enforces size/token caps and wording rules at zero tokens; editing covered files adds a review checklist and smoke test. No numeric scoring.
+Load ONLY when the user asks to audit AI-facing prompt, skill, or instruction files (or when `prompt` is subscribed and prompt files changed significantly).
 
-## 1. Initial Rules (`.maus/prompt-budget`, written after user approval)
-One rule per line: `limit <glob> <lines|-> <chars|-> [<tokens|->]` (last matching `limit` wins; `<tokens|->` uses the offline CJK+ASCII token estimator in `maus-gate prompt-check`, optional 3rd cap for backward compatibility), `deny <glob> <regex>` (forbidden), `need <glob> <regex>` (required). Starting defaults:
+**Core principle**: Prompt clarity and logical consistency matter far more than artificial line-count caps. Never compress readable instructions into dense pseudo-code just to hit a line budget.
 
-| File type | Lines | Est. tokens |
-| :--- | :--- | :--- |
-| Always-triggered entry (e.g. root skill entry) | 40–80 | 1200–1600 |
-| Always-loaded persistent instruction file | 80–120 | 1500–2000 |
-| On-demand sub-file / procedure | 60–150 | 1200–2200 |
-| App runtime model prompt | 100–200 | 2000–3000 |
+## 1. Four-Point Prompt Audit Checklist
 
-- Run `maus-gate prompt-check --stats` to inspect current line/char/token counts. If an existing file exceeds defaults, add a temporary rounded per-file `limit` at the bottom so commits aren't blocked today, and flag oversized files for compression in Decisions.
-- Add `deny` rules for internal labels in user-facing output or client-specific tool names in shared files; add `need` rules for critical cross-file wiring.
-- Gate runs `prompt-check.py --staged` on commit (staged files only); `maus-gate verify` checks all files and reports stale rules matching no file. For prompt structure audits, exclude human docs via `resources/templates/promptignore.default` seeded into `.maus/promptignore`.
+When auditing prompt, skill, or instruction files, check these four real failure modes:
 
-## 2. When Over Limit
-1. Compress first: delete repetition, move rare-branch prose into on-demand files, and state clearly in the entry when to load them.
-2. Raise cap only if irreducible (gate-blocked, may ask immediately; if unattended, compress only and stop uncommitted with a note): state which file, current vs proposed cap (typically <= +20%), and why it cannot shrink in Decisions. Edit `.maus/prompt-budget` only after user approval (plugin confirms again; reseal via `maus-gate reseal` if sealed) and log 1 row in `decisions.md`. Never silently raise limits or split into unread fragments.
+1. **Contradictions**: Two files or sections prescribe conflicting behavior (e.g., an entry rule says "build directly when clear" while a sub-file says "always wait for confirmation before coding").
+2. **Unreachable branches & dead routing**: A procedure, module, or condition is referenced in routing tables but never triggered, or points to a deleted/renamed file.
+3. **Stale rules**: Instructions still reference old file paths, retired tools, deprecated modes, or workflows that no longer match the actual codebase.
+4. **Attention-diluting negative bans & vague hedges**: Remove "never do X" bans for unbuilt ideas absent from the codebase, and replace criteria-free hedges ("appropriately", "as needed", "try to") with concrete trigger conditions.
 
-Sections 3–4 run only for new features, new sections, or restructuring; typos and 1–2 line tweaks rely on the gate alone.
-## 3. Review Checklist (when editing `limit`-covered files; reviewer overlays under `review`, else main session self-checks)
-- **Contradictions**: Two files prescribe conflicting behavior, or entry says "load one" while another says "layer on top".
-- **Reachability**: Trace every branch from the entry (tier, module, on-demand trigger) and confirm each rule is reachable where needed.
-- **Lost rules**: Diff removed must/must-not clauses and confirm each moved intentionally or was meant to be deleted.
-- **Internal label leaks**: Verify user-facing guidance never instructs AI to echo internal labels or filenames verbatim.
-- **Always-on cost**: Compare total always-loaded tokens before/after; move rare-case text to on-demand files.
-- **Vague wording & attention bloat**: Replace or delete criteria-free hedges ("appropriately", "as needed", "try to") and "never do X" bans on unbuilt ideas absent from the codebase (keep only existing-behavior boundaries or real failure guards).
+## 2. Structural Hygiene (No Hard User-Facing Line Caps)
 
-## 4. Scenario Smoke Test (before delivery when editing covered files)
-- Store scenarios in `docs/spec/prompt-scenarios.md`: `| User prompt & repo state | Expected first step |` (max 12 rows; draft 3–5 rows on first enablement for user approval in Decisions).
-- Spawn a fresh Light subagent per `team.md` with only the prompt files + column 1; ask "what is your first step and which file do you read?" and save raw answers to `artifacts/prompt-smoke.md`.
-- Main session compares row by row; re-run any mismatch once, and if still mismatched either fix the prompt or ask user to update the scenario table. Skip and disclose if host cannot spawn subagents.
+- Keep entry files scannable with progressive disclosure: put rare-branch details in on-demand files instead of dumping everything into an always-loaded file.
+- Keep shared prompt files client-neutral; isolate host-specific tool names inside `adapters/`.
+- Verify that user-facing rules never leak internal AI tags (`BLOCK`, `NEEDS_DECISION`, `PASS`) or internal filenames into replies meant for non-technical users.
+
+## 3. Output Format
+
+Report only concrete findings (`location — failure mode -> suggested simplification`) and list any ambiguous policy trade-offs as 1–3 Decisions for the user.
