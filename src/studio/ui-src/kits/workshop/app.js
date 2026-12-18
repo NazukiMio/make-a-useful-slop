@@ -51,7 +51,7 @@ const MODULES = [
   { id: 'ui', name: '前端设计与视觉检查', note: '对比度、溢出、压字', group: 'addon' },
   { id: 'prompt', name: '文档与提示词体积', note: '规则文件别太长', group: 'addon' },
 ];
-const TIER_NAME = { light: '轻量', medium: '标准', heavy: '严格', custom: '自定义' };
+const TIER_NAME = { explore: '探索', light: '探索', medium: '标准', heavy: '严格', custom: '自定义' };
 const LEARN = { off: '关闭', ask: '主动提示', silent_wait: '自动学习', silent_promote: '自动学习+', unset: '未设置' };
 const KIND = { fe: '前端', eng: '后端' };
 const TOOL_CATS = { all: '全部', design: '设计', assets: '组件与素材', motion: '动效与视频', memory: '记忆', other: '其他' };
@@ -732,11 +732,6 @@ export function startWorkshop(rootEl, getState, actions) {
     if (live.workspace_path && !live.is_registered && !ui.skipTodos.has(`live:${live.workspace_path}`)) {
       out.push({ id: `live:${live.workspace_path}`, icon: 'plus', title: live.name || baseName(live.workspace_path), sub: '正在对话中，还没登记进 Studio', yes: '登记', no: '稍后' });
     }
-    const dbg = D().debug_log || {};
-    if ((dbg.open_count || 0) > 0) {
-      const latest = (dbg.entries || [])[(dbg.entries || []).length - 1] || {};
-      out.push({ id: 'debug-log', icon: 'spark', title: `发现 ${dbg.open_count} 条 MAUS 诊断记录`, sub: latest.summary || '本地留存的 MAUS 工具/门禁异常证据', yes: '查看并上报', no: '清空' });
-    }
     return out;
   }
   function renderTodos() {
@@ -751,7 +746,6 @@ export function startWorkshop(rootEl, getState, actions) {
     const b = e.target.closest('[data-resolve]'); if (!b) return;
     const id = b.dataset.resolve; const yes = !!b.dataset.yes;
     if (id === 'ready') { if (yes) sendReady(readyDrafts()); else { boxTab = 'ready'; renderReady(); openModal('ready', b); } return; }
-    if (id === 'debug-log') { if (yes) { renderDebugModal(); openModal('debug', b); } else { await actions.clearDebugEvents(''); } return; }
     if (id.startsWith('cand:')) { await actions.resolveHabitCandidate(yes ? 'accept' : 'dismiss', id.slice(5)); return; }
     if (id.startsWith('live:')) {
       if (yes) await actions.bindLiveSession(id.slice(5));
@@ -765,10 +759,10 @@ export function startWorkshop(rootEl, getState, actions) {
     return g + (D().project_habits?.habits || []).length;
   }
   function renderBackupCard() {
-    $('#m-learn').textContent = LEARN[D().spokesperson?.learning_mode || 'unset'] || '未设置';
-    $('#m-tools').textContent = `${connectedTools().length} 个`;
-    $('#m-habit-n').textContent = `${activeHabitCount()} 条`;
-    $('#m-packs').textContent = `${packs().length} 套`;
+    const ml = $('#m-learn'); if (ml) ml.textContent = reframe().on ? '已开启' : '未开启';
+    const mt = $('#m-tools'); if (mt) mt.textContent = `${connectedTools().length} 个`;
+    const mh = $('#m-habit-n'); if (mh) mh.textContent = `${activeHabitCount()} 条`;
+    const mp = $('#m-packs'); if (mp) mp.textContent = `${packs().length} 套`;
   }
 
   /* ---------------- Overview: packing layout + FLIP ---------------- */
@@ -2124,14 +2118,6 @@ export function startWorkshop(rootEl, getState, actions) {
     $$('#branch-seg [data-branch]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.branch === (p.branch_policy || 'major'))));
     const ac = $('#set-autocommit');
     if (ac) ac.setAttribute('aria-checked', String(p.auto_commit_non_main === true));
-    const dd = $('#set-devdebug');
-    if (dd) dd.setAttribute('aria-checked', String(p.dev_debug === true));
-    const dbgOpen = D().debug_log?.open_count || 0;
-    const dsum = $('#debug-sum');
-    if (dsum) dsum.textContent = `${dbgOpen} 条`;
-    const dbadge = $('#dev-fold-badge');
-    if (dbadge) dbadge.textContent = p.dev_debug === true ? (dbgOpen ? `已开启 · ${dbgOpen} 条` : '已开启') : (dbgOpen ? `${dbgOpen} 条待看` : '');
-    renderTaskRouting();
     const rf = reframe();
     $('#set-reframe').setAttribute('aria-checked', String(rf.on));
     $('#rf-cfg').hidden = !rf.on;
@@ -2191,163 +2177,6 @@ export function startWorkshop(rootEl, getState, actions) {
     const cur = D().prefs?.auto_commit_non_main === true;
     const res = await actions.savePrefs({ auto_commit_non_main: !cur });
     if (res && res.ok) toast(!cur ? '已开启：main 以外自动提交' : '已关闭：main 以外自动提交');
-  });
-  let dbgIssueCache = {};
-  const FALLBACK_SLOT_META = [
-    { id: 'arch', label: '总体方案与架构', hint: '系统边界、选型与长期规划' },
-    { id: 'backend', label: '后端与核心工程', hint: '服务端逻辑、数据结构与重构' },
-    { id: 'frontend', label: '前端界面与交互', hint: '视觉审美、排版布局与微调' },
-    { id: 'tests_grunt', label: '杂活与测试脚本', hint: '样板代码、批量脚本与重复排查' },
-    { id: 'review', label: '独立只读审稿', hint: '建议与编码选用不同模型家族' },
-  ];
-  const TIER_CHOICES = [['official-direct', '官方直连'], ['vetted-third-party', '三方托管'], ['unreviewed', '本地 / 开源']];
-  function renderTaskRouting() {
-    const tr = D().task_routing || {};
-    const cfg = tr.config || { enabled: false, slots: {} };
-    const meta = (Array.isArray(tr.slots_meta) && tr.slots_meta.length) ? tr.slots_meta : FALLBACK_SLOT_META;
-    const detected = Array.isArray(tr.detected) ? tr.detected : [];
-    const onBtn = $('#set-routing-on');
-    if (onBtn) onBtn.setAttribute('aria-checked', String(cfg.enabled === true));
-    const badge = $('#routing-fold-badge');
-    if (badge) {
-      const assigned = meta.filter((m) => {
-        const s = cfg.slots?.[m.id];
-        return s && ((s.harness && s.harness !== 'main_harness') || s.model);
-      }).length;
-      badge.textContent = cfg.enabled === true ? (assigned ? `已启用 · ${assigned} 项分工` : '已启用') : '未开启';
-    }
-    const detBox = $('#routing-detected');
-    if (detBox) {
-      const ready = detected.filter((x) => x.installed || x.online);
-      detBox.innerHTML = ready.length
-        ? ready.map((x) => `<span class="rt-chip" title="${esc(x.version || x.binary || '')}">${esc(x.name)}</span>`).join('')
-        : '<span class="set-val">暂未检测到外部 CLI（将全部使用当前主工具）</span>';
-    }
-    const grid = $('#routing-slots');
-    if (grid) {
-      const choices = [{ id: 'main_harness', name: '当前主工具' }, ...detected.map((x) => ({
-        id: x.id,
-        name: `${x.name}${x.installed || x.online ? '' : '（未检测到）'}`,
-      }))];
-      grid.innerHTML = meta.map((m) => {
-        const cur = cfg.slots?.[m.id] || { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' };
-        const hOpts = choices.map((c) => `<option value="${esc(c.id)}"${c.id === (cur.harness || 'main_harness') ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
-        const curH = cur.harness || 'main_harness';
-        const extraOpt = choices.some((c) => c.id === curH) ? '' : `<option value="${esc(curH)}" selected>${esc(curH)}</option>`;
-        const tOpts = TIER_CHOICES.map(([v, lbl]) => `<option value="${v}"${v === (cur.trust_tier || 'official-direct') ? ' selected' : ''}>${lbl}</option>`).join('');
-        return `<div class="rt-row" data-slot="${esc(m.id)}">
-          <div class="rt-meta"><strong>${esc(m.label)}</strong><small>${esc(m.hint || '')}</small></div>
-          <select class="rt-in" data-rt-field="harness" aria-label="${esc(m.label)} 工具">${hOpts}${extraOpt}</select>
-          <input class="rt-in" type="text" data-rt-field="model" value="${esc(cur.model || '')}" placeholder="模型别名（可选）" maxlength="80" aria-label="${esc(m.label)} 模型" />
-          <select class="rt-in" data-rt-field="trust_tier" aria-label="${esc(m.label)} 信任等级">${tOpts}</select>
-        </div>`;
-      }).join('');
-    }
-  }
-  async function commitRoutingDraft(nextCfg) {
-    const res = await actions.saveTaskRouting(nextCfg);
-    if (res && res.ok) toast('已自动保存：任务分工路由');
-  }
-  on($('#set-routing-on'), 'click', async () => {
-    const cfg = D().task_routing?.config || { enabled: false, slots: {} };
-    await commitRoutingDraft({ enabled: !(cfg.enabled === true), slots: cfg.slots || {} });
-  });
-  on($('#routing-probe-btn'), 'click', async () => {
-    const res = await actions.probeHarnesses(false);
-    if (res && res.ok) toast('已刷新本机工具探测');
-  });
-  on($('#routing-draft-btn'), 'click', async () => {
-    const res = await actions.probeHarnesses(true);
-    if (res && res.ok && res.suggested) {
-      await commitRoutingDraft({ enabled: true, slots: res.suggested.slots || {} });
-    }
-  });
-  on($('#routing-slots'), 'change', async (e) => {
-    const row = e.target.closest('[data-slot]');
-    const field = e.target.dataset?.rtField;
-    if (!row || !field) return;
-    const cfg = D().task_routing?.config || { enabled: false, slots: {} };
-    const nextSlots = JSON.parse(JSON.stringify(cfg.slots || {}));
-    const sid = row.dataset.slot;
-    const cur = nextSlots[sid] || { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' };
-    cur[field] = e.target.value.trim();
-    if (field === 'harness') {
-      const hit = (D().task_routing?.detected || []).find((x) => x.id === cur.harness);
-      if (hit?.default_trust_tier) cur.trust_tier = hit.default_trust_tier;
-    }
-    nextSlots[sid] = cur;
-    await commitRoutingDraft({ enabled: cfg.enabled === true, slots: nextSlots });
-  });
-  function renderDebugModal() {
-    const box = $('#dbg-box'); if (!box) return;
-    const dbg = D().debug_log || {};
-    const rows = [...(dbg.entries || [])].reverse();
-    const listHtml = rows.length
-      ? rows.map((item) => {
-        const iss = dbgIssueCache[item.id];
-        const previewHtml = iss
-          ? (iss.error
-            ? `<p class="status is-err">${esc(iss.error)}</p>`
-            : `<div class="dbg-preview"><pre class="rp-pre">${esc(`${iss.title}\n\n${iss.body}`)}</pre><div class="todo-acts"><button class="chip is-ghost" type="button" data-dbg-copy="${esc(item.id)}">复制脱敏正文</button><button class="chip is-primary" type="button" data-dbg-open="${esc(item.id)}">去 GitHub 提 Issue</button></div></div>`)
-          : '';
-        return `<li class="dbg-item">
-          <div class="dbg-top"><span class="sev">${esc(item.category || 'other')}</span><strong>${esc(item.tool_or_hook || 'maus')}</strong><small class="mono">${esc((item.created_at || '').slice(0, 16).replace('T', ' '))}</small></div>
-          <p class="dbg-sum">${esc(item.summary || '')}</p>
-          ${item.evidence ? `<pre class="rp-pre">${esc(item.evidence)}</pre>` : ''}
-          <div class="todo-acts"><button class="chip is-primary" type="button" data-dbg-issue="${esc(item.id)}">脱敏预览 / 提 Issue</button><button class="chip is-ghost" type="button" data-dbg-del="${esc(item.id)}">忽略</button></div>
-          ${previewHtml}
-        </li>`;
-      }).join('')
-      : '<li class="status">暂无本地诊断记录。在设置开启「开发者诊断」后，仅遇到 MAUS 真实异常时才会记入这里。</li>';
-    box.innerHTML = `
-      <div class="plane-head" style="align-items:flex-start;flex-wrap:nowrap">
-        <div><h2 id="dbg-title">开发者诊断日志（本地）</h2><p class="lead">上传前由确定性脚本自动剥离本机路径、项目名与密钥字样，你可以先看脱敏全文再决定是否提交。</p></div>
-        <button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      </div>
-      <ul class="dbg-list">${listHtml}</ul>
-      <div class="modal-acts">${rows.length ? '<button class="chip is-ghost" type="button" id="dbg-clear-all">全部清空</button>' : ''}</div>`;
-  }
-  on($('#set-devdebug'), 'click', async () => {
-    const cur = D().prefs?.dev_debug === true;
-    const res = await actions.savePrefs({ dev_debug: !cur });
-    if (res && res.ok) toast(!cur ? '已开启：开发者诊断（Dev Debug）' : '已关闭：开发者诊断');
-  });
-  on($('#open-debug-btn'), 'click', (e) => { renderDebugModal(); openModal('debug', e.currentTarget); });
-  on(rootEl, 'click', async (e) => {
-    const issBtn = e.target.closest('[data-dbg-issue]');
-    if (issBtn) {
-      const id = issBtn.dataset.dbgIssue;
-      issBtn.disabled = true; issBtn.textContent = '脱敏生成中…';
-      const res = await actions.buildDebugIssue(id);
-      dbgIssueCache[id] = res?.ok ? res : { error: res?.error || '生成失败' };
-      renderDebugModal();
-      return;
-    }
-    const copyBtn = e.target.closest('[data-dbg-copy]');
-    if (copyBtn) {
-      const iss = dbgIssueCache[copyBtn.dataset.dbgCopy]; if (!iss) return;
-      const full = `${iss.title}\n\n${iss.body}`;
-      try { await navigator.clipboard.writeText(full); toast('脱敏 Issue 正文已复制'); } catch { openCopy('复制脱敏正文', full); }
-      return;
-    }
-    const openBtn = e.target.closest('[data-dbg-open]');
-    if (openBtn) {
-      const iss = dbgIssueCache[openBtn.dataset.dbgOpen];
-      if (iss?.url) await actions.openExternalUrl(iss.url);
-      return;
-    }
-    const delBtn = e.target.closest('[data-dbg-del]');
-    if (delBtn) {
-      delete dbgIssueCache[delBtn.dataset.dbgDel];
-      await actions.clearDebugEvents(delBtn.dataset.dbgDel);
-      renderDebugModal();
-      return;
-    }
-    if (e.target.closest('#dbg-clear-all')) {
-      dbgIssueCache = {};
-      await actions.clearDebugEvents('');
-      renderDebugModal();
-    }
   });
 
   /* ---------------- Habits ---------------- */
@@ -2467,7 +2296,7 @@ export function startWorkshop(rootEl, getState, actions) {
   on(window, 'scroll', () => { if (tipFor) hideTip(); }, { passive: true });
 
   /* ---------------- Modal system ---------------- */
-  const MODALS = { city: $('#m-city'), backup: $('#m-backup'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), quality: $('#m-quality'), debug: $('#m-debug'), copy: $('#m-copy') };
+  const MODALS = { city: $('#m-city'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), quality: $('#m-quality'), copy: $('#m-copy') };
   let openModalEl = null; let lastTrigger = null;
   function openModal(name, trigger) {
     if (openModalEl) closeModal(true);
@@ -2497,7 +2326,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (m === MODALS.copy && S.copyFallbackModal) actions.closeCopyFallbackModal();
     if (!silent && lastTrigger && document.contains(lastTrigger)) lastTrigger.focus({ preventScroll: true });
   }
-  Object.values(MODALS).forEach((m) => {
+  Object.values(MODALS).filter(Boolean).forEach((m) => {
     const box = m.querySelector('.modal-box');
     box.tabIndex = -1;
     on(box, 'transitionend', (e) => { if (e.target === box && e.propertyName === 'opacity' && openModalEl !== m) m.inert = true; });
@@ -2506,7 +2335,6 @@ export function startWorkshop(rootEl, getState, actions) {
     const o = e.target.closest('[data-open]');
     if (o) {
       const name = o.dataset.open;
-      if (name === 'backup') setBkTab(o.dataset.tab || 'export');
       if (name === 'habits') { ui.habTab = o.dataset.htabOpen || 'active'; renderHabits(); }
       if (name === 'ready') { boxTab = o.dataset.boxTab || (readyDrafts().length ? 'ready' : 'archived'); renderReady(); }
       if (name === 'tool') syncRegPrompt();
@@ -2537,97 +2365,6 @@ export function startWorkshop(rootEl, getState, actions) {
     openModal('copy');
     requestAnimationFrame(() => $('#cp-text').select());
   }
-
-  /* ---------------- Backup (portable profile) ---------------- */
-  const todayStr = () => new Date().toISOString().slice(0, 10);
-  let exportJson = '';
-  function setStatus(msg, err) { const s = $('#bk-status'); s.textContent = msg; s.classList.toggle('is-err', !!err); }
-  function setBkTab(tab, focus) {
-    $$('[data-bktab]').forEach((b) => { const sel = b.dataset.bktab === tab; b.setAttribute('aria-selected', String(sel)); b.tabIndex = sel ? 0 : -1; if (sel && focus) b.focus(); });
-    $('#panel-export').hidden = tab !== 'export'; $('#panel-import').hidden = tab !== 'import';
-    setStatus('');
-  }
-  on(rootEl, 'click', (e) => { const b = e.target.closest('[data-bktab]'); if (b) setBkTab(b.dataset.bktab); });
-  function download(name, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    const a = document.createElement('a'); a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  let savedPath = '';
-  const revealLabel = () => (/mac/i.test(navigator.platform || navigator.userAgent) ? '在访达中显示' : '在文件夹中显示');
-  on($('#do-export'), 'click', async () => {
-    const btn = $('#do-export'); btn.disabled = true;
-    setStatus('正在保存…');
-    const res = await actions.exportMausProfile({ save: true });
-    btn.disabled = false;
-    if (!res.ok) { setStatus(res.error || '保存失败', true); return; }
-    exportJson = res.bundle_json; savedPath = res.saved_path || '';
-    const s = res.summary || {};
-    const fileName = savedPath ? baseName(savedPath) : `maus-profile-${todayStr()}.json`;
-    $('#pkg-name').textContent = fileName;
-    $('#pkg-size').textContent = `约 ${(new Blob([exportJson]).size / 1024).toFixed(1)} KB`;
-    $('#pkg-list').innerHTML = [`习惯 ${s.habits || 0} 条`, `个人风格包 ${s.packs || 0} 套`, `登记的工具 ${s.custom_tools || 0} 个`].map((t) => `<li>${t}</li>`).join('');
-    $('#pkg').hidden = false; $('#do-copy').hidden = false;
-    $('#pkg-where').hidden = !savedPath; $('#pkg-path').textContent = savedPath;
-    const canReveal = !!savedPath && actions.canRevealProfileBackup && actions.canRevealProfileBackup();
-    $('#do-reveal').hidden = !canReveal; $('#do-reveal').textContent = revealLabel();
-    $('#dl-label').textContent = '再存一份';
-    if (savedPath) { setStatus(`已保存到「下载」文件夹：${fileName}`); return; }
-    // No host file access (opened as a plain web page): fall back to a browser download.
-    try { download(fileName, exportJson); setStatus(`已交给浏览器下载：${fileName}，在浏览器的下载列表里能找到`); }
-    catch { openCopy('复制备份内容', exportJson, '这个面板不允许直接下载，全选下面的内容另存为 .json'); }
-  });
-  on($('#do-reveal'), 'click', async () => { if (savedPath) await actions.revealProfileBackup(savedPath); });
-  on($('#do-copy'), 'click', async () => {
-    try { await navigator.clipboard.writeText(exportJson); setStatus('已复制，可以粘到另一台电脑的「导入恢复」里'); }
-    catch { openCopy('复制备份内容', exportJson, '剪贴板不可用，全选下面的内容手动复制'); }
-  });
-  let importReady = '';
-  async function readFile(f) {
-    if (!f) return;
-    try { $('#imp-text').value = await f.text(); setStatus(`已读取 ${f.name}`); preview(); }
-    catch { setStatus('这个文件读不出来，确认是 MAUS 导出的 .json', true); }
-  }
-  on($('#imp-file'), 'change', (e) => readFile(e.target.files?.[0]));
-  const drop = $('#drop');
-  ['dragenter', 'dragover'].forEach((t) => on(drop, t, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
-  ['dragleave', 'drop'].forEach((t) => on(drop, t, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
-  on(drop, 'drop', (e) => readFile(e.dataTransfer.files?.[0]));
-  on($('#imp-text'), 'input', () => { importReady = ''; $('#do-merge').disabled = true; $('#imp-preview').hidden = true; });
-  async function preview() {
-    const raw = $('#imp-text').value.trim();
-    const pv = $('#imp-preview'); importReady = ''; $('#do-merge').disabled = true; pv.hidden = true;
-    if (!raw) { setStatus('先选一个备份文件，或粘贴配置文本', true); return; }
-    try { JSON.parse(raw); } catch { setStatus('这段文本不是有效的 JSON，检查一下是否复制完整', true); return; }
-    setStatus('正在比对…');
-    const res = await actions.importMausProfile(raw, 'merge', true);
-    if (!res.ok) { setStatus(res.error || '这不是 MAUS 的配置备份', true); return; }
-    const s = res.summary || {};
-    const items = [
-      [`习惯：新增 ${s.habits_added || 0} 条，更新 ${s.habits_updated || 0} 条`, !(s.habits_added || s.habits_updated)],
-      [`待选习惯：新增 ${s.candidates_added || 0} 条`, !s.candidates_added],
-      [`风格包：新增 ${s.packs_added || 0} 套，更新 ${s.packs_updated || 0} 套`, !(s.packs_added || s.packs_updated)],
-      [`工具：新增 ${s.tools_added || 0} 个`, !s.tools_added],
-      [`设计库：新增 ${s.libraries_added || 0} 个`, !s.libraries_added],
-      [s.prefs_updated ? '偏好设置：会更新' : '偏好设置：不变', !s.prefs_updated],
-    ];
-    pv.innerHTML = items.map(([t, skip]) => `<li class="${skip ? 'is-skip' : ''}">${esc(t)}</li>`).join('');
-    pv.hidden = false;
-    anim(pv, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE_OUT });
-    const any = items.some(([, skip]) => !skip);
-    importReady = any ? raw : '';
-    $('#do-merge').disabled = !any;
-    setStatus(any ? '确认无误后点「确认合并」' : '和本机一致，没有要合并的内容');
-  }
-  on($('#do-parse'), 'click', preview);
-  on($('#do-merge'), 'click', async () => {
-    if (!importReady) return;
-    $('#do-merge').disabled = true;
-    const res = await actions.importMausProfile(importReady, 'merge', false);
-    if (!res.ok) { setStatus(res.error || '合并失败', true); $('#do-merge').disabled = false; return; }
-    importReady = ''; setStatus('已合并到本机配置');
-  });
 
   /* ---------------- Search ---------------- */
   const sIn = $('#search-in'); const sPop = $('#search-pop');
@@ -2701,14 +2438,13 @@ export function startWorkshop(rootEl, getState, actions) {
     }
     if (!lastCanvasSig) lastCanvasSig = JSON.stringify(pr.canvas_summary || null);
     const live = { ...pr, canvas_summary: undefined };
-    const ovKey = [S.canvas, live, d.saved_projects, d.spokesperson, d.habits, d.project_habits, d.live_session, d.debug_log, d.custom_tools, d.design_tools, (d.packs || []).length, [...ui.skipTodos]];
+    const ovKey = [S.canvas, live, d.saved_projects, d.spokesperson, d.habits, d.project_habits, d.live_session, d.prefs?.reframe, d.custom_tools, d.design_tools, (d.packs || []).length, [...ui.skipTodos]];
     if (changed('overview', ovKey) || first) {
       renderDrafts(); renderChart(false); renderProjects(); renderTodos(); renderBackupCard();
       layout(!first);
       if (openModalEl === MODALS.ready) renderReady();
       if (openModalEl === MODALS.report) renderReport();
       if (openModalEl === MODALS.quality) renderQualityModal();
-      if (openModalEl === MODALS.debug) renderDebugModal();
       if (openModalEl === MODALS.city) city.syncTabs();
     }
     if (changed('canvas', [S.canvas]) && ui.view === 'canvas') renderBoard();
@@ -2717,7 +2453,7 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.debug_log, d.delivery_route, d.task_routing, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.delivery_route, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
     if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;

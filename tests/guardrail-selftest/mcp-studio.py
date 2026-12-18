@@ -1806,7 +1806,8 @@ assert p3_proj['has_prompt_files'] is True and p3_proj['prompt_audit_enabled'] i
 dtools_p3 = {t['id']: t for t in p3br[470]['structuredContent']['state']['design_tools'] if isinstance(t, dict) and 'id' in t}
 assert 'motion-dev' in dtools_p3 and dtools_p3['motion-dev']['role'] == 'motion_skill', dtools_p3.keys()
 assert len(html_text.encode('utf-8')) <= 650 * 1024, f'studio.html exceeded 650 KiB slim target: {len(html_text.encode("utf-8"))}'
-assert all(k in html_text for k in ('board-zoom', 'board-compare', 'compare-grid', 'city-tabs', 'class="beta-banner"', 'pa-copy-md', 's-dev-fold')), 'expected v0.9 Stage A controls missing from studio.html'
+assert all(k in html_text for k in ('board-zoom', 'board-compare', 'compare-grid', 'city-tabs', 'class="beta-banner"', 'pa-copy-md')), 'expected v0.9 Stage A controls missing from studio.html'
+assert 'id="s-routing-fold"' not in html_text and 'id="s-dev-fold"' not in html_text and 'id="m-backup"' not in html_text, 'retired v0.9 controls still present in studio.html'
 assert 'id="city-prompt-pane"' not in html_text, 'redundant flat city-prompt-pane still present in studio.html'
 assert 'id="m-prompt-audit"' not in html_text and 'id="open-prompt-audit"' not in html_text, 'removed prompt-audit homepage modal still in studio.html'
 aud471 = p3br[471]['structuredContent']

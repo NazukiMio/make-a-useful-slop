@@ -1610,87 +1610,6 @@ export function createStudioStore(adapter) {
       return res;
     },
 
-    async exportMausProfile({ save = false } = {}) {
-      if (typeof adapter.exportMausProfile !== 'function') return { ok: false };
-      state.busy = true;
-      state.errorMessage = '';
-      emit();
-      try {
-        const res = await adapter.exportMausProfile(save ? { save: true } : {});
-        if (res?.bundle_json) {
-          state.uiDrafts.profileBundleJson = res.bundle_json;
-          state.uiDrafts.profileImportPreview = null;
-          state.openDrawers.profileBundleDrawer = true;
-          state.statusText = '已生成完整便携档案';
-          const s = res.summary || {};
-          return { ok: true, bundle_json: res.bundle_json, summary: s, saved_path: typeof res.saved_path === 'string' ? res.saved_path : '' };
-        }
-        return { ok: false };
-      } catch (err) {
-        state.errorMessage = err?.message || '导出便携档案失败。';
-        return { ok: false, error: state.errorMessage };
-      } finally {
-        state.busy = false;
-        emit();
-      }
-    },
-
-    canRevealProfileBackup() {
-      return typeof adapter.revealProfileBackup === 'function';
-    },
-
-    async revealProfileBackup(path) {
-      if (typeof adapter.revealProfileBackup !== 'function') return { ok: false };
-      try {
-        await adapter.revealProfileBackup(path);
-        return { ok: true };
-      } catch (err) {
-        state.errorMessage = err?.message || '打不开文件管理器。';
-        emit();
-        return { ok: false, error: state.errorMessage };
-      }
-    },
-
-    async importMausProfile(bundleJson, mode = 'merge', dryRun = false) {
-      if (typeof adapter.importMausProfile !== 'function') return { ok: false };
-      const text = String(bundleJson ?? state.uiDrafts.profileBundleJson ?? '').trim();
-      if (!text) {
-        state.errorMessage = '请先粘贴要导入的 MAUS 档案 JSON 内容。';
-        emit();
-        return { ok: false, error: state.errorMessage };
-      }
-      state.busy = true;
-      state.errorMessage = '';
-      emit();
-      try {
-        const res = await adapter.importMausProfile({
-          bundle_json: text,
-          mode,
-          dry_run: Boolean(dryRun),
-          workspace_path: state.data.project?.workspace_path || '',
-        });
-        if (res?.state) {
-          applyServerState(res.state);
-        }
-        if (dryRun) {
-          state.uiDrafts.profileImportPreview = res?.summary || null;
-          state.statusText = '已完成导入差异预览';
-        } else {
-          state.uiDrafts.profileImportPreview = null;
-          state.statusText = mode === 'overwrite' ? '已覆盖导入 MAUS 档案' : '已合并导入 MAUS 档案';
-          const s = res?.summary || {};
-          setAutoToast(`导入完成：新增 ${s.habits_added || 0} 条习惯、${s.packs_added || 0} 套风格包、${s.tools_added || 0} 个工具。`);
-        }
-        return { ok: true, summary: res?.summary || null };
-      } catch (err) {
-        state.errorMessage = err?.message || '导入便携档案失败。';
-        return { ok: false, error: state.errorMessage };
-      } finally {
-        state.busy = false;
-        emit();
-      }
-    },
-
     async saveCustomTools(nextToolsList, { resetForm = false } = {}) {
       for (const t of nextToolsList) {
         const err = validateCustomTool(t);
@@ -2179,34 +2098,6 @@ export function createStudioStore(adapter) {
       }
     },
 
-    async buildDebugIssue(entryId) {
-      const ws = state.data.project?.workspace_path || '';
-      if (!entryId || typeof adapter.buildDebugIssue !== 'function') {
-        return { ok: false, error: '缺少诊断记录 ID。' };
-      }
-      try {
-        return await adapter.buildDebugIssue(entryId, ws);
-      } catch (err) {
-        return { ok: false, error: err?.message || '生成脱敏 Issue 失败。' };
-      }
-    },
-
-    async clearDebugEvents(entryId = '') {
-      const ws = state.data.project?.workspace_path || '';
-      if (typeof adapter.clearDebugEvents !== 'function') {
-        return { ok: false, error: '当前运行环境不支持清理诊断日志。' };
-      }
-      return await runOptimistic(
-        () => {
-          const cur = state.data.debug_log || { enabled: false, open_count: 0, entries: [] };
-          const entries = entryId ? (cur.entries || []).filter((e) => e.id !== entryId) : [];
-          state.data.debug_log = { ...cur, open_count: entries.length, entries };
-        },
-        () => adapter.clearDebugEvents(entryId, ws),
-        entryId ? '已忽略该诊断记录' : '已清空诊断日志',
-      );
-    },
-
     async runPromptAudit() {
       const ws = state.data.project?.workspace_path || '';
       if (!ws || typeof adapter.runPromptAudit !== 'function') {
@@ -2217,48 +2108,6 @@ export function createStudioStore(adapter) {
       } catch (err) {
         return { ok: false, error: err?.message || '提示词工程公理审计失败。' };
       }
-    },
-
-    async probeHarnesses(draft = false) {
-      const ws = state.data.project?.workspace_path || '';
-      if (typeof adapter.probeHarnesses !== 'function') {
-        return { ok: false, error: '当前运行环境不支持本机工具探测。' };
-      }
-      try {
-        const res = await adapter.probeHarnesses(ws, Boolean(draft));
-        if (res && res.state) {
-          applyServerState(res.state);
-          emit();
-        }
-        return res;
-      } catch (err) {
-        return { ok: false, error: err?.message || '探测本机工具失败。' };
-      }
-    },
-
-    async saveTaskRouting(payload = {}) {
-      const ws = state.data.project?.workspace_path || '';
-      if (typeof adapter.saveTaskRouting !== 'function') {
-        return { ok: false, error: '当前运行环境不支持保存任务分工路由。' };
-      }
-      const nextConfig = {
-        schema: 'maus-routing-1',
-        enabled: Boolean(payload.enabled),
-        slots: payload.slots || state.data.task_routing?.config?.slots || {},
-        updated_at: state.data.task_routing?.config?.updated_at || '',
-      };
-      return await runOptimistic(
-        () => {
-          state.data.task_routing = { ...(state.data.task_routing || {}), config: nextConfig };
-        },
-        () => adapter.saveTaskRouting({
-          enabled: Boolean(payload.enabled),
-          slots: nextConfig.slots,
-          ...(payload.scope ? { scope: payload.scope } : {}),
-          ...(ws ? { workspace_path: ws } : {}),
-        }),
-        '已自动保存：任务分工路由',
-      );
     },
   };
 

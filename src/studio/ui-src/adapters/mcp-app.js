@@ -134,18 +134,8 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
     },
     getReviewReport: (workspacePath, reportPath) =>
       callTool('app_get_review_report', { workspace_path: workspacePath, report_path: reportPath }),
-    buildDebugIssue: (entryId, workspacePath = '') =>
-      callTool('app_build_debug_issue', { entry_id: entryId, workspace_path: workspacePath }),
-    clearDebugEvents: (entryId = '', workspacePath = '') =>
-      callTool('app_clear_debug_events', { entry_id: entryId, workspace_path: workspacePath }),
     runPromptAudit: (workspacePath) =>
       callTool('app_run_prompt_audit', { workspace_path: workspacePath }),
-    probeHarnesses: (workspacePath = '', draft = false) =>
-      callTool('app_probe_harnesses', {
-        ...(workspacePath ? { workspace_path: workspacePath } : {}),
-        draft: Boolean(draft),
-      }),
-    saveTaskRouting: (payload) => callTool('app_save_task_routing', payload),
     savePrefs: (payload) => callTool('app_save_prefs', payload),
     saveTasteProfile: (payload) => callTool('app_save_taste_profile', payload),
     saveHabits: (habits, workspacePath = '') => callTool('app_save_habits', { habits, workspace_path: workspacePath }),
@@ -191,9 +181,6 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
     promoteProjectHabit: (payload) => callTool('app_promote_project_habit', payload),
     saveSpokespersonConfig: (payload) => callTool('app_save_spokesperson_config', payload),
     resolveHabitCandidate: (payload) => callTool('app_resolve_habit_candidate', payload),
-    exportMausProfile: (payload = {}) => callTool('app_export_maus_profile', payload),
-    revealProfileBackup: (path) => callTool('app_reveal_profile_backup', { path }),
-    importMausProfile: (payload) => callTool('app_import_maus_profile', payload),
     launchQuickChat: (payload) => callTool('app_launch_quick_chat', payload),
     getCanvasState: (workspacePath) => callTool('app_get_canvas_state', { workspace_path: workspacePath }),
     saveCanvasAnnotations: (payload) => callTool('app_save_canvas_annotations', payload),

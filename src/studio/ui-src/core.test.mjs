@@ -740,13 +740,6 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(pStore.getState().data.spokesperson.candidates.length, candCountBefore - 1);
   assert.ok(pStore.getState().data.habits.habits.some((h) => h.id === 'concise-readme'));
 
-  const expRes = await pStore.actions.exportMausProfile();
-  assert.equal(expRes.ok, true);
-  assert.ok(expRes.bundle_json.includes('maus-profile-bundle-1'));
-  const impPreview = await pStore.actions.importMausProfile(expRes.bundle_json, 'merge', true);
-  assert.equal(impPreview.ok, true);
-  assert.equal(impPreview.summary.dry_run, true);
-
   assert.equal(pStore.getState().openDrawers.profileModal, false);
   pStore.actions.setProfileModalOpen(true);
   assert.equal(pStore.getState().openDrawers.profileModal, true);
@@ -916,40 +909,6 @@ test('sealed-draft supports tier preview, custom module rules, and specific prom
   assert.match(customPrompt, /maus-gate reseal/);
 });
 
-test('store handles Phase 3A debug issue generation and clearing', async () => {
-  const adapter = createStandaloneAdapter();
-  const initial = await adapter.connect();
-  const st = createStudioStore({
-    ...adapter,
-    buildDebugIssue: async (id, ws) => ({
-      ok: true,
-      entry_id: id,
-      title: `[MAUS Debug][perf] demo (${id})`,
-      body: `ws=${ws ? '<WORKSPACE>' : ''}`,
-      url: 'https://github.com/NazukiMio/make-a-useful-slop/issues/new?title=demo',
-    }),
-    clearDebugEvents: async () => ({
-      ok: true,
-      state: { ...initial, debug_log: { enabled: true, open_count: 0, entries: [] } },
-    }),
-  });
-  await st.actions.init({
-    ...initial,
-    debug_log: {
-      enabled: true,
-      open_count: 1,
-      entries: [{ id: 'dbg-1', category: 'perf', tool_or_hook: 'mcp', summary: 'lag', evidence: '2s' }],
-    },
-  });
-  assert.equal(st.getState().data.debug_log.open_count, 1);
-  const iss = await st.actions.buildDebugIssue('dbg-1');
-  assert.equal(iss.ok, true);
-  assert.ok(iss.url.startsWith('https://github.com/NazukiMio/make-a-useful-slop/issues/new'));
-  const clr = await st.actions.clearDebugEvents('dbg-1');
-  assert.equal(clr.ok, true);
-  assert.equal(st.getState().data.debug_log.open_count, 0);
-});
-
 test('store handles Phase 3B-1 runPromptAudit action and prompt_audit_enabled flag', async () => {
   const adapter = createStandaloneAdapter();
   const initial = await adapter.connect();
@@ -1039,20 +998,6 @@ test('lightweight JSON-RPC 2.0 MCP adapter handles handshake, notifications, too
   } finally {
     mcp.dispose();
   }
-});
-
-test('store handles v0.9 Stage B probeHarnesses and saveTaskRouting actions', async () => {
-  const adapter = createStandaloneAdapter();
-  const initial = await adapter.connect();
-  const st = createStudioStore(adapter);
-  await st.actions.init(initial);
-  const probe = await st.actions.probeHarnesses(true);
-  assert.equal(probe.ok, true);
-  assert.equal(probe.suggested.slots.backend.harness, 'codex');
-  const saved = await st.actions.saveTaskRouting({ enabled: true, slots: probe.suggested.slots });
-  assert.equal(saved.ok, true);
-  assert.equal(st.getState().data.task_routing.config.enabled, true);
-  assert.equal(st.getState().data.task_routing.config.slots.frontend.harness, 'claude');
 });
 
 test('promptAuditToCity maps prompt topology onto MIT isometric city safely', () => {
