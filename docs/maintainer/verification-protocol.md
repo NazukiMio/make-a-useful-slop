@@ -7,11 +7,10 @@
 | 测试命令状态 | 含义 |
 | --- | --- |
 | `command not run` | 未找到测试文件，或该工具的运行条件未满足。没有 Go、Python 或 JS/TS 源码时会输出一条汇总。 |
-| `no tests collected` | pytest 以 5 退出，未收集到用例。 |
 | `command succeeded` | 命令以 0 退出。已执行、跳过或通过的用例数量以测试工具的原生输出为准。 |
 | `command failed` / `command could not start` | 命令失败或未能启动。报告会记录测试失败。 |
 
-`test_exit=0` 表示门禁未记录测试命令失败，涵盖未运行和未收集到用例。`overall_pass=true` 表示当前档位要求的锁定、工作区、扫描、注释、lint 和测试命令检查通过。行为验收看已批准样例的实际结果；是否应审还取决于档位、任务类型和安全边界。普通新功能即使 `audit_required=false` 仍应审。
+`checks` 列出本次跑过的每条声明命令（来源 `brief` / `policy` / `module`）和退出码；`checks_declared=false` 表示既没有 `artifacts/brief.json` 的 `proof`，也没有 `.maus/policy.json` 的 `verify`，此时有 `gate` 模块的仓库判不通过。`overall_pass=true` 表示锁定、工作区、密钥扫描、注释检查和全部声明命令都通过。行为验收看已批准样例的实际结果；是否应审还取决于档位、任务类型和安全边界。普通新功能即使 `audit_required=false` 仍应审。
 
 核验审稿时，从交付说明找到本次审稿人的原始回复，比对所审版本与本轮变更。对同一份全绿报告，有覆盖当前改动的 `PASS` 才满足审稿条件。缺回复或只有旧版回复时显示「待审」。机器报告和 Stop 的静默均不能证明审稿已经发生。
 

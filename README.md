@@ -27,7 +27,7 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 1. **Plan before code**: the agent restates your idea in plain words, writes down what "working" looks like with normal and edge examples, and cuts what you do not need.
    ~~*Spend an extra ten minutes talking rather than dirtying the input and burning out fixing it later.*~~
 2. **Mid-task drop-in ideas?**: the agent questions the new idea instead of saying yes, and parks it for later when it derails the main goal.
-3. **Comments doing the talking?**: the commit gate blocks chatty comments, inline lint suppressions and silently swallowed errors.
+3. **Comments doing the talking?**: the commit gate blocks chatty comments and leaked keys; tests run from the proof commands the agent writes down before coding.
    *~~You aren't even reading the code line by line anymore — who exactly are those flirty little comments written for?~~*
 4. **Checkpoint reviews**: at real milestones, a second agent with no shared context tries the result and asks: is this a fake need, where is the friction, where is the AI hallucinating — and where is the human hallucinating? Every finding needs real evidence.
    *~~Yes, you read that right: humans hallucinate way worse than AI, mostly on architecture decisions that matter ten times more.~~*

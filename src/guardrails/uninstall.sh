@@ -84,6 +84,7 @@ GATE_ITEMS=(
   .maus/approved-suppressions.txt
   .maus/linter-exceptions
   .maus/lang-rules.sh
+  .maus/policy.json
   .maus/ui-runtime.sh
   .maus/gate-version
   .maus/gate2.sha

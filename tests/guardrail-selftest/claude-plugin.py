@@ -589,11 +589,11 @@ turn_code = repo / 'src/turn_code.py'
 turn_code.parent.mkdir(parents=True, exist_ok=True)
 counter = iter(range(10_000))
 document = {
-    'schema_version': '0.5', 'profile_level': 'strict', 'head_sha': '',
+    'schema_version': '0.6', 'profile_level': 'strict', 'head_sha': '',
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
-    'manifest_ok': True, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
+    'manifest_ok': True, 'worktree_clean': True, 'tamper_files': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
-    'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
+    'checks_declared': True, 'checks': [], 'overall_pass': True,
 }
 PASS = 'MakeAUsefulSlop：交付核对通过：已提交，验证报告对应当前提交。'
 NO_REVIEW = '没有本提交的审稿记录（artifacts/review.json）。'
@@ -645,7 +645,7 @@ assert hook('Stop', repo) is None
 turn_code.unlink()
 
 assert '缺少 artifacts/verify-report.json' in turn(lambda: commit_code(write=False))['systemMessage']
-assert '不符合 schema 0.5' in turn(lambda: commit_code('{invalid'))['systemMessage']
+assert '不符合 schema 0.6' in turn(lambda: commit_code('{invalid'))['systemMessage']
 assert turn(lambda: commit_code())['systemMessage'] == PASS + NO_REVIEW
 
 
@@ -656,11 +656,13 @@ def reviewed():
 
 assert turn(reviewed) == {'systemMessage': PASS}
 assert turn(lambda: commit_code(schema_version='5.0'))['systemMessage'].startswith(PASS)
-assert '不符合 schema 0.5' in turn(lambda: commit_code(schema_version='4.1'))['systemMessage']
+assert '不符合 schema 0.6' in turn(lambda: commit_code(schema_version='4.1'))['systemMessage']
 assert '档位不一致' in turn(lambda: commit_code(profile_level='standard'))['systemMessage']
 commit_code()
 assert '旧提交' in turn(lambda: commit_code(write=False))['systemMessage']
 assert '未通过' in turn(lambda: commit_code(overall_pass=False))['systemMessage']
+assert '没有声明检查命令' in turn(lambda: commit_code(overall_pass=False, checks_declared=False))['systemMessage']
+assert '工作区有改动' in turn(lambda: commit_code(overall_pass=False, worktree_clean=False))['systemMessage']
 
 (repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
 assert '已订模块=critique:full,review' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']

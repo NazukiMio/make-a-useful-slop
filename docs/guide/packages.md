@@ -8,8 +8,8 @@ In your first conversation the agent asks at most two setup questions: which pac
 
 | Part | What it does | Light | Standard | Strict |
 | :--- | :--- | :---: | :---: | :---: |
-| Commit gate | Before each commit, blocks chatty comments, silently swallowed errors, and leaked keys (key scanning needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
-| Delivery check | When the agent says it is done, checks that the work is committed and verified | — | ✓ | ✓ |
+| Commit gate | Before each commit, blocks chatty comments and leaked keys (key scanning needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
+| Delivery check | After a turn that changed code, checks that the work is committed and that the proof commands the agent declared passed | — | ✓ | ✓ |
 | Requirements check | Restates your idea, cuts features you do not need, stops scope creep | asked once | short | full |
 | Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
 | Structure check | Shows which features get tangled with each other (a hint, never forced) | — | can add | ✓ |

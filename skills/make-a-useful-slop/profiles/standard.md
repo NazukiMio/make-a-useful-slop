@@ -17,5 +17,5 @@ Default Ship tier for daily tools, UIs, CLIs, and iterative products. Follows th
 
 ## Guardrails & Flow
 
-- **Setup**: Custom uses lint via `gate` only. Standard runs `procedures/bootstrap.md` (`preset=medium`) and `procedures/guardrail-forger.md` §1 only; skip `/tmp` drills and sealing unless `high_risk_paths` is set.
+- **Setup**: Custom requires declared checks only with `gate`. Standard runs `procedures/bootstrap.md` (`preset=medium`) and `procedures/guardrail-forger.md` §1 only; skip `/tmp` drills and sealing unless `high_risk_paths` is set.
 - **Product rhythm**: Clarify only when ambiguous; once the first working version runs, check core UX per `procedures/product-critique.md` and report the top suggestions alongside delivery, and park unplanned ideas in `docs/spec/deferred.md`.

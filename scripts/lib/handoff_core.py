@@ -468,7 +468,14 @@ def check_report(repo, profile, guardrails_dir):
         return '验证报告对应旧提交。'
     if report['profile_level'] != profile:
         return '验证报告与当前护栏档位不一致。'
-    if not report['overall_pass'] or not report['worktree_clean']:
+    if not report['worktree_clean']:
+        return '验证跑完后工作区有改动，报告不算数。'
+    if not report['checks_declared'] and not report['overall_pass']:
+        return '没有声明检查命令：在 artifacts/brief.json 写 proof，或请用户在 .maus/policy.json 写 verify。'
+    failed = [c['command'] for c in report['checks'] if c['exit'] != 0]
+    if failed:
+        return f'检查命令没通过：{failed[0]}' + (f' 等 {len(failed)} 条。' if len(failed) > 1 else '。')
+    if not report['overall_pass']:
         return '当前提交的护栏验证未通过。'
     return None
 

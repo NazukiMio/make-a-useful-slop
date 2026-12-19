@@ -177,195 +177,69 @@ else
   fi
 fi
 
-# partition tracked files
-TS_FILES=()
-PY_FILES=()
-GO_FILES=()
-OTHER_CODE=()
+# code files feed the language-agnostic comment check only; MAUS never guesses how a repo runs its tests
 ALL_CODE=()
 if engineering_enabled; then
   while IFS= read -r -d '' f; do
-    kind=$(code_kind "$f")
-    [ "$kind" = none ] && continue
+    [ "$(code_kind "$f")" = none ] && continue
     [ -f "$f" ] || continue
     is_infra_path "$f" && continue
     ALL_CODE+=("$f")
-    case "$kind" in
-      ts) TS_FILES+=("$f") ;;
-      py) PY_FILES+=("$f") ;;
-      go) GO_FILES+=("$f") ;;
-      other) OTHER_CODE+=("$f") ;;
-    esac
   done < <(git -c core.quotePath=false ls-files -z)
 elif [ "$PROFILE_PRESET" = custom ]; then
-  echo "[verify] Note: preset=custom has no automatic 'gate' module; engineering lint/test checks are skipped. Add 'gate' to modules= in .maus/profile to enable them." >&2
+  echo "[verify] Note: preset=custom has no automatic 'gate' module; the comment check and the declared-checks requirement are skipped. Add 'gate' to modules= in .maus/profile to enable them." >&2
 fi
 
-SUPPRESS=""
-for f in "${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}"; do
-  out=$(suppression_hits_file "$f")
-  [ -z "$out" ] || SUPPRESS="$SUPPRESS$out"$'\n'
-done
+# the checks themselves are declared: this task's proof in artifacts/brief.json, the repo default in the policy file
+CHECKS_JSON="[]"
+DONE_WHEN_JSON="[]"
+CHECKS_PROBLEM=""
+DECLARED_OUT=$(declared_checks) || CHECKS_PROBLEM=$(printf '%s' "$DECLARED_OUT" | jq -r '.problems | join("; ")' 2>/dev/null || echo "cannot read declared checks")
+DECLARED=$(printf '%s' "$DECLARED_OUT" | jq -c '.checks' 2>/dev/null || echo "[]")
+DONE_WHEN_JSON=$(printf '%s' "$DECLARED_OUT" | jq -c '.done_when' 2>/dev/null || echo "[]")
+CHECKS_DECLARED=false
+[ "$DECLARED" != "[]" ] && CHECKS_DECLARED=true
+CHECKS_FAILED=0
+record_check() {
+  CHECKS_JSON=$(jq -c --arg source "$1" --arg command "$2" --argjson exit "$3" '. + [{source: $source, command: $command, exit: $exit}]' <<<"$CHECKS_JSON")
+  [ "$3" -eq 0 ] || CHECKS_FAILED=1
+}
+run_check() {
+  local source=$1 command=$2 rc=0
+  printf '[verify] %s: %s\n' "$source" "$command" >&2
+  bash -c "$command" </dev/null >&2 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    printf '[verify] passed (exit 0).\n' >&2
+  else
+    printf '[verify] failed (exit %s).\n' "$rc" >&2
+  fi
+  record_check "$source" "$command" "$rc"
+}
+if [ -n "$CHECKS_PROBLEM" ]; then
+  echo "[verify] Declared checks unreadable: $CHECKS_PROBLEM" >&2
+  CHECKS_FAILED=1
+fi
+while IFS= read -r item; do
+  [ -n "$item" ] || continue
+  run_check "$(jq -r .source <<<"$item")" "$(jq -r .command <<<"$item")"
+done < <(jq -c '.[]' <<<"$DECLARED")
+if [ "$CHECKS_DECLARED" = false ] && engineering_enabled; then
+  echo "[verify] No checks declared. Before coding, write the task's Done when and proof commands to artifacts/brief.json ({\"done_when\": [...], \"proof\": [\"<command>\"]}), or ask the human to add repo defaults under \"verify\" in $POLICY_FILE." >&2
+fi
 
-LINT_EXIT=0
-TEST_EXIT=0
-TESTS_NOT_RUN=""
-not_run() {
-  printf '[verify] Tests NOT run: %s.\n' "$1" >&2
-  TESTS_NOT_RUN="${TESTS_NOT_RUN:+$TESTS_NOT_RUN$'\n'}$1"
-}
-lint() { "$@" || LINT_EXIT=1; }
-lint_tool() {
-  local tool=$1
-  shift
-  "$@" || {
-    linter_fail_hint "$tool"
-    LINT_EXIT=1
-  }
-}
-if engineering_enabled; then validate_linter_exceptions || LINT_EXIT=1; fi
-unit() {
-  local runner=$1 rc=0
+module_check() {
+  local name=$1 rc=0
   shift
   "$@" || rc=$?
-  if [ "$runner" = pytest ] && [ "$rc" -eq 5 ]; then
-    printf '[verify] %s: no tests collected (exit 5).\n' "$runner" >&2
-  elif [ "$rc" -eq 0 ]; then
-    printf '[verify] %s: command succeeded (exit 0). See runner output for test counts.\n' "$runner" >&2
-  else
-    if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
-      printf '[verify] %s: command could not start (exit %s).\n' "$runner" "$rc" >&2
-    else
-      printf '[verify] %s: command failed (exit %s).\n' "$runner" "$rc" >&2
-    fi
-    TEST_EXIT=1
-  fi
+  record_check module "$name" "$rc"
 }
-
-if [ "${#GO_FILES[@]}" -gt 0 ]; then
-  if linter_exception_active golangci-lint; then
-    if [ -f go.mod ] && command -v go >/dev/null 2>&1; then
-      lint go vet ./...
-      unit 'go test' go test ./...
-    else
-      echo "[verify] Go present (golangci-lint exempted) but go.mod or go missing." >&2
-      echo '[verify] go test: command not run.' >&2
-      LINT_EXIT=1
-    fi
-  else
-    has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
-    if [ -f go.mod ] && [ -n "$has_cfg" ] && command -v golangci-lint >/dev/null 2>&1 && command -v go >/dev/null 2>&1; then
-      lint_tool golangci-lint golangci-lint run ./...
-      unit 'go test' go test ./...
-    else
-      echo "[verify] Go present but go.mod, .golangci.*, go, or golangci-lint missing." >&2
-      echo '[verify] go test: command not run.' >&2
-      LINT_EXIT=1
-    fi
-  fi
-fi
-if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS"; then
-  check_plain_py "${PY_FILES[@]}" || LINT_EXIT=1
-  if has_py_tests; then
-    py_kind=$(py_unittest_probe)
-    case "$py_kind" in
-      unittest_only)
-        unit 'python3 -m unittest' run_py_unittest
-        ;;
-      mixed)
-        unit 'python3 -m unittest' run_py_unittest
-        not_run "Python pytest test files found but pytest was not run (no pyproject.toml; add one so verify can run them)"
-        ;;
-      *)
-        not_run "Python test files found but pytest was not run (no pyproject.toml; add one so verify can run them)"
-        ;;
-    esac
-  else
-    echo '[verify] pytest: command not run (no pyproject.toml, no test files found).' >&2
-  fi
-elif [ "${#PY_FILES[@]}" -gt 0 ]; then
-  if [ -f pyproject.toml ]; then
-    py_fallback=0
-    if linter_exception_active ruff; then
-      py_fallback=1
-    else
-      lint_tool ruff run_py ruff check "${PY_FILES[@]}"
-    fi
-    if linter_exception_active mypy; then
-      py_fallback=1
-    else
-      lint_tool mypy run_py mypy --strict "${PY_FILES[@]}"
-    fi
-    if [ "$py_fallback" -eq 1 ]; then
-      lint check_plain_py --quiet "${PY_FILES[@]}"
-    fi
-    if has_py_tests; then
-      unit pytest run_py pytest -q
-    else
-      echo '[verify] pytest: command not run (no test files found).' >&2
-    fi
-  else
-    echo "[verify] Python present but no pyproject.toml." >&2
-    echo '[verify] pytest: command not run.' >&2
-    LINT_EXIT=1
-  fi
-fi
-if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
-  check_plain_js "${TS_FILES[@]}" || LINT_EXIT=1
-  if js_check_scripts | grep -qx test; then
-    unit "$(js_pm) run test" run_pkg_script "$(js_pm)" test
-  elif [ -n "$(subpkg_test_dirs)" ]; then
-    run_subpkg_js_tests verify || TEST_EXIT=1
-  elif has_files '*.test.*' '*.spec.*'; then
-    not_run "JS test files found but package.json declares no test script"
-  fi
-elif [ "${#TS_FILES[@]}" -gt 0 ]; then
-  ts_project_checks verify "$PROFILE_LEVEL" "$HR_PATTERNS" "${TS_FILES[@]}"
-  [ "$TS_LINT_RC" -eq 0 ] || LINT_EXIT=1
-  [ "$TS_TEST_RC" -eq 0 ] || TEST_EXIT=1
-  [ -z "$TS_TESTS_NOT_RUN" ] || not_run "$TS_TESTS_NOT_RUN"
-fi
-if [ "$(( ${#GO_FILES[@]} + ${#PY_FILES[@]} + ${#TS_FILES[@]} ))" -eq 0 ]; then
-  echo '[verify] No built-in test command run (no Go, Python, or JS/TS code).' >&2
-fi
-PLAIN_SH=()
-GUARDED=()
-for f in ${OTHER_CODE[@]+"${OTHER_CODE[@]}"}; do
-  case "$f" in
-    *.sh | *.bash)
-      if syntax_only_ok "$PROFILE_LEVEL" "$HR_PATTERNS" && sh_unguarded "$f"; then
-        PLAIN_SH+=("$f")
-        continue
-      fi
-      ;;
-  esac
-  GUARDED+=("$f")
-done
-if [ "${#PLAIN_SH[@]}" -gt 0 ]; then
-  check_plain_sh "${PLAIN_SH[@]}" || LINT_EXIT=1
-fi
-OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
-if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
-  if [ -f "$LANG_RULES_FILE" ]; then
-    for f in "${OTHER_CODE[@]}"; do
-      bash "$LANG_RULES_FILE" --covers "${f##*.}" || {
-        echo "[verify] Unguarded language file: $f. Add a rule in .maus/lang-rules.sh." >&2
-        LINT_EXIT=1
-      }
-    done
-    lint bash "$LANG_RULES_FILE" "${OTHER_CODE[@]}"
-  else
-    echo "[verify] Unguarded language files (${OTHER_CODE[*]}). Add a rule in .maus/lang-rules.sh." >&2
-    LINT_EXIT=1
-  fi
-fi
 
 if has_module prompt "$PROFILE_AUTO"; then
   if [ -f "$PROMPT_BUDGET_FILE" ]; then
-    lint python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE"
+    module_check prompt-check python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE"
   else
     echo "[verify] Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing (procedure: prompt-check, section 1)." >&2
-    LINT_EXIT=1
+    record_check module prompt-check 1
   fi
 fi
 
@@ -375,12 +249,13 @@ if has_module ui "$PROFILE_AUTO"; then
   UI_RT_NOTES=""
   if [ -x "$UI_RUNTIME_FILE" ]; then
     rm -f artifacts/ui-verify.json
-    if unit 'ui-runtime' bash "$UI_RUNTIME_FILE"; then
+    if bash "$UI_RUNTIME_FILE" >&2; then
       UI_RT_STATUS="passed"
     else
       UI_RT_STATUS="failed"
       UI_RT_EXIT=1
     fi
+    record_check module ui-runtime "$UI_RT_EXIT"
   elif ! command -v playwright >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v google-chrome >/dev/null 2>&1 \
     && [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && [ ! -x "/Applications/Chromium.app/Contents/MacOS/Chromium" ]; then
     UI_RT_STATUS="skipped_missing_browser"
@@ -389,15 +264,15 @@ if has_module ui "$PROFILE_AUTO"; then
   fi
   if [ -f "$GATE_HOME/ui-check.py" ]; then
     if [ -x "$UI_RUNTIME_FILE" ] && [ -f artifacts/ui-verify.json ]; then
-      lint python3 -I -B "$GATE_HOME/ui-check.py" --json artifacts/ui-verify.json \
+      module_check ui-check python3 -I -B "$GATE_HOME/ui-check.py" --json artifacts/ui-verify.json \
         --runtime-status "$UI_RT_STATUS" --runtime-exit "$UI_RT_EXIT" --runtime-notes "$UI_RT_NOTES" --preserve-runtime
     else
-      lint python3 -I -B "$GATE_HOME/ui-check.py" --json artifacts/ui-verify.json \
+      module_check ui-check python3 -I -B "$GATE_HOME/ui-check.py" --json artifacts/ui-verify.json \
         --runtime-status "$UI_RT_STATUS" --runtime-exit "$UI_RT_EXIT" --runtime-notes "$UI_RT_NOTES"
     fi
   else
     echo "[verify] Module 'ui' is on but $GATE_HOME/ui-check.py is missing." >&2
-    LINT_EXIT=1
+    record_check module ui-check 1
   fi
 fi
 
@@ -423,8 +298,6 @@ fi
 
 to_array() { printf '%s' "$1" | jq -R -s 'split("\n") | map(select(length > 0))'; }
 TAMPER_JSON=$(to_array "$TAMPER")
-SUPPRESS_JSON=$(to_array "$SUPPRESS")
-NOT_RUN_JSON=$(to_array "$TESTS_NOT_RUN")
 
 DIFF_BASE=""
 CHANGED_FILES=""
@@ -508,9 +381,9 @@ fi
 
 PASS=false
 if [ "$PROFILE_LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MANIFEST_OK" = true ]; } &&
-  [ "$TAMPER_JSON" = "[]" ] && [ "$SUPPRESS_JSON" = "[]" ] && [ "$CLEAN" = true ] &&
-  [ "$GITLEAKS_OK" = true ] && [ "$COMMENT_EXIT" -eq 0 ] && [ "$LINT_EXIT" -eq 0 ] && [ "$TEST_EXIT" -eq 0 ] &&
-  [ "$NOT_RUN_JSON" = "[]" ]; then
+  [ "$TAMPER_JSON" = "[]" ] && [ "$CLEAN" = true ] &&
+  [ "$GITLEAKS_OK" = true ] && [ "$COMMENT_EXIT" -eq 0 ] && [ "$CHECKS_FAILED" -eq 0 ] &&
+  { [ "$CHECKS_DECLARED" = true ] || ! engineering_enabled; }; then
   PASS=true
 fi
 
@@ -520,18 +393,18 @@ jq -n \
   --arg head_sha "$HEAD_SHA" --arg gate2_sha "$GATE2_NORM" --arg init_sha "$INIT_NORM" \
   --arg diff_base "$DIFF_BASE" --arg timestamp_utc "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson manifest_ok "$MANIFEST_OK" --argjson worktree_clean "$CLEAN" \
-  --argjson tamper_files "$TAMPER_JSON" --argjson suppression_hits "$SUPPRESS_JSON" \
+  --argjson tamper_files "$TAMPER_JSON" \
   --argjson high_risk_files "$HR_JSON" --argjson audit_required "$AUDIT_REQUIRED" \
   --argjson gitleaks_exit "$GITLEAKS_EXIT" --argjson comment_exit "$COMMENT_EXIT" \
-  --argjson lint_exit "$LINT_EXIT" --argjson test_exit "$TEST_EXIT" --argjson tests_not_run "$NOT_RUN_JSON" \
+  --argjson checks_declared "$CHECKS_DECLARED" --argjson checks "$CHECKS_JSON" --argjson done_when "$DONE_WHEN_JSON" \
   --argjson overall_pass "$PASS" \
   '{schema_version: $schema_version, profile_level: $profile_level,
     head_sha: $head_sha, gate2_sha: $gate2_sha, init_sha: $init_sha, diff_base: $diff_base,
     timestamp_utc: $timestamp_utc, manifest_ok: $manifest_ok, worktree_clean: $worktree_clean,
-    tamper_files: $tamper_files, suppression_hits: $suppression_hits,
+    tamper_files: $tamper_files,
     high_risk_files: $high_risk_files, audit_required: $audit_required,
     gitleaks_exit: $gitleaks_exit, comment_exit: $comment_exit,
-    lint_exit: $lint_exit, test_exit: $test_exit, tests_not_run: $tests_not_run, overall_pass: $overall_pass}' >"$REPORT"
+    checks_declared: $checks_declared, checks: $checks, done_when: $done_when, overall_pass: $overall_pass}' >"$REPORT"
 
 if [ ! -f "$SCHEMA_FILE" ] || ! validate_report_schema "$SCHEMA_FILE" "$REPORT"; then
   echo "[verify] Schema validation failed against $SCHEMA_FILE" >&2

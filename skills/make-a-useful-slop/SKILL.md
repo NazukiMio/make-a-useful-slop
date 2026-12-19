@@ -47,7 +47,7 @@ At session start, read `.maus/profile` (if present), `docs/spec/decisions.md`, a
 | New project / new feature | Explore: build directly via `procedures/lite.md`. Ship with `critique`: run `procedures/product-critique.md` (ambiguity-gated) |
 | Audit / review existing repo | `procedures/product-critique.md` "Existing Project", then `procedures/slop-audit.md` |
 | Bugfix / small edit | Small-fix path in active profile (minimal diff, targeted verification, no heavy review) |
-| Delivery / wrap-up | Verify directly in the main session; if `delivery` is active and code changed, commit and run `maus-gate verify` before claiming done; report the 3 delivery items below |
+| Delivery / wrap-up | Verify directly in the main session; if `delivery` is active and code changed, make sure `artifacts/brief.json` holds this task's proof commands, commit, and run `maus-gate verify` (it runs only declared checks) before claiming done; report the 3 delivery items below |
 
 - If `adapters/` inside this skill has a file, read it directly instead of guessing client behavior.
 - Module map (load from `procedures/` only when subscribed):

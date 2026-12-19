@@ -3,33 +3,27 @@
 
 GATE_HOME=${GATE_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
 GATE_VERSION=$(tr -d '[:space:]' <"$GATE_HOME/VERSION" 2>/dev/null || echo unknown)
-SUPPRESS_RE='eslint-disable|noqa|type:[[:space:]]*ignore|mypy:[[:space:]]*ignore-errors|pyright:[[:space:]]*ignore|pylint:[[:space:]]*disable|//[[:space:]]*nolint|/\*[[:space:]]*nolint|//[[:space:]]*lint:ignore|#[[:space:]]*nosec|@ts-ignore|@ts-expect-error|@ts-nocheck|#!?\[allow\(|shellcheck[[:space:]]+disable'
 CONFIG_DIR=".maus"
 LEGACY_CONFIG=0
-APPROVED_FILE=".maus/approved-suppressions.txt"
 PROFILE_FILE=".maus/profile"
 MANIFEST_FILE=".maus/manifest.sha256"
-LINTER_EXCEPTIONS_FILE=".maus/linter-exceptions"
 GATE_VERSION_FILE=".maus/gate-version"
 PROMPT_BUDGET_FILE=".maus/prompt-budget"
-LANG_RULES_FILE=".maus/lang-rules.sh"
+POLICY_FILE=".maus/policy.json"
 UI_RUNTIME_FILE=".maus/ui-runtime.sh"
 GATE2_FILE=".maus/gate2.sha"
 GATE2_INIT_FILE=".maus/gate2-init.sha"
-LINTER_EXC_STAGED=0
 PROFILE_LOCAL_ONLY=0
 _LEGACY_NOTICED=0
 
 set_config_dir_vars() {
   CONFIG_DIR=$1
   LEGACY_CONFIG=$2
-  APPROVED_FILE="$CONFIG_DIR/approved-suppressions.txt"
   PROFILE_FILE="$CONFIG_DIR/profile"
   MANIFEST_FILE="$CONFIG_DIR/manifest.sha256"
-  LINTER_EXCEPTIONS_FILE="$CONFIG_DIR/linter-exceptions"
   GATE_VERSION_FILE="$CONFIG_DIR/gate-version"
   PROMPT_BUDGET_FILE="$CONFIG_DIR/prompt-budget"
-  LANG_RULES_FILE="$CONFIG_DIR/lang-rules.sh"
+  POLICY_FILE="$CONFIG_DIR/policy.json"
   UI_RUNTIME_FILE="$CONFIG_DIR/ui-runtime.sh"
   GATE2_FILE="$CONFIG_DIR/gate2.sha"
   GATE2_INIT_FILE="$CONFIG_DIR/gate2-init.sha"
@@ -379,6 +373,20 @@ for key, spec in props.items():
             sys.exit(1)
         if spec["items"]["type"] == "string" and not all(isinstance(x, str) for x in val):
             sys.exit(1)
+        if spec["items"]["type"] == "object":
+            item = spec["items"]
+            for x in val:
+                if not isinstance(x, dict) or not set(item["required"]) <= set(x) <= set(item["properties"]):
+                    sys.exit(1)
+                for k, kspec in item["properties"].items():
+                    if k not in x:
+                        continue
+                    if kspec["type"] == "string" and not isinstance(x[k], str):
+                        sys.exit(1)
+                    if kspec["type"] == "integer" and (isinstance(x[k], bool) or not isinstance(x[k], int)):
+                        sys.exit(1)
+                    if "enum" in kspec and x[k] not in kspec["enum"]:
+                        sys.exit(1)
     if "const" in spec and val != spec["const"]:
         sys.exit(1)
     if "enum" in spec and val not in spec["enum"]:
@@ -414,10 +422,7 @@ manifest_missing_core() {
       .guardrails/verify-report.schema.json
     )
     [ -f .guardrails/gate2-init.sha ] && req+=(.guardrails/gate2-init.sha)
-    [ -f .guardrails/lang-rules.sh ] && req+=(.guardrails/lang-rules.sh)
     [ -f .guardrails/prompt-budget ] && req+=(.guardrails/prompt-budget)
-    [ -f .guardrails/linter-exceptions ] && req+=(.guardrails/linter-exceptions)
-    [ -f .guardrails/approved-suppressions.txt ] && req+=(.guardrails/approved-suppressions.txt)
     if has_module ui "$mods" && [ -f .guardrails/ui-check.py ]; then
       req+=(.guardrails/ui-check.py)
     fi
@@ -425,10 +430,8 @@ manifest_missing_core() {
     req=("$PROFILE_FILE")
     [ -f "$GATE_VERSION_FILE" ] && req+=("$GATE_VERSION_FILE")
     [ -f "$GATE2_INIT_FILE" ] && req+=("$GATE2_INIT_FILE")
-    [ -f "$LANG_RULES_FILE" ] && req+=("$LANG_RULES_FILE")
+    [ -f "$POLICY_FILE" ] && req+=("$POLICY_FILE")
     [ -f "$PROMPT_BUDGET_FILE" ] && req+=("$PROMPT_BUDGET_FILE")
-    [ -f "$LINTER_EXCEPTIONS_FILE" ] && req+=("$LINTER_EXCEPTIONS_FILE")
-    [ -f "$APPROVED_FILE" ] && req+=("$APPROVED_FILE")
     [ -f "$UI_RUNTIME_FILE" ] && req+=("$UI_RUNTIME_FILE")
     if [ -d "$CONFIG_DIR/vendored" ]; then
       for f in "$CONFIG_DIR/vendored"/*; do
@@ -684,144 +687,6 @@ code_kind() {
   esac
 }
 
-plain_js_only() {
-  local f
-  [ -f tsconfig.json ] && return 1
-  for f in "$@"; do
-    is_typed_ts "$f" && return 1
-  done
-  return 0
-}
-
-check_plain_js() {
-  local f rc=0 has_cfg jsx=0
-  if command -v node >/dev/null 2>&1; then
-    for f in "$@"; do
-      case "$f" in
-        *.jsx) jsx=1; continue ;;
-        *.ts | *.mts | *.cts) continue ;;
-      esac
-      node --check "$f" || rc=1
-    done
-  else
-    echo "[guardrails] node not found; skipped the JavaScript syntax check." >&2
-  fi
-  has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-  if [ -n "$has_cfg" ] && ! linter_exception_active eslint; then
-    run_js eslint eslint --max-warnings=0 "$@" || { linter_fail_hint eslint; rc=1; }
-  else
-    swallow_hits "$@" || rc=1
-  fi
-  if [ -z "$has_cfg" ] && [ "$jsx" -eq 1 ]; then
-    echo "[guardrails] Note: .jsx files are not syntax-checked without eslint.config.*." >&2
-  fi
-  return "$rc"
-}
-
-syntax_only_ok() {
-  [ "$1" = standard ] && [ -z "$2" ]
-}
-
-check_plain_py() {
-  local quiet=0
-  if [ "${1:-}" = "--quiet" ]; then
-    quiet=1
-    shift
-  fi
-  python3 -I -B - "$@" <<'PYEOF' || return 1
-import sys
-bad = 0
-for name in sys.argv[1:]:
-    try:
-        with open(name, 'rb') as handle:
-            compile(handle.read(), name, 'exec')
-    except (OSError, SyntaxError, ValueError) as err:
-        print(f'{name}: {err}', file=sys.stderr)
-        bad = 1
-sys.exit(bad)
-PYEOF
-  swallow_hits "$@" || return 1
-  if [ "$quiet" -eq 0 ]; then
-    echo "[guardrails] Note: Python checked for syntax and swallowed errors only (no pyproject.toml); run guardrail-forger to add ruff/mypy when the project grows." >&2
-  fi
-}
-
-# Zero-dependency catch for the most common silent error swallowing when no linter config exists yet.
-swallow_hits() {
-  python3 -I -B - "$APPROVED_FILE" "$@" <<'PYEOF'
-import ast, re, sys
-
-approved_file, names = sys.argv[1], sys.argv[2:]
-approved = []
-try:
-    with open(approved_file, encoding='utf-8') as handle:
-        approved = [line.rstrip('\n').split(':', 1) for line in handle if ':' in line and not line.startswith('#')]
-except OSError:
-    pass
-JS_EMPTY = re.compile(r'catch\s*(?:\(\s*[\w$]*\s*\))?\s*\{\s*\}'
-                      r'|\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*(?:\{\s*\}|null|undefined|void 0)\s*\)')
-
-
-def broad(node):
-    if node is None:
-        return True
-    if isinstance(node, ast.Tuple):
-        return any(broad(item) for item in node.elts)
-    return isinstance(node, ast.Name) and node.id in ('Exception', 'BaseException')
-
-
-def python_hits(text):
-    for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.ExceptHandler) and broad(node.type) and not any(
-                isinstance(inner, (ast.Raise, ast.Call)) for stmt in node.body for inner in ast.walk(stmt)):
-            yield node.lineno
-
-
-def js_hits(text):
-    for match in JS_EMPTY.finditer(text):
-        yield text.count('\n', 0, match.start()) + 1
-
-
-VENDORED = re.compile(r'(?:^|/)(?:vendor|vendors|third_party|node_modules)/|\.min\.[cm]?js$')
-
-bad = 0
-for name in names:
-    try:
-        with open(name, encoding='utf-8-sig', errors='replace') as handle:
-            text = handle.read()
-        lines = text.splitlines()
-        if not name.endswith('.py') and VENDORED.search(name):
-            continue
-        hits = sorted(set(python_hits(text) if name.endswith('.py') else js_hits(text)))
-        for number in hits:
-            line = lines[number - 1] if number <= len(lines) else ''
-            if not name.endswith('.py') and len(line) > 500:
-                continue
-            if any(path == name and needle and needle in line for path, needle in approved):
-                continue
-            print(f'{name}:{number}: error is swallowed (a catch-all except/catch that neither handles, logs nor re-raises). '
-                  'Catch the specific error you expect (e.g. ValueError), or handle, log or re-raise it; '
-                  'if ignoring is truly intended, a human adds '
-                  f'"{name}:<text on that line>" to {approved_file}.', file=sys.stderr)
-            bad = 1
-    except (OSError, SyntaxError, ValueError, RecursionError):
-        continue
-sys.exit(bad)
-PYEOF
-}
-
-sh_unguarded() {
-  ! { [ -f "$LANG_RULES_FILE" ] && bash "$LANG_RULES_FILE" --covers "${1##*.}"; }
-}
-
-check_plain_sh() {
-  local f rc=0
-  for f in "$@"; do bash -n "$f" || rc=1; done
-  if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error "$@" || rc=1; fi
-  echo "[guardrails] Note: shell scripts checked for syntax only (no custom .maus/lang-rules.sh rule for sh)." >&2
-  return "$rc"
-}
-
 is_infra_path() {
   case "$1" in
     .guardrails/* | .maus/*) return 0 ;;
@@ -832,619 +697,47 @@ is_infra_path() {
   return 1
 }
 
-# approved-suppressions.txt: one "path:fixed-substring" per line, '#' starts a note line.
-approved_suppression() {
-  [ -f "$APPROVED_FILE" ] || return 1
-  local entry needle
-  while IFS= read -r entry; do
-    case "$entry" in '' | '#'*) continue ;; esac
-    needle="${entry#*:}"
-    [ -n "$needle" ] || continue
-    if [ "${entry%%:*}" = "$1" ]; then
-      case "$2" in *"$needle"*) return 0 ;; esac
-    fi
-  done <"$APPROVED_FILE"
-  return 1
-}
-
-# usage: suppression_hits <file> <git diff range/flags...>; prints unapproved added lines.
-suppression_hits() {
-  local f=$1
-  shift
-  git -c core.quotePath=false diff "$@" -U0 --no-color -- "$f" |
-    grep -E '^\+' | grep -vE '^\+\+\+' | grep -E "$SUPPRESS_RE" |
-    while IFS= read -r line; do
-      approved_suppression "$f" "${line#+}" || printf '%s: %s\n' "$f" "${line#+}"
-    done
-}
-
-# usage: suppression_hits_file <file>; prints unapproved suppression lines in tracked file.
-suppression_hits_file() {
-  local f=$1 line_no rest
-  while IFS=: read -r line_no rest; do
-    [ -n "$line_no" ] || continue
-    approved_suppression "$f" "$rest" || printf '%s:%s: %s\n' "$f" "$line_no" "$rest"
-  done < <(grep -nE "$SUPPRESS_RE" -- "$f" 2>/dev/null || true)
-}
-
-# run_py <tool> <args...>: direct binary first, then offline uv cache. Returns 127 when unavailable.
-run_py() {
-  local tool=$1
-  shift
-  if command -v "$tool" >/dev/null 2>&1; then
-    "$tool" "$@"
-  elif command -v uv >/dev/null 2>&1; then
-    if uv run --offline --quiet --with "$tool" "$tool" --version >/dev/null 2>&1; then
-      uv run --offline --quiet --with "$tool" "$tool" "$@"
-    else
-      printf "[guardrails] Missing Python tool '%s' (not in PATH or local uv cache). Ask the human to approve: uv tool install %s\n" "$tool" "$tool" >&2
-      return 127
-    fi
-  else
-    printf "[guardrails] Missing Python tool '%s'. Ask the human to approve: uv tool install %s\n" "$tool" "$tool" >&2
-    return 127
-  fi
-}
-
-# run_js <bin> <npm-package> <args...>: local node_modules, then bunx, then npx.
-run_js() {
-  local bin=$1 pkg=$2
-  shift 2
-  if [ -x "node_modules/.bin/$bin" ] && command -v bun >/dev/null 2>&1; then
-    bun --bun "node_modules/.bin/$bin" "$@"
-  elif [ -x "node_modules/.bin/$bin" ] && node -v >/dev/null 2>&1; then
-    "node_modules/.bin/$bin" "$@"
-  elif command -v bunx >/dev/null 2>&1; then
-    bunx -p "$pkg" "$bin" "$@"
-  elif command -v npx >/dev/null 2>&1; then
-    npx -p "$pkg" "$bin" "$@"
-  else
-    printf '[guardrails] Missing JS runner (bunx/npx). Ask the human to approve: brew install oven-sh/bun/bun\n' >&2
-    return 127
-  fi
-}
-
-# has_files <glob> <glob>: any non-vendored file matching either name pattern.
-has_files() {
-  [ -n "$(find . \( -name node_modules -o -path ./.git -o -name .venv -o -path ./artifacts -o -path ./templates \) -prune -o \
-    -type f \( -name "$1" -o -name "$2" \) -print | head -n 1)" ]
-}
-
-has_py_tests() {
-  has_files 'test_*.py' '*_test.py'
-}
-
-py_unittest_probe() {
-  python3 -I -B - <<'PYEOF'
-import ast
-from pathlib import Path
-
-SKIP = {'node_modules', '.git', '.venv', 'venv', 'artifacts', 'templates', '__pycache__', 'dist', 'build'}
-files = []
-for p in sorted(Path('.').rglob('*.py')):
-    if any(part in SKIP for part in p.parts):
-        continue
-    if p.name.startswith('test_') or p.name.endswith('_test.py'):
-        files.append(p)
-
-if not files:
-    print('none')
-    raise SystemExit(0)
-
-def base_name(node):
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    return ''
-
-def classify(path):
-    try:
-        tree = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
-    except (OSError, SyntaxError, ValueError):
-        return 'non_unittest'
-    has_tc = False
-    has_pytest_only = False
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            if any(base_name(b) in ('TestCase', 'IsolatedAsyncioTestCase') for b in node.bases):
-                has_tc = True
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):
-            has_pytest_only = True
-        elif isinstance(node, ast.Import):
-            if any(alias.name == 'pytest' or alias.name.startswith('pytest.') for alias in node.names):
-                has_pytest_only = True
-        elif isinstance(node, ast.ImportFrom):
-            if node.module and (node.module == 'pytest' or node.module.startswith('pytest.')):
-                has_pytest_only = True
-    if has_tc and not has_pytest_only:
-        return 'unittest'
-    return 'non_unittest'
-
-kinds = {classify(f) for f in files}
-if kinds == {'unittest'}:
-    print('unittest_only')
-elif 'unittest' in kinds:
-    print('mixed')
-else:
-    print('pytest_only')
-PYEOF
-}
-
-run_py_unittest() {
-  python3 -B - <<'PYEOF'
-import ast, os, sys, unittest
-from pathlib import Path
-
-cwd = os.getcwd()
-if cwd not in sys.path:
-    sys.path.insert(0, cwd)
-
-SKIP = {'node_modules', '.git', '.venv', 'venv', 'artifacts', 'templates', '__pycache__', 'dist', 'build'}
-files = []
-for p in sorted(Path('.').rglob('*.py')):
-    if any(part in SKIP for part in p.parts):
-        continue
-    if p.name.startswith('test_') or p.name.endswith('_test.py'):
-        files.append(p)
-
-def base_name(node):
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    return ''
-
-def is_unittest_file(path):
-    try:
-        tree = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
-    except (OSError, SyntaxError, ValueError):
-        return False
-    has_tc = False
-    has_pytest_only = False
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and any(base_name(b) in ('TestCase', 'IsolatedAsyncioTestCase') for b in node.bases):
-            has_tc = True
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):
-            has_pytest_only = True
-        elif isinstance(node, ast.Import) and any(a.name == 'pytest' or a.name.startswith('pytest.') for a in node.names):
-            has_pytest_only = True
-        elif isinstance(node, ast.ImportFrom) and node.module and (node.module == 'pytest' or node.module.startswith('pytest.')):
-            has_pytest_only = True
-    return has_tc and not has_pytest_only
-
-def is_pkg_dir(path):
-    cur = path
-    while cur != Path('.') and str(cur) not in ('', '.'):
-        if not (cur / '__init__.py').is_file():
-            return False
-        cur = cur.parent
-    return True
-
-loader = unittest.TestLoader()
-suite = unittest.TestSuite()
-for f in files:
-    if is_unittest_file(f):
-        parent = str(f.parent) if str(f.parent) else '.'
-        top = '.' if (parent == '.' or is_pkg_dir(f.parent)) else parent
-        suite.addTests(loader.discover(start_dir=parent, pattern=f.name, top_level_dir=top))
-
-if suite.countTestCases() == 0:
-    print('[verify] unittest: 0 test cases loaded.', file=sys.stderr)
-    sys.exit(1)
-
-result = unittest.TextTestRunner(verbosity=1).run(suite)
-sys.exit(0 if result.testsRun > 0 and result.wasSuccessful() else 1)
-PYEOF
-}
-
-# js_pm: the package manager the lockfile names (npm when there is none).
-js_pm() {
-  if [ -f bun.lock ] || [ -f bun.lockb ]; then
-    echo bun
-  elif [ -f pnpm-lock.yaml ]; then
-    echo pnpm
-  elif [ -f yarn.lock ]; then
-    echo yarn
-  else
-    echo npm
-  fi
-}
-
-# js_check_scripts: which of typecheck, lint, test the root package.json declares (npm's placeholder test does not count).
-js_check_scripts() {
-  worktree_file package.json | python3 -I -B -c '
-import json, sys
-try:
-    scripts = json.load(sys.stdin).get("scripts")
-except (ValueError, AttributeError):
-    sys.exit(0)
-if isinstance(scripts, dict):
-    for name in ("typecheck", "lint", "test"):
-        body = scripts.get(name)
-        if isinstance(body, str) and body.strip() and "no test specified" not in body:
-            print(name)
-'
-}
-
-# subpkg_test_dirs: subfolder package.json dirs declaring a real (non-placeholder) scripts.test.
-subpkg_test_dirs() {
-  git -c core.quotePath=false ls-files -z -- ':(glob)**/package.json' | python3 -I -B -c '
-import json, re, sys
-from pathlib import Path
-
-def is_real_test(body):
-    if not isinstance(body, str):
-        return False
-    s = body.strip()
-    if not s or "no test specified" in s:
-        return False
-    low = re.sub(r"\s+", " ", s.lower())
-    if low in ("true", ":", "exit 0", "return 0"):
-        return False
-    if re.fullmatch(r"(?:printf|echo)\s+[^|&;`<>()]+", low):
-        return False
-    return True
-
-skip = {"node_modules", "dist", "build", "templates", "lab"}
-seen = set()
-for raw in sys.stdin.read().split("\0"):
-    if not raw or raw == "package.json":
-        continue
-    p = Path(raw)
-    if any(part in skip for part in p.parts):
-        continue
-    if p.is_symlink() or not p.is_file():
-        continue
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        continue
-    scripts = data.get("scripts") if isinstance(data, dict) else None
-    if isinstance(scripts, dict) and is_real_test(scripts.get("test")):
-        d = p.parent.as_posix()
-        if d not in seen:
-            seen.add(d)
-            print(d)
-'
-}
-
-run_subpkg_js_tests() {
-  local tag=$1 root_pm d sub_pm rc=0 any=0
-  root_pm=$(js_pm)
-  while IFS= read -r d; do
-    [ -n "$d" ] || continue
-    any=1
-    sub_pm=$(cd "$d" && js_pm)
-    [ "$sub_pm" = npm ] && sub_pm=$root_pm
-    if ! (cd "$d" && run_pkg_script "$sub_pm" test); then
-      printf "[%s] Subpackage '%s' test script failed.\n" "$tag" "$d" >&2
-      rc=1
-    fi
-  done < <(subpkg_test_dirs)
-  [ "$any" -eq 1 ] || return 2
-  return "$rc"
-}
-
-run_pkg_script() {
-  local pm=$1 name=$2
-  if ! command -v "$pm" >/dev/null 2>&1; then
-    printf "[guardrails] package.json declares '%s' but %s is not installed. Ask the human to approve installing %s.\n" "$name" "$pm" "$pm" >&2
-    return 127
-  fi
-  printf '[guardrails] Running the project check: %s run %s\n' "$pm" "$name" >&2
-  "$pm" run "$name" >&2
-}
-
-# is_typed_ts <file>: TypeScript with runtime code (declaration-only .d.ts files are not).
-is_typed_ts() {
-  case "$1" in
-    *.d.ts | *.d.mts | *.d.cts) return 1 ;;
-    *.ts | *.tsx | *.mts | *.cts) return 0 ;;
-  esac
-  return 1
-}
-
-nearest_tsconfig() {
-  local d
-  d=$(dirname -- "$1")
-  while :; do
-    if [ -f "$d/tsconfig.json" ]; then
-      printf '%s\n' "$d"
-      return 0
-    fi
-    if [ "$d" = . ] || [ "$d" = / ]; then
-      return 1
-    fi
-    d=$(dirname -- "$d")
-  done
-}
-
-# ts_project_checks <tag> <level> <high-risk> <files...>: sets TS_LINT_RC and TS_TEST_RC (0/1),
-# and TS_TESTS_NOT_RUN (why test files were not run; empty when tests ran or there are none).
-# Lint: typecheck/lint scripts in package.json, else root tsconfig.json + eslint, else the nearest tsconfig.json per file.
-# Tests: the test script in package.json, else bun test when the root has tsconfig.json.
-ts_project_checks() {
-  local tag=$1 level=$2 hr=$3 scripts pm s f dir has_cfg rc
-  shift 3
-  TS_LINT_RC=0
-  TS_TEST_RC=0
-  TS_TESTS_NOT_RUN=""
-  scripts=$(js_check_scripts)
-  pm=$(js_pm)
-  has_cfg=$(find . -maxdepth 1 -name 'eslint.config.*' -print | head -n 1)
-  if printf '%s\n' "$scripts" | grep -Eqx 'typecheck|lint'; then
-    for s in typecheck lint; do
-      printf '%s\n' "$scripts" | grep -qx "$s" || continue
-      run_pkg_script "$pm" "$s" || {
-        printf "[%s] The project's '%s' script failed.\n" "$tag" "$s" >&2
-        TS_LINT_RC=1
-      }
-    done
-    swallow_hits "$@" || TS_LINT_RC=1
-  elif [ -f tsconfig.json ]; then
-    run_js tsc typescript --noEmit || TS_LINT_RC=1
-    if linter_exception_active eslint; then
-      swallow_hits "$@" || TS_LINT_RC=1
-    elif [ -n "$has_cfg" ]; then
-      run_js eslint eslint --max-warnings=0 "$@" || {
-        linter_fail_hint eslint
-        TS_LINT_RC=1
-      }
-    else
-      printf "[%s] TS present with tsconfig.json but no eslint.config.* (and no lint script in package.json). Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1).\n" "$tag" >&2
-      TS_LINT_RC=1
-    fi
-  else
-    local -a dirs=() untyped=()
-    for f in "$@"; do
-      is_typed_ts "$f" || continue
-      if dir=$(nearest_tsconfig "$f"); then
-        case " ${dirs[*]-} " in *" $dir "*) ;; *) dirs+=("$dir") ;; esac
-      else
-        untyped+=("$f")
-      fi
-    done
-    for dir in ${dirs[@]+"${dirs[@]}"}; do
-      run_js tsc typescript --noEmit -p "$dir" || TS_LINT_RC=1
-    done
-    if [ -n "$has_cfg" ] && ! linter_exception_active eslint; then
-      run_js eslint eslint --max-warnings=0 "$@" || {
-        linter_fail_hint eslint
-        TS_LINT_RC=1
-      }
-    else
-      swallow_hits "$@" || TS_LINT_RC=1
-    fi
-    if [ "${#untyped[@]}" -gt 0 ]; then
-      if syntax_only_ok "$level" "$hr"; then
-        printf '[%s] Note: not type-checked (no tsconfig.json in their folders and no typecheck script in package.json); checked for swallowed errors only: %s\n' "$tag" "${untyped[*]}" >&2
-      else
-        printf "[%s] TS files with no tsconfig.json in their folders and no typecheck script in package.json: %s. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1).\n" "$tag" "${untyped[*]}" >&2
-        TS_LINT_RC=1
-      fi
-    fi
-  fi
-  if printf '%s\n' "$scripts" | grep -qx test; then
-    rc=0
-    run_pkg_script "$pm" test || rc=$?
-    if [ "$rc" -ne 0 ]; then
-      printf "[%s] The project's 'test' script failed (exit %s).\n" "$tag" "$rc" >&2
-      TS_TEST_RC=1
-    fi
-  elif [ -n "$(subpkg_test_dirs)" ]; then
-    run_subpkg_js_tests "$tag" || TS_TEST_RC=1
-  elif has_files '*.test.*' '*.spec.*'; then
-    if [ -f tsconfig.json ]; then
-      if command -v bun >/dev/null 2>&1; then
-        bun test || TS_TEST_RC=1
-      else
-        printf "[%s] Missing tool 'bun' for the test files. Ask the human to approve: brew install oven-sh/bun/bun (or declare a test script in package.json).\n" "$tag" >&2
-        TS_TEST_RC=1
-      fi
-    else
-      TS_TESTS_NOT_RUN="JS/TS test files found but package.json declares no test script"
-    fi
-  fi
-  [ -z "$TS_TESTS_NOT_RUN" ] || printf '[%s] Note: tests not run (%s).\n' "$tag" "$TS_TESTS_NOT_RUN" >&2
-  [ "$TS_LINT_RC" -eq 0 ] && [ "$TS_TEST_RC" -eq 0 ]
-}
-
-linter_exceptions_present() {
-  if [ "$LINTER_EXC_STAGED" -eq 1 ]; then
-    git cat-file -e ":$LINTER_EXCEPTIONS_FILE" 2>/dev/null && return 0
-    ! git cat-file -e ":$PROFILE_FILE" 2>/dev/null && is_local_only_file "$PROFILE_FILE" && is_local_only_file "$LINTER_EXCEPTIONS_FILE"
-  else
-    [ -f "$LINTER_EXCEPTIONS_FILE" ] && [ ! -L "$LINTER_EXCEPTIONS_FILE" ]
-  fi
-}
-
-use_staged_linter_exceptions() {
-  LINTER_EXC_STAGED=1
-}
-
-linter_exceptions_src() {
-  if [ "$LINTER_EXC_STAGED" -eq 1 ]; then
-    if git cat-file -e ":$LINTER_EXCEPTIONS_FILE" 2>/dev/null; then
-      git show ":$LINTER_EXCEPTIONS_FILE"
-    else
-      cat -- "$LINTER_EXCEPTIONS_FILE"
-    fi
-  else
-    cat -- "$LINTER_EXCEPTIONS_FILE"
-  fi
-}
-
-validate_linter_exceptions() {
-  linter_exceptions_present || return 0
-  local src
-  src=$(linter_exceptions_src) || { echo "[guardrails] Cannot read $LINTER_EXCEPTIONS_FILE." >&2; return 1; }
-  python3 -I -B -c '
-import re, sys
-
-ALLOWED = {"golangci-lint", "mypy", "ruff", "eslint"}
-WILDCARD = re.compile(r"[*?\[\]]")
-VER_RE = re.compile(r"^v?[0-9]+(?:\.[0-9]+)*$")
-TAIL_UNTIL = re.compile(r"\s+until_tool=(\S+)$")
-
-seen = set()
-errors = []
-for lineno, raw in enumerate(sys.stdin.read().splitlines(), 1):
-    line = raw.rstrip("\r").strip()
-    if not line or line.startswith("#"):
-        continue
-    parts = line.split(None, 1)
-    tool = parts[0]
-    if WILDCARD.search(tool):
-        errors.append(f"line {lineno}: wildcards are not allowed (\x27{tool}\x27)")
-        continue
-    if tool not in ALLOWED:
-        allowed_str = ", ".join(sorted(ALLOWED))
-        errors.append(f"line {lineno}: tool \x27{tool}\x27 is not whitelisted (allowed: {allowed_str})")
-        continue
-    if tool in seen:
-        errors.append(f"line {lineno}: duplicate entry for \x27{tool}\x27")
-        continue
-    seen.add(tool)
-    if len(parts) < 2:
-        errors.append(f"line {lineno}: missing reason= for \x27{tool}\x27")
-        continue
-    rest = parts[1].strip()
-    until = ""
-    if rest.startswith("until_tool="):
-        sub = rest.split(None, 1)
-        until = sub[0][len("until_tool="):]
-        rest = sub[1].strip() if len(sub) > 1 else ""
-        if not rest.startswith("reason="):
-            errors.append(f"line {lineno}: expected \x27reason=<text>\x27 after until_tool=")
-            continue
-        reason = rest[len("reason="):].strip()
-    elif rest.startswith("reason="):
-        body = rest[len("reason="):].strip()
-        m = TAIL_UNTIL.search(body)
-        if m:
-            until = m.group(1)
-            reason = body[:m.start()].strip()
-        else:
-            reason = body
-    else:
-        errors.append(f"line {lineno}: expected \x27<tool> [until_tool=<ver>] reason=<text>\x27")
-        continue
-    if until:
-        if WILDCARD.search(until) or not VER_RE.fullmatch(until):
-            errors.append(f"line {lineno}: invalid until_tool version \x27{until}\x27")
-            continue
-    if not reason:
-        errors.append(f"line {lineno}: empty reason for \x27{tool}\x27")
-        continue
-    if "until_tool=" in reason:
-        errors.append(f"line {lineno}: duplicate until_tool= for \x27{tool}\x27")
-
-if errors:
-    for err in errors:
-        print(f"[guardrails] Invalid {sys.argv[1]} {err}", file=sys.stderr)
-    sys.exit(1)
-' "$LINTER_EXCEPTIONS_FILE" <<<"$src"
-}
-
-installed_linter_version() {
-  local tool=$1 raw=""
-  case "$tool" in
-    golangci-lint)
-      command -v golangci-lint >/dev/null 2>&1 && raw=$(golangci-lint --version 2>&1 || true)
-      ;;
-    mypy | ruff)
-      if command -v "$tool" >/dev/null 2>&1; then
-        raw=$("$tool" --version 2>&1 || true)
-      elif command -v uv >/dev/null 2>&1; then
-        raw=$(uv run --offline --quiet --with "$tool" "$tool" --version 2>/dev/null || true)
-      fi
-      ;;
-    eslint)
-      if [ -x "node_modules/.bin/eslint" ] && command -v bun >/dev/null 2>&1; then
-        raw=$(bun --bun node_modules/.bin/eslint --version 2>&1 || true)
-      elif [ -x "node_modules/.bin/eslint" ] && command -v node >/dev/null 2>&1; then
-        raw=$(node_modules/.bin/eslint --version 2>&1 || true)
-      elif command -v eslint >/dev/null 2>&1; then
-        raw=$(eslint --version 2>&1 || true)
-      fi
-      ;;
-  esac
-  [ -n "$raw" ] || return 1
-  python3 -I -B -c '
-import re, sys
-text = sys.stdin.read()
-m = re.search(r"\bv?([0-9]+(?:\.[0-9]+)+)\b", text) or re.search(r"\bv?([0-9]+)\b", text)
-if not m:
-    sys.exit(1)
-print(m.group(1))
-' <<<"$raw"
-}
-
-# linter_exception_active <tool>: returns 0 when exempted and not expired, 1 otherwise.
-linter_exception_active() {
-  local tool=$1 src parsed until reason got cmp
-  linter_exceptions_present || return 1
-  src=$(linter_exceptions_src) || return 1
-  parsed=$(python3 -I -B -c '
-import re, sys
-
-want = sys.argv[1]
-TAIL_UNTIL = re.compile(r"\s+until_tool=(\S+)$")
-for raw in sys.stdin.read().splitlines():
-    line = raw.rstrip("\r").strip()
-    if not line or line.startswith("#"):
-        continue
-    parts = line.split(None, 1)
-    if parts[0] != want or len(parts) < 2:
-        continue
-    rest = parts[1].strip()
-    until = ""
-    if rest.startswith("until_tool="):
-        sub = rest.split(None, 1)
-        until = sub[0][len("until_tool="):]
-        reason = sub[1].strip()[len("reason="):].strip() if len(sub) > 1 else ""
-    elif rest.startswith("reason="):
-        body = rest[len("reason="):].strip()
-        m = TAIL_UNTIL.search(body)
-        if m:
-            until = m.group(1)
-            reason = body[:m.start()].strip()
-        else:
-            reason = body
-    else:
-        continue
-    print(f"{until}\t{reason}")
-    sys.exit(0)
-sys.exit(1)
-' "$tool" <<<"$src") || return 1
-  until=${parsed%%$'\t'*}
-  reason=${parsed#*$'\t'}
-  got=$(installed_linter_version "$tool" 2>/dev/null || true)
-  if [ -n "$until" ] && [ -n "$got" ]; then
-    cmp=$(python3 -I -B - "$got" "$until" <<'PYEOF'
+# declared_checks: prints {checks: [{source, command}], done_when, problems} from the task's
+# artifacts/brief.json (proof) and the repo's $POLICY_FILE (verify). Exit 3 when either is unreadable.
+declared_checks() {
+  python3 -I -B - "$POLICY_FILE" <<'PYEOF'
+import json
+import os
 import sys
-def norm(v):
-    return [int(x) for x in v.lstrip("v").split(".")]
-a, b = norm(sys.argv[1]), norm(sys.argv[2])
-n = max(len(a), len(b))
-a += [0] * (n - len(a))
-b += [0] * (n - len(b))
-print("expired" if a >= b else "active")
-PYEOF
-    )
-    if [ "$cmp" = "expired" ]; then
-      printf "[guardrails] Linter exception for '%s' expired (installed %s >= until_tool %s); running %s normally. Remove '%s' from %s.\n" \
-        "$tool" "$got" "$until" "$tool" "$tool" "$LINTER_EXCEPTIONS_FILE" >&2
-      return 1
-    fi
-  fi
-  printf "[guardrails] ACTIVE LINTER EXCEPTION: %s (reason: %s%s%s). Running fallback checks instead.\n" \
-    "$tool" "$reason" "${until:+; until_tool=$until}" "${got:+; installed=$got}" >&2
-  return 0
-}
 
-linter_fail_hint() {
-  printf "[guardrails] '%s' failed. Fix the finding; if %s lags behind a newer language version, do NOT use --no-verify or inline suppressions — ask a human to add a scoped entry to %s.\n" \
-    "$1" "$1" "$LINTER_EXCEPTIONS_FILE" >&2
+checks, done_when, problems = [], [], []
+
+
+def load(path, key):
+    if not os.path.lexists(path):
+        return
+    if os.path.islink(path) or not os.path.isfile(path):
+        problems.append(f"{path} is not a regular file")
+        return
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        problems.append(f"{path} is not valid JSON ({error})")
+        return
+    if not isinstance(data, dict):
+        problems.append(f"{path} must be a JSON object")
+        return
+    commands = data.get(key, [])
+    if not isinstance(commands, list) or not all(isinstance(c, str) and c.strip() for c in commands):
+        problems.append(f"{path}: '{key}' must be a list of non-empty command strings")
+        return
+    source = "brief" if key == "proof" else "policy"
+    checks.extend({"source": source, "command": c} for c in commands)
+    if key == "proof":
+        items = data.get("done_when", [])
+        if isinstance(items, list):
+            done_when.extend(str(i) for i in items if isinstance(i, str) and i.strip())
+
+
+load("artifacts/brief.json", "proof")
+load(sys.argv[1], "verify")
+print(json.dumps({"checks": checks, "done_when": done_when, "problems": problems}))
+sys.exit(3 if problems else 0)
+PYEOF
 }

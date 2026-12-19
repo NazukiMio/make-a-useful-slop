@@ -109,9 +109,9 @@ need skills/make-a-useful-slop/procedures/bootstrap.md brief
 need skills/make-a-useful-slop/procedures/bootstrap.md maus-gate reseal
 need skills/make-a-useful-slop/procedures/bootstrap.md onboarding\.md
 need skills/make-a-useful-slop/procedures/bootstrap.md prompt-budget
-need skills/make-a-useful-slop/procedures/bootstrap.md linter-exceptions
+need skills/make-a-useful-slop/procedures/bootstrap.md policy\.json
 need skills/make-a-useful-slop/procedures/guardrail-forger.md maus-gate reseal
-need skills/make-a-useful-slop/procedures/guardrail-forger.md linter-exceptions
+need skills/make-a-useful-slop/procedures/guardrail-forger.md policy\.json
 need skills/make-a-useful-slop/procedures/prompt-check.md Contradictions
 need skills/make-a-useful-slop/procedures/prompt-check.md Decisions
 need skills/make-a-useful-slop/adapters/*.md Single-Session Default

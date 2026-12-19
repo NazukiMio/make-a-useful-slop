@@ -134,6 +134,8 @@ new_repo() {
     [ -n "$hr" ] && printf 'high_risk_paths=%s\n' "$hr"
   } >"$R/.maus/profile"
   printf 'artifacts/\nnode_modules\n.mypy_cache/\n.ruff_cache/\n__pycache__/\n.pytest_cache/\n' >"$R/.gitignore"
+  mkdir -p "$R/artifacts"
+  printf '{"done_when": ["fixture commits"], "proof": ["true"]}\n' >"$R/artifacts/brief.json"
 }
 
 new_legacy_repo() {
@@ -153,6 +155,8 @@ new_legacy_repo() {
     [ -n "$hr" ] && printf 'high_risk_paths=%s\n' "$hr"
   } >"$R/.guardrails/profile"
   printf 'artifacts/\nnode_modules\n.mypy_cache/\n.ruff_cache/\n__pycache__/\n.pytest_cache/\n' >"$R/.gitignore"
+  mkdir -p "$R/artifacts"
+  printf '{"done_when": ["fixture commits"], "proof": ["true"]}\n' >"$R/artifacts/brief.json"
 }
 
 inject() {
@@ -274,43 +278,6 @@ else
   OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$R/narration.py" 2>&1); RC=$?
   expect_block "comment guard still rejects narration about the change" "COMMENT-SLOP"
 
-  echo "== 5 boundary violations"
-  if $HAVE_GO; then
-    setup_go go-bound
-    printf 'package safe\n\nimport "example.com/app/internal/forbidden"\n\nfunc S() int { return forbidden.F() }\n' >"$R/internal/safe/s.go"
-    cat >"$SANDBOX/go-slot.txt" <<'EOF'
-        no-forbidden:
-          list-mode: lax
-          files:
-            - "**/pkg/**"
-          deny:
-            - pkg: example.com/app/internal/forbidden
-              desc: "[BOUNDARY] forbidden is private. Use example.com/app/internal/safe instead."
-EOF
-    inject "$R/.golangci.yml" "$SANDBOX/go-slot.txt"
-    gcommit "base"
-    expect_ok "Go directory-scoped depguard allows internal/safe"
-    printf 'package pkg\n\nimport "example.com/app/internal/forbidden"\n\nfunc V() int { return forbidden.F() }\n' >"$R/pkg/v.go"
-    gate
-    expect_block "Go depguard blocks pkg/v.go forbidden import" "depguard"
-  else skip "Go depguard" "golangci-lint/go missing"; fi
-  if $HAVE_PY; then
-    setup_py py-bound
-    printf '"forbidden_mod".msg = "Use app.safe instead."\n' >"$SANDBOX/py-slot.txt"
-    inject "$R/pyproject.toml" "$SANDBOX/py-slot.txt"
-    printf 'import forbidden_mod\n\nVALUE = forbidden_mod\n' >"$R/app/v.py"
-    gate
-    expect_block "Python TID251 blocks banned import" "TID251"
-  else skip "Python TID251" "ruff/mypy missing"; fi
-  if $HAVE_TS; then
-    setup_ts ts-bound
-    printf '{ group: ["**/forbidden/*"], message: "Use src/safe instead." },\n' >"$SANDBOX/ts-slot.txt"
-    inject "$R/eslint.config.mjs" "$SANDBOX/ts-slot.txt"
-    printf 'import { x } from "../forbidden/x";\n\nexport const y: number = x;\n' >"$R/src/v.ts"
-    gate
-    expect_block "TS no-restricted-imports blocks import" "no-restricted-imports"
-  else skip "TS no-restricted-imports" "set TS_DEPS_DIR"; fi
-
   echo "== 6 polyglot with CJK and space filenames"
   if $HAVE_GO && $HAVE_PY; then
     setup_go poly
@@ -323,29 +290,6 @@ EOF
     expect_ok "polyglot staged set passes"
   else skip "polyglot" "needs Go and Python toolchains"; fi
 
-  echo "== suppressions and unguarded languages at commit time"
-  new_repo supp
-  printf 'import os  # no''qa: F401\n' >"$R/a.py"
-  gate
-  expect_block "noqa blocked at commit" "Inline suppression"
-  new_repo supp-go
-  printf 'package pkg\n\nfunc F() {} //no''lint:all\n' >"$R/a.go"
-  gate
-  expect_block "nolint blocked at commit" "Inline suppression"
-  new_repo supp-sh
-  printf '#!/usr/bin/env bash\n# shellcheck dis''able=SC2086\necho hi\n' >"$R/a.sh"
-  gate
-  expect_block "shellcheck disable blocked at commit" "Inline suppression"
-  new_repo supp-tpl
-  mkdir -p "$R/templates"
-  printf 'x = 1  # no''qa\n' >"$R/templates/render.py"
-  gate
-  expect_block "user templates/ code gets no source-repo exemption" "Inline suppression"
-  new_repo supp-tpl2
-  mkdir -p "$R/tests/guardrail-selftest"
-  printf 'x = 1  # no''qa\n' >"$R/tests/guardrail-selftest/t.py"
-  gate
-  expect_block "user tests/guardrail-selftest/ code gets no source-repo exemption" "Inline suppression"
   new_repo heredoc-sh
   cat >"$R/h.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -361,149 +305,58 @@ EOF
   OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$R/h.sh" 2>&1)
   RC=$?
   expect_ok "comment-guard skips bash heredoc bodies"
-  new_repo other
-  printf 'fn main() {}\n' >"$R/main.rs"
-  gate
-  expect_block "unguarded language points to custom lang-rules" ".maus/lang-rules.sh"
-  # shellcheck disable=SC2016
-  printf '#!/usr/bin/env bash\ncase "$2" in rs) exit 0 ;; *) [ "$1" = "--covers" ] && exit 1 ;; esac\nexit 0\n' >"$R/.maus/lang-rules.sh"
-  chmod +x "$R/.maus/lang-rules.sh"
-  gate
-  expect_ok "registered language passes"
-  new_repo plain-js
-  printf '<script src="app.js"></script>\n' >"$R/index.html"
-  printf 'document.querySelector("#go").addEventListener("click", () => alert("hi"));\n' >"$R/app.js"
-  gate
-  expect_ok "plain browser JS without tsconfig passes"
-  if have node; then
-    printf 'function (\n' >"$R/broken.js"
-    gate
-    expect_block "plain JS syntax error blocked" "broken.js"
-  else skip "plain JS syntax error blocked" "needs node"; fi
-  new_repo ts-no-config
-  printf 'export const n: number = 1;\n' >"$R/a.ts"
-  gate
-  if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'not type-checked'; then
-    pass "standard: lone TypeScript without tsconfig passes with a 'not type-checked' note"
-  else fail "standard: lone TypeScript without tsconfig (rc=$RC)" "$OUT"; fi
-  printf 'export function f() {\n  try {\n    return 1;\n  } catch (e) {}\n}\n' >"$R/b.ts"
-  gate
-  expect_block "standard: lone TypeScript still gets the swallowed-error check" "error is swallowed"
-  new_repo ts-no-config-strict strict
-  printf 'export const n: number = 1;\n' >"$R/a.ts"
-  gate
-  expect_block "strict: TypeScript without tsconfig or typecheck script still blocked" "no tsconfig.json"
-  new_repo dts-only strict
-  mkdir -p "$R/types"
-  printf 'export interface State { n: number }\n' >"$R/types/index.d.ts"
-  gate
-  expect_ok "a declaration-only .d.ts does not demand a TS toolchain"
-
-  echo "== 6c project-declared checks (package.json scripts, workspaces, no root tsconfig)"
-  if have npm && have node && have jq; then
-    new_repo monorepo
-    mkdir -p "$R/packages/core/src" "$R/packages/core/test"
-    printf '{"name":"root","private":true,"workspaces":["packages/*"],"scripts":{"typecheck":"node tc.mjs","test":"node t.mjs"}}\n' >"$R/package.json"
-    printf 'import { readFileSync } from "node:fs";\nprocess.exit(readFileSync("packages/core/src/a.ts", "utf8").includes("BROKEN") ? 1 : 0);\n' >"$R/tc.mjs"
-    printf 'import { readFileSync } from "node:fs";\nprocess.exit(readFileSync("packages/core/test/a.test.ts", "utf8").includes("FAILING") ? 1 : 0);\n' >"$R/t.mjs"
-    printf '{"compilerOptions":{"strict":true}}\n' >"$R/packages/core/tsconfig.json"
-    printf 'export const n: number = 1;\n' >"$R/packages/core/src/a.ts"
-    printf 'import { n } from "../src/a.ts";\nexport const ok: boolean = n === 1;\n' >"$R/packages/core/test/a.test.ts"
-    gate
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'npm run typecheck' && printf '%s' "$OUT" | grep -q 'npm run test'; then
-      pass "monorepo: commit gate runs the scripts package.json declares (no root tsconfig/eslint needed)"
-    else fail "monorepo: declared scripts (rc=$RC)" "$OUT"; fi
-    gcommit "monorepo"
+  echo "== 6c declared checks: verify runs what the task and the repo declare, nothing else"
+  if have jq; then
+    new_repo declared
+    printf 'def add(a, b):\n    return a + b\n' >"$R/calc.py"
+    printf '{"done_when": ["add(1, 2) == 3"], "proof": ["python3 -c \\"from calc import add; assert add(1, 2) == 3\\""]}\n' >"$R/artifacts/brief.json"
+    gcommit "declared"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r '[.lint_exit, .test_exit, (.tests_not_run | length), .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,0,0,true" ]; then
-      pass "monorepo: verify runs typecheck + test scripts and passes"
-    else fail "monorepo: verify (rc=$RC)" "$OUT"; fi
-    printf 'export const n: number = 1; // BROKEN\n' >"$R/packages/core/src/a.ts"
-    gate
-    expect_block "monorepo: a failing typecheck script blocks the commit" "'typecheck' script failed"
-    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m broken
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
-    if [ "$(jq -r '[.lint_exit, .test_exit, .overall_pass] | map(tostring) | join(",")' "$JSON")" = "1,0,false" ]; then
-      pass "monorepo: verify reports lint_exit=1 for a type error"
-    else fail "monorepo: verify type error" "$OUT"; fi
-    printf 'export const n: number = 1;\n' >"$R/packages/core/src/a.ts"
-    printf 'export const ok = false; // FAILING\n' >"$R/packages/core/test/a.test.ts"
-    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m failing
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
-    if [ "$(jq -r '[.lint_exit, .test_exit, .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,1,false" ]; then
-      pass "monorepo: verify reports test_exit=1 for a failing test"
-    else fail "monorepo: verify failing test" "$OUT"; fi
-
-    new_repo tests-not-run
-    mkdir -p "$R/tests"
-    printf 'export const n: number = 1;\n' >"$R/a.ts"
-    printf 'export const t: number = 1;\n' >"$R/a.test.ts"
-    printf 'print("hi")\n' >"$R/hello.py"
-    printf 'def test_one():\n    assert True\n' >"$R/tests/test_one.py"
-    gate
-    expect_ok "standard: commit passes when tests cannot run yet (a note is printed)"
-    gcommit "tests present"
+    if [ "$RC" -eq 0 ] && jq -e '.checks_declared and .overall_pass and (.checks | length == 1) and .checks[0].source == "brief"
+      and .checks[0].exit == 0 and .done_when == ["add(1, 2) == 3"]' "$JSON" >/dev/null; then
+      pass "verify runs the brief's proof command and records it with Done when"
+    else fail "declared proof (rc=$RC)" "$OUT"; fi
+    printf 'def add(a, b):\n    return a - b\n' >"$R/calc.py"
+    git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm broken
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -ne 0 ] && [ "$(jq -r '.test_exit' "$JSON")" = 0 ] && [ "$(jq -r '.tests_not_run | length' "$JSON")" = 2 ] \
-      && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
-      pass "verify: test files that were never run are listed in tests_not_run and fail overall_pass"
-    else fail "verify: tests_not_run (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
-
-    new_repo polyglot-js-tests-only
-    mkdir -p "$R/tests"
-    printf '{"name":"poly","private":true,"scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/package.json"
-    printf 'export const n: number = 1;\n' >"$R/a.ts"
-    printf 'export const t: boolean = true;\n' >"$R/tests/a.test.ts"
-    printf 'def helper() -> int:\n    return 1\n' >"$R/helper.py"
-    gate
-    expect_ok "polyglot: commit passes with JS test and helper.py"
-    gcommit "polyglot-helper"
+    if [ "$RC" -eq 1 ] && jq -e '(.overall_pass | not) and .checks[0].exit == 1' "$JSON" >/dev/null; then
+      pass "a failing proof command fails verify with its exit code"
+    else fail "failing proof (rc=$RC)" "$OUT"; fi
+    rm "$R/artifacts/brief.json"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r '[.lint_exit, .test_exit, (.tests_not_run | length), .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,0,0,true" ]; then
-      pass "polyglot: JS tests/ dir + helper.py no longer triggers false Python tests_not_run"
-    else fail "polyglot: js tests + helper.py (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
-
-    new_repo polyglot-unittest-pass
-    mkdir -p "$R/scripts" "$R/tests"
-    printf '{"name":"poly","private":true,"scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/package.json"
-    printf 'export const n: number = 1;\n' >"$R/a.ts"
-    printf 'export const t: boolean = true;\n' >"$R/a.test.ts"
-    printf 'def add(a: int, b: int) -> int:\n    return a + b\n' >"$R/scripts/calc.py"
-    printf 'import unittest\nfrom scripts.calc import add\n\nclass TestCalc(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n' >"$R/tests/test_calc.py"
-    gcommit "polyglot-unittest-pass"
+    if [ "$RC" -eq 1 ] && jq -e '(.checks_declared | not) and (.overall_pass | not)' "$JSON" >/dev/null \
+      && printf '%s' "$OUT" | grep -q 'No checks declared'; then
+      pass "no declared checks fails verify and says where to declare them"
+    else fail "no declared checks (rc=$RC)" "$OUT"; fi
+    printf '{"verify": ["test -f calc.py"]}\n' >"$R/.maus/policy.json"
+    git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm policy
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r '[.lint_exit, .test_exit, (.tests_not_run | length), .overall_pass] | map(tostring) | join(",")' "$JSON")" = "0,0,0,true" ]; then
-      pass "polyglot: unittest.TestCase runs without pyproject.toml and passes"
-    else fail "polyglot: unittest pass (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
-
-    new_repo polyglot-unittest-fail
-    mkdir -p "$R/scripts" "$R/tests"
-    printf '{"name":"poly","private":true,"scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/package.json"
-    printf 'export const n: number = 1;\n' >"$R/a.ts"
-    printf 'export const t: boolean = true;\n' >"$R/a.test.ts"
-    printf 'def add(a: int, b: int) -> int:\n    return a - b\n' >"$R/scripts/calc.py"
-    printf 'import unittest\nfrom scripts.calc import add\n\nclass TestCalc(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n' >"$R/tests/test_calc.py"
-    gcommit "polyglot-unittest-fail"
+    if [ "$RC" -eq 0 ] && jq -e '.checks == [{"source": "policy", "command": "test -f calc.py", "exit": 0}]' "$JSON" >/dev/null; then
+      pass "repo default checks come from the policy file"
+    else fail "policy checks (rc=$RC)" "$OUT"; fi
+    printf 'not json\n' >"$R/artifacts/brief.json"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -ne 0 ] && [ "$(jq -r '[.test_exit, .overall_pass] | map(tostring) | join(",")' "$JSON")" = "1,false" ] \
-      && printf '%s' "$OUT" | grep -q 'AssertionError'; then
-      pass "polyglot: failing unittest.TestCase reports test_exit=1 and overall_pass=false"
-    else fail "polyglot: unittest fail (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
-  else skip "project-declared checks" "needs node, npm and jq"; fi
+    if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'Declared checks unreadable: artifacts/brief.json'; then
+      pass "an unreadable brief fails verify instead of being skipped"
+    else fail "unreadable brief (rc=$RC)" "$OUT"; fi
+    printf '{"proof": ["touch stray.txt"]}\n' >"$R/artifacts/brief.json"
+    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+    if [ "$RC" -eq 1 ] && jq -e '(.worktree_clean | not) and (.overall_pass | not)' "$JSON" >/dev/null; then
+      pass "a check that leaves the worktree dirty does not pass"
+    else fail "dirty after checks (rc=$RC)" "$OUT"; fi
+    rm -f "$R/stray.txt"
+    printf '{"proof": ["true"]}\n' >"$R/artifacts/brief.json"
+  else skip "declared checks" "needs jq"; fi
 
   echo "== 6d commit gate lists every blocker in one run"
   new_repo all-blockers
   printf 'const k = "%s";\nexport { k };\n' "$FAKE_SECRET" >"$R/key.js"
-  printf 'try {\n  run();\n} catch (e) {}\n' >"$R/swallow.js"
+  printf 'export const n = 1; // 临时方案\n' >"$R/note.js"
   gate
-  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'Secret scan failed' && printf '%s' "$OUT" | grep -q 'error is swallowed' \
+  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'Secret scan failed' && printf '%s' "$OUT" | grep -q 'COMMENT-SLOP' \
     && printf '%s' "$OUT" | grep -q '2 check(s) failed' && printf '%s' "$OUT" | grep -q 'Fingerprint'; then
-    pass "secret + swallowed error are both reported in one commit attempt"
+    pass "secret + narration comment are both reported in one commit attempt"
   else fail "one run lists every blocker (rc=$RC)" "$OUT"; fi
 
   echo "== 6e ui-check skips build output marked linguist-generated"
@@ -522,47 +375,16 @@ EOF
   printf '#!/usr/bin/env bash\necho "hi"\n' >"$R/run.sh"
   printf 'print("hi")\n' >"$R/hello.py"
   gate
-  expect_ok "standard: lone .sh and .py without lint config pass with a syntax check"
+  expect_ok "lone .sh and .py without lint config commit"
   gcommit "plain sh and py"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   if [ "$RC" -eq 0 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
-    pass "standard: verify accepts lone .sh and .py without lint config"
+    pass "verify accepts lone .sh and .py when the task declares its proof"
   else fail "verify plain sh/py (rc=$RC)" "$OUT"; fi
-  printf 'if then\n' >"$R/broken.sh"
-  gate
-  expect_block "standard: .sh syntax error blocked" "broken.sh"
-  rm -f "$R/broken.sh"
   printf 'def (:\n' >"$R/broken.py"
   gate
-  expect_block "standard: .py syntax error blocked" "broken.py"
+  expect_ok "the commit gate no longer guesses language syntax checks"
   rm -f "$R/broken.py"
-  printf 'def load(p):\n    try:\n        return open(p).read()\n    except Exception:\n        return {}\n' >"$R/swallow.py"
-  gate
-  expect_block "standard: Python catch-all except that swallows the error is blocked without ruff" "swallow.py:4: error is swallowed"
-  printf 'def load(p):\n    try:\n        return int(p)\n    except ValueError:\n        return None\n' >"$R/swallow.py"
-  gate
-  expect_ok "standard: a specific except that returns a fallback still passes"
-  printf 'try { run() } catch (e) {}\n' >"$R/swallow.js"
-  gate
-  expect_block "standard: empty JavaScript catch is blocked without eslint" "swallow.js:1: error is swallowed"
-  mkdir -p "$R/static/js"
-  printf 'try{a()}catch(e){}\n' >"$R/static/js/lib.min.js"
-  printf 'swallow.js:catch (e) {}\n' >"$R/.maus/approved-suppressions.txt"
-  gate
-  expect_ok "standard: a swallow listed in approved-suppressions.txt passes, and a vendored .min.js library is not scanned"
-  rm -rf "$R/swallow.py" "$R/swallow.js" "$R/static" "$R/.maus/approved-suppressions.txt"
-  new_repo plain-py-strict strict
-  printf 'print("hi")\n' >"$R/hello.py"
-  gate
-  expect_block "strict: Python without pyproject.toml still blocked" "no pyproject.toml"
-  new_repo plain-py-hr standard 'src/auth/**'
-  printf 'print("hi")\n' >"$R/hello.py"
-  gate
-  expect_block "standard with high_risk_paths: Python without pyproject.toml still blocked" "no pyproject.toml"
-  new_repo plain-sh-strict strict
-  printf '#!/usr/bin/env bash\necho hi\n' >"$R/run.sh"
-  gate
-  expect_block "strict: .sh without a custom lang-rules rule still blocked" "lang-rules.sh"
 
   echo "== 7 --no-verify tamper caught by verify"
   if $HAVE_PY; then
@@ -575,9 +397,9 @@ EOF
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
     RC=$?
     JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .profile_level "$JSON")" = standard ] && [ "$(jq -r .schema_version "$JSON")" = "0.5" ]; then
+    if [ "$RC" -eq 0 ] && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ] && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .profile_level "$JSON")" = standard ] && [ "$(jq -r .schema_version "$JSON")" = "0.6" ]; then
       cp "$JSON" "$SANDBOX/report-standard-clean.json"
-      pass "verify passes and binds head_sha, schema 0.5, and profile_level"
+      pass "verify passes and binds head_sha, schema 0.6, and profile_level"
     else fail "verify clean run" "$OUT"; fi
     sed -i.bak 's/, "ERA001"//' "$R/pyproject.toml" && rm -f "$R/pyproject.toml.bak"
     printf 'import os  # no''qa: F401\n' >>"$R/app/b.py"
@@ -591,9 +413,8 @@ EOF
       && [ "$(jq -r .overall_pass "$JSON")" = false ] \
       && [ "$(jq -r .manifest_ok "$JSON")" = false ] \
       && [ "$(jq -r '.tamper_files | index("pyproject.toml") != null' "$JSON")" = true ] \
-      && [ "$(jq -r '.suppression_hits | length' "$JSON")" -ge 2 ] \
       && [ "$(jq -r .head_sha "$JSON")" = "$(git -C "$R" rev-parse HEAD)" ]; then
-      pass "tamper + suppressions caught after 6 filler commits"
+      pass "tamper caught after 6 filler commits"
     else fail "tamper detection (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
     git -C "$R" commit -q --allow-empty --no-verify -m "later"
     if [ "$(jq -r .head_sha "$JSON")" != "$(git -C "$R" rev-parse HEAD)" ]; then pass "stale report no longer matches HEAD"; else fail "stale report binding"; fi
@@ -619,39 +440,6 @@ EOF
     else fail "pure-Go strict verify" "$OUT"; fi
   else skip "pure-Go verify" "golangci-lint/go missing"; fi
 
-  if $HAVE_PY; then
-    echo "== 7c historical suppression survives re-seal + shellcheck disable in verify"
-    new_repo reseal standard
-    mkdir -p "$R/app" "$R/scripts"
-    cp "$REPO/templates/py-ruff-base.toml" "$R/pyproject.toml"
-    # shellcheck disable=SC2016
-    printf '#!/usr/bin/env bash\n[ "$1" = "--covers" ] && { [ "$2" = sh ] && exit 0 || exit 1; }\nexit 0\n' >"$R/.maus/lang-rules.sh"
-    chmod +x "$R/.maus/lang-rules.sh"
-    printf 'X = 1\n' >"$R/app/a.py"
-    git -C "$R" add -A && git -C "$R" commit -q -m "base"
-    INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
-    printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .maus/profile .maus/lang-rules.sh .maus/gate2-init.sha .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
-    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "seal1"
-    printf 'import os  # no''qa: F401\n' >"$R/app/old.py"
-    printf '#!/usr/bin/env bash\n# shellcheck dis''able=SC2086\necho ok\n' >"$R/scripts/bad.sh"
-    git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "sneak"
-    RESEAL_BASE=$(git -C "$R" rev-parse HEAD)
-    printf '%s\n' "$RESEAL_BASE" >"$R/.maus/gate2.sha"
-    git -C "$R" add .maus/gate2.sha && git -C "$R" commit -q --no-verify -m "reseal"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
-    RC=$?
-    JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -ne 0 ] \
-      && [ "$(jq -r .overall_pass "$JSON")" = false ] \
-      && [ "$(jq -r .init_sha "$JSON")" = "$INIT_COMMIT" ] \
-      && [ "$(jq -r .gate2_sha "$JSON")" = "$RESEAL_BASE" ] \
-      && [ "$(jq -r '.suppression_hits | map(select(contains("app/old.py"))) | length' "$JSON")" -ge 1 ] \
-      && [ "$(jq -r '.suppression_hits | map(select(contains("scripts/bad.sh"))) | length' "$JSON")" -ge 1 ]; then
-      pass "verify catches historical noqa after re-seal and shellcheck disable"
-    else fail "reseal + shellcheck verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
-  else skip "historical suppression + shellcheck verify" "ruff/mypy missing"; fi
 
   echo "== 7c2 reseal: one human-approved run commits and seals, no gate bypass"
   if have gitleaks && have jq; then
@@ -917,44 +705,6 @@ EOF
     pass "verify rejects sealed manifest omitting .maus/profile"
   else fail "omitted profile verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
-  new_repo partial-stage
-  mkdir -p "$R/app"
-  cp "$REPO/templates/py-ruff-base.toml" "$R/pyproject.toml"
-  printf 'def fn(x: int) -> int:\n    return x + 1\n' >"$R/app/a.py"
-  git -C "$R" add -A && git -C "$R" commit -q -m "base"
-  printf 'def fn(x): # TO''DO: fix later\n    return x\n' >"$R/app/a.py"
-  git -C "$R" add "$R/app/a.py"
-  printf 'def fn(x: int) -> int:\n    return x + 1\n' >"$R/app/a.py"
-  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
-  expect_block "partial-staged dirty file blocked fail-closed" "Partially staged file"
-
-  new_repo redteam-supp
-  printf 'package p\n\nfunc F() {} /* no''lint:errcheck */\n' >"$R/a.go"
-  gate; expect_block "Go /*nolint*/ blocked" "Inline suppression"
-  new_repo redteam-supp2
-  printf 'package p\n\nfunc F() {} //lint:ig''nore U1000\n' >"$R/a.go"
-  gate; expect_block "Go //lint:ignore blocked" "Inline suppression"
-  new_repo redteam-supp3
-  printf '// @ts-no''check\nexport const x = 1;\n' >"$R/a.ts"
-  gate; expect_block "TS @ts-nocheck blocked" "Inline suppression"
-  new_repo redteam-supp4
-  printf '#[all''ow(warnings)]\nfn main() {}\n' >"$R/a.rs"
-  gate; expect_block "Rust #[allow( blocked" "Inline suppression"
-  if $HAVE_PY; then
-    setup_py redteam-mypy
-    printf '# my''py: ignore-errors\ndef bad(x):\n    return x\n' >"$R/app/m.py"
-    gate; expect_block "Python mypy: ignore-errors blocked" "Inline suppression"
-    setup_py redteam-pyright
-    printf 'X = 1  # pyr''ight: ignore\n' >"$R/app/p.py"
-    gate; expect_block "Python pyright: ignore blocked" "Inline suppression"
-    setup_py redteam-pylint
-    printf 'def f() -> int:\n    return 1  # py''lint: disable=invalid-name\n' >"$R/app/p2.py"
-    gate; expect_block "Python pylint: disable blocked" "Inline suppression"
-  fi
-  new_repo redteam-supp-rs-inner
-  printf '#![all''ow(dead_code)]\npub fn f() {}\n' >"$R/a.rs"
-  gate; expect_block "Rust #![allow( blocked" "Inline suppression"
-
   new_repo redteam-comments
   printf 'package p\n\n// to''do lowercase\nconst X = 1\n' >"$R/a.go"
   gate; expect_block "lowercase todo blocked" "COMMENT-SLOP"
@@ -962,13 +712,6 @@ EOF
   printf 'package p\n\n// temporary fix\nconst X = 1\n' >"$R/a.go"
   gate; expect_block "EN temporary fix blocked" "COMMENT-SLOP"
   new_repo comment-legacy
-  cat >"$R/.maus/lang-rules.sh" <<'RULES'
-#!/usr/bin/env bash
-[ "$1" = "--covers" ] && [ "$2" = sh ] && exit 0
-[ "$1" = "--covers" ] && exit 1
-exit 0
-RULES
-  chmod +x "$R/.maus/lang-rules.sh"
   printf '#!/usr/bin/env bash\n# TO''DO: legacy note from 2019\necho a\n' >"$R/legacy.sh"
   git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
   printf 'echo b\n' >>"$R/legacy.sh"
@@ -1013,10 +756,6 @@ RULES
   OUT=$(python3 "$REPO/src/guardrails/comment-guard.py" "$SANDBOX/ok.rb" 2>&1); RC=$?
   expect_ok "Ruby string literal passes"
 
-  OUT=$(bash -c '. "$1/src/guardrails/lib.sh" && run_py nonexistent_py_tool_xyz' _ "$REPO" 2>&1); RC=$?
-  if [ "$RC" -eq 127 ] && printf '%s' "$OUT" | grep -q 'uv tool install nonexistent_py_tool_xyz'; then
-    pass "run_py missing tool returns 127 cleanly offline"
-  else fail "run_py offline missing tool (rc=$RC)" "$OUT"; fi
 
   if $HAVE_GO; then
     echo "== 7f high_risk_paths triggers audit_required"
@@ -1164,7 +903,7 @@ RULES
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 0 ] && [ "$(jq -r .gate2_sha "$JSON")" = "$FULL_SHA" ] && [ "$(jq -r .overall_pass "$JSON")" = true ]; then
-    pass "verify normalizes 7-char short gate2.sha and passes schema 0.5"
+    pass "verify normalizes 7-char short gate2.sha and passes schema 0.6"
   else fail "short gate2.sha normalize (rc=$RC)" "$OUT"; fi
 
   printf 'not-a-hex-sha\n' >"$R/.maus/gate2.sha"
@@ -1172,7 +911,7 @@ RULES
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   if [ "$RC" -eq 2 ] && [ -f "$JSON" ] && [ "$(jq -r .gate2_sha "$JSON")" = "" ] && [ "$(jq -r '.tamper_files | length > 0' "$JSON")" = true ]; then
     cp "$JSON" "$SANDBOX/report-corrupt-gate2.json"
-    pass "corrupted non-hex gate2.sha emits valid schema 0.5 JSON and exits 2"
+    pass "corrupted non-hex gate2.sha emits valid schema 0.6 JSON and exits 2"
   else fail "corrupted gate2.sha (rc=$RC)" "$OUT"; fi
 
   echo "== 7h lightweight standard vs on-demand security sealing"
@@ -1185,36 +924,15 @@ RULES
   gcommit "init-unsealed-std"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
-  if $HAVE_PY && ! printf '%s\n' "$OUT" | grep -Fq 'pytest: command not run (no test files found).'; then
-    fail "verify explains when pytest was never started" "$OUT"
-  fi
   if [ "$RC" -eq 0 ] \
-    && [ "$(jq -r .schema_version "$JSON")" = "0.5" ] \
+    && [ "$(jq -r .schema_version "$JSON")" = "0.6" ] \
     && [ "$(jq -r .overall_pass "$JSON")" = true ] \
     && [ "$(jq -r .manifest_ok "$JSON")" = false ] \
     && [ "$(jq -r .audit_required "$JSON")" = false ] \
     && [ "$(jq -r '.tamper_files | length' "$JSON")" -eq 0 ]; then
     cp "$JSON" "$SANDBOX/report-unsealed-std.json"
-    pass "lightweight unsealed standard passes verify (schema 0.5, RC=0)"
+    pass "lightweight unsealed standard passes verify (schema 0.6, RC=0)"
   else fail "lightweight unsealed standard (rc=$RC)" "$OUT"; fi
-
-  if $HAVE_GO; then
-    setup_go test-output
-    printf 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n if Add(2, 3) != 5 { t.Fatal("incorrect sum") }\n}\n' >"$R/pkg/a_test.go"
-    gofmt -w "$R/pkg/a_test.go"
-    gcommit "passing-test"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -Fq 'go test: command succeeded (exit 0)'; then
-      pass "verify labels a successful test command"
-    else fail "successful test command status (rc=$RC)" "$OUT"; fi
-    printf 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n if Add(2, 3) != 6 { t.Fatal("incorrect sum") }\n}\n' >"$R/pkg/a_test.go"
-    git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm failing-test
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -Fq 'go test: command failed (exit 1)' \
-      && jq -e '.test_exit == 1 and (.overall_pass | not)' "$R/artifacts/verify-report.json" >/dev/null; then
-      pass "verify reports real test failure with the existing report contract"
-    else fail "failed test command status (rc=$RC)" "$OUT"; fi
-  fi
 
   new_repo was-sealed-std standard
   printf '# sealed\n' >"$R/README.md"
@@ -1240,19 +958,6 @@ RULES
     pass "unsealed standard repo with high_risk_paths requires sealing (exit 2)"
   else fail "unsealed standard high_risk_paths check (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
-  if $HAVE_PY; then
-    setup_py swallow-py standard
-    printf 'def load() -> int:\n    try:\n        return int("1")\n    except Exception:\n        return 0\n' >"$R/app/swallow.py"
-    gate
-    expect_block "Python blind except Exception blocked (BLE001)" "BLE001"
-  else skip "Python silent-error BLE001 test" "ruff/mypy missing"; fi
-
-  if $HAVE_GO; then
-    setup_go swallow-go standard
-    printf 'package pkg\n\nimport "errors"\n\nfunc Bad() error {\n\terr := errors.New("boom")\n\tif err != nil {\n\t\treturn nil\n\t}\n\treturn nil\n}\n' >"$R/pkg/swallow.go"
-    gate
-    expect_block "Go nilerr silent-error return blocked" "nilerr"
-  else skip "Go silent-error nilerr test" "golangci-lint/go missing"; fi
 fi
 
 echo "== 7i presets and modules"
@@ -1303,7 +1008,7 @@ done
 
 new_repo custom-ui standard
 printf 'preset=custom\nmodules=ui\n' >"$R/.maus/profile"
-printf 'def broken(:\n' >"$R/broken.py"
+printf 'X = 1  # 临时方案\n' >"$R/broken.py"
 gate
 expect_ok "custom UI alone skips engineering checks"
 if printf '%s' "$OUT" | grep -q "no automatic 'gate' module"; then
@@ -1323,9 +1028,9 @@ if have jq; then
   expect_block "manual prompt runs on demand" "prompt-budget"
 fi
 printf 'preset=custom\nmodules=gate\n' >"$R/.maus/profile"
-printf 'def broken(again:\n' >"$R/broken.py"
+printf 'Y = 2  # 临时方案\n' >"$R/broken.py"
 gate
-expect_block "custom gate opts into engineering checks" "broken.py"
+expect_block "custom gate opts into engineering checks" "COMMENT-SLOP"
 
 echo "== 7j prompt module (length limits and wording rules for text written for AI)"
 new_repo prompt-unit standard
@@ -1432,138 +1137,12 @@ if have jq; then
   gcommit "turn the module on"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   JSON="$R/artifacts/verify-report.json"
-  if [ "$RC" -eq 0 ] && [ "$(jq -r .lint_exit "$JSON")" = 1 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] \
+  if [ "$RC" -eq 0 ] && [ "$(jq -r '[.checks[] | select(.command == "prompt-check") | .exit][0]' "$JSON")" = 1 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] \
     && printf '%s' "$OUT" | grep -q 'SKILL.md: 5 lines'; then
     pass "prompt module: turning it on commits, then verify reports files already over their limit"
-  else fail "prompt module verify (rc=$RC lint_exit=$(jq -r .lint_exit "$JSON" 2>/dev/null))" "$OUT"; fi
+  else fail "prompt module verify (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
 else skip "prompt module verify" "jq missing"; fi
 
-echo "== 7k linter version-lag exceptions (.maus/linter-exceptions)"
-if $HAVE_GL; then
-  new_repo lex-validate standard
-  printf '# app\n' >"$R/README.md"
-  BAD_LEX=""
-  for bad_line in \
-    "golangci-lint" \
-    "golangci-lint reason=" \
-    "golangci-lint reason=   " \
-    "* reason=skip all" \
-    "mypy* reason=wildcard" \
-    "mypy until_tool=1.* reason=wildcard ver" \
-    "mypy until_tool=notaver reason=bad ver" \
-    "gitleaks reason=never allow" \
-    "tsc reason=never allow" \
-    "pytest reason=never allow" \
-    "comment-guard reason=never allow" \
-    "prompt-check reason=never allow" \
-    "all reason=never allow" \
-    $'mypy reason=one\nmypy reason=two'; do
-    printf '%s\n' "$bad_line" >"$R/.maus/linter-exceptions"
-    gate
-    if [ "$RC" -eq 0 ] || ! printf '%s' "$OUT" | grep -q 'Invalid .maus/linter-exceptions'; then
-      BAD_LEX="$BAD_LEX [$bad_line rc=$RC]"
-    fi
-  done
-  if [ -z "$BAD_LEX" ]; then
-    pass "linter-exceptions rejects empty reason, wildcards, non-whitelisted tools, bad versions, and duplicates"
-  else
-    fail "linter-exceptions validation" "$BAD_LEX"
-  fi
-  printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.maus/linter-exceptions"
-  git -C "$R" add .maus/linter-exceptions README.md
-  printf 'ruff reason=unstaged edit\n' >"$R/.maus/linter-exceptions"
-  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
-  expect_block "linter-exceptions partial staging blocked at commit-gate" "Partially staged"
-  git -C "$R" checkout -- .maus/linter-exceptions 2>/dev/null || printf 'mypy reason=waiting for Python 3.14 support\n' >"$R/.maus/linter-exceptions"
-  gcommit "add valid linter-exceptions"
-  expect_ok "valid .maus/linter-exceptions commits cleanly"
-
-  if $HAVE_PY && have jq; then
-    setup_py lex-py standard
-    printf 'def untyped(x):\n    return x\n' >"$R/app/u.py"
-    gate
-    expect_block "mypy failure prints .maus/linter-exceptions guidance" "linter-exceptions"
-    printf 'mypy reason=mypy lags behind new Python version\n' >"$R/.maus/linter-exceptions"
-    gate
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: mypy'; then
-      pass "mypy exception passes with active warning while ruff + check_plain_py fallback runs"
-    else fail "mypy exception commit-gate (rc=$RC)" "$OUT"; fi
-    gcommit "commit with mypy exception"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    JSON="$R/artifacts/verify-report.json"
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: mypy' \
-      && [ "$(jq -r .overall_pass "$JSON")" = true ] && [ "$(jq -r .schema_version "$JSON")" = "0.5" ]; then
-      pass "verify honors mypy exception, prints active warning, and keeps schema 0.5"
-    else fail "verify mypy exception (rc=$RC)" "$OUT"; fi
-
-    printf 'def bad(x):\n    try:\n        return int(x)\n    except Exception:\n        return 0\n' >"$R/app/sw.py"
-    gate
-    expect_block "mypy exception still blocks swallowed error via ruff/fallback" "BLE001"
-    rm -f "$R/app/sw.py"
-
-    printf 'ruff until_tool=999.0.0 reason=ruff lags behind new Python syntax\n' >"$R/.maus/linter-exceptions"
-    printf 'import os\n\nX: int = 1\n' >"$R/app/u.py"
-    gate
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: ruff'; then
-      pass "ruff exception with future until_tool skips ruff while mypy + syntax/swallow fallback runs"
-    else fail "ruff exception future until_tool (rc=$RC)" "$OUT"; fi
-
-    printf 'def sw(x: str) -> int:\n    try:\n        return int(x)\n    except Exception:\n        return 0\n' >"$R/app/sw2.py"
-    gate
-    expect_block "ruff exception still catches swallowed error via check_plain_py fallback" "error is swallowed"
-    rm -f "$R/app/sw2.py"
-
-    printf 'ruff until_tool=0.0.1 reason=old lag already fixed\n' >"$R/.maus/linter-exceptions"
-    gate
-    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q "Linter exception for 'ruff' expired"; then
-      pass "ruff exception auto-expires when installed version >= until_tool and runs ruff normally"
-    else fail "ruff until_tool expiry (rc=$RC)" "$OUT"; fi
-    git -C "$R" reset -q --hard HEAD && git -C "$R" clean -fdq
-
-    # Sealed repo: manifest tracks linter-exceptions and reseal seals it
-    setup_py lex-sealed strict
-    gcommit "base"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
-    expect_ok "lex-sealed initial reseal passes"
-    printf 'mypy reason=temp python version lag\n' >"$R/.maus/linter-exceptions"
-    gcommit "unsealed exception"
-    expect_block "sealed repo blocks unsealed .maus/linter-exceptions" "incomplete"
-    git -C "$R" reset -q
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
-    VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
-    if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && grep -q 'linter-exceptions' "$R/.maus/manifest.sha256"; then
-      pass "reseal seals .maus/linter-exceptions into manifest.sha256 and verify passes"
-    else fail "reseal linter-exceptions (rc=$RC verify=$VRC)" "$OUT $VOUT"; fi
-  else skip "Python linter-exceptions flow" "needs ruff, mypy, jq"; fi
-
-  if $HAVE_GO && have jq; then
-    setup_go lex-go standard
-    printf 'golangci-lint until_tool=999.0.0 reason=golangci-lint lags behind Go 1.26\n' >"$R/.maus/linter-exceptions"
-    gcommit "go with golangci-lint exception"
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: golangci-lint'; then
-      pass "Go golangci-lint exception runs go vet + go test fallback at commit-gate"
-    else fail "Go golangci-lint exception commit (rc=$RC)" "$OUT"; fi
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: golangci-lint' \
-      && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = true ]; then
-      pass "Go golangci-lint exception passes verify with go vet + go test"
-    else fail "Go golangci-lint exception verify (rc=$RC)" "$OUT"; fi
-  else skip "Go linter-exceptions flow" "needs go, golangci-lint, jq"; fi
-
-  if have jq; then
-    new_repo lex-js standard
-    printf 'export default [];\n' >"$R/eslint.config.mjs"
-    printf 'eslint reason=eslint lags behind JS syntax\n' >"$R/.maus/linter-exceptions"
-    printf 'const x = 1;\nconsole.log(x);\n' >"$R/app.js"
-    gcommit "plain js with eslint exception"
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'ACTIVE LINTER EXCEPTION: eslint'; then
-      pass "JS eslint exception runs node --check + swallow_hits fallback"
-    else fail "JS eslint exception (rc=$RC)" "$OUT"; fi
-    printf 'try { run(); } catch (e) {}\n' >"$R/bad.js"
-    gate
-    expect_block "JS eslint exception still blocks swallowed catch via swallow_hits" "error is swallowed"
-  else skip "JS eslint exception flow" "needs jq"; fi
-else skip "linter-exceptions tests" "needs gitleaks"; fi
 
 R="$SANDBOX/pkg-parse"
 printf 'preset=medium\r\nmodules= delivery ,\treview\r\n' >"$R/.maus/profile"
@@ -1777,12 +1356,12 @@ if python3 - "$REPO/src/guardrails/verify-report.schema.json" <<'PYEOF'
 import json, sys
 s = json.load(open(sys.argv[1], encoding="utf-8"))
 assert s["additionalProperties"] is False
-assert set(s["required"]) == set(s["properties"].keys()) - {"tests_not_run"}
-assert s["properties"]["schema_version"]["const"] == "0.5"
+assert set(s["required"]) == set(s["properties"].keys()) - {"done_when"}
+assert s["properties"]["schema_version"]["const"] == "0.6"
 assert s["properties"]["profile_level"]["enum"] == ["standard", "strict", "invalid"]
 PYEOF
 then
-  pass "src/guardrails/verify-report.schema.json valid schema 0.5"
+  pass "src/guardrails/verify-report.schema.json valid schema 0.6"
 else
   fail "src/guardrails/verify-report.schema.json"
 fi
@@ -1804,26 +1383,28 @@ fi
 
 SHA256_HEX="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 cat >"$SANDBOX/good-sha256.json" <<EOF
-{"schema_version":"0.5","profile_level":"strict","head_sha":"$SHA256_HEX","gate2_sha":"$SHA256_HEX","init_sha":"$SHA256_HEX","diff_base":"$SHA256_HEX","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":true,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.6","profile_level":"strict","head_sha":"$SHA256_HEX","gate2_sha":"$SHA256_HEX","init_sha":"$SHA256_HEX","diff_base":"$SHA256_HEX","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"high_risk_files":[],"audit_required":true,"gitleaks_exit":0,"comment_exit":0,"checks_declared":true,"checks":[{"source":"brief","command":"true","exit":0}],"overall_pass":true}
 EOF
 cat >"$SANDBOX/bad-extra.json" <<'EOF'
-{"schema_version":"0.5","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true,"extra":1}
+{"schema_version":"0.6","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"checks_declared":true,"checks":[{"source":"brief","command":"true","exit":0}],"overall_pass":true,"extra":1}
 EOF
 cat >"$SANDBOX/bad-level.json" <<'EOF'
-{"schema_version":"0.5","profile_level":"L2","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.6","profile_level":"L2","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":0,"comment_exit":0,"checks_declared":true,"checks":[{"source":"brief","command":"true","exit":0}],"overall_pass":true}
 EOF
 cat >"$SANDBOX/bad-bool-int.json" <<'EOF'
-{"schema_version":"0.5","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":true,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.6","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"high_risk_files":[],"audit_required":false,"gitleaks_exit":true,"comment_exit":0,"checks_declared":true,"checks":[{"source":"brief","command":"true","exit":0}],"overall_pass":true}
 EOF
 cat >"$SANDBOX/bad-missing-audit.json" <<'EOF'
-{"schema_version":"0.5","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"suppression_hits":[],"high_risk_files":[],"gitleaks_exit":0,"comment_exit":0,"lint_exit":0,"test_exit":0,"overall_pass":true}
+{"schema_version":"0.6","profile_level":"standard","head_sha":"0000000000000000000000000000000000000000","gate2_sha":"","init_sha":"","diff_base":"","timestamp_utc":"2026-11-21T00:00:00Z","manifest_ok":true,"worktree_clean":true,"tamper_files":[],"high_risk_files":[],"gitleaks_exit":0,"comment_exit":0,"checks_declared":true,"checks":[{"source":"brief","command":"true","exit":0}],"overall_pass":true}
 EOF
+sed 's/"exit":0}/"exit":"0"}/' "$SANDBOX/good-sha256.json" >"$SANDBOX/bad-check-item.json"
 if schema_check "$SANDBOX/good-sha256.json" \
+  && ! schema_check "$SANDBOX/bad-check-item.json" \
   && ! schema_check "$SANDBOX/bad-extra.json" \
   && ! schema_check "$SANDBOX/bad-level.json" \
   && ! schema_check "$SANDBOX/bad-bool-int.json" \
   && ! schema_check "$SANDBOX/bad-missing-audit.json"; then
-  pass "schema validator accepts SHA-256 and rejects extra key, invalid level, bool-as-int, and missing field"
+  pass "schema validator accepts SHA-256 and rejects a malformed check, extra key, invalid level, bool-as-int, and missing field"
 else
   fail "schema validator checks"
 fi
@@ -1964,7 +1545,7 @@ expect_ok "review pack: deterministic, functions and untested code listed, base 
 OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/ui-phase1.py" "$REPO" "$SANDBOX" 2>&1); RC=$?
 expect_ok "ui phase 1: optional ui profile, dual-mode presets, XSS-safe offline artboard, 03-frontend-pack validator"
 OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/ui-beta.py" "$REPO" "$SANDBOX" 2>&1); RC=$?
-expect_ok "ui beta: static ui-check gate, module isolation, schema 0.5 compatibility, offline audit board"
+expect_ok "ui beta: static ui-check gate, module isolation, schema 0.6 compatibility, offline audit board"
 RP_FIXTURE="$SANDBOX/review-pack-installed"
 mkdir -p "$RP_FIXTURE"
 git -C "$RP_FIXTURE" init -q
@@ -2266,31 +1847,6 @@ if have gitleaks; then
   else fail "subpackage reseal setup (rc=$RC)" "$OUT"; fi
 else
   skip "subpackage tamper detection" "needs gitleaks"
-fi
-if have node && have npm && have jq; then
-  new_repo subpkg-js-real standard
-  mkdir -p "$R/packages/ui"
-  printf '{"name":"@demo/ui","scripts":{"test":"node -e \\"process.exit(0)\\""}}\n' >"$R/packages/ui/package.json"
-  printf 'export const v = 1;\n' >"$R/packages/ui/app.js"
-  printf 'export const t = 1;\n' >"$R/packages/ui/app.test.js"
-  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
-  OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
-  if [ "$RC" -eq 0 ] && [ "$(jq -r '.tests_not_run | length' "$R/artifacts/verify-report.json")" -eq 0 ]; then
-    pass "verify.sh discovers and runs real subfolder package.json test scripts"
-  else fail "subfolder real test script (rc=$RC)" "$OUT"; fi
-
-  new_repo subpkg-js-stub standard
-  mkdir -p "$R/packages/ui"
-  printf '{"name":"@demo/ui","scripts":{"test":"echo ok"}}\n' >"$R/packages/ui/package.json"
-  printf 'export const v = 1;\n' >"$R/packages/ui/app.js"
-  printf 'export const t = 1;\n' >"$R/packages/ui/app.test.js"
-  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
-  OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
-  if [ "$RC" -ne 0 ] && [ "$(jq -r '.tests_not_run | length' "$R/artifacts/verify-report.json")" -ge 1 ]; then
-    pass "verify.sh rejects placeholder echo test scripts in subfolder package.json"
-  else fail "subfolder placeholder test rejection (rc=$RC)" "$OUT"; fi
-else
-  skip "subfolder package.json test discovery" "needs node, npm and jq"
 fi
 OUT=$(python3 - "$REPO/skills/make-a-useful-slop/tools" <<'PYEOF'
 import sys

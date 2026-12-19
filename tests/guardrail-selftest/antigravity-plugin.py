@@ -306,11 +306,11 @@ git('commit', '-qm', 'Advance fixture')
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
 document = {
-    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': '',
+    'schema_version': '0.6', 'profile_level': 'standard', 'head_sha': '',
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
-    'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
+    'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
-    'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
+    'checks_declared': True, 'checks': [], 'overall_pass': True,
 }
 
 
@@ -324,11 +324,11 @@ def commit_code(text=None, write=True, **fields):
         report.write_text(json.dumps({**document, 'head_sha': git('rev-parse', 'HEAD'), **fields}), encoding='utf-8')
 
 
-assert '不符合 schema 0.5' in turn(20, lambda: commit_code('{invalid'))
+assert '不符合 schema 0.6' in turn(20, lambda: commit_code('{invalid'))
 passed = turn(30, commit_code)
 assert '交付核对通过' in passed and '审稿记录' in passed, passed
 assert '旧提交' in turn(40, lambda: commit_code(write=False))
-assert '验证未通过' in turn(50, lambda: commit_code(overall_pass=False, test_exit=1))
+assert '检查命令没通过：pytest -q' in turn(50, lambda: commit_code(overall_pass=False, checks=[{'source': 'brief', 'command': 'pytest -q', 'exit': 1}]))
 
 
 def reviewed():

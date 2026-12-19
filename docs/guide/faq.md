@@ -12,8 +12,7 @@ You can handle all of these by saying the sentence in the chat; the agent does t
 | A new idea comes up mid-task | Just say it. The agent checks whether it fits the main goal and may park it for later instead of building it now. |
 | You want to see the parked ideas | "Show me the ideas we parked." |
 | You changed your mind about an earlier decision | Just say so. Decisions live in `docs/spec/decisions.md`; a new line overrides the old one. |
-| The commit is blocked with "error is swallowed" | The code hides an error. Let the agent handle it properly. If ignoring it is truly intended, you add `path:<text on that line>` to `.maus/approved-suppressions.txt`. |
-| The commit asks for rules for a new language | Let the agent run the language setup it suggests; it adds checks for that language. |
+| The delivery check says "no checks declared" | The agent did not write down how to prove the work. Ask it to put the proof commands in `artifacts/brief.json`; for checks every task should run, approve its edit to `.maus/policy.json`. |
 | The same mistake keeps coming back | "Turn this into a rule." The agent adds a check so it is caught automatically. |
 | The gate says its settings need re-locking | The agent shows which files changed first; you approve once. |
 | Upgrading | Download the new version and ask your AI to install it again (see INSTALL.md). |

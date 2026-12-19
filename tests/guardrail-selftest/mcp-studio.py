@@ -1253,7 +1253,7 @@ ws_cv = sandbox / 'mcp-ws-canvas'
 (sandbox / 'outside.html').write_text('x', encoding='utf-8')
 (ws_cv / 'proto' / 'link.html').symlink_to(sandbox / 'outside.html')
 (ws_cv / 'artifacts').mkdir()
-(ws_cv / 'artifacts' / 'verify-report.json').write_text(json.dumps({'schema_version': '0.5', 'timestamp_utc': '2026-12-10T01:00:00Z', 'manifest_ok': True, 'worktree_clean': True, 'gitleaks_exit': 0, 'comment_exit': 0, 'lint_exit': 0, 'test_exit': 1, 'overall_pass': False}), encoding='utf-8')
+(ws_cv / 'artifacts' / 'verify-report.json').write_text(json.dumps({'schema_version': '0.6', 'timestamp_utc': '2026-12-10T01:00:00Z', 'manifest_ok': True, 'worktree_clean': True, 'gitleaks_exit': 0, 'comment_exit': 0, 'checks_declared': True, 'checks': [{'source': 'brief', 'command': 'pytest -q', 'exit': 1}], 'overall_pass': False}), encoding='utf-8')
 (ws_cv / '.maus' / 'review-history.json').write_text(json.dumps({'rounds': [{'round': i, 'score': 6 + i * 0.3, 'track': 'fe', 'summary': f'r{i}'} for i in range(1, 8)] + [{'round': 8, 'score': float('nan')}]}), encoding='utf-8')
 (ws_cv / '.env').write_text('SECRET=1', encoding='utf-8')
 (ws_cv / 'proto' / 'shot.png').write_bytes(b'\x89PNG\r\n\x1a\nfake')
@@ -1331,7 +1331,7 @@ assert cvr[312]['structuredContent']['message'].startswith('[MAUS Studio 方案�
 assert cvr[314]['structuredContent']['summary']['counts'] == {'review': 1, 'ready': 0, 'sent': 1, 'archived': 0}
 st = cvr[315]['structuredContent']['state']
 proj = st['project']
-assert proj['verify_summary']['status'] == 'fail' and proj['verify_summary']['failed'] == 1 and proj['verify_summary']['top_failure'] == '测试'
+assert proj['verify_summary']['status'] == 'fail' and proj['verify_summary']['failed'] == 1 and proj['verify_summary']['top_failure'] == '检查命令'
 assert [r['round'] for r in proj['review_history']] == [3, 4, 5, 6, 7]
 assert proj['canvas_summary']['counts']['review'] == 1
 assert st['summary_counts']['pending_drafts'] == 1 and st['summary_counts']['pending_annotations'] == 1

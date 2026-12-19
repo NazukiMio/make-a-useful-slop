@@ -206,6 +206,7 @@ PY
       approved-suppressions.txt
       linter-exceptions
       lang-rules.sh
+      policy.json
       ui-runtime.sh
       gate2.sha
       gate2-init.sha

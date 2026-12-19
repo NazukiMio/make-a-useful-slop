@@ -290,11 +290,11 @@ git('commit', '-qm', 'Advance fixture')
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
 document = {
-    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': '',
+    'schema_version': '0.6', 'profile_level': 'standard', 'head_sha': '',
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
-    'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
+    'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
-    'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
+    'checks_declared': True, 'checks': [], 'overall_pass': True,
 }
 
 
@@ -309,7 +309,7 @@ def commit_code(text=None, write=True, **fields):
 
 
 assert '缺少 artifacts/verify-report.json' in handoff(6, lambda: commit_code(write=False))
-assert '不符合 schema 0.5' in handoff(7, lambda: commit_code('{invalid'))
+assert '不符合 schema 0.6' in handoff(7, lambda: commit_code('{invalid'))
 h8 = handoff(8, commit_code); assert h8 == 'MakeAUsefulSlop · 交付核对通过：已提交，验证报告对应当前提交。没有本提交的审稿记录（artifacts/review.json）。', h8
 assert not hook('UserPromptSubmit', 9)
 edit_code()
@@ -317,7 +317,7 @@ assert not hook('Stop', 9, session_id='other-session')
 assert '没通过' in hook('Stop', 9)
 git('checkout', '--', 'tool.py')
 assert '旧提交' in handoff(10, lambda: commit_code(write=False))
-assert '验证未通过' in handoff(11, lambda: commit_code(overall_pass=False, test_exit=1))
+assert '检查命令没通过：pytest -q' in handoff(11, lambda: commit_code(overall_pass=False, checks=[{'source': 'brief', 'command': 'pytest -q', 'exit': 1}]))
 (repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief\n')
 assert not handoff(12)
 (repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief,review\n')

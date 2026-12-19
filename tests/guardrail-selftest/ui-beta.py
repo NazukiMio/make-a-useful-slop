@@ -92,14 +92,16 @@ res = run(['git', 'commit', '-qm', 'fixed reduced motion'], cwd=r_on)
 assert res.returncode == 0, res.stderr
 
 
-# 2. verify writes ui-verify.json and preserves verify-report.json schema 0.5
+# 2. verify writes ui-verify.json and preserves verify-report.json schema 0.6
 if shutil.which('jq'):
+    (r_on / 'artifacts').mkdir(exist_ok=True)
+    (r_on / 'artifacts' / 'brief.json').write_text('{"proof": ["true"]}\n', encoding='utf-8')
     res = run([str(maus_gate), 'verify'], cwd=r_on)
     assert res.returncode == 0, res.stdout + res.stderr
     ui_json = json.loads((r_on / 'artifacts' / 'ui-verify.json').read_text(encoding='utf-8'))
     rep_json = json.loads((r_on / 'artifacts' / 'verify-report.json').read_text(encoding='utf-8'))
     assert ui_json['schema'] == 'ui-verify-1' and ui_json['static_pass'] is True, ui_json
-    assert rep_json['schema_version'] == '0.5' and rep_json['overall_pass'] is True, rep_json
+    assert rep_json['schema_version'] == '0.6' and rep_json['overall_pass'] is True, rep_json
 
 
 # 3. `ui` disabled: raw-color HTML commits without blocking (strict module isolation)

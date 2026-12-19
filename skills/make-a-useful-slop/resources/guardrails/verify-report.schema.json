@@ -14,23 +14,26 @@
     "manifest_ok",
     "worktree_clean",
     "tamper_files",
-    "suppression_hits",
     "high_risk_files",
     "audit_required",
     "gitleaks_exit",
     "comment_exit",
-    "lint_exit",
-    "test_exit",
+    "checks_declared",
+    "checks",
     "overall_pass"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "0.5"
+      "const": "0.6"
     },
     "profile_level": {
       "type": "string",
-      "enum": ["standard", "strict", "invalid"]
+      "enum": [
+        "standard",
+        "strict",
+        "invalid"
+      ]
     },
     "head_sha": {
       "type": "string",
@@ -64,12 +67,6 @@
         "type": "string"
       }
     },
-    "suppression_hits": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
     "high_risk_files": {
       "type": "array",
       "items": {
@@ -87,15 +84,38 @@
       "type": "integer",
       "minimum": 0
     },
-    "lint_exit": {
-      "type": "integer",
-      "minimum": 0
+    "checks_declared": {
+      "type": "boolean"
     },
-    "test_exit": {
-      "type": "integer",
-      "minimum": 0
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "command",
+          "exit"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "policy",
+              "module"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "exit": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
     },
-    "tests_not_run": {
+    "done_when": {
       "type": "array",
       "items": {
         "type": "string"

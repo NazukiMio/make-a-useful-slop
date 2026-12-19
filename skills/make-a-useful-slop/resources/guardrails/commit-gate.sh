@@ -9,12 +9,11 @@ GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$GATE_HOME/lib.sh"
 resolve_config_dir --staged
-use_staged_linter_exceptions
 
 doctor() {
   local t p first=1
   printf '{'
-  for t in git python3 jq shasum gitleaks go golangci-lint ruff mypy pytest uv bun bunx npx shellcheck; do
+  for t in git python3 jq shasum gitleaks; do
     p=$(command -v "$t") || p=""
     [ "$first" -eq 1 ] || printf ','
     first=0
@@ -45,8 +44,8 @@ HIDDEN_INDEX=$(hidden_index_files)
 BAD_SYMLINKS=$(forbidden_symlinks)
 [ -z "$BAD_SYMLINKS" ] || die "Symlinks are forbidden for code/guardrail/config files: $(printf '%s' "$BAD_SYMLINKS" | tr '\n' ' '). Replace with regular files."
 
-if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MANIFEST_FILE" "$LINTER_EXCEPTIONS_FILE" "$GATE_VERSION_FILE" 2>/dev/null)" ]; then
-  die "Partially staged $PROFILE_FILE, $MANIFEST_FILE, $LINTER_EXCEPTIONS_FILE, or $GATE_VERSION_FILE. Stage all edits before committing."
+if [ -n "$(git -c core.quotePath=false diff --name-only -- "$PROFILE_FILE" "$MANIFEST_FILE" "$POLICY_FILE" "$GATE_VERSION_FILE" 2>/dev/null)" ]; then
+  die "Partially staged $PROFILE_FILE, $MANIFEST_FILE, $POLICY_FILE, or $GATE_VERSION_FILE. Stage all edits before committing."
 fi
 
 if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only -- "$MANIFEST_FILE" 2>/dev/null)" ]; then
@@ -72,10 +71,6 @@ if [ -f "$MANIFEST_FILE" ]; then
   fi
   manifest_ok ||
     die "$MANIFEST_FILE checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
-fi
-
-if engineering_enabled; then
-  validate_linter_exceptions || die "Invalid $LINTER_EXCEPTIONS_FILE. Fix or remove it before committing."
 fi
 
 # From here on every check runs, so one commit attempt lists all blockers; the verdict comes at the end.
@@ -142,151 +137,17 @@ if has_module ui "$PROFILE_AUTO"; then
   fi
 fi
 
-if ! engineering_enabled; then
-  if [ "$PROFILE_PRESET" = custom ]; then
-    echo "[guardrails] Note: preset=custom has no automatic 'gate' module; engineering checks are skipped." >&2
+# Step 3: comment guard on staged code files. Tests and linters run in maus-gate verify, from the declared checks.
+if engineering_enabled; then
+  ALL_CODE=()
+  while IFS= read -r -d '' f; do
+    [ "$(code_kind "$f")" = none ] || ALL_CODE+=("$f")
+  done < <(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -z)
+  if [ "${#ALL_CODE[@]}" -gt 0 ]; then
+    python3 "$GATE_HOME/comment-guard.py" --staged "${ALL_CODE[@]}" || block
   fi
-  finish
-fi
-
-# Step 3: partition staged files
-TS_FILES=()
-PY_FILES=()
-GO_FILES=()
-OTHER_CODE=()
-INFRA_CODE=()
-while IFS= read -r -d '' f; do
-  kind=$(code_kind "$f")
-  [ "$kind" = none ] && continue
-  if is_infra_path "$f"; then
-    INFRA_CODE+=("$f")
-    continue
-  fi
-  case "$kind" in
-    ts) TS_FILES+=("$f") ;;
-    py) PY_FILES+=("$f") ;;
-    go) GO_FILES+=("$f") ;;
-    other) OTHER_CODE+=("$f") ;;
-  esac
-done < <(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -z)
-
-ALL_CODE=("${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}" "${INFRA_CODE[@]}")
-if [ "${#ALL_CODE[@]}" -eq 0 ]; then
-  finish
-fi
-
-for f in "${ALL_CODE[@]}"; do
-  if [ -n "$(git -c core.quotePath=false diff --name-only -- "$f")" ]; then
-    die "Partially staged file '$f' has unstaged working-tree edits (linters inspect working tree). Stage all edits or stash them before committing."
-  fi
-done
-
-# Step 2: inline suppression ban on staged added lines
-HITS=""
-for f in "${TS_FILES[@]}" "${PY_FILES[@]}" "${GO_FILES[@]}" "${OTHER_CODE[@]}"; do
-  out=$(suppression_hits "$f" --cached)
-  [ -z "$out" ] || HITS="$HITS$out"$'\n'
-done
-if [ -n "$HITS" ]; then
-  printf '%s\n' "$HITS" >&2
-  block "Inline suppression added. Fix the underlying finding; if a suppression is unavoidable, a human lists it in $APPROVED_FILE."
-fi
-
-# Step 4: comment guard
-python3 "$GATE_HOME/comment-guard.py" --staged "${ALL_CODE[@]}" || block
-
-# Step 5: per-language gates
-if [ "${#GO_FILES[@]}" -gt 0 ]; then
-  if [ ! -f go.mod ]; then
-    block "Go files staged but no go.mod. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1) first."
-  elif have_tool go "brew install go"; then
-    if linter_exception_active golangci-lint; then
-      go vet ./... || block
-    else
-      has_cfg=$(find . -maxdepth 1 -name '.golangci.*' -print | head -n 1)
-      if [ -z "$has_cfg" ]; then
-        block "No .golangci config. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-      elif have_tool golangci-lint "brew install golangci-lint"; then
-        if git rev-parse --verify -q HEAD >/dev/null; then
-          golangci-lint run --new-from-rev=HEAD ./... || { linter_fail_hint golangci-lint; block; }
-        else
-          golangci-lint run ./... || { linter_fail_hint golangci-lint; block; }
-        fi
-      fi
-    fi
-    go test -short ./... || block
-  fi
-fi
-
-if [ "${#PY_FILES[@]}" -gt 0 ] && [ ! -f pyproject.toml ] && syntax_only_ok "$PROFILE_LEVEL" "$HR_PATHS"; then
-  check_plain_py "${PY_FILES[@]}" || block
-elif [ "${#PY_FILES[@]}" -gt 0 ]; then
-  if [ ! -f pyproject.toml ]; then
-    block "Python files staged but no pyproject.toml. Invoke skill 'make-a-useful-slop' (procedure: guardrail-forger, section 1)."
-  else
-    py_fallback=0
-    if linter_exception_active ruff; then
-      py_fallback=1
-    else
-      run_py ruff check "${PY_FILES[@]}" || { linter_fail_hint ruff; block; }
-    fi
-    if linter_exception_active mypy; then
-      py_fallback=1
-    else
-      run_py mypy --strict "${PY_FILES[@]}" || { linter_fail_hint mypy; block; }
-    fi
-    if [ "$py_fallback" -eq 1 ]; then
-      check_plain_py --quiet "${PY_FILES[@]}" || block
-    fi
-    if has_py_tests; then
-      run_py pytest -q
-      rc=$?
-      [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || block
-    fi
-  fi
-fi
-
-if [ "${#TS_FILES[@]}" -gt 0 ] && plain_js_only "${TS_FILES[@]}"; then
-  check_plain_js "${TS_FILES[@]}" || block
-elif [ "${#TS_FILES[@]}" -gt 0 ]; then
-  ts_project_checks commit-gate "$PROFILE_LEVEL" "$HR_PATHS" "${TS_FILES[@]}"
-  [ "$TS_LINT_RC" -eq 0 ] || block
-  [ "$TS_TEST_RC" -eq 0 ] || block
-fi
-
-PLAIN_SH=()
-GUARDED=()
-for f in ${OTHER_CODE[@]+"${OTHER_CODE[@]}"}; do
-  case "$f" in
-    *.sh | *.bash)
-      if syntax_only_ok "$PROFILE_LEVEL" "$HR_PATHS" && sh_unguarded "$f"; then
-        PLAIN_SH+=("$f")
-        continue
-      fi
-      ;;
-  esac
-  GUARDED+=("$f")
-done
-if [ "${#PLAIN_SH[@]}" -gt 0 ]; then
-  check_plain_sh "${PLAIN_SH[@]}" || block
-fi
-OTHER_CODE=(${GUARDED[@]+"${GUARDED[@]}"})
-
-if [ "${#OTHER_CODE[@]}" -gt 0 ]; then
-  PROMPT="Unguarded language staged (${OTHER_CODE[*]}). Add a custom rule in .maus/lang-rules.sh first."
-  covered=1
-  if [ -f "$LANG_RULES_FILE" ]; then
-    for f in "${OTHER_CODE[@]}"; do
-      bash "$LANG_RULES_FILE" --covers "${f##*.}" || covered=0
-    done
-  else
-    covered=0
-  fi
-  if [ "$covered" -eq 1 ]; then
-    bash "$LANG_RULES_FILE" "${OTHER_CODE[@]}" || block
-  else
-    block "$PROMPT"
-  fi
+elif [ "$PROFILE_PRESET" = custom ]; then
+  echo "[guardrails] Note: preset=custom has no automatic 'gate' module; engineering checks are skipped." >&2
 fi
 
 finish

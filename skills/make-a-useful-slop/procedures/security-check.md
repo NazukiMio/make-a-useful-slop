@@ -14,7 +14,7 @@ On-demand security checklist: read-only reviewer overlays this entire file when 
 Fix any failure before delivery.
 
 ## Full Audit Items (confirmed security bugs MUST NOT be downgraded to Low/Info)
-1. **Evidence & seal verification**: On `strict` or sealed repos, verify `head_sha == git rev-parse HEAD`, `diff_base`, `profile_level`, `manifest_ok`/`worktree_clean`/`overall_pass == true`, empty `tamper_files`/`suppression_hits`, and `gitleaks_exit == 0`; any mismatch = `BLOCK`.
+1. **Evidence & seal verification**: On `strict` or sealed repos, verify `head_sha == git rev-parse HEAD`, `diff_base`, `profile_level`, `manifest_ok`/`worktree_clean`/`overall_pass == true`, empty `tamper_files`, every `checks[].exit == 0`, and `gitleaks_exit == 0`; any mismatch = `BLOCK`.
 2. **Contract consistency**: Security-relevant `[KEEP]` items must have boundary assertion tests; conflict between `01-scope.md` and `02-arch.md` = `NEEDS_DECISION`.
 3. **Authz & privilege boundaries (IDOR)**: Cross-tenant reads/writes, duplicate key/token hash collisions, empty-state first-claim takeover, fail-open defaults (e.g., quota `0` treated as unlimited).
 4. **Arithmetic, concurrency, state machines**: `int64`/money overflow checks, negative/zero bounds, state-skip/terminal-replay protection, locking and atomic writes (e.g., `0600` perms).
