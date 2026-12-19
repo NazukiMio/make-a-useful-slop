@@ -69,7 +69,7 @@ v1.0 剪掉的是「外围功能」，但 MAUS 的**内核还在替模型做判�
 - `prefs.json` 的旋钮：`report` 三档、`ask` 两档、`ambition` 三档、`reframe` 的 when/depth/show、`branch_policy`、`auto_commit_non_main`——每轮被拼成一大段中文注入（`handoff_core.py:150–200`）。模型能从对话里自己读出用户语气。建议只留：语言、分支习惯（这是确定性行为，钩子能执行）。`report` / `ask` / `ambition` 的选择本身是个人偏好，并入 §5.6 的偏好表按需注入，不再每轮整段拼接；`reframe` 的 when/depth/show 三个旋钮随 §5.6 重做。
 
 ### 3.7 其他可直接删
-- `tools/structure_check.py` + 对应测试 + `app_run_structure` + `02-arch.md` 的模块路径表（已由 `maus_erosion.py` 取代）。
+- ~~`tools/structure_check.py` + 对应测试 + `app_run_structure` + `02-arch.md` 的模块路径表~~（2026-12-19 更正：保留。它是 Studio「MIT 独立公理」评分与城市视图的数据来源，给用户看、服务可维护性，属于 A 类人类信号，`maus_erosion.py` 不能取代。§2.3 同理作废。）
 - `benchmarks/v5-evidence/` 移出仓库（打成 release 附件或进 `docs/archive/`）。
 - 两个空的 `resources 2/3` 目录。
 - 前端 5 个 procedure（共 155 行）+ `ui_taste.py`(822) + `ui_brief.py`(612) + `ui_ref_measure.py`(379)：和你另外装的 oil-ui-pro / award-ui-design 等前端技能大面积重叠。MAUS 只需保留「真实浏览器物理检查 + Artboard 落针批注 + 风格卡数据」三件。
