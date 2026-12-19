@@ -2185,12 +2185,11 @@ export function startWorkshop(rootEl, getState, actions) {
     const mine = myHabits();
     const g = mine.filter((h) => h.scope === 'global').length;
     $('#hab-sum').textContent = `全局 ${g} · 本项目 ${mine.length - g}`;
-    $('#hb-lead').textContent = `${projName()} · 每次开新对话时交给助手`;
     $$('#hab-filter [data-hk]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hk === ui.habKind)));
     $$('#hab-scope [data-hs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hs === ui.habScope)));
     const list = mine.filter((h) => (ui.habKind === 'all' || h.kind === ui.habKind) && (ui.habScope === 'all' || h.scope === ui.habScope));
     $('#hab-list').innerHTML = list.length ? list.map((h) => habRow(h)).join('')
-      : `<li class="hab"><small>${ui.habKind !== 'all' || ui.habScope !== 'all' ? '这个筛选下没有原则' : '还没有原则：在上面写一条，或在对话里说「记住……」'}</small></li>`;
+      : `<li class="hab"><small>${ui.habKind !== 'all' || ui.habScope !== 'all' ? '无匹配' : '暂无原则'}</small></li>`;
   }
   function newHabitId(text, used) {
     const base = (String(text).toLowerCase().match(/[a-z0-9]+/g) || []).join('-').slice(0, 30).replace(/-+$/, '') || 'rule';
@@ -2207,7 +2206,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const cur = scope === 'project' ? (D().project_habits?.habits || []) : (D().habits?.habits || []);
     const entry = { id: newHabitId(text, new Set(cur.map((x) => x.id))), trigger, rule: text.slice(0, 240), user_phrase_hint: '', action: 'auto_precheck_rework', enabled: true, source: 'manual', tags: [], scale: 'any' };
     const res = scope === 'project' ? await actions.saveProjectHabits([...cur, entry]) : await actions.saveHabits([...cur, entry]);
-    if (res && res.ok !== false) { $('#hab-add-text').value = ''; toast(`已添加${scope === 'project' ? '本项目' : '全局'}原则`); }
+    if (res && res.ok !== false) { $('#hab-add-text').value = ''; toast('已添加'); }
   });
   on(rootEl, 'click', async (e) => {
     const hk = e.target.closest('[data-hk]'); if (hk) { ui.habKind = hk.dataset.hk; renderHabits(); return; }
@@ -2365,21 +2364,21 @@ export function startWorkshop(rootEl, getState, actions) {
     const canReveal = !!savedPath && actions.canRevealProfileBackup && actions.canRevealProfileBackup();
     $('#do-reveal').hidden = !canReveal; $('#do-reveal').textContent = revealLabel();
     $('#dl-label').textContent = '再存一份';
-    if (savedPath) { setStatus(`已保存到「下载」文件夹：${fileName}`); return; }
+    if (savedPath) { setStatus(`已保存：${fileName}`); return; }
     // No host file access (opened as a plain web page): fall back to a browser download.
-    try { download(fileName, exportJson); setStatus(`已交给浏览器下载：${fileName}，在浏览器的下载列表里能找到`); }
-    catch { openCopy('复制备份内容', exportJson, '这个面板不允许直接下载，全选下面的内容另存为 .json'); }
+    try { download(fileName, exportJson); setStatus(`已下载：${fileName}`); }
+    catch { openCopy('复制备份内容', exportJson, '无法下载'); }
   });
   on($('#do-reveal'), 'click', async () => { if (savedPath) await actions.revealProfileBackup(savedPath); });
   on($('#do-copy'), 'click', async () => {
-    try { await navigator.clipboard.writeText(exportJson); setStatus('已复制，可以粘到另一台电脑的「导入恢复」里'); }
-    catch { openCopy('复制备份内容', exportJson, '剪贴板不可用，全选下面的内容手动复制'); }
+    try { await navigator.clipboard.writeText(exportJson); setStatus('已复制'); }
+    catch { openCopy('复制备份内容', exportJson, '剪贴板不可用'); }
   });
   let importReady = '';
   async function readFile(f) {
     if (!f) return;
     try { $('#imp-text').value = await f.text(); setStatus(`已读取 ${f.name}`); previewImport(); }
-    catch { setStatus('这个文件读不出来，确认是 MAUS 导出的 .json', true); }
+    catch { setStatus('无法读取文件', true); }
   }
   on($('#imp-file'), 'change', (e) => readFile(e.target.files?.[0]));
   const drop = $('#drop');
@@ -2390,17 +2389,17 @@ export function startWorkshop(rootEl, getState, actions) {
   async function previewImport() {
     const raw = $('#imp-text').value.trim();
     const pv = $('#imp-preview'); importReady = ''; $('#do-merge').disabled = true; pv.hidden = true;
-    if (!raw) { setStatus('先选一个备份文件，或粘贴配置文本', true); return; }
-    try { JSON.parse(raw); } catch { setStatus('这段文本不是有效的 JSON，检查一下是否复制完整', true); return; }
+    if (!raw) { setStatus('未选择文件', true); return; }
+    try { JSON.parse(raw); } catch { setStatus('JSON 无效', true); return; }
     setStatus('正在比对…');
     const res = await actions.importMausProfile(raw, 'merge', true);
-    if (!res.ok) { setStatus(res.error || '这不是 MAUS 的便携档案', true); return; }
+    if (!res.ok) { setStatus(res.error || '不是便携档案', true); return; }
     const s = res.summary || {};
     const pu = s.prefs_updated || [];
     const items = [
-      [pu.length ? `偏好设置：会更新 ${pu.length} 项` : '偏好设置：不变', !pu.length],
-      [`全局原则：新增 ${s.habits_added || 0} 条，更新 ${s.habits_updated || 0} 条`, !(s.habits_added || s.habits_updated)],
-      [`风格卡：新增 ${s.packs_added || 0} 套，更新 ${s.packs_updated || 0} 套`, !(s.packs_added || s.packs_updated)],
+      [pu.length ? `偏好设置 ${pu.length} 项` : '偏好设置 不变', !pu.length],
+      [`全局原则 +${s.habits_added || 0} · 改 ${s.habits_updated || 0}`, !(s.habits_added || s.habits_updated)],
+      [`风格卡 +${s.packs_added || 0} · 改 ${s.packs_updated || 0}`, !(s.packs_added || s.packs_updated)],
     ];
     pv.innerHTML = items.map(([t, skip]) => `<li class="${skip ? 'is-skip' : ''}">${esc(t)}</li>`).join('');
     pv.hidden = false;
@@ -2408,7 +2407,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const any = items.some(([, skip]) => !skip);
     importReady = any ? raw : '';
     $('#do-merge').disabled = !any;
-    setStatus(any ? '确认无误后点「确认合并」' : '和本机一致，没有要合并的内容');
+    setStatus(any ? '' : '无变动');
   }
   on($('#do-parse'), 'click', previewImport);
   on($('#do-merge'), 'click', async () => {
@@ -2416,7 +2415,7 @@ export function startWorkshop(rootEl, getState, actions) {
     $('#do-merge').disabled = true;
     const res = await actions.importMausProfile(importReady, 'merge', false);
     if (!res.ok) { setStatus(res.error || '合并失败', true); $('#do-merge').disabled = false; return; }
-    importReady = ''; setStatus('已合并到本机配置');
+    importReady = ''; setStatus('已合并');
   });
 
   /* ---------------- Redacted issue report ---------------- */
@@ -2432,20 +2431,20 @@ export function startWorkshop(rootEl, getState, actions) {
     issueRep = res;
     $('#is-preview').textContent = `${res.title}\n\n${res.body}`;
     $('#is-out').hidden = false;
-    setIssueStatus('先看一遍脱敏后的全文，没问题再复制或去 GitHub 提交');
+    setIssueStatus('');
   });
   on($('#is-copy'), 'click', async () => {
     if (!issueRep) return;
     const text = `${issueRep.title}\n\n${issueRep.body}`;
-    try { await navigator.clipboard.writeText(text); setIssueStatus('已复制脱敏正文'); }
-    catch { openCopy('复制问题报告', text, '剪贴板不可用，全选下面的内容手动复制'); }
+    try { await navigator.clipboard.writeText(text); setIssueStatus('已复制'); }
+    catch { openCopy('复制问题报告', text, '剪贴板不可用'); }
   });
   on($('#is-open'), 'click', async () => {
     if (!issueRep?.url) return;
     if (!issueRep.body_in_url) {
       // Body too long for a prefilled link: put it on the clipboard so the user can paste it.
-      try { await navigator.clipboard.writeText(issueRep.body); setIssueStatus('正文太长放不进链接，已复制到剪贴板，打开后粘贴到正文框'); }
-      catch { setIssueStatus('正文太长放不进链接，请先点「复制正文」，打开后粘贴', true); }
+      try { await navigator.clipboard.writeText(issueRep.body); setIssueStatus('正文已复制，请粘贴'); }
+      catch { setIssueStatus('请先复制正文', true); }
     }
     actions.openExternalUrl(issueRep.url);
   });
