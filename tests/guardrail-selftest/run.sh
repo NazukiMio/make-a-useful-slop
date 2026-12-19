@@ -2308,8 +2308,6 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import handoff_core as h
 
-assert h.dev_debug_context({'dev_debug': True}) == ''
-
 tmp = Path(sys.argv[2]) / 'p3_unit'
 (tmp / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
 assert h.impossible_tasks_note(tmp) == ''

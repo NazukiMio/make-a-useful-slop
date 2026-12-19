@@ -323,7 +323,6 @@ def _read_prefs(prefs_path):
         'preferred_harness': 'auto',
         'branch_policy': 'major',
         'auto_commit_non_main': False,
-        'dev_debug': False,
         'lang': '',
         'lang_auto': False,
         'preference_learning': 'unset',
@@ -352,8 +351,6 @@ def _read_prefs(prefs_path):
         out['branch_policy'] = data['branch_policy']
     if isinstance(data.get('auto_commit_non_main'), bool):
         out['auto_commit_non_main'] = data['auto_commit_non_main']
-    if isinstance(data.get('dev_debug'), bool):
-        out['dev_debug'] = data['dev_debug']
     if isinstance(data.get('lang'), str):
         out['lang'] = data['lang']
     if data.get('lang_auto') is True:
@@ -2893,7 +2890,6 @@ class MausStudioServer:
             project_state['has_prompt_files'] = False
             project_state['prompt_audit_enabled'] = False
         project_state['canvas_summary'] = canvas_summary
-        debug_doc = {'events': []}
         habit_rows = habits_doc.get('habits', []) if isinstance(habits_doc, dict) else []
         candidate_rows = habits_doc.get('candidates', []) if isinstance(habits_doc, dict) else []
         summary_counts = {
@@ -2964,16 +2960,6 @@ class MausStudioServer:
             'auto_follow_session': bool(auto_follow),
             'auto_followed': bool(auto_followed),
             'project': project_state,
-            'task_routing': {
-                'config': {'enabled': False, 'slots': {}},
-                'detected': {'harnesses': [], 'active': []},
-                'slots_meta': [],
-            },
-            'debug_log': {
-                'enabled': bool(prefs_doc.get('dev_debug')),
-                'open_count': len(debug_doc['events']),
-                'entries': debug_doc['events'],
-            },
             'summary_counts': summary_counts,
             'capabilities': {'inject_message': False},
         }
@@ -3058,7 +3044,6 @@ class MausStudioServer:
                         'preferred_harness': {'type': 'string', 'enum': ['auto', 'claude', 'codex', 'antigravity']},
                         'branch_policy': {'type': 'string', 'enum': ['off', 'major', 'always']},
                         'auto_commit_non_main': {'type': 'boolean'},
-                        'dev_debug': {'type': 'boolean'},
                         'lang': {'type': 'string'},
                         'reframe': {
                             'type': 'object',
@@ -4873,11 +4858,6 @@ class MausStudioServer:
             if not isinstance(ac, bool):
                 return 'auto_commit_non_main 必须是布尔值。'
             raw_existing['auto_commit_non_main'] = ac
-        if 'dev_debug' in args:
-            dd = args.get('dev_debug')
-            if not isinstance(dd, bool):
-                return 'dev_debug 必须是布尔值。'
-            raw_existing['dev_debug'] = dd
         if 'studio_theme' in args:
             st_theme = args.get('studio_theme')
             if st_theme not in ('light', 'dark'):

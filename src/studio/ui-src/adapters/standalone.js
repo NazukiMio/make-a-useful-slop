@@ -233,33 +233,6 @@ export function createStandaloneAdapter() {
         is_registered: false,
       },
     ],
-    task_routing: {
-      config: {
-        schema: 'maus-routing-1',
-        enabled: false,
-        slots: {
-          arch: { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          backend: { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          frontend: { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          tests_grunt: { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          review: { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-        },
-        updated_at: '',
-      },
-      detected: [
-        { id: 'claude', name: 'Claude Code', installed: true, online: false, binary: 'claude', version: '2.x', default_trust_tier: 'official-direct' },
-        { id: 'codex', name: 'Codex CLI', installed: true, online: false, binary: 'codex', version: '0.x', default_trust_tier: 'official-direct' },
-        { id: 'gemini', name: 'Gemini CLI', installed: true, online: false, binary: 'gemini', version: '1.x', default_trust_tier: 'official-direct' },
-        { id: 'ollama', name: 'Ollama Local', installed: false, online: false, binary: '', version: '', default_trust_tier: 'unreviewed' },
-      ],
-      slots_meta: [
-        { id: 'arch', label: '总体方案与架构', hint: '系统边界、技术选型与长期规划' },
-        { id: 'backend', label: '后端与核心工程', hint: '服务端逻辑、数据结构与复杂重构' },
-        { id: 'frontend', label: '前端界面与交互', hint: '视觉审美、排版布局与细节微调' },
-        { id: 'tests_grunt', label: '杂活与测试脚本', hint: '样板代码、批量脚本与重复排查' },
-        { id: 'review', label: '独立只读审稿', hint: '建议与编码尽量选用不同模型家族' },
-      ],
-    },
     active_workspace: '/workspace/MakeAUsefulSlop',
     auto_follow_session: true,
     auto_followed: false,
@@ -989,34 +962,6 @@ export function createStandaloneAdapter() {
         audit,
         markdown: `# Prompt & Skill Axiomatic Structure Audit (Standalone Preview: ${workspacePath || 'demo'})\n\n- Verdict: ordered | Score: 9.5/10`,
       };
-    },
-    async probeHarnesses(_workspacePath = '', draft = false) {
-      const detected = JSON.parse(JSON.stringify(fixture.task_routing.detected));
-      const suggested = draft ? {
-        schema: 'maus-routing-1',
-        enabled: true,
-        slots: {
-          arch: { harness: 'gemini', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          backend: { harness: 'codex', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          frontend: { harness: 'claude', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          tests_grunt: { harness: 'main_harness', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-          review: { harness: 'gemini', model: '', trust_tier: 'official-direct', fallback: 'main_harness' },
-        },
-        updated_at: '',
-      } : null;
-      return { ok: true, detected, suggested, state: JSON.parse(JSON.stringify(fixture)) };
-    },
-    async saveTaskRouting(payload = {}) {
-      fixture.task_routing = {
-        ...fixture.task_routing,
-        config: {
-          schema: 'maus-routing-1',
-          enabled: Boolean(payload.enabled),
-          slots: payload.slots || fixture.task_routing.config.slots,
-          updated_at: '2026-12-15',
-        },
-      };
-      return { ok: true, routing: fixture.task_routing.config, state: JSON.parse(JSON.stringify(fixture)) };
     },
     async copyText(text) {
       try {

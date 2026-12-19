@@ -181,10 +181,6 @@ def git_workflow_context(prefs):
     return ''.join(parts)
 
 
-def dev_debug_context(prefs):
-    return ''
-
-
 def report_context():
     prefs = read_prefs()
     tier, ask = prefs.get('report'), prefs.get('ask')
@@ -192,11 +188,10 @@ def report_context():
     rf = reframe_context(prefs)
     amb = ambition_context(prefs)
     git_wf = git_workflow_context(prefs)
-    dbg = dev_debug_context(prefs)
     self_ev = '所有对人说明必须自明（直接给出对象、动作与结果/对比，不绕弯、不靠翻上下文猜）。'
     if tier in REPORT_TIERS:
-        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf + dbg
-    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb + git_wf + dbg
+        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf
+    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb + git_wf
 
 
 def bounce_reason(message):
@@ -921,64 +916,6 @@ def critique_turn_cue(repo, user_text):
     )
 
 
-_ROUTING_SLOT_LABELS = (
-    ('arch', '总体方案'),
-    ('backend', '后端'),
-    ('frontend', '前端'),
-    ('tests_grunt', '杂活与测试'),
-    ('review', '独立审稿'),
-)
-
-
-def _read_routing_file(path):
-    if path is None or path.is_symlink() or path.parent.is_symlink() or not path.is_file():
-        return None
-    try:
-        if path.stat().st_size > 65_536:
-            return None
-        data = json.loads(path.read_text(encoding='utf-8'))
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
-
-
-def task_routing_note(repo=None):
-    merged = {'enabled': False, 'slots': {}}
-    gdoc = _read_routing_file(config_dir() / 'routing.json')
-    if gdoc:
-        if isinstance(gdoc.get('enabled'), bool):
-            merged['enabled'] = gdoc['enabled']
-        if isinstance(gdoc.get('slots'), dict):
-            merged['slots'].update(gdoc['slots'])
-    if repo:
-        try:
-            rpath = Path(repo).resolve() / '.maus' / 'routing.local.json'
-            if not (Path(repo).resolve() / '.maus').is_symlink():
-                pdoc = _read_routing_file(rpath)
-                if pdoc:
-                    if isinstance(pdoc.get('enabled'), bool):
-                        merged['enabled'] = pdoc['enabled']
-                    if isinstance(pdoc.get('slots'), dict):
-                        merged['slots'].update(pdoc['slots'])
-        except OSError:
-            pass
-    if merged.get('enabled') is not True:
-        return ''
-    parts = []
-    for sid, label in _ROUTING_SLOT_LABELS:
-        entry = merged['slots'].get(sid)
-        if not isinstance(entry, dict):
-            continue
-        h = str(entry.get('harness') or 'main_harness').strip()
-        m = str(entry.get('model') or '').strip()
-        if (not h or h == 'main_harness') and not m:
-            continue
-        target = f'{h}({m})' if m else h
-        parts.append(f'{label}→{target}')
-    body = '；'.join(parts) if parts else '已启用（默认主工具）'
-    return f'任务分工路由：{body}（涉密/严格档仅官方直连，不可用时退回主工具）。'
-
-
 def profile_context(repo=None, *, guarded=False):
     prefs = read_prefs()
     mode = learning_mode(prefs)
@@ -991,8 +928,7 @@ def profile_context(repo=None, *, guarded=False):
     plans_note = active_plans_note(repo)
     imp_note = impossible_tasks_note(repo)
     freeze_note = scope_freeze_note(repo) if guarded and repo else ''
-    routing_note = task_routing_note(repo)
-    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note and not imp_note and not freeze_note and not routing_note:
+    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note and not imp_note and not freeze_note:
         if mode == 'off':
             return ''
         if mode == 'unset' and not prefs.get('report'):
@@ -1003,8 +939,6 @@ def profile_context(repo=None, *, guarded=False):
         blocks.append(plans_note)
     if freeze_note:
         blocks.append(freeze_note)
-    if routing_note:
-        blocks.append(routing_note)
     if imp_note:
         blocks.append(imp_note)
     if enabled_global or enabled_proj:

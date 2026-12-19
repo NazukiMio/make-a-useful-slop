@@ -35,12 +35,6 @@ function computeSyncFingerprint(data = {}) {
       project: data.project || {},
       saved_projects: data.saved_projects || [],
       delivery_route: data.delivery_route || {},
-      task_routing: data.task_routing || {},
-      debug_log: {
-        enabled: Boolean(data.debug_log?.enabled),
-        open_count: Number(data.debug_log?.open_count || 0),
-        entries: Array.isArray(data.debug_log?.entries) ? data.debug_log.entries : [],
-      },
       prefs: data.prefs || {},
       taste_profile: data.taste_profile || {},
       habits: data.habits || {},
@@ -105,7 +99,6 @@ export function createStudioStore(adapter) {
         preferred_harness: 'auto',
         branch_policy: 'major',
         auto_commit_non_main: false,
-        dev_debug: false,
         lang: 'zh',
         lang_auto: false,
         preference_learning: 'unset',
@@ -185,9 +178,7 @@ export function createStudioStore(adapter) {
         has_prompt_files: false,
         prompt_audit_enabled: false,
       },
-      debug_log: { enabled: false, open_count: 0, entries: [] },
       delivery_route: { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false },
-      task_routing: { config: { schema: 'maus-routing-1', enabled: false, slots: {}, updated_at: '' }, detected: [], slots_meta: [] },
     },
     packDetails: {},
     lastExportBundleJson: '',
@@ -483,12 +474,6 @@ export function createStudioStore(adapter) {
       delivery_route: (serverData.delivery_route && typeof serverData.delivery_route === 'object')
         ? serverData.delivery_route
         : (state.data.delivery_route || { launch_host: '', panel_mode: '', preferred_harness: 'auto', active_harnesses: [], direct_ready: false }),
-      task_routing: (serverData.task_routing && typeof serverData.task_routing === 'object')
-        ? serverData.task_routing
-        : (state.data.task_routing || { config: { schema: 'maus-routing-1', enabled: false, slots: {}, updated_at: '' }, detected: [], slots_meta: [] }),
-      debug_log: (serverData.debug_log && typeof serverData.debug_log === 'object')
-        ? serverData.debug_log
-        : (state.data.debug_log || { enabled: false, open_count: 0, entries: [] }),
       capabilities: (serverData.capabilities && typeof serverData.capabilities === 'object')
         ? serverData.capabilities
         : (state.data.capabilities || {}),

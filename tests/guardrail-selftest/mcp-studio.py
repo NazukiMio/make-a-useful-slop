@@ -1727,7 +1727,7 @@ sc447 = p2r2[447]['structuredContent']
 assert p2r2[447].get('isError') is not True and '# Arch Report' in sc447['content'] and sc447['truncated'] is False, sc447
 assert p2r2[448].get('isError') is True and p2r2[449].get('isError') is True, (p2r2[448], p2r2[449])
 
-# Phase 3A: impossible.md archive + rollback rate monitor + dev_debug redaction & issue builder
+# Phase 3A: impossible.md archive + rollback rate monitor 
 ws_p3 = sandbox / 'secret-client-repo'
 (ws_p3 / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
 (ws_p3 / '.maus').mkdir(parents=True, exist_ok=True)
@@ -1755,8 +1755,6 @@ subprocess.run(['git', '-C', str(ws_p3), 'add', 'app.py'], check=True)
 subprocess.run(['git', '-C', str(ws_p3), '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Revert "feat: initial"'], check=True)
 
 p3_reqs1 = [
-    {'jsonrpc': '2.0', 'id': 461, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'dev_debug': 'yes'}}},
-    {'jsonrpc': '2.0', 'id': 462, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'dev_debug': True}}},
     {'jsonrpc': '2.0', 'id': 464, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_p3)}}},
 ]
 proc_p3_1 = subprocess.run(
@@ -1765,7 +1763,6 @@ proc_p3_1 = subprocess.run(
     text=True, capture_output=True, env=env, check=True,
 )
 p3r1 = {o['id']: o['result'] for o in (json.loads(l) for l in proc_p3_1.stdout.splitlines() if l.strip())}
-assert p3r1[461].get('isError') is True and p3r1[462].get('isError') is not True
 st464 = p3r1[464]['structuredContent']['state']
 rm464 = st464['project']['rollback_metrics']
 assert rm464['total_commits'] == 2 and rm464['revert_count'] == 1 and rm464['rollback_rate'] == 0.5, rm464
