@@ -52,7 +52,6 @@ const MODULES = [
   { id: 'prompt', name: '文档与提示词体积', note: '规则文件别太长', group: 'addon' },
 ];
 const TIER_NAME = { explore: '探索', light: '探索', medium: '标准', heavy: '严格', custom: '自定义' };
-const LEARN = { off: '关闭', ask: '主动提示', silent_wait: '自动学习', silent_promote: '自动学习+', unset: '未设置' };
 const KIND = { fe: '前端', eng: '后端' };
 const TOOL_CATS = { all: '全部', design: '设计', assets: '组件与素材', motion: '动效与视频', memory: '记忆', other: '其他' };
 const ROLE_CAT = {
@@ -142,7 +141,7 @@ export function startWorkshop(rootEl, getState, actions) {
   let S = getState();
   const ui = {
     view: 'home', draftIdx: 0, boardIdx: 0, boardZoom: 1, boardCompare: false, track: 'fe', cat: 'all', picks: [], skipTodos: new Set(),
-    scopePick: {}, habTab: 'active', habKind: 'all', habScope: 'all',
+    habKind: 'all', habScope: 'all',
   };
   const D = () => S.data || {};
   const project = () => D().project || {};
@@ -722,12 +721,10 @@ export function startWorkshop(rootEl, getState, actions) {
 
   /* ---------------- Overview: pending ---------------- */
   const habitKind = (trigger) => (trigger === 'ui' ? 'fe' : 'eng');
-  function candidates() { return D().spokesperson?.candidates || D().habits?.candidates || []; }
   function todos() {
     const out = [];
     const r = readyDrafts();
     if (r.length) out.push({ id: 'ready', icon: 'send', title: `${r.length} 份方案已通过`, sub: '等你发去开发', yes: '发去开发', no: '查看' });
-    candidates().slice(0, 3).forEach((c) => out.push({ id: `cand:${c.id}`, icon: 'spark', title: `新习惯观察${c.seen_count ? ` ${c.seen_count}/3` : ''}`, sub: c.rule, yes: '采纳', no: '忽略' }));
     const live = D().live_session || {};
     if (live.workspace_path && !live.is_registered && !ui.skipTodos.has(`live:${live.workspace_path}`)) {
       out.push({ id: `live:${live.workspace_path}`, icon: 'plus', title: live.name || baseName(live.workspace_path), sub: '正在对话中，还没登记进 Studio', yes: '登记', no: '稍后' });
@@ -746,7 +743,6 @@ export function startWorkshop(rootEl, getState, actions) {
     const b = e.target.closest('[data-resolve]'); if (!b) return;
     const id = b.dataset.resolve; const yes = !!b.dataset.yes;
     if (id === 'ready') { if (yes) sendReady(readyDrafts()); else { boxTab = 'ready'; renderReady(); openModal('ready', b); } return; }
-    if (id.startsWith('cand:')) { await actions.resolveHabitCandidate(yes ? 'accept' : 'dismiss', id.slice(5)); return; }
     if (id.startsWith('live:')) {
       if (yes) await actions.bindLiveSession(id.slice(5));
       else { ui.skipTodos.add(id); renderTodos(); layout(true); }
@@ -2106,10 +2102,8 @@ export function startWorkshop(rootEl, getState, actions) {
     if (e.target.value && typeof actions.selectTargetChannel === 'function') actions.selectTargetChannel(e.target.value);
   });
 
-  /* ---------------- Settings: learning, prefs ---------------- */
+  /* ---------------- Settings: prefs ---------------- */
   function renderLearn() {
-    const mode = D().spokesperson?.learning_mode || 'unset';
-    $$('#learn-seg [data-learn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.learn === mode)));
     const p = D().prefs || {};
     $$('#report-seg [data-report]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.report === (p.report || 'plain'))));
     $$('#ask-seg [data-ask]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ask === (p.ask || 'brief'))));
@@ -2142,12 +2136,6 @@ export function startWorkshop(rootEl, getState, actions) {
       saveReframe({ [key]: b.dataset[ds] });
     });
   });
-  on($('#learn-seg'), 'click', async (e) => {
-    const b = e.target.closest('[data-learn]'); if (!b) return;
-    if (b.dataset.learn === D().spokesperson?.learning_mode) return;
-    const res = await actions.saveSpokespersonConfig({ preference_learning: b.dataset.learn });
-    if (res && res.ok) toast('已自动保存：学习方式');
-  });
   on($('#report-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-report]'); if (!b) return;
     const res = await actions.savePrefs({ report: b.dataset.report });
@@ -2179,82 +2167,57 @@ export function startWorkshop(rootEl, getState, actions) {
     if (res && res.ok) toast(!cur ? '已开启：main 以外自动提交' : '已关闭：main 以外自动提交');
   });
 
-  /* ---------------- Habits ---------------- */
+  /* ---------------- Global principles (habits) ---------------- */
   function myHabits() {
     const g = (D().habits?.habits || []).filter((h) => h.enabled !== false)
-      .map((h) => ({ id: h.id, kind: habitKind(h.trigger), scope: 'global', text: h.rule, from: h.updated_at ? fmtDay(h.updated_at) : '', state: 'active', raw: h }));
+      .map((h) => ({ id: h.id, kind: habitKind(h.trigger), scope: 'global', text: h.rule, from: h.updated_at ? fmtDay(h.updated_at) : '', raw: h }));
     const p = (D().project_habits?.habits || [])
-      .map((h) => ({ id: h.id, kind: habitKind(h.trigger), scope: 'project', text: h.rule, from: h.updated_at ? fmtDay(h.updated_at) : '', state: 'active', raw: h }));
-    const w = candidates().map((c) => ({ id: c.id, kind: habitKind(c.trigger), scope: ui.scopePick[c.id] || (c.scope === 'project' ? 'project' : 'global'), text: c.rule, from: (c.evidence || [])[0] || '', state: 'wait', hits: c.seen_count || 0, raw: c }));
-    return [...g, ...p, ...w];
+      .map((h) => ({ id: h.id, kind: habitKind(h.trigger), scope: 'project', text: h.rule, from: h.updated_at ? fmtDay(h.updated_at) : '', raw: h }));
+    return [...g, ...p];
   }
   const scopeLabel = (h) => (h.scope === 'global' ? '全局' : '本项目');
-  function habRow(h, inline) {
-    const scopePart = h.state === 'wait'
-      ? `采纳为 <button class="scope-pick" type="button" data-scope-pick="${esc(h.id)}" aria-label="采纳范围：${scopeLabel(h)}，点击切换">${scopeLabel(h)}</button>`
-      : scopeLabel(h);
-    const hits = h.state === 'wait' && D().spokesperson?.learning_mode === 'silent_promote' && h.hits ? ` · 已出现 ${h.hits}/3 次` : '';
-    const acts = h.state === 'wait'
-      ? `<button class="chip is-primary" type="button" data-hab-yes="${esc(h.id)}">采纳</button><button class="chip is-ghost" type="button" data-hab-no="${esc(h.id)}">忽略</button>`
-      : `${h.scope === 'project' ? `<button class="chip is-ghost" type="button" data-hab-promote="${esc(h.id)}" data-tip="升为全局|去掉项目细节后写进全局习惯，所有项目都生效">升为全局</button>` : ''}<button class="chip is-ghost" type="button" data-hab-off="${esc(h.id)}" data-scope="${h.scope}">${h.scope === 'project' ? '移除' : '停用'}</button>`;
+  function habRow(h) {
+    const acts = `<button class="chip is-ghost" type="button" data-hab-off="${esc(h.id)}" data-scope="${h.scope}">${h.scope === 'project' ? '移除' : '停用'}</button>`;
     const from = h.from ? ` · ${esc(h.from)}` : '';
-    if (inline) return `<li class="hab" data-hab="${esc(h.id)}"><span class="hab-t" title="${esc(h.text)}"><span class="kind">${KIND[h.kind]}</span><span class="tx">${esc(h.text)}</span></span><small>${scopePart}</small><span class="acts" style="flex:none">${acts}</span></li>`;
-    return `<li class="hab" data-hab="${esc(h.id)}"><strong class="hab-t"><span class="kind">${KIND[h.kind]}</span><span class="tx">${esc(h.text)}</span></strong><small>${scopePart}${from}${hits}</small><span class="acts">${acts}</span></li>`;
+    return `<li class="hab" data-hab="${esc(h.id)}"><strong class="hab-t"><span class="kind">${KIND[h.kind]}</span><span class="tx">${esc(h.text)}</span></strong><small>${scopeLabel(h)}${from}</small><span class="acts">${acts}</span></li>`;
   }
   function renderHabits() {
     const mine = myHabits();
-    const act = mine.filter((h) => h.state === 'active'); const wait = mine.filter((h) => h.state === 'wait');
-    const g = act.filter((h) => h.scope === 'global').length;
-    $('#hab-sum').textContent = `全局 ${g} · 本项目 ${act.length - g} · 待选 ${wait.length}`;
-    const SHOW = 2;
-    $('#hab-inline').innerHTML = wait.slice(0, SHOW).map((h) => habRow(h, true)).join('')
-      + (wait.length > SHOW ? `<li class="more"><button type="button" data-open="habits" data-htab-open="wait" aria-haspopup="dialog" aria-controls="m-habits">还有 ${wait.length - SHOW} 条待选</button></li>` : '');
-    $('#hb-lead').textContent = `${projName()} · ${LEARN[D().spokesperson?.learning_mode || 'unset']}`;
-    $('#htab-active').textContent = `已生效 ${act.length}`; $('#htab-wait').textContent = `待选区 ${wait.length}`;
-    $$('[data-htab]').forEach((b) => { const sel = b.dataset.htab === ui.habTab; b.setAttribute('aria-selected', String(sel)); b.tabIndex = sel ? 0 : -1; });
+    const g = mine.filter((h) => h.scope === 'global').length;
+    $('#hab-sum').textContent = `全局 ${g} · 本项目 ${mine.length - g}`;
+    $('#hb-lead').textContent = `${projName()} · 每次开新对话时交给助手`;
     $$('#hab-filter [data-hk]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hk === ui.habKind)));
     $$('#hab-scope [data-hs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hs === ui.habScope)));
-    const list = (ui.habTab === 'active' ? act : wait).filter((h) => (ui.habKind === 'all' || h.kind === ui.habKind) && (ui.habScope === 'all' || h.scope === ui.habScope));
-    $('#hab-list').innerHTML = list.length ? list.map((h) => habRow(h, false)).join('')
-      : `<li class="hab"><small>${ui.habKind !== 'all' || ui.habScope !== 'all' ? '这个筛选下没有习惯' : ui.habTab === 'active' ? '还没有生效的习惯' : '待选区是空的'}</small></li>`;
+    const list = mine.filter((h) => (ui.habKind === 'all' || h.kind === ui.habKind) && (ui.habScope === 'all' || h.scope === ui.habScope));
+    $('#hab-list').innerHTML = list.length ? list.map((h) => habRow(h)).join('')
+      : `<li class="hab"><small>${ui.habKind !== 'all' || ui.habScope !== 'all' ? '这个筛选下没有原则' : '还没有原则：在上面写一条，或在对话里说「记住……」'}</small></li>`;
   }
+  function newHabitId(text, used) {
+    const base = (String(text).toLowerCase().match(/[a-z0-9]+/g) || []).join('-').slice(0, 30).replace(/-+$/, '') || 'rule';
+    let id = base; let n = 2;
+    while (used.has(id)) { id = `${base.slice(0, 34)}-${n}`; n += 1; }
+    return id;
+  }
+  on($('#hab-add'), 'submit', async (e) => {
+    e.preventDefault();
+    const text = $('#hab-add-text').value.trim();
+    if (!text) return;
+    const scope = $('#hab-add-scope').value === 'project' && ws() ? 'project' : 'global';
+    const trigger = $('#hab-add-kind').value === 'ui' ? 'ui' : 'code';
+    const cur = scope === 'project' ? (D().project_habits?.habits || []) : (D().habits?.habits || []);
+    const entry = { id: newHabitId(text, new Set(cur.map((x) => x.id))), trigger, rule: text.slice(0, 240), user_phrase_hint: '', action: 'auto_precheck_rework', enabled: true, source: 'manual', tags: [], scale: 'any' };
+    const res = scope === 'project' ? await actions.saveProjectHabits([...cur, entry]) : await actions.saveHabits([...cur, entry]);
+    if (res && res.ok !== false) { $('#hab-add-text').value = ''; toast(`已添加${scope === 'project' ? '本项目' : '全局'}原则`); }
+  });
   on(rootEl, 'click', async (e) => {
-    const t = e.target.closest('[data-htab]'); if (t) { ui.habTab = t.dataset.htab; renderHabits(); return; }
     const hk = e.target.closest('[data-hk]'); if (hk) { ui.habKind = hk.dataset.hk; renderHabits(); return; }
     const hs = e.target.closest('[data-hs]'); if (hs) { ui.habScope = hs.dataset.hs; renderHabits(); return; }
-    const sp = e.target.closest('[data-scope-pick]');
-    if (sp) {
-      const h = myHabits().find((x) => x.id === sp.dataset.scopePick && x.state === 'wait');
-      if (h) { ui.scopePick[h.id] = h.scope === 'global' ? 'project' : 'global'; renderHabits(); const again = $(`[data-scope-pick="${q(h.id)}"]`); if (again) again.focus(); }
-      return;
-    }
-    const pr = e.target.closest('[data-hab-promote]');
-    if (pr) {
-      const h = myHabits().find((x) => x.id === pr.dataset.habPromote && x.scope === 'project');
-      if (!h) return;
-      hideTip();
-      // Promoting moves the habit: it is removed from the project so it does not apply twice.
-      actions.startPromoteProjectHabit(h.raw, { removeFromProject: true });
-      const rule = S.uiDrafts?.promoteDraft?.rule || h.text;
-      const res = await actions.confirmPromoteProjectHabit();
-      if (res && res.ok) toast(`已升为全局：「${rule}」`);
-      return;
-    }
     const off = e.target.closest('[data-hab-off]');
     if (off) {
       const id = off.dataset.habOff;
       if (off.dataset.scope === 'project') await actions.saveProjectHabits((D().project_habits?.habits || []).filter((x) => x.id !== id));
       else await actions.saveHabits((D().habits?.habits || []).map((x) => (x.id === id ? { ...x, enabled: false } : x)));
-      return;
     }
-    const y = e.target.closest('[data-hab-yes]'); const n = e.target.closest('[data-hab-no]');
-    if (!y && !n) return;
-    const id = (y || n).dataset[y ? 'habYes' : 'habNo'];
-    const h0 = myHabits().find((x) => x.id === id && x.state === 'wait');
-    const li = (y || n).closest('.hab');
-    await anim(li, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(14px)' }], { duration: 200, easing: EASE_IN, fill: 'forwards' }, [{ opacity: 1 }, { opacity: 0 }]).finished.catch(ignoreAbort);
-    const res = await actions.resolveHabitCandidate(y ? 'accept' : 'dismiss', id, y && h0 ? { scope: h0.scope } : {});
-    if (!res.ok) li.getAnimations().forEach((a) => a.cancel());
   });
 
   /* ---------------- Sliding segments + tips ---------------- */
@@ -2335,7 +2298,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const o = e.target.closest('[data-open]');
     if (o) {
       const name = o.dataset.open;
-      if (name === 'habits') { ui.habTab = o.dataset.htabOpen || 'active'; renderHabits(); }
+      if (name === 'habits') renderHabits();
       if (name === 'ready') { boxTab = o.dataset.boxTab || (readyDrafts().length ? 'ready' : 'archived'); renderReady(); }
       if (name === 'tool') syncRegPrompt();
       if (name === 'backup') setBkTab(o.dataset.tab || 'export');
@@ -2495,7 +2458,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const out = [];
     (D().saved_projects || []).forEach((p) => out.push({ type: '项目', label: p.name || baseName(p.workspace_path), sub: p.workspace_path, hay: [p.name, p.workspace_path, p.package_label], go: () => { go('home'); if (p.workspace_path !== ws()) actions.selectProject(p.workspace_path); } }));
     packs().forEach((p) => out.push({ type: '风格', label: p.name || p.id, sub: p.plain_summary || '', hay: [p.name, p.id, p.plain_summary, ...(p.tags?.category || []), ...(p.tags?.vibe || []), ...(p.tags?.custom || [])], go: () => { go('styles'); if (fillDetail(packKeyOf(p))) openModal('style', sIn); } }));
-    myHabits().forEach((h) => out.push({ type: '习惯', label: h.text, sub: `${KIND[h.kind]} · ${h.state === 'wait' ? '待选' : scopeLabel(h)}`, hay: [h.text], go: () => { ui.habTab = h.state === 'wait' ? 'wait' : 'active'; ui.habKind = 'all'; ui.habScope = 'all'; renderHabits(); openModal('habits', sIn); } }));
+    myHabits().forEach((h) => out.push({ type: '原则', label: h.text, sub: `${KIND[h.kind]} · ${scopeLabel(h)}`, hay: [h.text], go: () => { ui.habKind = 'all'; ui.habScope = 'all'; renderHabits(); openModal('habits', sIn); } }));
     return out;
   }
   function renderSearch() {
@@ -2574,8 +2537,8 @@ export function startWorkshop(rootEl, getState, actions) {
       renderGallery(); renderTray();
     }
     if (changed('tools', [d.design_tools, d.custom_tools]) || first) { renderTools(); if (openModalEl === MODALS.app) renderDrawer(); }
-    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.delivery_route, S.hostCapabilities, S.targetChannels, S.selectedChannelId, d.spokesperson?.learning_mode]) || first) { renderChecks(); renderLearn(); }
-    if (changed('habits', [d.habits, d.project_habits, d.spokesperson?.candidates, d.spokesperson?.learning_mode, ui.scopePick]) || first) renderHabits();
+    if (changed('settings', [pr.modules, pr.manual, pr.preset, pr.sealed, pr.seal_missing, pr.profile_exists, pr.loaded, pr.package_label, pr.requested_tier, d.prefs, d.delivery_route, S.hostCapabilities, S.targetChannels, S.selectedChannelId]) || first) { renderChecks(); renderLearn(); }
+    if (changed('habits', [d.habits, d.project_habits]) || first) renderHabits();
     if (S.toastText && S.toastText !== lastToast) toast(S.toastText);
     lastToast = S.toastText;
     if (S.errorMessage && S.errorMessage !== lastErr) toast(S.errorMessage, null, true);

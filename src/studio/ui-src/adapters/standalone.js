@@ -83,7 +83,6 @@ export function createStandaloneAdapter() {
       auto_commit_non_main: false,
       lang: 'zh',
       lang_auto: false,
-      preference_learning: 'unset',
       updated_at: '2026-12-05',
     },
     taste_profile: {
@@ -125,19 +124,6 @@ export function createStandaloneAdapter() {
           scale: 'any',
         },
       ],
-      candidates: [
-        {
-          id: 'concise-readme',
-          trigger: 'code',
-          rule: '写 README 先给启动命令与参数表，不写空洞背景',
-          tags: ['docs', 'cli'],
-          scale: 'standard',
-          scope: 'global',
-          workspace_path: '',
-          seen_count: 2,
-          evidence: ['手改 README.md 删去长段前言'],
-        },
-      ],
       updated_at: '2026-12-05',
     },
     project_habits: {
@@ -156,22 +142,7 @@ export function createStandaloneAdapter() {
       updated_at: '2026-12-06',
     },
     spokesperson: {
-      preference_learning: 'unset',
-      learning_mode: 'unset',
       memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
-      candidates: [
-        {
-          id: 'concise-readme',
-          trigger: 'code',
-          rule: '写 README 先给启动命令与参数表，不写空洞背景',
-          tags: ['docs', 'cli'],
-          scale: 'standard',
-          scope: 'global',
-          workspace_path: '',
-          seen_count: 2,
-          evidence: ['手改 README.md 删去长段前言'],
-        },
-      ],
       detected_memory_tools: [
         { id: 'valise-memo', name: 'ValiseMemo', source: 'custom', detected_via: ['custom-config'] },
       ],
@@ -583,34 +554,7 @@ export function createStandaloneAdapter() {
       };
       return { ok: true, state: clone() };
     },
-    async promoteProjectHabit({ habit_id, rule, user_phrase_hint, remove_from_project = false }) {
-      const target = (fixture.project_habits?.habits || []).find((h) => h.id === habit_id);
-      if (!target) throw new Error(`未找到项目偏好 "${habit_id}"`);
-      const used = new Set((fixture.habits?.habits || []).map((h) => h.id));
-      let newId = target.id;
-      let idx = 2;
-      while (used.has(newId)) {
-        newId = `${target.id.slice(0, 34)}-${idx}`;
-        idx += 1;
-      }
-      const nextRule = typeof rule === 'string' && rule.trim() ? rule.trim() : target.rule;
-      const nextHint = typeof user_phrase_hint === 'string' ? user_phrase_hint.trim() : (target.user_phrase_hint || '');
-      fixture.habits.habits = [
-        ...(fixture.habits?.habits || []),
-        { ...target, id: newId, rule: nextRule, user_phrase_hint: nextHint, source: 'promoted_from_project' },
-      ];
-      if (remove_from_project) {
-        fixture.project_habits.habits = fixture.project_habits.habits.filter((h) => h.id !== habit_id);
-      }
-      return { ok: true, promoted_id: newId, state: clone() };
-    },
-    async saveSpokespersonConfig({ preference_learning, memory_provider }) {
-      if (preference_learning) {
-        fixture.prefs.preference_learning = preference_learning;
-        fixture.spokesperson.preference_learning = preference_learning;
-        const lm = preference_learning === 'enabled' ? 'ask' : (preference_learning === 'declined' ? 'off' : preference_learning);
-        fixture.spokesperson.learning_mode = lm;
-      }
+    async saveSpokespersonConfig({ memory_provider }) {
       if (memory_provider) {
         const prov = memory_provider.mode === 'external'
           ? { mode: 'external', tool_id: memory_provider.tool_id || '', tool_name: memory_provider.tool_name || memory_provider.tool_id || '' }
@@ -619,33 +563,6 @@ export function createStandaloneAdapter() {
         fixture.spokesperson.memory_provider = prov;
       }
       return { ok: true, state: clone() };
-    },
-    async resolveHabitCandidate({ action, candidate_id, scope }) {
-      const cands = fixture.habits.candidates || [];
-      const target = cands.find((c) => c.id === candidate_id);
-      if (!target) throw new Error(`未找到候选习惯 "${candidate_id}"`);
-      const rest = cands.filter((c) => c.id !== candidate_id);
-      fixture.habits.candidates = rest;
-      fixture.spokesperson.candidates = rest;
-      if (action === 'accept') {
-        const entry = {
-          id: target.id,
-          trigger: target.trigger || 'code',
-          rule: target.rule,
-          user_phrase_hint: '',
-          action: 'auto_precheck_rework',
-          enabled: true,
-          source: 'learned_in_chat',
-          tags: target.tags || [],
-          scale: target.scale || 'any',
-        };
-        if (scope === 'project') {
-          fixture.project_habits.habits = [...(fixture.project_habits.habits || []), entry];
-        } else {
-          fixture.habits.habits = [...(fixture.habits.habits || []), entry];
-        }
-      }
-      return { ok: true, id: candidate_id, state: clone() };
     },
     async saveCustomTools(tools) {
       fixture.custom_tools = { schema: 'maus-custom-tools-1', tools, updated_at: '2026-12-05' };

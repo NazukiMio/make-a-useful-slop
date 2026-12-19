@@ -182,9 +182,7 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
           ? { workspace_path: workspacePath, habits, expected_conversation_id: expectedConversationId }
           : { workspace_path: workspacePath, habits },
       ),
-    promoteProjectHabit: (payload) => callTool('app_promote_project_habit', payload),
     saveSpokespersonConfig: (payload) => callTool('app_save_spokesperson_config', payload),
-    resolveHabitCandidate: (payload) => callTool('app_resolve_habit_candidate', payload),
     launchQuickChat: (payload) => callTool('app_launch_quick_chat', payload),
     getCanvasState: (workspacePath) => callTool('app_get_canvas_state', { workspace_path: workspacePath }),
     saveCanvasAnnotations: (payload) => callTool('app_save_canvas_annotations', payload),

@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Binary Skill Eval runner and nightly habit-candidate proposer for MAUS."""
+"""Binary Skill Eval runner for MAUS."""
 
 import argparse
 import datetime
-import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -18,7 +16,6 @@ sys.dont_write_bytecode = True
 CASE_SCHEMA = 'maus-skill-eval-1'
 REPORT_SCHEMA = 'maus-skill-eval-report-1'
 MAX_FILE_BYTES = 262_144
-_SLUG_CLEAN_RE = re.compile(r'[^a-z0-9-]+')
 
 
 def _assert_safe_path(path):
@@ -186,110 +183,8 @@ def run_eval(cases_path, *, repo='.', runner_cmd='', timeout=60, out_path=''):
     return report
 
 
-def _load_spokesperson():
-    here = Path(__file__).resolve()
-    tool = here.parents[1] / 'skills' / 'make-a-useful-slop' / 'tools' / 'spokesperson.py'
-    if not tool.is_file():
-        tool = here.with_name('spokesperson.py')
-    spec = importlib.util.spec_from_file_location('maus_spokesperson', str(tool))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _slug(raw, prefix='nightly'):
-    cleaned = _SLUG_CLEAN_RE.sub('-', str(raw or '').lower()).strip('-')
-    return (f'{prefix}-{cleaned}' if cleaned else prefix)[:36]
-
-
-def nightly_propose(
-    habits_path,
-    *,
-    debug_log_path='',
-    eval_report_path='',
-    min_count=2,
-    workspace_path='',
-    dry_run=False,
-):
-    """Aggregate repeated debug or eval failures into habits.json candidates (never auto-enabled)."""
-    hpath = Path(habits_path).expanduser().resolve()
-    sp = _load_spokesperson()
-    proposals = []
-
-    if debug_log_path:
-        dbg_doc = _read_json_file(debug_log_path, 'debug log')
-        events = dbg_doc.get('events', []) if isinstance(dbg_doc, dict) else []
-        counts = Counter()
-        sample_sum = {}
-        for ev in events:
-            if not isinstance(ev, dict):
-                continue
-            key = (str(ev.get('category') or 'other'), str(ev.get('tool_or_hook') or 'maus'))
-            counts[key] += 1
-            sample_sum[key] = str(ev.get('summary') or '').strip()
-        for (cat, tool), n in sorted(counts.items()):
-            if n < max(1, int(min_count)):
-                continue
-            cid = _slug(f'{cat}-{tool}')
-            rule = f'针对 {tool} 高频 {cat} 异常，运行前先核对前置边界条件（如：{sample_sum[(cat, tool)][:70]}）。'
-            proposals.append({
-                'candidate_id': cid,
-                'trigger': 'code',
-                'rule': rule[:240],
-                'tags': ['nightly-review', _SLUG_CLEAN_RE.sub('-', cat.lower()).strip('-') or 'other'],
-                'evidence': f'debug-log x{n}: {tool}'[:120],
-            })
-
-    if eval_report_path:
-        rep_doc = _read_json_file(eval_report_path, 'eval report')
-        rows = rep_doc.get('results', []) if isinstance(rep_doc, dict) else []
-        fail_counts = Counter()
-        for row in rows:
-            if not isinstance(row, dict) or row.get('passed') is True:
-                continue
-            key = str(row.get('skill_file') or row.get('id') or 'skill')
-            fail_counts[key] += 1
-        for key, n in sorted(fail_counts.items()):
-            if n < max(1, int(min_count)):
-                continue
-            cid = _slug(Path(key).stem, prefix='eval')
-            rule = f'修改或引用 {key} 后，先跑二元 Skill Eval 核对必含契约与禁用词规则。'
-            proposals.append({
-                'candidate_id': cid,
-                'trigger': 'scope',
-                'rule': rule[:240],
-                'tags': ['nightly-review', 'skill-eval'],
-                'evidence': f'skill-eval fail x{n}: {key}'[:120],
-            })
-
-    applied = []
-    if not dry_run:
-        for prop in proposals:
-            cand, err = sp.observe_candidate(
-                hpath,
-                candidate_id=prop['candidate_id'],
-                rule=prop['rule'],
-                trigger=prop['trigger'],
-                tags=prop['tags'],
-                scope='global',
-                workspace_path=workspace_path,
-                evidence=prop['evidence'],
-                auto_promote=False,
-            )
-            if err:
-                raise RuntimeError(f'Failed to record candidate {prop["candidate_id"]}: {err}')
-            applied.append(cand)
-
-    return {
-        'ok': True,
-        'dry_run': bool(dry_run),
-        'proposed_count': len(proposals),
-        'proposals': proposals if dry_run else applied,
-    }
-
-
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='MAUS binary Skill Eval runner and nightly habit proposer.')
+    parser = argparse.ArgumentParser(description='MAUS binary Skill Eval runner.')
     sub = parser.add_subparsers(dest='subcmd', required=True)
 
     p_run = sub.add_parser('run')
@@ -299,32 +194,13 @@ def main(argv=None):
     p_run.add_argument('--timeout', type=int, default=60)
     p_run.add_argument('--out', default='')
 
-    p_night = sub.add_parser('nightly-propose')
-    p_night.add_argument('--habits', required=True)
-    p_night.add_argument('--debug-log', default='')
-    p_night.add_argument('--eval-report', default='')
-    p_night.add_argument('--min-count', type=int, default=2)
-    p_night.add_argument('--workspace', default='')
-    p_night.add_argument('--dry-run', action='store_true')
-
     args = parser.parse_args(argv)
     try:
-        if args.subcmd == 'run':
-            report = run_eval(
-                args.cases, repo=args.repo, runner_cmd=args.runner_cmd, timeout=args.timeout, out_path=args.out,
-            )
-            print(json.dumps(report, ensure_ascii=False, indent=2))
-            return 0 if report['failed_cases'] == 0 else 1
-        out = nightly_propose(
-            args.habits,
-            debug_log_path=args.debug_log,
-            eval_report_path=args.eval_report,
-            min_count=args.min_count,
-            workspace_path=args.workspace,
-            dry_run=args.dry_run,
+        report = run_eval(
+            args.cases, repo=args.repo, runner_cmd=args.runner_cmd, timeout=args.timeout, out_path=args.out,
         )
-        print(json.dumps(out, ensure_ascii=False, indent=2))
-        return 0
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report['failed_cases'] == 0 else 1
     except (ValueError, FileNotFoundError, RuntimeError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2

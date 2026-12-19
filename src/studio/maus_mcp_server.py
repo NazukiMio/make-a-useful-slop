@@ -327,7 +327,6 @@ def _read_prefs(prefs_path):
         'auto_commit_non_main': False,
         'lang': '',
         'lang_auto': False,
-        'preference_learning': 'unset',
         'updated_at': '',
     }
     if not prefs_path or not prefs_path.is_file() or prefs_path.is_symlink():
@@ -357,8 +356,6 @@ def _read_prefs(prefs_path):
         out['lang'] = data['lang']
     if data.get('lang_auto') is True:
         out['lang_auto'] = True
-    if data.get('preference_learning') in SPOKESPERSON.LEARNING_STATES:
-        out['preference_learning'] = data['preference_learning']
     if 'reframe' in data:
         rf_val, rf_err = SPOKESPERSON.clean_reframe(data['reframe'])
         if not rf_err:
@@ -2893,17 +2890,15 @@ class MausStudioServer:
             project_state['prompt_audit_enabled'] = False
         project_state['canvas_summary'] = canvas_summary
         habit_rows = habits_doc.get('habits', []) if isinstance(habits_doc, dict) else []
-        candidate_rows = habits_doc.get('candidates', []) if isinstance(habits_doc, dict) else []
         summary_counts = {
             'registered_projects': len(projects_doc.get('projects', [])),
             'active_habits': len(habit_rows) if isinstance(habit_rows, list) else 0,
-            'pending_habits': len(candidate_rows) if isinstance(candidate_rows, list) else 0,
             'ready_tools': sum(1 for t in list(design_tools.get('tools', []) if isinstance(design_tools, dict) else design_tools or []) + list(custom_tools.get('tools', [])) if isinstance(t, dict) and t.get('detected_via')),
             'pending_drafts': canvas_summary['counts']['review'],
             'ready_drafts': canvas_summary['counts']['ready'],
             'pending_annotations': canvas_summary['pending_annotations'],
         }
-        summary_counts['pending_actions'] = summary_counts['pending_habits'] + summary_counts['ready_drafts']
+        summary_counts['pending_actions'] = summary_counts['ready_drafts']
         active_sessions_map = sessions.active(self.projects_path.parent)
         host_prof = self.host.profile()
         host_name = str(host_prof.get('name') or '')
@@ -2922,10 +2917,7 @@ class MausStudioServer:
             'habits': habits_doc,
             'project_habits': SPOKESPERSON.read_project_doc(eff_ws),
             'spokesperson': {
-                'preference_learning': prefs_doc.get('preference_learning', 'unset'),
-                'learning_mode': SPOKESPERSON.canonical_learning_mode(prefs_doc.get('preference_learning', 'unset')),
                 'memory_provider': habits_doc.get('memory_provider', SPOKESPERSON.default_provider()),
-                'candidates': habits_doc.get('candidates', []),
                 'detected_memory_tools': _collect_detected_memory_tools(custom_tools, host_plugins),
                 'project_prefs_path': str(proj_prefs_file) if proj_prefs_file else '',
             },
@@ -3351,33 +3343,11 @@ class MausStudioServer:
                 '_meta': app_only,
             },
             {
-                'name': 'app_promote_project_habit',
-                'description': 'Promote a project-scoped preference rule into global habits.json with project details stripped.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'workspace_path': {'type': 'string'},
-                        'habit_id': {'type': 'string'},
-                        'rule': {'type': 'string'},
-                        'user_phrase_hint': {'type': 'string'},
-                        'remove_from_project': {'type': 'boolean'},
-                        'expected_conversation_id': {'type': 'string'},
-                    },
-                    'required': ['workspace_path', 'habit_id'],
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
-            },
-            {
                 'name': 'app_save_spokesperson_config',
-                'description': 'Update Spokesperson preference_learning opt-in state and external memory_provider backend.',
+                'description': 'Update the external memory_provider backend (e.g. ValiseMemo) used for preference recall.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
-                        'preference_learning': {
-                            'type': 'string',
-                            'enum': ['unset', 'off', 'ask', 'silent_promote', 'silent_wait', 'enabled', 'declined'],
-                        },
                         'memory_provider': {'type': 'object'},
                         'workspace_path': {'type': 'string'},
                     },
@@ -3499,39 +3469,19 @@ class MausStudioServer:
                 '_meta': app_only,
             },
             {
-                'name': 'app_resolve_habit_candidate',
-                'description': 'Accept or dismiss an observed engineering habit candidate from MAUS Studio.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'action': {'type': 'string', 'enum': ['accept', 'dismiss']},
-                        'candidate_id': {'type': 'string', 'maxLength': 40},
-                        'scope': {'type': 'string', 'enum': ['global', 'project']},
-                        'workspace_path': {'type': 'string'},
-                        'rule': {'type': 'string', 'maxLength': 240},
-                        'tags': {'type': 'array', 'items': {'type': 'string'}},
-                        'scale': {'type': 'string', 'enum': ['any', 'light', 'standard', 'strict']},
-                    },
-                    'required': ['action', 'candidate_id'],
-                    'additionalProperties': False,
-                },
-                '_meta': app_only,
-            },
-            {
                 'name': 'record_engineering_habit',
                 'description': (
-                    'Record, silently observe (counting toward 3-hit auto-promotion), or remove a personal or project '
-                    'engineering habit for MAUS. Use action="remember" only after explicit user request/confirmation; '
-                    'use action="observe" when learning mode is silent_promote or silent_wait.'
+                    'Save or remove a personal (global) or project principle for MAUS. Use action="remember" only when '
+                    'the user explicitly asks you to remember a working rule; never record habits on your own. '
+                    'Project facts belong in repo docs, and personal memories go to the user\'s memory tool when one is connected.'
                 ),
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
-                        'action': {'type': 'string', 'enum': ['remember', 'observe', 'forget']},
+                        'action': {'type': 'string', 'enum': ['remember', 'forget']},
                         'scope': {'type': 'string', 'enum': ['global', 'project']},
                         'workspace_path': {'type': 'string'},
                         'id': {'type': 'string', 'maxLength': 40},
-                        'candidate_id': {'type': 'string', 'maxLength': 40},
                         'rule': {'type': 'string', 'maxLength': 240},
                         'trigger': {'type': 'string', 'enum': ['report', 'ui', 'code', 'scope']},
                         'tags': {'type': 'array', 'items': {'type': 'string'}},
@@ -3540,19 +3490,6 @@ class MausStudioServer:
                         'user_phrase_hint': {'type': 'string', 'maxLength': 160},
                     },
                     'required': ['action'],
-                    'additionalProperties': False,
-                },
-            },
-            {
-                'name': 'set_learning_mode',
-                'description': 'Save user choice for MAUS habit learning mode: off, ask, silent_promote (3-hit auto-promote), or silent_wait.',
-                'inputSchema': {
-                    'type': 'object',
-                    'properties': {
-                        'mode': {'type': 'string', 'enum': ['off', 'ask', 'silent_promote', 'silent_wait']},
-                        'workspace_path': {'type': 'string'},
-                    },
-                    'required': ['mode'],
                     'additionalProperties': False,
                 },
             },
@@ -4298,66 +4235,21 @@ class MausStudioServer:
                 {'ok': True, 'state': self.build_state(ws)},
             )
 
-        if name == 'app_promote_project_habit':
-            stale_err = self._check_expected_conversation(args, self._current_conv_id)
-            if stale_err is not None:
-                return stale_err
-            if not ws:
-                return self._err('缺少项目工作区路径，无法读取项目内偏好。')
-            habit_id = args.get('habit_id', '')
-            if not isinstance(habit_id, str) or not UI_TASTE.SLUG_RE.fullmatch(habit_id.strip()):
-                return self._err('非法的偏好规则 ID。')
-            rule_arg = args.get('rule')
-            hint_arg = args.get('user_phrase_hint')
-            if rule_arg is not None and not isinstance(rule_arg, str):
-                return self._err('规则内容必须是字符串。')
-            if hint_arg is not None and not isinstance(hint_arg, str):
-                return self._err('补充说明必须是字符串。')
-            remove_flag = args.get('remove_from_project', False)
-            if not isinstance(remove_flag, bool):
-                return self._err('remove_from_project 必须是布尔值。')
-            res, err = SPOKESPERSON.promote_to_global(
-                self.habits_path,
-                ws,
-                habit_id.strip(),
-                rule=rule_arg,
-                user_phrase_hint=hint_arg,
-                remove_from_project=remove_flag,
-            )
-            if res is None:
-                return self._err(err)
-            return self._ok(
-                f'已升级为全局偏好「{res["promoted_id"]}」。',
-                {'ok': True, 'promoted_id': res['promoted_id'], 'state': self.build_state(ws)},
-            )
-
         if name == 'app_save_spokesperson_config':
-            has_pl = 'preference_learning' in args
-            has_mp = 'memory_provider' in args
-            if not has_pl and not has_mp:
-                return self._err('请提供要更新的偏好学习开关或记忆后端配置。')
-            pl_val = args.get('preference_learning')
-            if has_pl and pl_val not in SPOKESPERSON.LEARNING_STATES:
-                return self._err('偏好学习开关仅支持 unset、enabled 或 declined。')
-            norm_prov = None
-            if has_mp:
-                norm_prov, p_err = SPOKESPERSON.normalize_memory_provider(args.get('memory_provider'))
-                if norm_prov is None:
-                    return self._err(p_err)
-            if has_pl:
-                err_msg = self._save_prefs_fields({'preference_learning': pl_val})
-                if err_msg:
-                    return self._err(err_msg)
-            if has_mp:
-                cur_global = SPOKESPERSON.read_global_doc(self.habits_path)
-                saved, g_err = SPOKESPERSON.write_global_doc(
-                    self.habits_path,
-                    cur_global['habits'],
-                    memory_provider=norm_prov,
-                )
-                if saved is None:
-                    return self._err(g_err)
-            return self._ok('已更新「我的代言人」学习与记忆配置。', {'ok': True, 'state': self.build_state(ws)})
+            if 'memory_provider' not in args:
+                return self._err('请提供要更新的记忆后端配置。')
+            norm_prov, p_err = SPOKESPERSON.normalize_memory_provider(args.get('memory_provider'))
+            if norm_prov is None:
+                return self._err(p_err)
+            cur_global = SPOKESPERSON.read_global_doc(self.habits_path)
+            saved, g_err = SPOKESPERSON.write_global_doc(
+                self.habits_path,
+                cur_global['habits'],
+                memory_provider=norm_prov,
+            )
+            if saved is None:
+                return self._err(g_err)
+            return self._ok('已更新记忆后端配置。', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_launch_quick_chat':
             prompt_text = args.get('prompt', '')
@@ -4648,62 +4540,10 @@ class MausStudioServer:
                 {'ok': True, 'state': self.build_state('' if enabled else ws)},
             )
 
-        if name == 'app_resolve_habit_candidate':
-            action_arg = args.get('action')
-            cid = str(args.get('candidate_id', '')).strip()
-            if action_arg not in ('accept', 'dismiss'):
-                return self._err('action 仅支持 accept 或 dismiss。')
-            if not cid or not SPOKESPERSON.SLUG_RE.fullmatch(cid):
-                return self._err('非法的候选规则 ID。')
-            if action_arg == 'dismiss':
-                res, err = SPOKESPERSON.dismiss_candidate(self.habits_path, cid)
-                if res is None:
-                    return self._err(err)
-                return self._ok(f'已忽略候选习惯「{cid}」。', {'ok': True, **res, 'state': self.build_state(ws)})
-            scope_arg = args.get('scope')
-            if scope_arg is not None and scope_arg not in ('global', 'project'):
-                return self._err('scope 仅支持 global 或 project。')
-            tags_arg = args.get('tags')
-            if tags_arg is not None and not isinstance(tags_arg, list):
-                return self._err('tags 必须是字符串数组。')
-            res, err = SPOKESPERSON.accept_candidate(
-                self.habits_path,
-                cid,
-                scope=scope_arg,
-                workspace_path=ws,
-                rule=args.get('rule'),
-                tags=tags_arg,
-                scale=args.get('scale'),
-            )
-            if res is None:
-                return self._err(err)
-            return self._ok(
-                f'已采纳候选习惯「{res["id"]}」。',
-                {'ok': True, 'id': res['id'], 'scope': res['scope'], 'state': self.build_state(ws)},
-            )
-
-        if name == 'set_learning_mode':
-            mode_val = args.get('mode')
-            if mode_val not in ('off', 'ask', 'silent_promote', 'silent_wait'):
-                return self._err('学习模式仅支持 off、ask、silent_promote 或 silent_wait。')
-            err_msg = self._save_prefs_fields({'preference_learning': mode_val})
-            if err_msg:
-                return self._err(err_msg)
-            labels = {
-                'off': '完全不学习',
-                'ask': '主动提问确认',
-                'silent_promote': '静默记录（满 3 次自动生效）',
-                'silent_wait': '静默收集到待确认池',
-            }
-            return self._ok(
-                f'已设置「让 MAUS 更了解你」模式为：{labels[mode_val]}。',
-                {'ok': True, 'learning_mode': mode_val, 'state': self.build_state(ws)},
-            )
-
         if name == 'record_engineering_habit':
             action_arg = args.get('action')
-            if action_arg not in ('remember', 'observe', 'forget'):
-                return self._err('action 仅支持 remember、observe 或 forget。')
+            if action_arg not in ('remember', 'forget'):
+                return self._err('action 仅支持 remember 或 forget。')
             scope_arg = str(args.get('scope') or 'global').strip()
             if scope_arg not in ('global', 'project'):
                 return self._err('scope 仅支持 global 或 project。')
@@ -4711,7 +4551,7 @@ class MausStudioServer:
             if scope_arg == 'project' and not eff_ws:
                 eff_ws = str(_read_projects(self.projects_path).get('active_workspace', '')).strip()
             if action_arg == 'forget':
-                target_id = str(args.get('id') or args.get('candidate_id') or '').strip()
+                target_id = str(args.get('id') or '').strip()
                 if scope_arg == 'project' and not eff_ws:
                     return self._err('删除项目专属习惯需要提供有效项目目录。')
                 res, err = SPOKESPERSON.remove_habit(
@@ -4729,31 +4569,6 @@ class MausStudioServer:
                 return self._err('tags 必须是字符串数组。')
             trigger_val = str(args.get('trigger') or 'code').strip()
             scale_val = str(args.get('scale') or 'any').strip()
-
-            if action_arg == 'observe':
-                mode_now = SPOKESPERSON.canonical_learning_mode(_read_prefs(self.prefs_path).get('preference_learning', 'unset'))
-                if mode_now in ('off', 'unset'):
-                    return self._err('当前处于完全不学习或未设置模式，未记录候选观察。')
-                res, err = SPOKESPERSON.observe_candidate(
-                    self.habits_path,
-                    candidate_id=str(args.get('candidate_id') or args.get('id') or '').strip(),
-                    rule=str(args.get('rule') or '').strip(),
-                    trigger=trigger_val,
-                    tags=raw_tags or [],
-                    scale=scale_val,
-                    scope=scope_arg,
-                    workspace_path=eff_ws,
-                    evidence=str(args.get('evidence') or '').strip(),
-                    auto_promote=(mode_now == 'silent_promote'),
-                )
-                if res is None:
-                    return self._err(err)
-                msg = (
-                    f'候选习惯「{res["id"]}」已累计命中 {res["seen_count"]} 次并自动转正生效。'
-                    if res['status'] == 'promoted'
-                    else f'已记录观察候选「{res["id"]}」（当前 {res["seen_count"]}/{res["threshold"]}）。'
-                )
-                return self._ok(msg, {'ok': True, **{k: v for k, v in res.items() if k != 'global_doc'}})
 
             rule_val = str(args.get('rule') or '').strip()
             if not rule_val:
@@ -5012,11 +4827,6 @@ class MausStudioServer:
             if rf_err:
                 return rf_err
             raw_existing['reframe'] = rf_val
-        if 'preference_learning' in args:
-            pl_val = args.get('preference_learning')
-            if pl_val not in SPOKESPERSON.LEARNING_STATES:
-                return '偏好学习模式仅支持 unset、off、ask、silent_promote、silent_wait（兼容 enabled/declined）。'
-            raw_existing['preference_learning'] = pl_val
         if 'lang' in args:
             lang_val = args.get('lang')
             if not isinstance(lang_val, str):

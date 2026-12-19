@@ -6,3 +6,4 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-18] decision | Complete v1.0 Slim Harness Batch 4–6 (UI physical floor split, Studio MCP pruning, maus_erosion.py, graduate.md, hard_verify_runner.py)
 ## [2026-12-18] decision | Sync Studio UI with v1.0 backend (drop retired debug/routing/backup UI, studio.html 433.1 KiB) and log pycache/maus-gate gotchas
 ## [2026-12-19] decision | Batch 6.6: restore narrowed portable profile export/import (overview + top-bar modal) and add on-demand redacted issue report in Studio settings
+## [2026-12-19] decision | Batch 7.5: drop auto-learning (signals, watch, candidates, modes, promotion, nightly-propose); Studio 「我的偏好」 with manual principles; knobs inject only non-default values

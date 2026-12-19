@@ -18,7 +18,6 @@ import {
 } from './core/sealed-draft.js';
 import { createStudioStore } from './core/store.js';
 import {
-  canonicalLearningMode,
   collectHabitTagCounts,
   filterHabits,
   isSafeColor,
@@ -374,11 +373,9 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   await w3Store.actions.init(w3Initial);
 
   const cfgRes = await w3Store.actions.saveSpokespersonConfig({
-    preference_learning: 'enabled',
     memory_provider: { mode: 'external', tool_id: 'valise-memo', tool_name: 'ValiseMemo' },
   });
   assert.equal(cfgRes.ok, true);
-  assert.equal(w3Store.getState().data.spokesperson.preference_learning, 'enabled');
   assert.equal(w3Store.getState().data.spokesperson.memory_provider.tool_id, 'valise-memo');
 
   w3Store.actions.setSpokespersonScope('project');
@@ -389,14 +386,6 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.equal(saveProjRes.ok, true);
   assert.equal(w3Store.getState().data.project_habits.habits.length, 1);
 
-  w3Store.actions.startPromoteProjectHabit(w3Store.getState().data.project_habits.habits[0]);
-  assert.ok(w3Store.getState().uiDrafts.promoteDraft);
-  assert.equal(w3Store.getState().uiDrafts.promoteDraft.rule.includes('/workspace/MakeAUsefulSlop'), false);
-  w3Store.actions.setUiDraft('promoteDraft', { removeFromProject: true });
-  const promRes = await w3Store.actions.confirmPromoteProjectHabit();
-  assert.equal(promRes.ok, true);
-  assert.equal(w3Store.getState().data.project_habits.habits.length, 0);
-  assert.ok(w3Store.getState().data.habits.habits.some((h) => h.source === 'promoted_from_project'));
 
   // 12. Wave 3 reviewer fixes: draftCountRaw editing, preserveToast on navigate, stale habitForm cleared on project switch/delete
   w3Store.actions.setUiDraft('draftCountRaw', '');
@@ -538,7 +527,6 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   let pollStep = 0;
   let capturedToggleCall = null;
   let capturedHabitsCall = null;
-  let capturedPromoteCall = null;
   const pollStateA = {
     ...w3Initial,
     focused_conversation: {
@@ -600,10 +588,6 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
       capturedHabitsCall = { ws, habits, expectedConvId };
       return { ok: true, state: pollStateA };
     },
-    async promoteProjectHabit(payload) {
-      capturedPromoteCall = payload;
-      return { ok: true, promoted_id: 'h-global', state: pollStateA };
-    },
   };
   const pollStore = createStudioStore(pollAdapter);
   await pollStore.actions.init(pollStateA);
@@ -624,9 +608,6 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.deepEqual(capturedToggleCall, { ws: '/workspace/alpha', mod: 'ui', enabled: true, expectedConvId: 'conv-focus-1' });
   await pollStore.actions.saveProjectHabits([{ id: 'h-alpha', trigger: 'ui', rule: 'Compact toolbar' }]);
   assert.equal(capturedHabitsCall.expectedConvId, 'conv-focus-1');
-  pollStore.actions.setUiDraft('promoteDraft', { habitId: 'h-alpha', rule: 'Compact toolbar global', hint: '', removeFromProject: false });
-  await pollStore.actions.confirmPromoteProjectHabit();
-  assert.equal(capturedPromoteCall.expected_conversation_id, 'conv-focus-1');
 
   // 18c: switching to scratch conversation updates state & clears workspacePath without wiping draft
   const switchPollRes = await pollStore.actions.syncStudioState({ silent: true, background: true });
@@ -717,10 +698,7 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   await raceStore.actions.syncStudioState({ silent: true, background: true });
   assert.equal(raceStore.getState().activeSkin, 'kinetic');
 
-  // 22. Wave 4 Step 2: 4 learning modes, tagged habits, candidate resolve, & portable profile export/import
-  assert.equal(canonicalLearningMode('enabled'), 'ask');
-  assert.equal(canonicalLearningMode('declined'), 'off');
-  assert.equal(canonicalLearningMode('silent_promote'), 'silent_promote');
+  // 22. Tagged habits validation
   assert.deepEqual(parseHabitTags('docs, Frontend, docs'), { tags: ['docs', 'frontend'], error: '' });
   assert.notEqual(validateHabit({ id: 'bad-tag', trigger: 'code', rule: 'x', tags: ['BAD TAG!'] }), '');
   assert.notEqual(validateHabit({ id: 'bad-scale', trigger: 'code', rule: 'x', scale: 'huge' }), '');
@@ -729,16 +707,8 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   const pInitial = await pAdapter.connect();
   const pStore = createStudioStore(pAdapter);
   await pStore.actions.init(pInitial);
-  const modeRes = await pStore.actions.saveSpokespersonConfig({ preference_learning: 'silent_promote' });
-  assert.equal(modeRes.ok, true);
-  assert.equal(pStore.getState().data.spokesperson.learning_mode, 'silent_promote');
-
-  const candCountBefore = pStore.getState().data.spokesperson.candidates.length;
-  assert.ok(candCountBefore >= 1);
-  const acceptRes = await pStore.actions.resolveHabitCandidate('accept', 'concise-readme', { scope: 'global' });
-  assert.equal(acceptRes.ok, true);
-  assert.equal(pStore.getState().data.spokesperson.candidates.length, candCountBefore - 1);
-  assert.ok(pStore.getState().data.habits.habits.some((h) => h.id === 'concise-readme'));
+  assert.equal('candidates' in pStore.getState().data.spokesperson, false);
+  assert.equal('learning_mode' in pStore.getState().data.spokesperson, false);
 
   assert.equal(pStore.getState().openDrawers.profileModal, false);
   pStore.actions.setProfileModalOpen(true);
@@ -781,9 +751,6 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   pStore.actions.resetHabitFilters();
   assert.deepEqual(pStore.getState().habitFilters, { query: '', trigger: 'all', status: 'all', tag: '', page: 1 });
 
-  assert.equal(pStore.getState().openDrawers.candidatesExpanded, false);
-  pStore.actions.toggleDrawer('candidatesExpanded');
-  assert.equal(pStore.getState().openDrawers.candidatesExpanded, true);
 
   assert.equal(pStore.getState().openDrawers.habitsModal, false);
   pStore.actions.setHabitsModalOpen(true, { tag: 'Frontend', openForm: true });

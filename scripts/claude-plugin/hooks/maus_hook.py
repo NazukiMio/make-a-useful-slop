@@ -150,11 +150,6 @@ def pre_tool_use(event):
         else:
             return None
         repo, rels = locate(raw, cwd)
-        if kind == 'write' and cwd is not None and isinstance(raw, str) and raw:
-            watch_repo = repo or _core.git_root(cwd)
-            if watch_repo is not None:
-                watch_rels = rels or _policy.repo_rel(watch_repo, raw, cwd) or []
-                _core.record_touched_files(plugin_data(), session, watch_repo, watch_rels)
         if repo is None and kind == 'read' and (_policy.secret_path(raw) or _policy.secret_path(tool_input.get('glob'))):
             repo = _core.guarded_repo(cwd)
         if repo is None:
@@ -189,10 +184,8 @@ def user_prompt_submit(event):
     plain_repo = _core.git_root(cwd) if cwd else None
     cues = []
     if not event.get('agent_id'):
-        cues = [c for c in (
-            _core.learning_turn_cue(plugin_data(), event.get('session_id'), plain_repo, event.get('prompt')),
-            _core.critique_turn_cue(plain_repo, event.get('prompt')),
-        ) if c]
+        cue = _core.critique_turn_cue(plain_repo, event.get('prompt'))
+        cues = [cue] if cue else []
     marker = marker_path(event)
     if marker is not None:
         marker.unlink(missing_ok=True)
@@ -218,9 +211,6 @@ def user_prompt_submit(event):
 
 
 def stop(event):
-    cwd = event_cwd(event)
-    if cwd is not None and event.get('permission_mode') != 'plan':
-        _core.snapshot_touched_files(plugin_data(), event.get('session_id'), _core.git_root(cwd))
     marker = marker_path(event)
     if marker is None:
         return None

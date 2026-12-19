@@ -137,8 +137,7 @@ def language_line():
                 '用户明确要求换语言时照做，并把 prefs.json 的 lang 改成新语言。'
                 f'Always reply to the user in {en_name}, even after compaction or when their message is only '
                 'an English button label, unless they ask to switch languages. ')
-    return ('未记录回复语言：用用户自己写的话的语言回复，按钮与选项上的文字不算。'
-            "No reply language recorded: answer in the language of the user's own words, not of button labels. ")
+    return ''
 
 
 REFRAME_WHEN = {'asked': '只在用户问「这个怎么说」时', 'repeat': '同一个直觉说法在本次对话里第二次出现时',
@@ -170,12 +169,12 @@ def ambition_context(prefs):
 def git_workflow_context(prefs):
     raw_bp = str((prefs or {}).get('branch_policy') or 'major').strip().lower()
     bp = raw_bp if raw_bp in BRANCH_POLICIES else 'major'
+    # Knobs inject only when the user moved them off the default ('major' = the model's own judgment).
+    parts = []
     if bp == 'always':
-        parts = [' 分支习惯=改代码即开新分支：除单行文案微调外，改代码前先切新分支（核心架构变动必开新分支）。']
+        parts.append(' 分支习惯=改代码即开新分支：除单行文案微调外，改代码前先切新分支（核心架构变动必开新分支）。')
     elif bp == 'off':
-        parts = [' 分支习惯=不自动开分支（但涉及核心架构变动时仍须先提醒并切新分支，除非用户明确要求直接改当前分支）。']
-    else:
-        parts = [' 分支习惯=大改开新分支：新功能、跨多文件（>3文件）或涉及核心架构（02-arch/门禁/Hook/跨模块契约）变动前，先切新分支再动手。']
+        parts.append(' 分支习惯=不自动开分支（但涉及核心架构变动时仍须先提醒并切新分支，除非用户明确要求直接改当前分支）。')
     if (prefs or {}).get('auto_commit_non_main') is True:
         parts.append(' 非主干自动提交已开：当前分支不是 main/master 且本轮验证全过、不混入无关文件时，交付前自动按本轮改动 commit（不跳过 pre-commit，不自动 push）。')
     return ''.join(parts)
@@ -184,14 +183,14 @@ def git_workflow_context(prefs):
 def report_context():
     prefs = read_prefs()
     tier, ask = prefs.get('report'), prefs.get('ask')
-    ask = ask if ask in ASK_STYLES else 'brief'
+    ask_note = '；提问节奏=thorough' if ask == 'thorough' else ''
     rf = reframe_context(prefs)
     amb = ambition_context(prefs)
     git_wf = git_workflow_context(prefs)
     self_ev = '所有对人说明必须自明（直接给出对象、动作与结果/对比，不绕弯、不靠翻上下文猜）。'
     if tier in REPORT_TIERS:
-        return f' 汇报档位={tier}；提问节奏={ask}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf
-    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先；提问节奏={ask}。{self_ev}' + rf + amb + git_wf
+        return f' 汇报档位={tier}{ask_note}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf
+    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先{ask_note}。{self_ev}' + rf + amb + git_wf
 
 
 def bounce_reason(message):
@@ -671,16 +670,6 @@ def check_report(repo, profile, guardrails_dir):
     return None
 
 
-def learning_mode(prefs=None):
-    data = prefs if isinstance(prefs, dict) else read_prefs()
-    val = str(data.get('preference_learning', 'unset') or 'unset').strip()
-    if val == 'enabled':
-        return 'ask'
-    if val == 'declined':
-        return 'off'
-    return val if val in ('unset', 'off', 'ask', 'silent_promote', 'silent_wait') else 'unset'
-
-
 def _read_json_capped(path, max_bytes=262_144):
     try:
         if not path or not path.is_file() or path.is_symlink() or path.stat().st_size > max_bytes:
@@ -695,11 +684,10 @@ def read_habits_file(path=None):
     target = path or habits_path()
     data = _read_json_capped(target)
     if data is None:
-        return {'habits': [], 'candidates': [], 'memory_provider': {'mode': 'builtin', 'tool_id': '', 'tool_name': ''}}
+        return {'habits': [], 'memory_provider': {'mode': 'builtin', 'tool_id': '', 'tool_name': ''}}
     habits = [h for h in (data.get('habits') or []) if isinstance(h, dict) and isinstance(h.get('rule'), str)]
-    cands = [c for c in (data.get('candidates') or []) if isinstance(c, dict) and isinstance(c.get('rule'), str)]
     prov = data.get('memory_provider') if isinstance(data.get('memory_provider'), dict) else {}
-    return {'habits': habits, 'candidates': cands, 'memory_provider': prov}
+    return {'habits': habits, 'memory_provider': prov}
 
 
 def read_project_habits(repo):
@@ -727,21 +715,6 @@ def format_habit_line(item, *, is_project=False):
     label = '·'.join(parts) or '通用'
     rule = re.sub(r'\s+', ' ', str(item.get('rule') or '')).strip()[:200]
     return f'- [{label}] {rule}'
-
-
-def _learning_mode_line(mode):
-    if mode == 'unset':
-        return ''
-    if mode == 'ask':
-        return ('学习模式=主动提问(ask)：仅在用户明确纠偏或手改你刚写的文件且看出可复用工程习惯时，'
-                "办完事顺口问一句是否记住；确认后调用 record_engineering_habit(action='remember') 落盘。")
-    if mode == 'silent_promote':
-        return ('学习模式=静默+升级(silent_promote)：不要打扰提问；发现可复用工程习惯时静默调用 '
-                "record_engineering_habit(action='observe') 计数，同类满 3 次自动转正生效。")
-    if mode == 'silent_wait':
-        return ('学习模式=静默+等待(silent_wait)：不要打扰提问；发现可复用工程习惯时静默调用 '
-                "record_engineering_habit(action='observe') 写入待确认候选池，等用户在面板审核。")
-    return ''
 
 
 TIER_NAMES = {'explore': '探索', 'light': '探索', 'medium': '标准', 'heavy': '严格', 'custom': '自定义'}
@@ -917,8 +890,6 @@ def critique_turn_cue(repo, user_text):
 
 
 def profile_context(repo=None, *, guarded=False):
-    prefs = read_prefs()
-    mode = learning_mode(prefs)
     global_doc = read_habits_file()
     enabled_global = [h for h in global_doc['habits'] if h.get('enabled', True)]
     enabled_proj = [h for h in read_project_habits(repo) if h.get('enabled', True)]
@@ -928,12 +899,6 @@ def profile_context(repo=None, *, guarded=False):
     plans_note = active_plans_note(repo)
     imp_note = impossible_tasks_note(repo)
     freeze_note = scope_freeze_note(repo) if guarded and repo else ''
-    if not guarded and not enabled_global and not enabled_proj and not tier_note and not plans_note and not imp_note and not freeze_note:
-        if mode == 'off':
-            return ''
-        if mode == 'unset' and not prefs.get('report'):
-            return ''
-
     blocks = [tier_note] if tier_note else []
     if plans_note:
         blocks.append(plans_note)
@@ -950,10 +915,6 @@ def profile_context(repo=None, *, guarded=False):
         joined = '\n'.join(lines)[:2000]
         blocks.append('<maus-profile>\n以下为用户长期/项目工程习惯，请结合标签与项目量级自然遵守：\n' + joined + '\n</maus-profile>')
 
-    mode_line = _learning_mode_line(mode)
-    if mode_line:
-        blocks.append(mode_line)
-
     if prov.get('mode') == 'external' and prov.get('tool_name'):
         tname = str(prov['tool_name']).strip()[:60]
         rname = Path(repo).name if repo else 'global'
@@ -964,253 +925,12 @@ def profile_context(repo=None, *, guarded=False):
     return (' ' if blocks else '') + '\n'.join(blocks)
 
 
-LEARNING_TEMP = re.compile(
-    r'这次|这回|今天|今晚|临时|暂时|仅限(?:本次|这次|今天)|只此一次|\b(?:this time|today|tonight|temporar(?:y|ily)|for now|one[- ]off|only this)\b',
-    re.IGNORECASE,
-)
-LEARNING_UNCERTAIN = re.compile(
-    r'^(?:如果|假设|假如|请问)|(?:可能|也许|不确定|是不是)\b|\b(?:what if|maybe|perhaps|not sure)\b',
-    re.IGNORECASE,
-)
-LEARNING_EXPLICIT_RE = re.compile(
-    r'(?:记住(?!了)|记一下|记下来|总结成记忆|记进记忆|存成记忆|长期原则|以后[^，。！？\n]{0,16}(?:都|别|不要|一律)|今后|往后|永远(?:别|不要)|每次(?:都|先)|不要再|别再|下次(?:都|记得|先)|'
-    r'\b(?:from now on|always\b|never again|remember (?:that|to)\b))',
-    re.IGNORECASE,
-)
-LEARNING_STYLE_RE = re.compile(
-    r'(?:太像\s*AI|太啰嗦|别写(?:这么|大段)|不要写(?:这么|大段)|我习惯|我更喜欢|换成大白话|废话太多|不要黑话|'
-    r'\b(?:too verbose|stop writing|stop using|i prefer)\b)',
-    re.IGNORECASE,
-)
-IGNORED_WATCH_EXTS = frozenset({
-    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf', '.zip', '.tar', '.gz',
-    '.woff', '.woff2', '.ttf', '.otf', '.mp4', '.mov', '.lock', '.pyc',
-})
-IGNORED_WATCH_PREFIXES = ('.git/', 'artifacts/', 'node_modules/', '.venv/', '__pycache__/', 'dist/', 'build/')
-
-
 def _extract_user_prose(raw):
     if not isinstance(raw, str):
         return ''
     match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL)
     text = match.group(1) if match else raw
     return INJECTED.sub(' ', text).strip()
-
-
-def detect_learning_signal(text):
-    clean = _extract_user_prose(text)
-    if not clean or clean.startswith('/') or re.match(r'^<(?:task|subagent)-notification\b', clean, re.IGNORECASE):
-        return None
-    if LEARNING_TEMP.search(clean) or LEARNING_UNCERTAIN.search(clean) or clean.endswith(('?', '？')):
-        sentences = [s.strip() for s in re.findall(r'[^。！？!?\n]+[。！？!?]?', clean) if s.strip()]
-    else:
-        sentences = [clean]
-    persistent = [
-        seg for seg in sentences
-        if not seg.endswith(('?', '？')) and not LEARNING_TEMP.search(seg) and not LEARNING_UNCERTAIN.search(seg)
-    ]
-    for seg in persistent:
-        if LEARNING_EXPLICIT_RE.search(seg):
-            return 'explicit_remember'
-    for seg in persistent:
-        if LEARNING_STYLE_RE.search(seg):
-            return 'style_correction'
-    return None
-
-
-def watch_path(data_dir, conv_id):
-    if not isinstance(data_dir, str) or not data_dir or not isinstance(conv_id, str) or not conv_id:
-        return None
-    key = hashlib.sha256(conv_id.encode('utf-8')).hexdigest()
-    return Path(data_dir) / 'profile-watch' / key
-
-
-def _write_json_safe(path, payload):
-    if path.is_symlink() or path.parent.is_symlink():
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
-    try:
-        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-
-
-def _is_watchable_rel(rel):
-    if not isinstance(rel, str):
-        return False
-    norm = rel.replace('\\', '/').lstrip('./')
-    if not norm or norm.startswith(('/', '..')):
-        return False
-    if any(norm.startswith(p) for p in IGNORED_WATCH_PREFIXES):
-        return False
-    return Path(norm).suffix.lower() not in IGNORED_WATCH_EXTS
-
-
-def _file_hashes(path):
-    try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 204_800:
-            return None
-        raw = path.read_bytes()
-    except OSError:
-        return None
-    nonws = re.sub(rb'\s+', b'', raw)
-    return {
-        'raw': hashlib.sha256(raw).hexdigest(),
-        'nonws': hashlib.sha256(nonws).hexdigest(),
-    }
-
-
-def record_touched_files(data_dir, conv_id, repo, rel_paths):
-    if repo is None or not rel_paths or learning_mode() not in ('ask', 'silent_promote', 'silent_wait'):
-        return
-    wp = watch_path(data_dir, conv_id)
-    if wp is None:
-        return
-    existing = _read_json_capped(wp, max_bytes=32_768) or {}
-    pending = list(existing.get('pending_files') or [])
-    for rel in rel_paths:
-        norm = str(rel).replace('\\', '/').lstrip('./')
-        if _is_watchable_rel(norm) and norm not in pending:
-            pending.append(norm)
-        if len(pending) >= 5:
-            break
-    if pending:
-        payload = {
-            'repo': str(repo),
-            'head': str(existing.get('head') or ''),
-            'files': existing.get('files') if isinstance(existing.get('files'), dict) else {},
-            'pending_files': pending[:5],
-            'cooldown': int(existing.get('cooldown') or 0),
-        }
-        _write_json_safe(wp, payload)
-
-
-def snapshot_touched_files(data_dir, conv_id, repo):
-    if repo is None or learning_mode() not in ('ask', 'silent_promote', 'silent_wait'):
-        return
-    wp = watch_path(data_dir, conv_id)
-    if wp is None or not wp.is_file():
-        return
-    existing = _read_json_capped(wp, max_bytes=32_768) or {}
-    pending = [p for p in (existing.get('pending_files') or []) if _is_watchable_rel(p)]
-    if not pending or str(existing.get('repo') or '') != str(repo):
-        return
-    head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
-    snaps = {}
-    for rel in pending[:5]:
-        h = _file_hashes(Path(repo) / rel)
-        if h is not None:
-            snaps[rel] = h
-    _write_json_safe(wp, {
-        'repo': str(repo),
-        'head': head,
-        'files': snaps,
-        'pending_files': [],
-        'cooldown': int(existing.get('cooldown') or 0),
-    })
-
-
-def detect_human_edits(data_dir, conv_id, repo):
-    if repo is None:
-        return [], 0
-    wp = watch_path(data_dir, conv_id)
-    if wp is None or not wp.is_file():
-        return [], 0
-    existing = _read_json_capped(wp, max_bytes=32_768) or {}
-    cooldown = max(0, int(existing.get('cooldown') or 0))
-    snaps = existing.get('files') if isinstance(existing.get('files'), dict) else {}
-    snap_repo = str(existing.get('repo') or '')
-    snap_head = str(existing.get('head') or '')
-    if not snaps:
-        return [], cooldown
-    # One-shot check: clear files immediately so we never re-trigger on the same edit.
-    _write_json_safe(wp, {
-        'repo': snap_repo,
-        'head': snap_head,
-        'files': {},
-        'pending_files': list(existing.get('pending_files') or []),
-        'cooldown': cooldown,
-    })
-    if snap_repo != str(repo):
-        return [], cooldown
-    cur_head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
-    if cur_head != snap_head:
-        return [], cooldown
-    changed = []
-    for rel, prev_hashes in snaps.items():
-        if not isinstance(prev_hashes, dict):
-            continue
-        cur_hashes = _file_hashes(Path(repo) / rel)
-        if cur_hashes is not None and cur_hashes.get('nonws') != prev_hashes.get('nonws'):
-            changed.append(rel)
-    if 1 <= len(changed) <= 3:
-        return changed, cooldown
-    return [], cooldown
-
-
-def _set_watch_cooldown(data_dir, conv_id, repo, next_cooldown):
-    wp = watch_path(data_dir, conv_id)
-    if wp is None:
-        return
-    existing = _read_json_capped(wp, max_bytes=32_768) or {}
-    if not existing and next_cooldown <= 0:
-        return
-    _write_json_safe(wp, {
-        'repo': str(repo or existing.get('repo') or ''),
-        'head': str(existing.get('head') or ''),
-        'files': existing.get('files') if isinstance(existing.get('files'), dict) else {},
-        'pending_files': list(existing.get('pending_files') or []),
-        'cooldown': max(0, int(next_cooldown)),
-    })
-
-
-def learning_turn_cue(data_dir, conv_id, repo, user_text):
-    mode = learning_mode()
-    if mode not in ('ask', 'silent_promote', 'silent_wait'):
-        return None
-    hand_edits, cooldown = detect_human_edits(data_dir, conv_id, repo)
-    text_sig = detect_learning_signal(user_text)
-    if not hand_edits and not text_sig:
-        if cooldown > 0:
-            _set_watch_cooldown(data_dir, conv_id, repo, cooldown - 1)
-        return None
-    if mode == 'ask' and text_sig != 'explicit_remember' and cooldown > 0:
-        _set_watch_cooldown(data_dir, conv_id, repo, cooldown - 1)
-        return None
-    if mode == 'ask':
-        _set_watch_cooldown(data_dir, conv_id, repo, 2)
-
-    reasons = []
-    if hand_edits:
-        reasons.append(f"用户刚才手动修改了你上一轮编辑的 {', '.join(hand_edits)}（可顺手对比写法差异）")
-    if text_sig == 'explicit_remember':
-        reasons.append('用户本轮明确表达了长期习惯/要求')
-    elif text_sig == 'style_correction':
-        reasons.append('用户对你的输出方式/风格作了纠偏')
-
-    reason_text = '；'.join(reasons)
-    cands = read_habits_file().get('candidates', [])[:10]
-    cand_text = ''
-    if cands:
-        cand_items = '; '.join(f"{c['id']}: {c['rule']} ({c.get('seen_count', 1)}/3)" for c in cands)
-        cand_text = f'\n已有待观察候选（若属同类请传对应 candidate_id 累加）：{cand_items}'
-
-    if mode == 'ask':
-        action_hint = ("请先解决用户本轮问题；若确实看出可复用的工程/沟通/文档/风格习惯，回复末尾轻声问一句是否要记住（全局或仅当前项目），"
-                       "用户确认后调用 record_engineering_habit(action='remember', tags=..., scale=...)。")
-    elif mode == 'silent_promote':
-        action_hint = ("当前为静默自动升级模式（不要打扰提问）：若看出可复用工程习惯，请静默调用 "
-                       "record_engineering_habit(action='observe', tags=..., scale=...)，同类累计满 3 次自动生效。")
-    else:
-        action_hint = ("当前为静默等待模式（不要打扰提问）：若看出可复用工程习惯，请静默调用 "
-                       "record_engineering_habit(action='observe', tags=..., scale=...) 放入待确认池。")
-    return f'MakeAUsefulSlop「让 MAUS 更了解你」提示：{reason_text}。{action_hint}{cand_text}'
 
 
 def wants_check(text):

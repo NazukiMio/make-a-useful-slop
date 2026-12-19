@@ -2153,8 +2153,10 @@ if 'active-one.md' not in note or 'done-one.md' in note:
     bad.append(f'plans:{note}')
 for bp in ('off', 'major', 'always'):
     gw = c.git_workflow_context({'branch_policy': bp, 'auto_commit_non_main': True})
-    if '核心架构' not in gw or '非主干自动提交已开' not in gw:
+    if ('核心架构' in gw) != (bp != 'major') or '非主干自动提交已开' not in gw:
         bad.append(f'git_wf:{bp}')
+if c.git_workflow_context({}) != '':
+    bad.append('git_wf:default_injects')
 if '非主干自动提交已开' in c.git_workflow_context({'branch_policy': 'major', 'auto_commit_non_main': False}):
     bad.append('git_wf:autocommit_off')
 scope_repo = Path(sys.argv[2]) / 'scope-probe'
@@ -2456,27 +2458,12 @@ ev_live = subprocess.run(
 )
 assert json.loads(ev_live.stdout)['passed_cases'] == 1
 
-dbg_log = sandbox / 'debug-events.json'
-dbg_log.write_text(json.dumps({
-    'schema': 'maus-debug-1',
-    'events': [
-        {'id': 'd1', 'category': 'false_positive', 'tool_or_hook': 'verify.sh', 'summary': 'missing subfolder script'},
-        {'id': 'd2', 'category': 'false_positive', 'tool_or_hook': 'verify.sh', 'summary': 'false tests_not_run'},
-    ],
-}), encoding='utf-8')
-habits_file = sandbox / 'habits.json'
-night = subprocess.run(
-    ['python3', eval_tool, 'nightly-propose', '--habits', str(habits_file), '--debug-log', str(dbg_log), '--min-count', '2'],
-    capture_output=True, text=True, check=True,
-)
-n_out = json.loads(night.stdout)
-assert n_out['ok'] is True and n_out['proposed_count'] == 1
-h_doc = json.loads(habits_file.read_text(encoding='utf-8'))
-assert len(h_doc.get('candidates', [])) == 1 and h_doc.get('habits', []) == [], h_doc
+night = subprocess.run(['python3', eval_tool, 'nightly-propose', '--habits', str(sandbox / 'habits.json')], capture_output=True, text=True)
+assert night.returncode != 0 and not (sandbox / 'habits.json').exists(), 'nightly habit proposal stays removed (Batch 7.5)'
 print('ok')
 PYEOF
 )
-if [ "$OUT" = "ok" ]; then pass "skill_eval binary judge and nightly habit proposal work end-to-end"; else fail "skill_eval checks" "$OUT"; fi
+if [ "$OUT" = "ok" ]; then pass "skill_eval binary judge works end-to-end and no longer proposes habits"; else fail "skill_eval checks" "$OUT"; fi
 OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/maus-erosion.py" "$REPO" 2>&1); RC=$?
 expect_ok "maus_erosion detects god functions, circular imports, and test tampering"
 OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REPO" 2>&1); RC=$?

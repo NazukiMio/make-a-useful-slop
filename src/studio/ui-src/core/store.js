@@ -1,9 +1,7 @@
 import {
-  canonicalLearningMode,
   isSafeHttpsUrl,
   sanitizeDraftCount,
   slugifyInput,
-  stripProjectText,
   validateCustomTool,
   validateDesignLibrary,
   validateHabit,
@@ -101,7 +99,6 @@ export function createStudioStore(adapter) {
         auto_commit_non_main: false,
         lang: 'zh',
         lang_auto: false,
-        preference_learning: 'unset',
         updated_at: '',
       },
       taste_profile: {
@@ -120,15 +117,11 @@ export function createStudioStore(adapter) {
         schema: 'maus-habits-1',
         memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
         habits: [],
-        candidates: [],
         updated_at: '',
       },
       project_habits: { schema: 'maus-project-prefs-1', habits: [], updated_at: '' },
       spokesperson: {
-        preference_learning: 'unset',
-        learning_mode: 'unset',
         memory_provider: { mode: 'builtin', tool_id: '', tool_name: '' },
-        candidates: [],
         detected_memory_tools: [],
         project_prefs_path: '',
       },
@@ -198,7 +191,6 @@ export function createStudioStore(adapter) {
       memoryContractDrawer: false,
       habitAdvancedDrawer: false,
       habitFormOpen: false,
-      candidatesExpanded: false,
       profileBundleDrawer: false,
       profileModal: false,
       habitsModal: false,
@@ -210,7 +202,6 @@ export function createStudioStore(adapter) {
       prefs: null,
       taste: null,
       habitForm: { editingId: '', editingScope: '', trigger: 'report', rule: '', user_phrase_hint: '', tags: '', scale: 'any' },
-      promoteDraft: null,
       draftCountRaw: '3',
       habitsJson: '',
       profileBundleJson: '',
@@ -434,10 +425,7 @@ export function createStudioStore(adapter) {
       habits: habitsDoc,
       project_habits: serverData.project_habits || state.data.project_habits || { schema: 'maus-project-prefs-1', habits: [], updated_at: '' },
       spokesperson: serverData.spokesperson || {
-        preference_learning: prefsDoc?.preference_learning || state.data.spokesperson?.preference_learning || 'unset',
-        learning_mode: canonicalLearningMode(prefsDoc?.preference_learning || state.data.spokesperson?.preference_learning || 'unset'),
         memory_provider: habitsDoc?.memory_provider || state.data.spokesperson?.memory_provider || { mode: 'builtin', tool_id: '', tool_name: '' },
-        candidates: habitsDoc?.candidates || state.data.spokesperson?.candidates || [],
         detected_memory_tools: state.data.spokesperson?.detected_memory_tools || [],
         project_prefs_path: state.data.spokesperson?.project_prefs_path || '',
       },
@@ -594,7 +582,6 @@ export function createStudioStore(adapter) {
       state.confirmDeletePackId = '';
       state.uiDrafts.renamingPackId = '';
       state.uiDrafts.renamePackValue = '';
-      state.uiDrafts.promoteDraft = null;
       state.openDrawers.detailInfoDrawer = false;
       if (opts && opts.openDrawer && Object.prototype.hasOwnProperty.call(state.openDrawers, opts.openDrawer)) {
         state.openDrawers[opts.openDrawer] = true;
@@ -667,7 +654,6 @@ export function createStudioStore(adapter) {
         }
       } else {
         state.openDrawers.habitFormOpen = false;
-        state.uiDrafts.promoteDraft = null;
         state.uiDrafts.habitForm = emptyHabitForm();
       }
       emit();
@@ -691,7 +677,6 @@ export function createStudioStore(adapter) {
       } else {
         state.openDrawers.habitsModal = true;
         state.openDrawers.habitFormOpen = true;
-        state.uiDrafts.promoteDraft = null;
         state.uiDrafts.habitForm = {
           editingId: habit.id || '',
           editingScope: scope || state.spokespersonScope || 'global',
@@ -713,7 +698,6 @@ export function createStudioStore(adapter) {
       const next = scope === 'project' ? 'project' : 'global';
       state.spokespersonScope = next;
       state.habitFilters = { ...state.habitFilters, tag: '', page: 1 };
-      state.uiDrafts.promoteDraft = null;
       state.uiDrafts.habitForm = emptyHabitForm();
       const activeDoc = next === 'project'
         ? (state.data.project_habits || { schema: 'maus-project-prefs-1', habits: [] })
@@ -735,26 +719,6 @@ export function createStudioStore(adapter) {
 
     resetHabitFilters() {
       state.habitFilters = { query: '', trigger: 'all', status: 'all', tag: '', page: 1 };
-      emit();
-    },
-
-    startPromoteProjectHabit(habit, { removeFromProject = false } = {}) {
-      if (!habit || !habit.id) return;
-      const ws = state.data.project?.workspace_path || '';
-      state.uiDrafts.habitForm = emptyHabitForm();
-      state.uiDrafts.promoteDraft = {
-        habitId: habit.id,
-        originalRule: habit.rule || '',
-        rule: stripProjectText(habit.rule || '', ws),
-        hint: stripProjectText(habit.user_phrase_hint || '', ws),
-        removeFromProject: Boolean(removeFromProject),
-      };
-      state.pendingScrollTarget = 'promote-box';
-      emit();
-    },
-
-    cancelPromoteProjectHabit() {
-      state.uiDrafts.promoteDraft = null;
       emit();
     },
 
@@ -1131,7 +1095,6 @@ export function createStudioStore(adapter) {
         if (res && res.state) applyServerState(res.state);
         state.uiDrafts.workspacePath = state.data.project?.workspace_path || targetWs;
         state.uiDrafts.habitForm = emptyHabitForm();
-        state.uiDrafts.promoteDraft = null;
         state.uiDrafts.habitsJson = '';
         state.uiDrafts.gitignoreDraft = null;
         state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
@@ -1157,7 +1120,6 @@ export function createStudioStore(adapter) {
         if (res && res.state) applyServerState(res.state);
         state.uiDrafts.workspacePath = state.data.project?.workspace_path || '';
         state.uiDrafts.habitForm = emptyHabitForm();
-        state.uiDrafts.promoteDraft = null;
         state.uiDrafts.habitsJson = '';
         state.uiDrafts.gitignoreDraft = null;
         state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
@@ -1498,45 +1460,6 @@ export function createStudioStore(adapter) {
       return res;
     },
 
-    async confirmPromoteProjectHabit() {
-      const draft = state.uiDrafts.promoteDraft;
-      const ws = state.data.project?.workspace_path || '';
-      if (!draft || !draft.habitId || !ws || typeof adapter.promoteProjectHabit !== 'function') {
-        return { ok: false };
-      }
-      const cleanRule = String(draft.rule || '').trim();
-      if (!cleanRule) {
-        state.errorMessage = '升级为全局通用时，规则内容不能为空。';
-        emit();
-        return { ok: false, error: state.errorMessage };
-      }
-      const expectedConvId = state.data.focused_conversation?.conversation_id || '';
-      const res = await runOptimistic(
-        null,
-        () =>
-          adapter.promoteProjectHabit({
-            workspace_path: ws,
-            habit_id: draft.habitId,
-            rule: cleanRule.slice(0, 240),
-            user_phrase_hint: String(draft.hint || '').trim().slice(0, 160),
-            remove_from_project: Boolean(draft.removeFromProject),
-            ...(expectedConvId ? { expected_conversation_id: expectedConvId } : {}),
-          }),
-        '已升级为全局通用偏好',
-      );
-      if (res.ok) {
-        state.uiDrafts.promoteDraft = null;
-        state.uiDrafts.habitsJson = JSON.stringify(
-          state.spokespersonScope === 'project' ? state.data.project_habits : state.data.habits,
-          null,
-          2,
-        );
-        setAutoToast('已升级到「全局偏好」，之后新项目也会自动继承这条习惯。');
-        emit();
-      }
-      return res;
-    },
-
     async saveSpokespersonConfig(patch = {}) {
       if (typeof adapter.saveSpokespersonConfig !== 'function') return { ok: false };
       const payload = {
@@ -1545,51 +1468,16 @@ export function createStudioStore(adapter) {
       };
       const res = await runOptimistic(
         () => {
-          if (patch.preference_learning) {
-            const lm = canonicalLearningMode(patch.preference_learning);
-            state.data.prefs = { ...state.data.prefs, preference_learning: patch.preference_learning };
-            state.data.spokesperson = {
-              ...state.data.spokesperson,
-              preference_learning: patch.preference_learning,
-              learning_mode: lm,
-            };
-          }
           if (patch.memory_provider) {
             state.data.habits = { ...state.data.habits, memory_provider: patch.memory_provider };
             state.data.spokesperson = { ...state.data.spokesperson, memory_provider: patch.memory_provider };
           }
         },
         () => adapter.saveSpokespersonConfig(payload),
-        '学习模式与记忆配置已更新',
+        '记忆后端配置已更新',
       );
       if (res.ok) {
         setAutoToast('配置已保存。');
-        emit();
-      }
-      return res;
-    },
-
-    async resolveHabitCandidate(action, candidateId, extra = {}) {
-      if (typeof adapter.resolveHabitCandidate !== 'function') return { ok: false };
-      if (!candidateId) return { ok: false, error: '缺少候选规则 ID。' };
-      const payload = {
-        action,
-        candidate_id: candidateId,
-        workspace_path: state.data.project?.workspace_path || '',
-        ...extra,
-      };
-      const res = await runOptimistic(
-        () => {
-          const cur = state.data.spokesperson?.candidates || state.data.habits?.candidates || [];
-          const rest = cur.filter((c) => c.id !== candidateId);
-          state.data.habits = { ...state.data.habits, candidates: rest };
-          state.data.spokesperson = { ...state.data.spokesperson, candidates: rest };
-        },
-        () => adapter.resolveHabitCandidate(payload),
-        action === 'accept' ? '已采纳候选习惯并生效' : '已忽略该候选习惯',
-      );
-      if (res.ok) {
-        setAutoToast(action === 'accept' ? '已采纳到正式习惯列表，后续新会话将自动生效。' : '已从观察池移除该候选。');
         emit();
       }
       return res;

@@ -6,15 +6,7 @@ export const HABIT_TRIGGERS = ['report', 'ui', 'code', 'scope'];
 export const HABIT_SOURCES = ['manual', 'captured_from_rejection', 'learned_in_chat', 'promoted_from_project', 'auto_promoted'];
 export const HABIT_SCALES = ['any', 'light', 'standard', 'strict'];
 export const HABIT_TAG_RE = /^[a-z0-9][a-z0-9_-]{0,23}$/;
-export const LEARNING_STATES = ['unset', 'off', 'ask', 'silent_promote', 'silent_wait', 'enabled', 'declined'];
 export const CUSTOM_TOOL_CATEGORIES = ['design', 'memory', 'docs', 'testing', 'other'];
-
-export function canonicalLearningMode(raw) {
-  const val = String(raw || 'unset').trim();
-  if (val === 'enabled') return 'ask';
-  if (val === 'declined') return 'off';
-  return ['unset', 'off', 'ask', 'silent_promote', 'silent_wait'].includes(val) ? val : 'unset';
-}
 
 export function parseHabitTags(raw) {
   const list = Array.isArray(raw) ? raw : String(raw || '').split(/[,，\s]+/);

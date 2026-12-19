@@ -51,14 +51,8 @@ def pre_tool_use(event, data):
         return None
     cwd = event.get('cwd')
     repo = _core.guarded_repo(Path(cwd)) if isinstance(cwd, str) and Path(cwd).is_dir() else None
-    watch_repo = repo or (git_root(cwd) if isinstance(cwd, str) and Path(cwd).is_dir() else None)
     name = event.get('tool_name')
     command = tool_input.get('command')
-    if name != 'Bash' and watch_repo is not None:
-        raws_w = _policy.patch_paths(command) if name == 'apply_patch' else [
-            tool_input.get(key) for key in ('file_path', 'path', 'notebook_path') if tool_input.get(key)]
-        rels_w = [rel for raw in raws_w for rel in (_policy.repo_rel(watch_repo, raw, cwd) or [])]
-        _core.record_touched_files(data, event.get('session_id'), watch_repo, rels_w)
     if repo is None:
         return None
     grants = _policy.load_grants(data, event.get('session_id'), repo)
@@ -99,10 +93,8 @@ def handle(event):
         cwd_str = event.get('cwd')
         cwd_path = Path(cwd_str) if isinstance(cwd_str, str) and Path(cwd_str).is_dir() else None
         repo = git_root(cwd_path) if cwd_path else None
-        cues = [c for c in (
-            _core.learning_turn_cue(data, session, repo, event.get('prompt')),
-            _core.critique_turn_cue(repo, event.get('prompt')),
-        ) if c]
+        cue = _core.critique_turn_cue(repo, event.get('prompt'))
+        cues = [cue] if cue else []
         if event.get('permission_mode') != 'plan':
             explicit = _core.wants_check(event.get('prompt'))
             if (repo is not None and read_profile(repo, GUARDRAILS) is not None
@@ -126,8 +118,6 @@ def handle(event):
 
     if name != 'Stop':
         return None
-    if isinstance(event.get('cwd'), str) and Path(event['cwd']).is_dir() and event.get('permission_mode') != 'plan':
-        _core.snapshot_touched_files(data, session, git_root(event['cwd']))
     try:
         contents = marker.read_text(encoding='utf-8')
         marker.unlink()

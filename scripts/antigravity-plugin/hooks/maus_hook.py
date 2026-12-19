@@ -226,12 +226,6 @@ def handle_pre_tool_use(event, cwd):
     if not isinstance(tool_call, dict) or not isinstance(tool_call.get('args'), dict):
         return {}
     name, args = tool_call.get('name'), tool_call['args']
-    if name in WRITE_TOOLS and cwd is not None:
-        watch_repo = git_root(cwd)
-        if watch_repo is not None:
-            watch_rels = [rel for key in PATH_KEYS if isinstance(args.get(key), str)
-                          for rel in (_policy.repo_rel(watch_repo, args[key], cwd) or [])]
-            _core.record_touched_files(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), watch_repo, watch_rels)
     repo = _core.guarded_repo(cwd)
     if repo is None:
         return {}
@@ -266,10 +260,8 @@ def handle_pre_invocation(event, cwd):
         _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, user_text)
         _core.remember_language(user_text)
     repo = git_root(cwd)
-    cues = [c for c in (
-        _core.learning_turn_cue(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo, user_text),
-        _core.critique_turn_cue(repo, user_text),
-    ) if c]
+    cue = _core.critique_turn_cue(repo, user_text)
+    cues = [cue] if cue else []
     if repo is not None and read_profile(repo, GUARDRAILS) is not None and (explicit or _core.checks_enabled(repo, GUARDRAILS)):
         turn_info = inspect_transcript(event)
         marker = marker_path(event, turn_info['turn_key'])
@@ -299,8 +291,6 @@ def user_note(text):
 
 def handle_post_invocation(event, cwd):
     turn_info = inspect_transcript(event)
-    if turn_info['is_ending'] and not turn_info['exited_plan'] and cwd is not None:
-        _core.snapshot_touched_files(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), git_root(cwd))
     marker = marker_path(event, turn_info['turn_key'])
     if marker is None:
         return {}
@@ -321,8 +311,6 @@ def handle_post_invocation(event, cwd):
 
 def handle_stop(event, cwd):
     turn_info = inspect_transcript(event)
-    if event.get('terminationReason') == 'NO_TOOL_CALL' and not turn_info['exited_plan'] and cwd is not None:
-        _core.snapshot_touched_files(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), git_root(cwd))
     marker = marker_path(event, turn_info['turn_key'])
     if marker is None:
         return {}

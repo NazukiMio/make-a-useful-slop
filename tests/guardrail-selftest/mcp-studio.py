@@ -85,12 +85,15 @@ for app_tool in (
     'app_delete_personal_pack', 'app_toggle_project_module',
     'app_select_project', 'app_remove_project', 'app_remove_registry_tool',
     'app_save_design_libraries', 'app_update_pack_tags',
-    'app_resolve_habit_candidate', 'app_request_project_tier',
+    'app_request_project_tier',
     'app_export_maus_profile', 'app_reveal_profile_backup', 'app_import_maus_profile', 'app_build_issue_report',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
 
-for model_tool in ('record_engineering_habit', 'set_learning_mode'):
+for retired in ('set_learning_mode', 'app_resolve_habit_candidate', 'app_promote_project_habit'):
+    assert retired not in tools, f'{retired} must stay removed (Batch 7.5)'
+assert tools['record_engineering_habit']['inputSchema']['properties']['action']['enum'] == ['remember', 'forget']
+for model_tool in ('record_engineering_habit',):
     assert '_meta' not in tools[model_tool], f'{model_tool} must be model-facing (not app-only)'
 
 open_sc = lines[5]['result']['structuredContent']
@@ -463,7 +466,7 @@ sc63 = json.loads(proc7.stdout.splitlines()[0])['result']['structuredContent']
 assert len(sc63['design_libraries']['libraries']) == 1
 assert sc63['design_libraries']['libraries'][0]['location'] == 'https://www.figma.com/design/brand'
 
-# Wave 3 tests: Spokesperson preference_learning, project habits, global promotion stripping, and external memory_provider preservation
+# Wave 3 tests: project habits and external memory_provider preservation
 ws_named = sandbox / 'alpha-billing-demo'
 ws_named.mkdir(parents=True, exist_ok=True)
 ws_sym_maus = sandbox / 'sym-maus-ws'
@@ -474,14 +477,12 @@ os.symlink(evil_maus_dir, ws_sym_maus / '.maus')
 
 ws_alias = str(ws_named.resolve()).replace('/private/var/', '/var/', 1)
 w3_reqs = [
-    {'jsonrpc': '2.0', 'id': 70, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'preference_learning': 'enabled', 'memory_provider': {'mode': 'external', 'tool_id': 'valise-memo', 'tool_name': 'ValiseMemo'}, 'workspace_path': str(ws_named)}}},
-    {'jsonrpc': '2.0', 'id': 71, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'preference_learning': 'bad_val'}}},
+    {'jsonrpc': '2.0', 'id': 70, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'memory_provider': {'mode': 'external', 'tool_id': 'valise-memo', 'tool_name': 'ValiseMemo'}, 'workspace_path': str(ws_named)}}},
+    {'jsonrpc': '2.0', 'id': 71, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'memory_provider': {'mode': 'bogus'}}}},
     {'jsonrpc': '2.0', 'id': 72, 'method': 'tools/call', 'params': {'name': 'app_save_habits', 'arguments': {'habits': [{'id': 'keep-screenshots', 'trigger': 'report', 'rule': '始终附真实截图', 'enabled': True, 'source': 'learned_in_chat'}], 'workspace_path': str(ws_named)}}},
     {'jsonrpc': '2.0', 'id': 73, 'method': 'tools/call', 'params': {'name': 'app_save_project_habits', 'arguments': {'workspace_path': str(ws_named), 'habits': [{'id': 'bill-round', 'trigger': 'code', 'rule': f'在 {ws_alias}/calc.py 里金额一律保留两位小数', 'user_phrase_hint': 'alpha-billing-demo 账单规则', 'enabled': True, 'source': 'learned_in_chat'}]}}},
     {'jsonrpc': '2.0', 'id': 74, 'method': 'tools/call', 'params': {'name': 'app_save_project_habits', 'arguments': {'workspace_path': str(ws_sym_maus), 'habits': [{'id': 'escape', 'trigger': 'code', 'rule': 'escape'}]}}}.copy(),
     {'jsonrpc': '2.0', 'id': 75, 'method': 'tools/call', 'params': {'name': 'app_save_project_habits', 'arguments': {'workspace_path': str(ws_named), 'habits': [{'id': 'sec', 'trigger': 'code', 'rule': 'x', 'api_key': 'bad'}]}}}.copy(),
-    {'jsonrpc': '2.0', 'id': 76, 'method': 'tools/call', 'params': {'name': 'app_promote_project_habit', 'arguments': {'workspace_path': str(ws_named), 'habit_id': 'bill-round', 'remove_from_project': True}}},
-    {'jsonrpc': '2.0', 'id': 77, 'method': 'tools/call', 'params': {'name': 'app_save_spokesperson_config', 'arguments': {'preference_learning': 'declined', 'workspace_path': str(ws_named)}}},
 ]
 proc8 = subprocess.run(
     ['python3', '-I', '-B', str(profile_plugins / 'make-a-useful-slop' / 'mcp' / 'maus_mcp_server.py')],
@@ -493,7 +494,7 @@ proc8 = subprocess.run(
 )
 raw8 = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc8.stdout.splitlines() if l.strip())}
 assert raw8[70].get('isError') is not True
-assert raw8[70]['structuredContent']['state']['spokesperson']['preference_learning'] == 'enabled'
+assert 'preference_learning' not in raw8[70]['structuredContent']['state']['spokesperson']
 assert raw8[70]['structuredContent']['state']['spokesperson']['memory_provider'] == {'mode': 'external', 'tool_id': 'valise-memo', 'tool_name': 'ValiseMemo'}
 assert raw8[71].get('isError') is True
 assert raw8[72].get('isError') is not True
@@ -502,12 +503,6 @@ assert raw8[73].get('isError') is not True
 assert (ws_named / '.maus' / 'preferences.json').is_file()
 assert raw8[74].get('isError') is True, 'symlinked .maus dir must be rejected'
 assert raw8[75].get('isError') is True, 'secret-like key must be rejected'
-assert raw8[76].get('isError') is not True
-st76 = raw8[76]['structuredContent']['state']
-promoted_item = [h for h in st76['habits']['habits'] if h['source'] == 'promoted_from_project'][0]
-assert str(ws_named) not in promoted_item['rule'] and ws_alias not in promoted_item['rule'] and 'alpha-billing-demo' not in promoted_item['rule'], promoted_item
-assert st76['project_habits']['habits'] == [], 'remove_from_project=True must remove promoted project rule'
-assert raw8[77]['structuredContent']['state']['spokesperson']['preference_learning'] == 'declined'
 
 # Verify spokesperson.py CLI works standalone from packaged skill tools
 spokesperson_cli = Path(os.environ['MAUS_RUNTIME_HOME']) / 'tools' / 'spokesperson.py'
@@ -520,7 +515,7 @@ cli_show = subprocess.run(
     check=True,
 )
 cli_data = json.loads(cli_show.stdout)
-assert cli_data['preference_learning'] == 'declined'
+assert 'preference_learning' not in cli_data
 assert any(h['id'] == 'keep-screenshots' for h in cli_data['global']['habits'])
 
 # Reviewer security & contract regressions:
@@ -534,14 +529,14 @@ os.symlink(sym_target, sym_prefs)
 sym_env = {**env, 'XDG_CONFIG_HOME': str(sym_xdg)}
 
 cli_sym = subprocess.run(
-    ['python3', '-I', '-B', str(spokesperson_cli), '--prefs', str(sym_prefs), 'set-learning', 'enabled'],
+    ['python3', '-I', '-B', str(spokesperson_cli), '--habits', str(sym_prefs), 'add', '--scope', 'global', '--rule', 'x'],
     text=True,
     capture_output=True,
     env=sym_env,
     check=False,
 )
-assert cli_sym.returncode != 0, 'CLI must reject symlinked --prefs target'
-assert json.loads(sym_target.read_text(encoding='utf-8')).get('preference_learning') is None
+assert cli_sym.returncode != 0, 'CLI must reject a symlinked config target'
+assert json.loads(sym_target.read_text(encoding='utf-8')).get('api_key') == 'DO_NOT_OVERWRITE'
 
 # 2) Case-insensitive forbidden/secret keys & symlink rejection in app_save_prefs, plus non-slug host plugin ID normalization
 (fake_plugins / 'ValiseMemoCamel').mkdir(parents=True)
@@ -1188,7 +1183,7 @@ assert 'host-skill:oil-motion-effect' in dtools['oil-motion-effect']['detected_v
 assert cr[161]['structuredContent']['state']['taste_profile']['companion_skill_mode'] == 'collaborate'
 assert cr[162].get('isError') is True
 
-# Wave 4 tests: MAUS_CONFIG_DIR override, 4 learning modes, tagged habits, 3-hit auto_promote, & candidate pool resolution
+# Wave 4 tests (narrowed in Batch 7.5): MAUS_CONFIG_DIR override, explicit remember/forget, no silent observation
 portable_dir = sandbox / 'portable-maus-cfg'
 portable_ws = sandbox / 'portable-ws'
 portable_ws.mkdir(parents=True)
@@ -1196,24 +1191,10 @@ portable_ws.mkdir(parents=True)
 (portable_ws / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
 env_portable = {**os.environ, 'MAUS_CONFIG_DIR': str(portable_dir), 'HOME': str(sandbox / 'empty-home')}
 w4_reqs = [
-    {'jsonrpc': '2.0', 'id': 200, 'method': 'tools/call', 'params': {'name': 'set_learning_mode', 'arguments': {'mode': 'off', 'workspace_path': str(portable_ws)}}},
-    {'jsonrpc': '2.0', 'id': 201, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {'action': 'observe', 'rule': 'Should be blocked when off', 'trigger': 'code'}}},
-    {'jsonrpc': '2.0', 'id': 202, 'method': 'tools/call', 'params': {'name': 'set_learning_mode', 'arguments': {'mode': 'silent_promote', 'workspace_path': str(portable_ws)}}},
+    {'jsonrpc': '2.0', 'id': 201, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {'action': 'observe', 'rule': 'silent observation is gone', 'trigger': 'code'}}},
     {'jsonrpc': '2.0', 'id': 203, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
-        'action': 'observe', 'candidate_id': 'concise-readme', 'rule': '写 README 先列命令和对比表',
-        'trigger': 'code', 'tags': ['docs', 'cli'], 'scale': 'standard', 'evidence': 'hand edit #1',
-    }}},
-    {'jsonrpc': '2.0', 'id': 204, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
-        'action': 'observe', 'candidate_id': 'concise-readme', 'evidence': 'hand edit #2',
-    }}},
-    {'jsonrpc': '2.0', 'id': 205, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
-        'action': 'observe', 'candidate_id': 'concise-readme', 'evidence': 'hand edit #3',
-    }}},
-    {'jsonrpc': '2.0', 'id': 2055, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(portable_ws)}}},
-    # Preserving candidates & memory_provider across app_save_habits
-    {'jsonrpc': '2.0', 'id': 206, 'method': 'tools/call', 'params': {'name': 'set_learning_mode', 'arguments': {'mode': 'silent_wait', 'workspace_path': str(portable_ws)}}},
-    {'jsonrpc': '2.0', 'id': 207, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
-        'action': 'observe', 'candidate_id': 'no-fluff', 'rule': '禁用假概念词', 'trigger': 'ui', 'tags': ['frontend'], 'scale': 'any',
+        'action': 'remember', 'id': 'concise-readme', 'rule': '写 README 先列命令和对比表',
+        'trigger': 'code', 'tags': ['docs', 'cli'], 'scale': 'standard',
     }}},
     {'jsonrpc': '2.0', 'id': 208, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
         'action': 'remember', 'id': 'short-api', 'rule': f'在 {portable_ws.name} 接口保持扁平', 'scope': 'project',
@@ -1223,15 +1204,7 @@ w4_reqs = [
         'workspace_path': str(portable_ws),
         'habits': [{'id': 'plain-zh', 'trigger': 'report', 'rule': '始终使用大白话', 'tags': ['all'], 'scale': 'any', 'enabled': True, 'source': 'manual'}],
     }}},
-    {'jsonrpc': '2.0', 'id': 210, 'method': 'tools/call', 'params': {'name': 'app_resolve_habit_candidate', 'arguments': {
-        'action': 'accept', 'candidate_id': 'no-fluff', 'workspace_path': str(portable_ws),
-    }}},
-    {'jsonrpc': '2.0', 'id': 211, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
-        'action': 'observe', 'candidate_id': 'temp-drop', 'rule': '待忽略候选', 'trigger': 'report',
-    }}},
-    {'jsonrpc': '2.0', 'id': 212, 'method': 'tools/call', 'params': {'name': 'app_resolve_habit_candidate', 'arguments': {
-        'action': 'dismiss', 'candidate_id': 'temp-drop', 'workspace_path': str(portable_ws),
-    }}},
+    {'jsonrpc': '2.0', 'id': 212, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(portable_ws)}}},
     {'jsonrpc': '2.0', 'id': 213, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {
         'action': 'forget', 'id': 'short-api', 'scope': 'project', 'workspace_path': str(portable_ws),
     }}},
@@ -1245,22 +1218,14 @@ proc_w4 = subprocess.run(
     check=True,
 )
 w4r = {obj['id']: obj['result'] for obj in (json.loads(l) for l in proc_w4.stdout.splitlines() if l.strip())}
-assert w4r[200]['structuredContent']['learning_mode'] == 'off'
-assert w4r[201].get('isError') is True, 'observe must fail cleanly when mode is off'
-assert w4r[203]['structuredContent']['status'] == 'observed' and w4r[203]['structuredContent']['seen_count'] == 1
-assert w4r[204]['structuredContent']['status'] == 'observed' and w4r[204]['structuredContent']['seen_count'] == 2
-assert w4r[205]['structuredContent']['status'] == 'promoted' and w4r[205]['structuredContent']['id'] == 'concise-readme'
-assert (portable_dir / 'habits.json').is_file() and (portable_dir / 'prefs.json').is_file()
-promoted_state_habits = w4r[2055]['structuredContent']['state']['habits']['habits']
-assert any(h['id'] == 'concise-readme' and h['source'] == 'auto_promoted' and h['tags'] == ['docs', 'cli'] and h['scale'] == 'standard' for h in promoted_state_habits)
+assert w4r[201].get('isError') is True, 'silent observe must be rejected'
+assert w4r[203].get('isError') is not True and w4r[203]['structuredContent']['id'] == 'concise-readme'
+assert (portable_dir / 'habits.json').is_file()
 assert w4r[208]['structuredContent']['scope'] == 'project'
-# 209 saved habits; 210 must still see 'no-fluff' preserved in candidates and accept it
-assert w4r[210]['structuredContent']['id'] == 'no-fluff'
 st212 = w4r[212]['structuredContent']['state']
-assert st212['spokesperson']['learning_mode'] == 'silent_wait'
-assert st212['spokesperson']['candidates'] == []
+assert 'candidates' not in st212['spokesperson'] and 'learning_mode' not in st212['spokesperson'], st212['spokesperson']
+assert 'candidates' not in json.loads((portable_dir / 'habits.json').read_text(encoding='utf-8'))
 assert any(h['id'] == 'plain-zh' for h in st212['habits']['habits'])
-assert any(h['id'] == 'no-fluff' for h in st212['habits']['habits'])
 assert w4r[213]['structuredContent']['removed_from'] == 'project'
 assert json.loads((portable_ws / '.maus' / 'preferences.json').read_text(encoding='utf-8'))['habits'] == []
 
@@ -1867,7 +1832,7 @@ pbr = pb_run([
 assert pbr[661]['structuredContent']['summary']['prefs_updated'] == ['lang'], pbr[661]
 assert pbr[662].get('isError') is not True and pbr[662]['structuredContent']['state']['prefs']['lang'] == 'en', pbr[662]
 pb_prefs = json.loads((pb_xdg / 'make-a-useful-slop' / 'prefs.json').read_text(encoding='utf-8'))
-assert pb_prefs['lang'] == 'en' and pb_prefs['preference_learning'] == 'off', pb_prefs
+assert pb_prefs['lang'] == 'en' and 'preference_learning' not in pb_prefs, pb_prefs
 assert not (pb_xdg / 'make-a-useful-slop' / 'custom-tools.json').exists(), 'narrowed bundle must not write custom tools'
 assert pbr[663].get('isError') is True, pbr[663]
 assert pbr[664].get('isError') is True, pbr[664]

@@ -160,7 +160,7 @@ agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
 agy_prefs.parent.mkdir(parents=True, exist_ok=True)
 agy_prefs.write_text('{"report": "plain", "ask": "thorough"}')
 plain_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
-assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg and '未记录回复语言' in plain_msg
+assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg and '回复语言' not in plain_msg, plain_msg
 agy_prefs.write_text('{"report": "plain", "lang": "zh-CN"}')
 lang_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 assert '回复语言=zh-CN' in lang_msg and '按钮' in lang_msg, lang_msg
@@ -437,11 +437,7 @@ def run_hook_prof(command, event):
     return json.loads(res.stdout) if res.stdout.strip() else {}
 
 
-# Legacy user (prefs.json missing preference_learning) stays silent without nagging for 4-mode setup
-legacy_start = run_hook_prof(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})
-assert not legacy_start or '学习模式未设置' not in legacy_start.get('injectSteps', [{}])[0].get('systemMessage', {}).get('systemMessage', ''), legacy_start
-
-# With enabled habit & silent_promote mode: plain_repo injects full tagged <maus-profile> + tracks human hand-edit diffs
+# Global principles still reach SessionStart; the retired learning cue stays silent (Batch 7.5)
 (prof_cfg_dir / 'prefs.json').write_text('{"report": "plain", "lang": "zh", "preference_learning": "silent_promote"}', encoding='utf-8')
 (prof_cfg_dir / 'habits.json').write_text(json.dumps({
     'schema': 'maus-habits-1',
@@ -452,6 +448,7 @@ assert not legacy_start or '学习模式未设置' not in legacy_start.get('inje
 plain_start = run_hook_prof(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})
 plain_msg = plain_start['injectSteps'][0]['systemMessage']['systemMessage']
 assert '<maus-profile>' in plain_msg and '[docs·standard] 写 README 直接放命令与表格' in plain_msg, plain_msg
+assert 'drop-jargon' not in plain_msg and '学习模式' not in plain_msg, plain_msg
 
 (plain_repo / 'README.md').write_text('# Demo\n', encoding='utf-8')
 subprocess.run(['git', 'add', 'README.md'], cwd=plain_repo, check=True)
@@ -460,41 +457,11 @@ assert run_hook_prof(CMD_PRE_TOOL, {
     'hookEventName': 'PreToolUse', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
     'toolCall': {'name': 'write_to_file', 'args': {'TargetFile': str(plain_repo / 'README.md')}},
 }) == {}
-(plain_repo / 'README.md').write_text('# Demo\n\nAI drafted long intro.\n', encoding='utf-8')
-assert run_hook_prof(CMD_STOP, {
-    'hookEventName': 'Stop', 'cwd': str(plain_repo), 'conversationId': 'conv-hand', 'terminationReason': 'NO_TOOL_CALL',
-}) == {}
-
-# Human edits README.md substantially before next prompt -> cue mentions README.md & existing candidate drop-jargon
 (plain_repo / 'README.md').write_text('# Demo\n\nConcise user edit.\n', encoding='utf-8')
-cue_out = run_hook_prof(CMD_PRE_INV, {
-    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
-    'lastUserInput': '<USER_REQUEST>继续开发下一步</USER_REQUEST>',
-})
-cue_msg = cue_out['injectSteps'][0]['systemMessage']['systemMessage']
-assert 'README.md' in cue_msg and 'drop-jargon' in cue_msg and '静默自动升级模式' in cue_msg, cue_msg
-
-# Explicit enduring correction works without hand-edit; temporary phrasing & question do not trigger
-exp_out = run_hook_prof(CMD_PRE_INV, {
-    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
-    'lastUserInput': '<USER_REQUEST>以后都不要在文档里写空话</USER_REQUEST>',
-})
-assert '明确表达了长期习惯' in exp_out['injectSteps'][0]['systemMessage']['systemMessage']
-mixed_out = run_hook_prof(CMD_PRE_INV, {
-    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
-    'lastUserInput': '<USER_REQUEST>我们这次先用方案A。但以后总览页都要遵循渐进式披露原则。</USER_REQUEST>',
-})
-assert '明确表达了长期习惯' in mixed_out['injectSteps'][0]['systemMessage']['systemMessage']
-assert run_hook_prof(CMD_PRE_INV, {
-    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
-    'lastUserInput': '<USER_REQUEST>这次临时先保留旧格式，可以吗？</USER_REQUEST>',
-}) == {}
-
-# off mode stays quiet even on hand-edits
-(prof_cfg_dir / 'prefs.json').write_text('{"report": "plain", "lang": "zh", "preference_learning": "off"}', encoding='utf-8')
-assert run_hook_prof(CMD_PRE_INV, {
-    'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
-    'lastUserInput': '<USER_REQUEST>以后都用单行日志</USER_REQUEST>',
-}) == {}
+for said in ('继续开发下一步', '以后都不要在文档里写空话', '我们这次先用方案A。但以后总览页都要遵循渐进式披露原则。'):
+    assert run_hook_prof(CMD_PRE_INV, {
+        'hookEventName': 'PreInvocation', 'cwd': str(plain_repo), 'conversationId': 'conv-hand',
+        'lastUserInput': f'<USER_REQUEST>{said}</USER_REQUEST>',
+    }) == {}, said
 
 assert not (plugin / 'hooks/__pycache__').exists()

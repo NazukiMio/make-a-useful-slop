@@ -1065,15 +1065,8 @@ button[data-tip] { cursor: pointer; }
 .tm .st b { display: block; font-weight: 500; color: var(--ink-2); }
 .pulse-ring { animation: pulse-ring 1.2s var(--ease-out) 2; }
 @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 var(--accent-soft, var(--c-rgba-80-90-230-35)); } 100% { box-shadow: 0 0 0 10px transparent; } }
-.hab-inline { list-style: none; margin: -6px 0 0; padding: 0; display: flex; flex-direction: column; }
-.hab-inline:empty { display: none; }
-.hab-inline .hab { display: flex; align-items: center; gap: 10px; padding: 9px 0 9px 12px; border-left: 2px solid var(--line); }
-.hab-inline .hab .hab-t { flex: 1; font-size: 13.5px; }
-.hab-inline .hab small { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
-.hab-inline .acts { display: flex; gap: 4px; flex: none; }
-.hab-inline .chip { height: 28px; padding: 0 10px; font-size: 12.5px; }
-.hab-inline .more { padding: 6px 0 0 14px; }
-.hab-inline .more button { border: 0; background: transparent; padding: 0; color: var(--ink-2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.hab-add { display: flex; gap: 8px; align-items: center; margin: 4px 0 12px; flex-wrap: wrap; }
+.hab-add input { flex: 1 1 220px; min-width: 0; height: 36px; padding: 0 12px; }
 .settings { max-width: 820px; display: flex; flex-direction: column; margin-bottom: 20px; background: var(--plane); border-radius: var(--r-plane); box-shadow: var(--plane-shadow); overflow: hidden; }
 .settings > .plane.set { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-radius: 0; }
 .settings > .plane.set + .plane.set { border-top: 1px solid var(--line); }
@@ -1264,7 +1257,6 @@ button[data-tip] { cursor: pointer; }
   .sd-assets { grid-template-columns: 1fr; }
   .seg.slide button { padding: 0 6px; font-size: 12.5px; }
   .seg.is-scale .lv { display: none; }
-  .hab-inline .hab small { display: none; }
   .set-row > .seg { width: 100%; }
   .set-row > .seg button { flex: 1; }
 }
