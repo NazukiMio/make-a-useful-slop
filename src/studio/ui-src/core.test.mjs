@@ -1037,3 +1037,26 @@ test('promptAuditToCity maps prompt topology onto MIT isometric city safely', ()
   assert.ok(rendered.html.includes('T=900'), 'expected token tooltip in citySVG output');
   assert.ok(rendered.html.includes('city-link'), 'expected dependency arc in citySVG output');
 });
+
+test('store exports, previews and imports the portable profile and builds an issue report', async () => {
+  const adapter = createStandaloneAdapter();
+  const initial = await adapter.connect();
+  const st = createStudioStore(adapter);
+  await st.actions.init(initial);
+  const exp = await st.actions.exportMausProfile();
+  assert.equal(exp.ok, true);
+  const bundle = JSON.parse(exp.bundle_json);
+  assert.equal(bundle.schema, 'maus-profile-bundle-1');
+  bundle.prefs.lang = 'en';
+  const pv = await st.actions.importMausProfile(JSON.stringify(bundle), 'merge', true);
+  assert.equal(pv.ok, true);
+  assert.deepEqual(pv.summary.prefs_updated, ['lang']);
+  const bad = await st.actions.importMausProfile('', 'merge', true);
+  assert.equal(bad.ok, false);
+  const rep = await st.actions.buildIssueReport('门禁误报\n细节', 'false_positive');
+  assert.equal(rep.ok, true);
+  assert.ok(rep.title.startsWith('[MAUS][false_positive] 门禁误报'));
+  assert.equal(rep.body_in_url, true);
+  const empty = await st.actions.buildIssueReport('  ');
+  assert.equal(empty.ok, false);
+});

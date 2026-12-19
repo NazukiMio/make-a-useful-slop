@@ -1855,6 +1855,69 @@ export function createStudioStore(adapter) {
       return res;
     },
 
+    async exportMausProfile({ save = false } = {}) {
+      if (typeof adapter.exportMausProfile !== 'function') return { ok: false, error: '当前运行环境不支持导出便携档案。' };
+      try {
+        const res = await adapter.exportMausProfile(save ? { save: true } : {});
+        if (!res?.bundle_json) return { ok: false, error: '导出便携档案失败。' };
+        return { ok: true, bundle_json: res.bundle_json, summary: res.summary || {}, saved_path: typeof res.saved_path === 'string' ? res.saved_path : '' };
+      } catch (err) {
+        return { ok: false, error: err?.message || '导出便携档案失败。' };
+      }
+    },
+
+    canRevealProfileBackup() {
+      return typeof adapter.revealProfileBackup === 'function';
+    },
+
+    async revealProfileBackup(path) {
+      if (typeof adapter.revealProfileBackup !== 'function') return { ok: false };
+      try {
+        await adapter.revealProfileBackup(path);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err?.message || '打不开文件管理器。' };
+      }
+    },
+
+    async importMausProfile(bundleJson, mode = 'merge', dryRun = false) {
+      if (typeof adapter.importMausProfile !== 'function') return { ok: false, error: '当前运行环境不支持导入便携档案。' };
+      const text = String(bundleJson ?? '').trim();
+      if (!text) return { ok: false, error: '请先选择或粘贴要导入的便携档案。' };
+      try {
+        const res = await adapter.importMausProfile({
+          bundle_json: text,
+          mode,
+          dry_run: Boolean(dryRun),
+          workspace_path: state.data.project?.workspace_path || '',
+        });
+        if (res?.state) {
+          applyServerState(res.state);
+          emit();
+        }
+        return { ok: true, summary: res?.summary || null };
+      } catch (err) {
+        return { ok: false, error: err?.message || '导入便携档案失败。' };
+      }
+    },
+
+    async buildIssueReport(description, category = 'other') {
+      if (typeof adapter.buildIssueReport !== 'function') return { ok: false, error: '当前运行环境不支持生成问题报告。' };
+      const text = String(description ?? '').trim();
+      if (!text) return { ok: false, error: '先写一句遇到了什么问题。' };
+      try {
+        const res = await adapter.buildIssueReport({
+          description: text,
+          category,
+          workspace_path: state.data.project?.workspace_path || '',
+        });
+        if (!res?.body) return { ok: false, error: '生成问题报告失败。' };
+        return { ok: true, title: res.title, body: res.body, url: res.url, body_in_url: res.body_in_url !== false };
+      } catch (err) {
+        return { ok: false, error: err?.message || '生成问题报告失败。' };
+      }
+    },
+
     async exportPackBundle(packId, source) {
       state.errorMessage = '';
       state.statusText = '导出中…';

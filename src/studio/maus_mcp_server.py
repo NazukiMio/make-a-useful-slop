@@ -105,6 +105,8 @@ def _load_skill_tool(module_name, filename, *, optional=False):
 
 UI_TASTE = _load_skill_tool('maus_ui_taste', 'ui_taste.py')
 SPOKESPERSON = _load_skill_tool('maus_spokesperson', 'spokesperson.py')
+PROFILE_BUNDLE = _load_skill_tool('maus_profile_bundle', 'profile_bundle.py')
+ISSUE_REPORT = _load_skill_tool('maus_issue_report', 'issue_report.py')
 PROMPT_AUDIT = _load_skill_tool('maus_prompt_structure_check', 'prompt_structure_check.py', optional=True)
 
 
@@ -3118,6 +3120,58 @@ class MausStudioServer:
                 '_meta': app_only,
             },
             {
+                'name': 'app_export_maus_profile',
+                'description': 'Export the portable MAUS profile (language, report taste, Reframe, global principles, UI taste, personal style packs). save=true also writes it to the user Downloads folder and returns saved_path.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {'save': {'type': 'boolean'}},
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_reveal_profile_backup',
+                'description': 'Show a MAUS profile backup written by app_export_maus_profile in the system file manager.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {'path': {'type': 'string'}},
+                    'required': ['path'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_import_maus_profile',
+                'description': 'Validate, preview (dry_run), or import a portable MAUS profile bundle.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'bundle_json': {'type': 'string'},
+                        'mode': {'type': 'string', 'enum': ['merge', 'overwrite']},
+                        'dry_run': {'type': 'boolean'},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['bundle_json'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_build_issue_report',
+                'description': 'Build a redacted problem report (title, body, pre-filled GitHub issue URL) from the user description plus a small environment/config snapshot. Stores and sends nothing.',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {
+                        'description': {'type': 'string', 'maxLength': 2000},
+                        'category': {'type': 'string', 'enum': list(ISSUE_REPORT.CATEGORIES)},
+                        'workspace_path': {'type': 'string'},
+                    },
+                    'required': ['description'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
                 'name': 'app_get_pack_detail',
                 'description': 'Fetch extracted DESIGN.md and sanitized specimen.html for a dossier.',
                 'inputSchema': {
@@ -3828,6 +3882,96 @@ class MausStudioServer:
                 f'已导入风格包 {pack_id}。',
                 {'ok': True, 'pack_id': pack_id, 'contrast_issues': contrast_issues, 'state': self.build_state(ws)},
             )
+
+        if name == 'app_export_maus_profile':
+            bundle, summary, err = PROFILE_BUNDLE.export_profile(
+                prefs_path=str(self.prefs_path),
+                habits_path=str(self.habits_path),
+                store_dir=str(self.store_dir),
+            )
+            if bundle is None:
+                return self._err(err)
+            raw_json = json.dumps(bundle, ensure_ascii=False, indent=2)
+            payload = {'ok': True, 'bundle_json': raw_json, 'summary': summary}
+            if args.get('save') is True:
+                target_dir = _profile_backup_dir()
+                try:
+                    target_dir.mkdir(parents=True, exist_ok=True)
+                    stamp = datetime.datetime.now().strftime('%Y-%m-%d-%H%M%S')
+                    out = target_dir / f'maus-profile-{stamp}.json'
+                    out.write_text(raw_json + '\n', encoding='utf-8')
+                except OSError as exc:
+                    return self._err(f'备份写不进 {target_dir}：{exc}')
+                payload['saved_path'] = str(out)
+            return self._ok(
+                f'已导出便携档案（{summary["habits"]} 条全局原则、{summary["packs"]} 套风格卡）。',
+                payload,
+            )
+
+        if name == 'app_reveal_profile_backup':
+            raw = args.get('path')
+            target = Path(raw).expanduser() if isinstance(raw, str) and raw.strip() else None
+            base = _profile_backup_dir()
+            if (
+                target is None or not PROFILE_BACKUP_NAME_RE.match(target.name)
+                or target.parent.resolve() != base.resolve() or not target.is_file()
+            ):
+                return self._err('只能打开 MAUS 导出的便携档案。')
+            if not _reveal_in_file_manager(target):
+                return self._err(f'这台电脑打不开文件管理器，文件在：{target}')
+            return self._ok('已在文件管理器里显示备份。', {'ok': True, 'path': str(target)})
+
+        if name == 'app_import_maus_profile':
+            bundle_json = args.get('bundle_json', '')
+            if not isinstance(bundle_json, str) or not bundle_json.strip():
+                return self._err('请先粘贴或选择要导入的 MAUS 档案 JSON 内容。')
+            mode_arg = str(args.get('mode') or 'merge').strip()
+            dry_run = args.get('dry_run', False)
+            if not isinstance(dry_run, bool):
+                return self._err('dry_run 必须是布尔值。')
+            summary, err = PROFILE_BUNDLE.import_profile(
+                bundle_json,
+                mode=mode_arg,
+                dry_run=dry_run,
+                prefs_path=str(self.prefs_path),
+                habits_path=str(self.habits_path),
+                store_dir=str(self.store_dir),
+            )
+            if summary is None:
+                return self._err(err)
+            if dry_run:
+                return self._ok('已完成导入差异预览。', {'ok': True, 'summary': summary})
+            return self._ok(
+                f'已导入便携档案：新增 {summary["habits_added"]} 条全局原则、{summary["packs_added"]} 套风格卡。',
+                {'ok': True, 'summary': summary, 'state': self.build_state(ws)},
+            )
+
+        if name == 'app_build_issue_report':
+            prefs_now = _read_prefs(self.prefs_path)
+            snapshot = {
+                'lang': prefs_now.get('lang', ''),
+                'report': prefs_now.get('report', ''),
+                'reframe': bool((prefs_now.get('reframe') or {}).get('on')),
+                'panel_mode': self.host.panel_mode(),
+            }
+            if ws:
+                proj = _read_project_state(ws)
+                if proj.get('profile_exists'):
+                    snapshot['tier'] = proj.get('display_tier', '')
+                    snapshot['modules'] = list(proj.get('modules') or [])
+                    snapshot['sealed'] = bool(proj.get('sealed'))
+            try:
+                rep = ISSUE_REPORT.build_issue_report(
+                    args.get('description', ''),
+                    category=str(args.get('category') or 'other'),
+                    maus_version=self.version,
+                    harness=str(self.host.profile().get('name') or ''),
+                    snapshot=snapshot,
+                    workspace_path=ws or '',
+                )
+            except ValueError as exc:
+                return self._err(str(exc))
+            return self._ok('已生成脱敏问题报告。', {'ok': True, **rep})
 
         if name == 'app_export_pack_bundle':
             pack_id = str(args.get('pack_id', ''))

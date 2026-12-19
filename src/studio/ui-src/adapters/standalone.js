@@ -647,56 +647,6 @@ export function createStandaloneAdapter() {
       }
       return { ok: true, id: candidate_id, state: clone() };
     },
-    async exportMausProfile() {
-      const bundle = {
-        schema: 'maus-profile-bundle-1',
-        exported_at: '2026-12-08T00:00:00Z',
-        prefs: fixture.prefs,
-        habits: fixture.habits,
-        taste_profile: fixture.taste_profile,
-        personal_packs: [],
-        design_libraries: fixture.design_libraries.libraries || [],
-        custom_tools: fixture.custom_tools.tools || [],
-      };
-      const summary = {
-        habits: fixture.habits.habits.length,
-        candidates: (fixture.habits.candidates || []).length,
-        packs: 0,
-        design_libraries: (fixture.design_libraries.libraries || []).length,
-        custom_tools: (fixture.custom_tools.tools || []).length,
-      };
-      return { ok: true, bundle_json: JSON.stringify(bundle, null, 2), summary };
-    },
-    async importMausProfile({ bundle_json, mode = 'merge', dry_run = false }) {
-      const parsed = JSON.parse(String(bundle_json || ''));
-      if (!parsed || parsed.schema !== 'maus-profile-bundle-1') {
-        throw new Error('需要 schema=maus-profile-bundle-1');
-      }
-      const inHabits = parsed.habits?.habits || [];
-      const curIds = new Set((fixture.habits.habits || []).map((h) => h.id));
-      const habits_added = inHabits.filter((h) => !curIds.has(h.id)).length;
-      const summary = {
-        mode,
-        dry_run: Boolean(dry_run),
-        prefs_updated: Object.keys(parsed.prefs || {}),
-        habits_added,
-        habits_updated: inHabits.length - habits_added,
-        candidates_added: (parsed.habits?.candidates || []).length,
-        packs_added: (parsed.personal_packs || []).length,
-        packs_updated: 0,
-        libraries_added: (parsed.design_libraries || []).length,
-        tools_added: (parsed.custom_tools || []).length,
-      };
-      if (dry_run) return { ok: true, summary };
-      if (parsed.prefs) fixture.prefs = { ...fixture.prefs, ...parsed.prefs };
-      if (mode === 'overwrite') {
-        fixture.habits.habits = inHabits;
-      } else {
-        const merged = [...(fixture.habits.habits || []).filter((h) => !inHabits.some((n) => n.id === h.id)), ...inHabits];
-        fixture.habits.habits = merged;
-      }
-      return { ok: true, summary, state: clone() };
-    },
     async saveCustomTools(tools) {
       fixture.custom_tools = { schema: 'maus-custom-tools-1', tools, updated_at: '2026-12-05' };
       return { ok: true, state: clone() };
@@ -771,6 +721,32 @@ export function createStandaloneAdapter() {
         };
       }
       return { ok: true, pack_id: packId, design_md: '', specimen_html: '' };
+    },
+    async exportMausProfile() {
+      const prefs = { report: fixture.prefs?.report || 'plain', ask: fixture.prefs?.ask || 'brief', lang: fixture.prefs?.lang || 'zh' };
+      const habits = (fixture.habits?.habits || []).filter((h) => h && h.id);
+      const packs = fixture.packs.filter((p) => p.source === 'personal');
+      return {
+        ok: true,
+        bundle_json: JSON.stringify({ schema: 'maus-profile-bundle-1', exported_at: '2026-01-01T00:00:00Z', prefs, habits: { habits }, taste_profile: {}, personal_packs: [] }, null, 2),
+        summary: { prefs: Object.keys(prefs), habits: habits.length, packs: packs.length },
+      };
+    },
+    async importMausProfile({ bundle_json: bundleJson, mode = 'merge', dry_run: dryRun = false }) {
+      const parsed = JSON.parse(bundleJson);
+      if (parsed?.schema !== 'maus-profile-bundle-1') throw new Error('不支持的配置包格式（需要 schema=maus-profile-bundle-1）。');
+      const incoming = parsed?.prefs || {};
+      const prefsUpdated = Object.keys(incoming).filter((k) => JSON.stringify(incoming[k]) !== JSON.stringify(fixture.prefs?.[k]));
+      const summary = { mode, dry_run: Boolean(dryRun), prefs_updated: prefsUpdated, habits_added: 0, habits_updated: 0, packs_added: 0, packs_updated: 0 };
+      if (!dryRun) fixture.prefs = { ...(fixture.prefs || {}), ...incoming };
+      return { ok: true, summary };
+    },
+    async buildIssueReport({ description, category = 'other' }) {
+      const text = String(description || '').trim();
+      if (!text) throw new Error('请先写一句遇到了什么问题。');
+      const title = `[MAUS][${category}] ${text.split('\n')[0]}`.slice(0, 120);
+      const body = `## What happened\n${text}\n\n## Environment\n- **MAUS version**: \`demo\`\n- **Harness**: \`standalone\``;
+      return { ok: true, title, body, url: `https://github.com/NazukiMio/make-a-useful-slop/issues/new?title=${encodeURIComponent(title)}` };
     },
     async exportPackBundle(packId, source) {
       const p = fixture.packs.find((x) => x.id === packId && (!source || x.source === source)) || fixture.packs.find((x) => x.id === packId);

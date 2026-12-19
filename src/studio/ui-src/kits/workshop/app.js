@@ -2296,7 +2296,7 @@ export function startWorkshop(rootEl, getState, actions) {
   on(window, 'scroll', () => { if (tipFor) hideTip(); }, { passive: true });
 
   /* ---------------- Modal system ---------------- */
-  const MODALS = { city: $('#m-city'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), quality: $('#m-quality'), copy: $('#m-copy') };
+  const MODALS = { city: $('#m-city'), style: $('#m-style'), habits: $('#m-habits'), tool: $('#m-tool'), ready: $('#m-ready'), app: $('#m-app'), report: $('#m-report'), quality: $('#m-quality'), copy: $('#m-copy'), backup: $('#m-backup'), issue: $('#m-issue') };
   let openModalEl = null; let lastTrigger = null;
   function openModal(name, trigger) {
     if (openModalEl) closeModal(true);
@@ -2338,6 +2338,7 @@ export function startWorkshop(rootEl, getState, actions) {
       if (name === 'habits') { ui.habTab = o.dataset.htabOpen || 'active'; renderHabits(); }
       if (name === 'ready') { boxTab = o.dataset.boxTab || (readyDrafts().length ? 'ready' : 'archived'); renderReady(); }
       if (name === 'tool') syncRegPrompt();
+      if (name === 'backup') setBkTab(o.dataset.tab || 'export');
       openModal(name, o); return;
     }
     const d = e.target.closest('[data-detail]');
@@ -2365,6 +2366,126 @@ export function startWorkshop(rootEl, getState, actions) {
     openModal('copy');
     requestAnimationFrame(() => $('#cp-text').select());
   }
+
+  /* ---------------- Portable profile (backup) ---------------- */
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+  let exportJson = '';
+  function setStatus(msg, err) { const st = $('#bk-status'); if (!st) return; st.textContent = msg; st.classList.toggle('is-err', !!err); }
+  function setBkTab(tab, focus) {
+    $$('[data-bktab]').forEach((b) => { const sel = b.dataset.bktab === tab; b.setAttribute('aria-selected', String(sel)); b.tabIndex = sel ? 0 : -1; if (sel && focus) b.focus(); });
+    $('#panel-export').hidden = tab !== 'export'; $('#panel-import').hidden = tab !== 'import';
+    setStatus('');
+  }
+  on(rootEl, 'click', (e) => { const b = e.target.closest('[data-bktab]'); if (b) setBkTab(b.dataset.bktab); });
+  function download(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = name;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  let savedPath = '';
+  const revealLabel = () => (/mac/i.test(navigator.platform || navigator.userAgent) ? '在访达中显示' : '在文件夹中显示');
+  on($('#do-export'), 'click', async () => {
+    const btn = $('#do-export'); btn.disabled = true;
+    setStatus('正在保存…');
+    const res = await actions.exportMausProfile({ save: true });
+    btn.disabled = false;
+    if (!res.ok) { setStatus(res.error || '保存失败', true); return; }
+    exportJson = res.bundle_json; savedPath = res.saved_path || '';
+    const s = res.summary || {};
+    const fileName = savedPath ? baseName(savedPath) : `maus-profile-${todayStr()}.json`;
+    $('#pkg-name').textContent = fileName;
+    $('#pkg-size').textContent = `约 ${(new Blob([exportJson]).size / 1024).toFixed(1)} KB`;
+    $('#pkg-list').innerHTML = [`偏好设置 ${(s.prefs || []).length} 项`, `全局原则 ${s.habits || 0} 条`, `个人风格卡 ${s.packs || 0} 套`].map((t) => `<li>${esc(t)}</li>`).join('');
+    $('#pkg').hidden = false; $('#do-copy').hidden = false;
+    $('#pkg-where').hidden = !savedPath; $('#pkg-path').textContent = savedPath;
+    const canReveal = !!savedPath && actions.canRevealProfileBackup && actions.canRevealProfileBackup();
+    $('#do-reveal').hidden = !canReveal; $('#do-reveal').textContent = revealLabel();
+    $('#dl-label').textContent = '再存一份';
+    if (savedPath) { setStatus(`已保存到「下载」文件夹：${fileName}`); return; }
+    // No host file access (opened as a plain web page): fall back to a browser download.
+    try { download(fileName, exportJson); setStatus(`已交给浏览器下载：${fileName}，在浏览器的下载列表里能找到`); }
+    catch { openCopy('复制备份内容', exportJson, '这个面板不允许直接下载，全选下面的内容另存为 .json'); }
+  });
+  on($('#do-reveal'), 'click', async () => { if (savedPath) await actions.revealProfileBackup(savedPath); });
+  on($('#do-copy'), 'click', async () => {
+    try { await navigator.clipboard.writeText(exportJson); setStatus('已复制，可以粘到另一台电脑的「导入恢复」里'); }
+    catch { openCopy('复制备份内容', exportJson, '剪贴板不可用，全选下面的内容手动复制'); }
+  });
+  let importReady = '';
+  async function readFile(f) {
+    if (!f) return;
+    try { $('#imp-text').value = await f.text(); setStatus(`已读取 ${f.name}`); previewImport(); }
+    catch { setStatus('这个文件读不出来，确认是 MAUS 导出的 .json', true); }
+  }
+  on($('#imp-file'), 'change', (e) => readFile(e.target.files?.[0]));
+  const drop = $('#drop');
+  ['dragenter', 'dragover'].forEach((t) => on(drop, t, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
+  ['dragleave', 'drop'].forEach((t) => on(drop, t, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
+  on(drop, 'drop', (e) => readFile(e.dataTransfer.files?.[0]));
+  on($('#imp-text'), 'input', () => { importReady = ''; $('#do-merge').disabled = true; $('#imp-preview').hidden = true; });
+  async function previewImport() {
+    const raw = $('#imp-text').value.trim();
+    const pv = $('#imp-preview'); importReady = ''; $('#do-merge').disabled = true; pv.hidden = true;
+    if (!raw) { setStatus('先选一个备份文件，或粘贴配置文本', true); return; }
+    try { JSON.parse(raw); } catch { setStatus('这段文本不是有效的 JSON，检查一下是否复制完整', true); return; }
+    setStatus('正在比对…');
+    const res = await actions.importMausProfile(raw, 'merge', true);
+    if (!res.ok) { setStatus(res.error || '这不是 MAUS 的便携档案', true); return; }
+    const s = res.summary || {};
+    const pu = s.prefs_updated || [];
+    const items = [
+      [pu.length ? `偏好设置：会更新 ${pu.length} 项` : '偏好设置：不变', !pu.length],
+      [`全局原则：新增 ${s.habits_added || 0} 条，更新 ${s.habits_updated || 0} 条`, !(s.habits_added || s.habits_updated)],
+      [`风格卡：新增 ${s.packs_added || 0} 套，更新 ${s.packs_updated || 0} 套`, !(s.packs_added || s.packs_updated)],
+    ];
+    pv.innerHTML = items.map(([t, skip]) => `<li class="${skip ? 'is-skip' : ''}">${esc(t)}</li>`).join('');
+    pv.hidden = false;
+    anim(pv, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE_OUT });
+    const any = items.some(([, skip]) => !skip);
+    importReady = any ? raw : '';
+    $('#do-merge').disabled = !any;
+    setStatus(any ? '确认无误后点「确认合并」' : '和本机一致，没有要合并的内容');
+  }
+  on($('#do-parse'), 'click', previewImport);
+  on($('#do-merge'), 'click', async () => {
+    if (!importReady) return;
+    $('#do-merge').disabled = true;
+    const res = await actions.importMausProfile(importReady, 'merge', false);
+    if (!res.ok) { setStatus(res.error || '合并失败', true); $('#do-merge').disabled = false; return; }
+    importReady = ''; setStatus('已合并到本机配置');
+  });
+
+  /* ---------------- Redacted issue report ---------------- */
+  let issueRep = null;
+  function setIssueStatus(msg, err) { const st = $('#is-status'); if (!st) return; st.textContent = msg; st.classList.toggle('is-err', !!err); }
+  on($('#is-text'), 'input', () => { issueRep = null; $('#is-out').hidden = true; setIssueStatus(''); });
+  on($('#is-build'), 'click', async () => {
+    const btn = $('#is-build'); btn.disabled = true;
+    setIssueStatus('正在生成…');
+    const res = await actions.buildIssueReport($('#is-text').value, $('#is-cat').value);
+    btn.disabled = false;
+    if (!res.ok) { issueRep = null; $('#is-out').hidden = true; setIssueStatus(res.error || '生成失败', true); return; }
+    issueRep = res;
+    $('#is-preview').textContent = `${res.title}\n\n${res.body}`;
+    $('#is-out').hidden = false;
+    setIssueStatus('先看一遍脱敏后的全文，没问题再复制或去 GitHub 提交');
+  });
+  on($('#is-copy'), 'click', async () => {
+    if (!issueRep) return;
+    const text = `${issueRep.title}\n\n${issueRep.body}`;
+    try { await navigator.clipboard.writeText(text); setIssueStatus('已复制脱敏正文'); }
+    catch { openCopy('复制问题报告', text, '剪贴板不可用，全选下面的内容手动复制'); }
+  });
+  on($('#is-open'), 'click', async () => {
+    if (!issueRep?.url) return;
+    if (!issueRep.body_in_url) {
+      // Body too long for a prefilled link: put it on the clipboard so the user can paste it.
+      try { await navigator.clipboard.writeText(issueRep.body); setIssueStatus('正文太长放不进链接，已复制到剪贴板，打开后粘贴到正文框'); }
+      catch { setIssueStatus('正文太长放不进链接，请先点「复制正文」，打开后粘贴', true); }
+    }
+    actions.openExternalUrl(issueRep.url);
+  });
 
   /* ---------------- Search ---------------- */
   const sIn = $('#search-in'); const sPop = $('#search-pop');

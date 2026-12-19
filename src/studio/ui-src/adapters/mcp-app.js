@@ -143,6 +143,10 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
     importPackBundle: (bundleJson, workspacePath = '') =>
       callTool('app_import_pack_bundle', { bundle_json: bundleJson, workspace_path: workspacePath }),
     exportPackBundle: (packId, source) => callTool('app_export_pack_bundle', { pack_id: packId, source }),
+    exportMausProfile: (payload = {}) => callTool('app_export_maus_profile', payload),
+    revealProfileBackup: (path) => callTool('app_reveal_profile_backup', { path }),
+    importMausProfile: (payload) => callTool('app_import_maus_profile', payload),
+    buildIssueReport: (payload) => callTool('app_build_issue_report', payload),
     getPackDetail: (packId, source) => callTool('app_get_pack_detail', { pack_id: packId, source }),
     deletePersonalPack: (packId, workspacePath = '') =>
       callTool('app_delete_personal_pack', { pack_id: packId, workspace_path: workspacePath }),

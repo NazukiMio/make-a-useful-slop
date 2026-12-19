@@ -86,6 +86,7 @@ for app_tool in (
     'app_select_project', 'app_remove_project', 'app_remove_registry_tool',
     'app_save_design_libraries', 'app_update_pack_tags',
     'app_resolve_habit_candidate', 'app_request_project_tier',
+    'app_export_maus_profile', 'app_reveal_profile_backup', 'app_import_maus_profile', 'app_build_issue_report',
 ):
     assert tools[app_tool]['_meta']['ui']['visibility'] == ['app'], app_tool
 
@@ -1804,7 +1805,8 @@ dtools_p3 = {t['id']: t for t in p3br[470]['structuredContent']['state']['design
 assert 'motion-dev' in dtools_p3 and dtools_p3['motion-dev']['role'] == 'motion_skill', dtools_p3.keys()
 assert len(html_text.encode('utf-8')) <= 650 * 1024, f'studio.html exceeded 650 KiB slim target: {len(html_text.encode("utf-8"))}'
 assert all(k in html_text for k in ('board-zoom', 'board-compare', 'compare-grid', 'city-tabs', 'class="beta-banner"', 'pa-copy-md')), 'expected v0.9 Stage A controls missing from studio.html'
-assert 'id="s-routing-fold"' not in html_text and 'id="s-dev-fold"' not in html_text and 'id="m-backup"' not in html_text, 'retired v0.9 controls still present in studio.html'
+assert 'id="s-routing-fold"' not in html_text and 'id="s-dev-fold"' not in html_text, 'retired v0.9 controls still present in studio.html'
+assert 'id="m-backup"' in html_text and 'id="top-backup"' in html_text and 'id="m-issue"' in html_text, 'portable profile / issue report UI missing from studio.html'
 assert 'id="city-prompt-pane"' not in html_text, 'redundant flat city-prompt-pane still present in studio.html'
 assert 'id="m-prompt-audit"' not in html_text and 'id="open-prompt-audit"' not in html_text, 'removed prompt-audit homepage modal still in studio.html'
 aud471 = p3br[471]['structuredContent']
@@ -1816,3 +1818,63 @@ assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structu
 plain_proj = p3br[472]['structuredContent']['state']['project']
 assert plain_proj['has_prompt_files'] is False and plain_proj['prompt_audit_enabled'] is False, plain_proj
 assert p3br[473].get('isError') is True, p3br[473]
+
+
+# Batch 6.6: portable profile export/import (narrowed) and on-demand redacted issue report.
+pb_xdg = sandbox / 'mcp-xdg-profile'
+(pb_xdg / 'make-a-useful-slop').mkdir(parents=True, exist_ok=True)
+(pb_xdg / 'make-a-useful-slop' / 'prefs.json').write_text(json.dumps({
+    'report': 'balanced', 'ask': 'brief', 'lang': 'zh', 'preference_learning': 'off',
+    'reframe': {'on': True, 'when': 'vague', 'depth': 'why', 'show': 'tail'},
+}), encoding='utf-8')
+pb_dl = sandbox / 'mcp-profile-downloads'
+pb_env = {**os.environ, 'XDG_CONFIG_HOME': str(pb_xdg), 'MAUS_PROFILE_BACKUP_DIR': str(pb_dl)}
+pb_ws = sandbox / 'secret-client-repo'
+pb_ws.mkdir(parents=True, exist_ok=True)
+
+
+def pb_run(reqs):
+    proc_pb = subprocess.run(
+        ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+        input='\n'.join(json.dumps(r) for r in reqs) + '\n',
+        text=True, capture_output=True, env=pb_env, check=True,
+    )
+    return {o['id']: o['result'] for o in (json.loads(l) for l in proc_pb.stdout.splitlines() if l.strip())}
+
+
+pbr = pb_run([{'jsonrpc': '2.0', 'id': 660, 'method': 'tools/call', 'params': {'name': 'app_export_maus_profile', 'arguments': {'save': True}}}])
+exp660 = pbr[660]['structuredContent']
+assert pbr[660].get('isError') is not True and exp660['saved_path'].startswith(str(pb_dl)), exp660
+bundle660 = json.loads(exp660['bundle_json'])
+assert set(bundle660) == {'schema', 'exported_at', 'prefs', 'habits', 'taste_profile', 'personal_packs'}, bundle660.keys()
+assert bundle660['prefs']['reframe']['on'] is True and 'preference_learning' not in bundle660['prefs'], bundle660['prefs']
+assert set(bundle660['habits']) == {'habits'}, bundle660['habits']
+bundle660['prefs']['lang'] = 'en'
+# Older bundles carried learning candidates, libraries and tools: they import, those parts are ignored.
+bundle660['habits']['candidates'] = [{'id': 'x'}]
+bundle660['custom_tools'] = [{'id': 'evil', 'name': 'x', 'category': 'other'}]
+bj660 = json.dumps(bundle660)
+pbr = pb_run([
+    {'jsonrpc': '2.0', 'id': 661, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bj660, 'dry_run': True}}},
+    {'jsonrpc': '2.0', 'id': 662, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': bj660}}},
+    {'jsonrpc': '2.0', 'id': 663, 'method': 'tools/call', 'params': {'name': 'app_import_maus_profile', 'arguments': {'bundle_json': json.dumps({**bundle660, 'prefs': {'api_key': 'x'}})}}},
+    {'jsonrpc': '2.0', 'id': 664, 'method': 'tools/call', 'params': {'name': 'app_reveal_profile_backup', 'arguments': {'path': str(sandbox / 'mcp-xdg-profile' / 'make-a-useful-slop' / 'prefs.json')}}},
+    {'jsonrpc': '2.0', 'id': 665, 'method': 'tools/call', 'params': {'name': 'app_build_issue_report', 'arguments': {
+        'description': f'Gate blocked commit in {pb_ws}/src at {Path.home()}/x token=abcd1234efgh mail me@example.com',
+        'category': 'false_positive', 'workspace_path': str(pb_ws)}}},
+    {'jsonrpc': '2.0', 'id': 666, 'method': 'tools/call', 'params': {'name': 'app_build_issue_report', 'arguments': {'description': '   '}}},
+])
+assert pbr[661]['structuredContent']['summary']['prefs_updated'] == ['lang'], pbr[661]
+assert pbr[662].get('isError') is not True and pbr[662]['structuredContent']['state']['prefs']['lang'] == 'en', pbr[662]
+pb_prefs = json.loads((pb_xdg / 'make-a-useful-slop' / 'prefs.json').read_text(encoding='utf-8'))
+assert pb_prefs['lang'] == 'en' and pb_prefs['preference_learning'] == 'off', pb_prefs
+assert not (pb_xdg / 'make-a-useful-slop' / 'custom-tools.json').exists(), 'narrowed bundle must not write custom tools'
+assert pbr[663].get('isError') is True, pbr[663]
+assert pbr[664].get('isError') is True, pbr[664]
+rep665 = pbr[665]['structuredContent']
+assert pbr[665].get('isError') is not True, rep665
+rep_text = rep665['title'] + rep665['body'] + rep665['url']
+for leak in (str(pb_ws), 'secret-client-repo', str(Path.home()), 'abcd1234efgh', 'me@example.com'):
+    assert leak not in rep_text, (leak, rep665['body'])
+assert '<WORKSPACE>' in rep665['body'] and rep665['url'].startswith('https://github.com/') and rep665['body_in_url'] is True, rep665
+assert pbr[666].get('isError') is True, pbr[666]
