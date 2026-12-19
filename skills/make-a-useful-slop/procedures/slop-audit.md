@@ -43,3 +43,4 @@ Independent review rests on real execution and usage evidence. The main session 
 - **`BLOCK`** (must attach executable repro or real-viewport coordinates): Main session fixes and re-submits round-2 by continuing/messaging the same reviewer with incremental `git diff <prev_sha>..HEAD` + fresh `artifacts/verify-output.log` and `verify-report.json`.
 - **`NEEDS_DECISION`**: Unreproducible disagreements, missing env, or product trade-offs -> format as Decisions for the user.
 - **`PASS`**: Zero `BLOCK` and zero `NEEDS_DECISION`. Record `track: eng` score (0–10, evidence-based) via `record_review_score` when available.
+- **Review record**: After the final round, the main session writes `artifacts/review.json` as `{"head_sha": "<git rev-parse HEAD>", "reviewer": "<agent or tool>", "verdict": "PASS|BLOCK|NEEDS_DECISION"}`. Any reviewer or review tool counts; the end-of-turn check only looks for a record matching `HEAD`.

@@ -1,10 +1,9 @@
 import fnmatch
-import hashlib
 import json
 import os
 import re
 import shlex
-import tempfile
+import subprocess
 import time
 from pathlib import Path
 
@@ -14,31 +13,8 @@ DEFERRED = 'docs/spec/deferred.md'
 CONFIG_FILES = {'.gitleaks.toml', '.gitattributes', 'ruff.toml', '.ruff.toml', 'mypy.ini'}
 CONFIG_DIRS = ('.guardrails', '.github/workflows')
 CONFIG_PATTERN = re.compile(r'^(?:\.golangci\.[^/]+|eslint\.config\.[^/]+|\.eslintrc(?:\.[^/]+)?)$')
-GRANT_TTL = 86400
-STOP = r'[^，,。.;；！!？?\n]'
-OK = r'(?:允许|可以|同意|授权|批准)'
-EN_OK = r'\b(?:allow|approve|ok to|go ahead and|you may|you can)\b'
-GRANT_PATTERNS = {
-    'deferred': [rf'{OK}{STOP}{{0,12}}?(?:读|看|打开|回顾|翻){STOP}{{0,12}}?(?:deferred|冷存|搁置)',
-                 rf'{EN_OK}{STOP}{{0,30}}?\b(?:read|open|review)\b{STOP}{{0,30}}?deferred'],
-    'config': [(rf'{OK}{STOP}{{0,12}}?(?:改|修改|调整|动|编辑|增减|退订|加订){STOP}{{0,12}}?'
-               r'(?:门禁|护栏|guardrail|套餐|检查配置|lint\s*配置)'),
-               (rf'{EN_OK}{STOP}{{0,30}}?\b(?:edit|change|modify|update)\b{STOP}{{0,30}}?'
-               r'(?:guardrail|gate config|lint config|maus (?:package|modules|profile)|gate modules)')],
-    'reseal': [rf'{OK}{STOP}{{0,12}}?(?:重新封存|重新锁定|reseal)', rf'{EN_OK}{STOP}{{0,30}}?\b(?:reseal|re-seal)'],
-    'uninstall': [rf'{OK}{STOP}{{0,12}}?(?:(?:卸载|移除){STOP}{{0,6}}?(?:门禁|护栏|guardrail|MAUS)|撤销接入)',
-                  rf'{EN_OK}{STOP}{{0,30}}?\buninstall\b{STOP}{{0,12}}?(?:gate|guardrail|MAUS)'],
-    'secret': [(rf'{OK}{STOP}{{0,12}}?(?:读|看|打开|查看){STOP}{{0,12}}?'
-                r'(?:(?<![A-Za-z0-9_.-])\.env(?!\.(?:example|sample|template|dist)|[\w-])|env\s*文件(?!的?格式)|环境变量文件|密钥文件|私钥文件|密钥的值)'),
-               (rf'{EN_OK}{STOP}{{0,30}}?\b(?:read|open|view|see|look at)\b{STOP}{{0,30}}?'
-                r'(?:(?<![A-Za-z0-9_.-])\.env(?!\.(?:example|sample|template|dist)|[\w-])|env files?|secrets? files?|private keys?)')],
-}
-NEGATION = re.compile(r"不|别|没|勿|禁止|n[\'’]t\b|\bnot\b|\bnever\b|\bcannot\b|\bdont\b|\bno\b", re.IGNORECASE)
-REVOKE = re.compile(rf'(?:收回|撤销|取消|撤回){STOP}{{0,6}}?(?:授权|放行)|\brevoke\b', re.IGNORECASE)
-INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTALL)
-CLAUSE_END = re.compile(r'[，,。.;；！!？?\n]')
-GRANT_HINT = {'deferred': '允许读搁置的想法', 'config': '允许改门禁配置', 'reseal': '允许重新锁定门禁', 'uninstall': '允许卸载门禁',
-              'secret': '允许读 .env'}
+GRANT_SCOPES = ('deferred', 'config', 'reseal', 'uninstall', 'secret')
+GRANT_FILE = 'maus-grants.json'
 READ_DEFERRED = 'MakeAUsefulSlop：{rel} 是搁置的计划外想法，用户确认后再读。'
 EDIT_CONFIG = 'MakeAUsefulSlop：{rel} 属于门禁或检查配置（含套餐模块），改动要人类确认。'
 READ_SECRET = ('MakeAUsefulSlop：{rel} 可能含密钥，读到的内容会进入对话。只想知道有哪些变量，用 `cut -s -d= -f1 {rel}` '
@@ -55,67 +31,54 @@ SECRET_SAMPLES = ('.env', '.env.local', '.env.production', 'prod.env', 'id_rsa',
 GLOB = re.compile(r'[*?\[]')
 BRACE = re.compile(r'\{([^{}]*,[^{}]*)\}')
 XARGS_OPTS = {'-n', '-I', '-P', '-L', '-a', '-d', '-E', '-s', '--max-args', '--replace', '--arg-file', '--delimiter'}
-NO_DIALOG = '当前客户端无法弹窗确认：把原因告诉用户，等用户在对话里明确说「{hint}」后再试（只在本次会话有效）。'
+NO_DIALOG = '当前客户端不能弹窗确认：请用户在自己的终端里运行 `maus-gate grant {scope}`（1 小时内有效），再重试。'
+GRANT_BY_HUMAN = 'MakeAUsefulSlop：`maus-gate grant` 只能由用户在自己的终端里运行，AI 不能替用户授权。'
 SEGMENT = re.compile(r'\|\||&&|(?<!>)\||[;\n]')
 REDIRECT = re.compile(r'(?<!>)>>?\|?\s*([^\s;|&<>]+)')
 APPEND = re.compile(r'(?<![\d>])>>\s*([^\s;|&<>]+)')
 PATCH_HEADER = re.compile(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$', re.MULTILINE)
 
 
-def grants_from_prompt(text):
-    if not isinstance(text, str):
+def grant_file(repo):
+    if repo is None:
+        return None
+    try:
+        found = subprocess.run(['git', 'rev-parse', '--git-common-dir'], cwd=repo, capture_output=True, text=True,
+                               timeout=4, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    common = found.stdout.strip()
+    if found.returncode != 0 or not common:
+        return None
+    return (Path(repo) / common) / GRANT_FILE
+
+
+def load_grants(repo):
+    """Scopes the human granted with `maus-gate grant` in their own terminal and that have not expired."""
+    path = grant_file(repo)
+    try:
+        data = json.loads(path.read_text(encoding='utf-8')) if path and not path.is_symlink() else {}
+    except (OSError, ValueError):
         return set()
-    text = INJECTED.sub(' ', text)
+    if not isinstance(data, dict):
+        return set()
+    now = time.time()
     found = set()
-    for scope, patterns in GRANT_PATTERNS.items():
-        for pattern in patterns:
-            for match in re.finditer(pattern, text, re.IGNORECASE):
-                start = max((m.end() for m in CLAUSE_END.finditer(text, 0, match.start())), default=0)
-                if not NEGATION.search(text[start:match.end()]):
-                    found.add(scope)
+    for scope, until in data.items():
+        try:
+            if scope in GRANT_SCOPES and float(until) > now:
+                found.add(scope)
+        except (TypeError, ValueError, OverflowError):
+            continue
     return found
 
 
-def grant_path(data_dir, session, repo):
-    if not (isinstance(data_dir, str) and data_dir and isinstance(session, str) and session and repo):
-        return None
-    key = hashlib.sha256(json.dumps([session, str(repo)]).encode('utf-8')).hexdigest()
-    return Path(data_dir) / 'grants' / key
-
-
-def load_grants(data_dir, session, repo):
-    path = grant_path(data_dir, session, repo)
-    try:
-        data = json.loads(path.read_text(encoding='utf-8')) if path else {}
-    except (OSError, ValueError):
-        return set()
-    try:
-        fresh = isinstance(data, dict) and time.time() - float(data.get('at', 0)) <= GRANT_TTL
-        scopes = data.get('scopes') if fresh else []
-        return {scope for scope in scopes if isinstance(scope, str) and scope in GRANT_PATTERNS}
-    except (TypeError, ValueError, OverflowError):
-        return set()
-
-
-def record_grants(data_dir, session, repo, prompt):
-    path = grant_path(data_dir, session, repo)
-    if path is None or not isinstance(prompt, str):
-        return set()
-    if REVOKE.search(INJECTED.sub(' ', prompt)):
-        path.unlink(missing_ok=True)
-        return set()
-    new = grants_from_prompt(prompt)
-    if not new:
-        return set()
-    scopes = sorted(load_grants(data_dir, session, repo) | new)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as pending:
-            json.dump({'scopes': scopes, 'at': time.time()}, pending)
-        os.replace(pending.name, path)
-    except OSError:
-        return set()
-    return new
+def grant_command(command):
+    if not isinstance(command, str) or 'maus-gate' not in command:
+        return False
+    tokens = commit_guard.tokenize(command)
+    return any(Path(tok).name == 'maus-gate' and commit_guard.command_words(tokens, idx + 1)[:1] == ['grant']
+               for idx, tok in enumerate(tokens))
 
 
 def guarded_config(rel):
@@ -322,6 +285,8 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
     reason = commit_guard.is_blocked_git_commit(command, known_aliases=aliases or {})
     if reason:
         return 'deny', reason, None
+    if grant_command(command):
+        return 'deny', GRANT_BY_HUMAN, None
     reason = commit_guard.confirm_request(command)
     if reason:
         scope = 'uninstall' if reason == commit_guard.UNINSTALL else 'reseal'
@@ -359,7 +324,7 @@ def without_dialog(decision):
     if decision is None or decision[0] != 'ask':
         return decision
     _, reason, scope = decision
-    return 'deny', f'{reason} {NO_DIALOG.format(hint=GRANT_HINT.get(scope, "允许这一步"))}', scope
+    return 'deny', f'{reason} {NO_DIALOG.format(scope=scope)}' if scope else reason, scope
 
 
 def patch_paths(command):

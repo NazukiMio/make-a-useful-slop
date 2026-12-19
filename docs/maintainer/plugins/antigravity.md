@@ -22,17 +22,16 @@ Antigravity 提供两个可共存的本地插件版本，按审稿代理偏好�
   - `read_file` / `view_file` 读取 `docs/spec/deferred.md`（搁置的计划外想法）时触发 `force_ask`；项目里的其他文档照常可读，往 `deferred.md` 追加不受限制。
   - 读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件），不论用读文件工具还是 `run_command` 里的 `cat` 等，都触发 `force_ask`；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，不受影响；`source .env` 仍要问。它只防常见写法，换个写法（如 `python -c "open('.env')"`）就拦不住；这是护栏，不是沙箱。
   - `write_to_file`、`replace_file_content`、`multi_replace_file_content` 等改文件工具，或 `run_command` 里明显的写入（`sed -i`、重定向、`cp`/`mv`/`rm`），改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）时触发 `force_ask`；`reseal.sh` / `uninstall.sh` 同样先问。
-  - 你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读搁置的想法」「允许读 .env」「允许重新锁定门禁」），本次对话内就不再问。
+  - 每次询问都是 Antigravity 自己的确认框；你在终端里亲自运行过 `maus-gate grant <类别>` 的话，1 小时内不再问。
   - `run_command` 调用 `git commit --no-verify`、`git commit -n` 或 `git -c core.hooksPath=... commit` 时直接 `deny`。
 
 ## 交付检查
 
-**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（标准、严格默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。订了独立审稿的项目，交付新功能（新增代码文件或改动较大）时还会核对这一轮有没有派审稿子代理，没有就同样退回给 AI 一次。
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（标准、严格默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件），回合正常收尾时插件在 `PostInvocation` 核对 Git 状态和 `artifacts/verify-report.json`，用 `user_markdown` 内联告诉你「交付核对通过」或「交付核对没通过」加原因。它只看确定的状态（本轮有没有改代码、改动有没有提交、报告对不对应当前提交），不读 AI 说了什么，也不把 AI 退回去重做。订了独立审稿的项目，还会说明当前提交有没有审稿记录 `artifacts/review.json`（谁审、用什么工具审都行，只要 `head_sha` 对得上）。只改文档的回合和计划模式保持静默。
 
-想让它不管有没有改代码都核对一次，直接在对话里说「再检查一遍」「帮我检查一下交付」或「check delivery」。插件在回合正常收尾的 `PostInvocation` 检查 Git 工作区状态及 `artifacts/verify-report.json`，通过 `user_markdown` 把结果（通过，或缺什么）内联告诉你，不增加模型轮次；说「不用再检查了」这类否定句不会触发；这句话要单独说（「你再查一下文档」这种在说别的事的话不算），也不会关掉这一轮的自动核对。
+检查复用 `scripts/lib/handoff_core.py`，三个插件的判定规则一致。
 
-- 自动核对的退回发生在正常结束的 `Stop`（`terminationReason == "NO_TOOL_CALL"`）：返回 `decision: "continue"` 把 Agent 拉回补救一次；同一回合最多退回 1 轮，用户取消或异常退出均放行。
-- 有效报告与普通对话保持静默；机器报告与 Hook 静默均不替代独立审稿人回复与真实运行/交互验收。
+- 机器报告不替代独立审稿人回复与真实运行/交互验收。
 
 ## Antigravity 原生工具与轮次路由
 

@@ -28,3 +28,7 @@
 8. **Manual `install-skill.sh` with a temp `MAUS_RUNTIME_HOME` overwrites `~/.local/bin/maus-gate`**
    - *Symptom*: If you test `install-skill.sh` manually with `MAUS_RUNTIME_HOME=$(mktemp -d)/rt` without isolating `HOME`, `~/.local/bin/maus-gate` points to the deleted temp dir and breaks subsequent `run.sh` commits.
    - *Fix*: Isolate `HOME` during manual installer tests, or point `~/.local/bin/maus-gate` back to `~/.local/share/maus/runtime/guardrails/maus-gate`.
+
+9. **`maus-gate grant` refuses inside agent shells and plain subprocesses**
+   - *Symptom*: `maus-gate grant config` exits 1 with "Run this yourself in a terminal" when run from an agent's Bash tool or from a test via `subprocess.run`.
+   - *Fix*: That is by design (it needs stdin and stdout on a TTY). Tests drive it through `pty.fork()` (see the grant check in `tests/guardrail-selftest/run.sh`); plugin tests write `<git-common-dir>/maus-grants.json` directly.

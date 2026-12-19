@@ -36,13 +36,6 @@
         "command": "python3 -B ./hooks/maus_hook.py",
         "timeout": 10
       }
-    ],
-    "Stop": [
-      {
-        "type": "command",
-        "command": "python3 -B ./hooks/maus_hook.py",
-        "timeout": 10
-      }
     ]
   }
 }

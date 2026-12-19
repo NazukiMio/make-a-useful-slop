@@ -11,35 +11,16 @@ REPORT_TIERS = ('plain', 'balanced', 'technical')
 ASK_STYLES = ('brief', 'thorough')
 AMBITION_MODES = ('base', 'boost', 'wild')
 BRANCH_POLICIES = ('off', 'major', 'always')
-WAITING_STATE = re.compile(
-    r'(?:(?:正在)?(?:等待|等着|等)(?:后台|异步)?[^，,。.;；！!？?\n]{0,18}'
-    r'(?:测试|检查|验证|构建|运行|子代理|审稿|结果|任务)|'
-    r'(?:后台|异步)(?:测试|任务|子代理|检查|验证)[^，,。.;；！!？?\n]{0,12}(?:运行中|执行中|已启动))|'
-    r'\b(?:waiting (?:for|on)\b[^,.!?\n]{0,40}\b(?:tests?|checks?|subagents?|background|results?|builds?)'
-    r'|still running|running in (?:the )?background)\b',
-    re.IGNORECASE,
-)
 LANG_TAG = re.compile(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}')
 CODE_EXTS = ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 'go', 'rs', 'swift', 'c', 'cpp',
              'cc', 'h', 'hpp', 'java', 'kt', 'rb', 'sh', 'bash', 'sql',
              'html', 'htm', 'css', 'scss', 'sass', 'less', 'vue', 'svelte', 'astro')
 CODE_PATHSPECS = tuple(f':(glob)**/*.{ext}' for ext in CODE_EXTS)
-DELIVERY = re.compile(r'(?<!没)(?<!未)(?<!不)(?<!法)(?<!没能)(?<!不能)(?<!未能)(?:完成|做好|搞定|交付|已修复|已修好|已实现|可以试)|'
-                      r"(?<!not )(?<!n't )\b(?:done|finished|completed|ready|implemented|fixed|shipped)\b",
-                      re.IGNORECASE)
-PROTECTED_FILE = 'docs/spec/deferred.md'
-CHECK_CORE = (r'(?:(?:再|重新)(?:检查|核对|验证|查)(?:一?[遍下次])?|复查|复核)(?:一下)?(?:交付|证据)?'
-              r'|(?:检查|核对|验证)(?:一下)?(?:交付|证据)|(?:交付|验收)(?:检查|核对)'
-              r"|\b(?:re-?check(?: the delivery)?|(?:check|verify) (?:the )?delivery|run the delivery check"
-              r"|check (?:it )?again)\b")
-CHECK_TAIL = r'(?:\s*(?:一下|一遍|吧|了|呢|吗|啊|哈|please|again|now))*\s*(?=$|[，,。.;；！!？?\n])'
-CHECK_REQUEST = re.compile(f'(?:{CHECK_CORE}){CHECK_TAIL}', re.IGNORECASE)
-CHECK_NEGATION = re.compile(r"(?:不用|不必|不要|不需要|无需|没必要|别|甭|勿|\bno need to|\bdon[\'’]?t|\bdo not|\bnever"
-                            r"|\bnot)\s*(?:再|to)?\s*$", re.IGNORECASE)
-CLAUSE_END = re.compile(r'[，,。.;；！!？?\n]')
 INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTALL)
-PASS_NOTE = '交付核对通过：这一版已通过自动验证，改动也都已提交。'
-CHECK_FAILED = '交付核对没通过：验证结果缺失、过期或没通过，或者还有改动没提交。可以让 AI 先提交改动、重新跑验证后再交付。'
+REVIEW_FILE = 'artifacts/review.json'
+PASS_NOTE = '交付核对通过：已提交，验证报告对应当前提交。'
+FAIL_NOTE = '交付核对没通过：{reason}'
+NO_REVIEW = f'没有本提交的审稿记录（{REVIEW_FILE}）。'
 
 
 def run(cwd, args, *, input_text=None):
@@ -193,21 +174,6 @@ def report_context():
     return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先{ask_note}。{self_ev}' + rf + amb + git_wf
 
 
-def bounce_reason(message):
-    return (f'MakeAUsefulSlop：你说本轮已完成，但交付核对没通过：{message} '
-            '请先提交本轮改动并运行 `maus-gate verify`（旧版仓运行 `.guardrails/verify.sh`），通过后再向用户交付；确实做不到，就按用户的汇报档位说明原因。')
-
-
-def still_failing_notice(message):
-    notice = ('这次改动还没通过交付前的自动核对：AI 已经自己补救过一次，仍未通过，结果可能不可靠。'
-              '可以回一句「再检查一遍」让它继续处理。')
-    return f'{notice}（原因：{message}）' if read_prefs().get('report') in ('balanced', 'technical') else notice
-
-
-def protected_rel(rel):
-    return rel.casefold() == PROTECTED_FILE
-
-
 def git_bytes(cwd, *args):
     return subprocess.run(['git', '--no-optional-locks', *args], cwd=cwd, capture_output=True, timeout=4,
                           check=False)
@@ -229,16 +195,7 @@ def code_state(repo):
             digest.update(path.read_bytes() if info.st_size <= 2_000_000 else f'{info.st_size}:{info.st_mtime_ns}'.encode())
         except OSError:
             continue
-    return {'head': head, 'work': digest.hexdigest(), 'untracked': sorted(zero_split(untracked)), 'lines': changed_lines(repo, head)}
-
-
-def changed_lines(repo, head):
-    if not head:
-        return 0
-    total = 0
-    for line in git(repo, 'diff', '--numstat', head, '--', *CODE_PATHSPECS).stdout.splitlines():
-        total += sum(int(x) for x in line.split('\t')[:2] if x.isdigit())
-    return total
+    return {'head': head, 'work': digest.hexdigest()}
 
 
 def code_changed(repo, start):
@@ -254,188 +211,34 @@ def code_changed(repo, start):
     return git(repo, 'diff', '--quiet', start['head'], now['head'], '--', *CODE_PATHSPECS).returncode != 0
 
 
-def assistant_text(record):
-    if record.get('type') == 'assistant':
-        content = (record.get('message') or {}).get('content')
-    elif record.get('type') == 'response_item' and (record.get('payload') or {}).get('role') == 'assistant':
-        content = record['payload'].get('content')
-    elif record.get('type') == 'event_msg' and (record.get('payload') or {}).get('type') == 'agent_message':
-        return record['payload'].get('message') if isinstance(record['payload'].get('message'), str) else None
-    else:
-        return None
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return None
-    texts = [part.get('text') for part in content if isinstance(part, dict) and isinstance(part.get('text'), str)]
-    return '\n'.join(texts) or None
-
-
-def last_assistant_text(event):
-    text = event.get('last_assistant_message')
-    if isinstance(text, str):
-        return text
-    path = event.get('transcript_path')
-    if not isinstance(path, str):
-        return None
+def review_recorded(repo, head):
+    path = repo / REVIEW_FILE
+    if not local_file(path):
+        return False
     try:
-        with Path(path).open('rb') as transcript:
-            transcript.seek(max(0, transcript.seek(0, os.SEEK_END) - 524_288))
-            lines = transcript.read().splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        found = assistant_text(record) if isinstance(record, dict) else None
-        if found:
-            return found
-    return None
-
-
-EXPLORE_TURN = re.compile(
-    r'(?:^|\b)(?:explore|prototype|prototyping|wish mode|spike|scratchpad)(?:\b|$)|'
-    r'(?:先做个原型|先跑个\s*demo|先试试|探索模式|许愿模式|先别管门禁)',
-    re.IGNORECASE,
-)
-
-
-def is_explore_turn(prompt):
-    return isinstance(prompt, str) and bool(EXPLORE_TURN.search(prompt))
-
-
-def is_delivery_claim(text):
-    if not isinstance(text, str) or not text.strip():
-        return True
-    segments = [s.strip() for s in CLAUSE_END.split(INJECTED.sub(' ', text)) if s.strip()]
-    return any(DELIVERY.search(seg) for seg in segments if not WAITING_STATE.search(seg))
-
-
-def auto_due(repo, registration, final_text):
-    if registration.get('explore'):
+        data = json.loads(path.read_text(encoding='utf-8')[:65_536])
+    except (OSError, ValueError):
         return False
-    return is_delivery_claim(final_text) and code_changed(repo, registration.get('start'))
+    return isinstance(data, dict) and data.get('head_sha') == head
 
 
-FEATURE_LINES = 150
-REVIEW_MARKERS = ('maus-reviewer', 'slop-audit')
-REVIEW_BOUNCE = ('MakeAUsefulSlop：本轮交付了新功能（新增了代码文件或改动较大），但没看到独立审稿。项目订了独立审稿：'
-                 '请先按 slop-audit.md 派只读审稿子代理审完再交付；如果这个功能之前已经审过，说明审稿依据后结束即可。')
-
-
-def zero_split(raw):
-    return {os.fsdecode(name) for name in raw.split(b'\0') if name}
-
-
-def feature_sized(repo, start):
-    if not isinstance(start, dict):
-        return False
-    head, before = start.get('head'), set(start.get('untracked') or [])
-    now = zero_split(git_bytes(repo, 'ls-files', '-o', '--exclude-standard', '-z', '--', *CODE_PATHSPECS).stdout)
-    if now - before:
-        return True
-    if not head:
-        return False
-    added = zero_split(git_bytes(repo, 'diff', '--name-only', '-z', '--diff-filter=A', head, '--', *CODE_PATHSPECS).stdout)
-    if added - before:
-        return True
-    return changed_lines(repo, head) - int(start.get('lines') or 0) >= FEATURE_LINES
-
-
-def subagent_calls(record):
-    calls = []
-    if record.get('type') == 'assistant':
-        content = (record.get('message') or {}).get('content')
-        calls += [c.get('input') for c in content or []
-                  if isinstance(c, dict) and c.get('type') == 'tool_use' and c.get('name') in ('Agent', 'Task')]
-    payload = record.get('payload') if record.get('type') == 'response_item' else None
-    if isinstance(payload, dict) and payload.get('type') in ('function_call', 'custom_tool_call') and \
-            'agent' in str(payload.get('name', '')).casefold():
-        calls.append(payload.get('arguments') or payload.get('input'))
-    for call in record.get('tool_calls') or []:
-        if isinstance(call, dict) and re.search(r'agent|workflow|swarm', str(call.get('name', '')), re.IGNORECASE):
-            calls.append(call.get('args') or call.get('arguments'))
-    return calls
-
-
-def reviewer_seen(records):
-    for record in records:
-        if not isinstance(record, dict):
-            continue
-        for call in subagent_calls(record):
-            text = (call if isinstance(call, str) else json.dumps(call, ensure_ascii=False)).casefold()
-            if any(marker in text for marker in REVIEW_MARKERS):
-                return True
-    return False
-
-
-def transcript_records(path, offset=0):
-    if not isinstance(path, str):
-        return []
-    try:
-        with Path(path).open('rb') as transcript:
-            size = transcript.seek(0, os.SEEK_END)
-            transcript.seek(max(offset if isinstance(offset, int) else 0, size - 2_097_152, 0))
-            lines = transcript.read().splitlines()
-    except OSError:
-        return []
-    records = []
-    for line in lines:
-        try:
-            records.append(json.loads(line))
-        except ValueError:
-            continue
-    return records
-
-
-def turn_problem(repo, guardrails_dir, registration, final_text, records, *, bounced=False):
-    explicit = registration.get('explicit', True)
-    due = bounced or auto_due(repo, registration, final_text)
-    if not (due or explicit):
+def turn_verdict(repo, guardrails_dir, registration):
+    """Deterministic end-of-turn check: only runs when this turn changed code; never sends the model back."""
+    if not isinstance(registration, dict) or not code_changed(repo, registration.get('start')):
         return None
     details = read_profile_details(repo, guardrails_dir)
     if details is None:
-        return 'delivery', '当前仓库的 .maus/profile（或 .guardrails/profile）缺失或无效。'
-    if 'delivery' in details['modules']:
+        return FAIL_NOTE.format(reason='当前仓库的 .maus/profile（或 .guardrails/profile）缺失或无效。')
+    modules = details['modules']
+    if 'delivery' in modules:
         message = check_report(repo, details['level'], guardrails_dir)
         if message:
-            return 'delivery', message
-    if (not bounced and due and 'review' in details['modules']
-            and feature_sized(repo, registration.get('start')) and not reviewer_seen(records)):
-        return 'review', REVIEW_BOUNCE
-    if explicit and 'delivery' not in details['modules']:
-        message = check_report(repo, details['level'], guardrails_dir)
-        if message:
-            return 'delivery', message
-    return None
-
-
-def manual_notice(message):
-    return f'{CHECK_FAILED}（原因：{message}）' if read_prefs().get('report') in ('balanced', 'technical') else CHECK_FAILED
-
-
-def turn_verdict(repo, guardrails_dir, registration, final_text, records, *, bounced=False):
-    explicit = registration.get('explicit', True)
-    try:
-        problem = turn_problem(repo, guardrails_dir, registration, final_text, records, bounced=bounced)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        problem = 'delivery', '无法读取或检查本轮交付证据。'
-    if problem is None:
-        return ('notify', PASS_NOTE) if explicit else None
-    kind, message = problem
-    if bounced:
-        return 'notify', still_failing_notice(message)
-    try:
-        details = read_profile_details(repo, guardrails_dir)
-        auto = (details is not None and (kind == 'review' or 'delivery' in details['modules'])
-                and auto_due(repo, registration, final_text))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        auto = False
-    if auto:
-        return 'bounce', bounce_reason(message) if kind == 'delivery' else message
-    return 'notify', manual_notice(message)
+            return FAIL_NOTE.format(reason=message)
+    if 'review' in modules:
+        head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
+        if not review_recorded(repo, head):
+            return (PASS_NOTE + NO_REVIEW) if 'delivery' in modules else NO_REVIEW
+    return PASS_NOTE if 'delivery' in modules else None
 
 
 def checks_enabled(repo, guardrails_dir):
@@ -931,14 +734,3 @@ def _extract_user_prose(raw):
     match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL)
     text = match.group(1) if match else raw
     return INJECTED.sub(' ', text).strip()
-
-
-def wants_check(text):
-    if not isinstance(text, str):
-        return False
-    text = INJECTED.sub(' ', text)
-    for match in CHECK_REQUEST.finditer(text):
-        start = max((m.end() for m in CLAUSE_END.finditer(text, 0, match.start())), default=0)
-        if not CHECK_NEGATION.search(text[start:match.start()]):
-            return True
-    return False

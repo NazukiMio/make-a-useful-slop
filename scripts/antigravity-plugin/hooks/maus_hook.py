@@ -43,7 +43,7 @@ def resolve_cwd(event):
 
 
 def inspect_transcript(event):
-    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False, 'final_text': None, 'records': []}
+    result = {'turn_key': None, 'is_ending': False, 'exited_plan': False}
     path = event.get('transcriptPath')
     if isinstance(path, str) and path:
         try:
@@ -70,7 +70,6 @@ def inspect_transcript(event):
                 break
         if last_user_idx is not None:
             after = records[last_user_idx + 1:]
-            result['records'] = after
             if after:
                 tail = after[-1]
                 content = tail.get('content')
@@ -81,7 +80,6 @@ def inspect_transcript(event):
                     and bool(content.strip())
                 ):
                     result['is_ending'] = True
-                    result['final_text'] = content
                 for rec in reversed(after):
                     if rec.get('type') == 'PLANNER_RESPONSE':
                         tool_calls = rec.get('tool_calls') or []
@@ -229,7 +227,7 @@ def handle_pre_tool_use(event, cwd):
     repo = _core.guarded_repo(cwd)
     if repo is None:
         return {}
-    grants = _policy.load_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), repo)
+    grants = _policy.load_grants(repo)
     active = read_profile(repo, GUARDRAILS) is not None
     if name == 'run_command':
         decision = _policy.shell_decision(args.get('CommandLine'), grants, _guard.configured_aliases(cwd), repo=repo,
@@ -255,32 +253,30 @@ def handle_pre_invocation(event, cwd):
     raw = event.get('lastUserInput')
     match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', raw, re.DOTALL) if isinstance(raw, str) else None
     user_text = match.group(1) if match else (raw if isinstance(raw, str) else '')
-    explicit = _core.wants_check(user_text)
     if guarded is not None and match:
-        _policy.record_grants(os.environ.get('PLUGIN_DATA'), event.get('conversationId'), guarded, user_text)
         _core.remember_language(user_text)
     repo = git_root(cwd)
     cue = _core.critique_turn_cue(repo, user_text)
     cues = [cue] if cue else []
-    if repo is not None and read_profile(repo, GUARDRAILS) is not None and (explicit or _core.checks_enabled(repo, GUARDRAILS)):
+    if repo is not None and read_profile(repo, GUARDRAILS) is not None and _core.checks_enabled(repo, GUARDRAILS):
         turn_info = inspect_transcript(event)
         marker = marker_path(event, turn_info['turn_key'])
         if marker is not None and not marker.exists():
             prune_markers(marker.parent)
-            write_json_atomic(marker, {'repo': str(repo), 'explicit': explicit,
-                                       'explore': (not explicit) and _core.is_explore_turn(user_text),
-                                       'start': _core.code_state(repo), 'consumed': False})
+            write_json_atomic(marker, {'repo': str(repo), 'start': _core.code_state(repo), 'consumed': False})
     if cues:
         return {'injectSteps': [{'systemMessage': {'systemMessage': '\n'.join(cues)}}]}
     return {}
 
 
-def checked(cwd, registration, turn_info, *, bounced=False):
+def checked(cwd, registration):
     repo = git_root(cwd) if cwd is not None else None
     if repo is None or str(repo) != registration.get('repo'):
         return None
-    return _core.turn_verdict(repo, GUARDRAILS, registration, turn_info['final_text'], turn_info['records'],
-                              bounced=bounced)
+    try:
+        return _core.turn_verdict(repo, GUARDRAILS, registration)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return _core.FAIL_NOTE.format(reason='无法读取或检查本轮交付证据。')
 
 
 def user_note(text):
@@ -297,37 +293,11 @@ def handle_post_invocation(event, cwd):
     registration = load_marker(marker)
     if not registration or registration.get('consumed'):
         return {}
-    bounced = registration.get('bounced') is True
-    if not registration.get('explicit', True) and not bounced:
-        return {}
     if not turn_info['is_ending'] or turn_info['exited_plan']:
         return {}
-    verdict = checked(cwd, registration, turn_info, bounced=bounced)
-    if verdict is not None and verdict[0] == 'bounce':
-        return {}
     write_json_atomic(marker, {**registration, 'consumed': True})
-    return user_note(verdict[1]) if verdict else {}
-
-
-def handle_stop(event, cwd):
-    turn_info = inspect_transcript(event)
-    marker = marker_path(event, turn_info['turn_key'])
-    if marker is None:
-        return {}
-    registration = load_marker(marker)
-    if not registration or registration.get('consumed'):
-        return {}
-    if event.get('terminationReason') != 'NO_TOOL_CALL' or registration.get('bounced'):
-        write_json_atomic(marker, {**registration, 'consumed': True})
-        return {}
-    if turn_info['exited_plan']:
-        return {}
-    write_json_atomic(marker, {**registration, 'consumed': True})
-    verdict = checked(cwd, registration, turn_info)
-    if verdict is None or verdict[0] != 'bounce':
-        return {}
-    write_json_atomic(marker, {**registration, 'bounced': True})
-    return {'decision': 'continue', 'reason': verdict[1]}
+    text = checked(cwd, registration)
+    return user_note(text) if text else {}
 
 
 def handle(event):
@@ -342,8 +312,6 @@ def handle(event):
         return handle_pre_invocation(event, cwd)
     if name == 'PostInvocation':
         return handle_post_invocation(event, cwd)
-    if name == 'Stop':
-        return handle_stop(event, cwd)
     return {}
 
 

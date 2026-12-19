@@ -1855,7 +1855,7 @@ if [ "$RC" -eq 0 ] \
   && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$MAUS_RUNTIME_HOME/guardrails" >/dev/null; then
   pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent + maus alias"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" subagent 2>&1); RC=$?
-  expect_ok "Antigravity hooks enforce guardrails and on-request delivery checks"
+  expect_ok "Antigravity hooks enforce guardrails and end-of-turn delivery notices"
 else
   fail "installer --target antigravity" "$OUT"
 fi
@@ -2114,29 +2114,15 @@ for f in "$REPO"/START.md "$REPO"/docs/guide/*.md; do
   [ -f "${f%.md}.zh-CN.md" ] || DOC_BAD="$DOC_BAD no-zh:${f#"$REPO"/}"
 done
 if [ -z "$DOC_BAD" ]; then pass "user docs keep an English and a Chinese version"; else fail "user docs missing a translation" "$DOC_BAD"; fi
-OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
-import sys
-sys.path.insert(0, sys.argv[1])
-import handoff_core as c
-cases = {'已完成，可以试试': True, 'All done.': True, '还没完成': False, '无法完成：缺少 key': False,
-         '尚未交付': False, 'Not done yet': False, "isn't finished": False, '报表功能做好了': True,
-         '导出功能已完成': True, '没能完成': False, '不能完成': False, '未能做好': False}
-print(' '.join(t for t, want in cases.items() if bool(c.DELIVERY.search(t)) != want))
-PYEOF
-)
-if [ -z "$OUT" ]; then pass "auto delivery check ignores 'not finished yet' replies"; else fail "delivery claim regex misfires" "$OUT"; fi
 OUT=$(python3 - "$REPO/scripts/lib" "$SANDBOX" <<'PYEOF'
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import handoff_core as c
 bad = []
-for msg in ('后台测试已启动，等待测试完成后继续。', 'Waiting for background tests to finish.', '正在等待子代理返回审稿结果'):
-    if c.is_delivery_claim(msg):
-        bad.append(f'wait:{msg}')
-for msg in ('已完成，可以试试', '', '后台测试已跑完。全部做好了'):
-    if not c.is_delivery_claim(msg):
-        bad.append(f'claim:{msg}')
+for gone in ('DELIVERY', 'WAITING_STATE', 'is_delivery_claim', 'wants_check', 'is_explore_turn', 'reviewer_seen', 'feature_sized'):
+    if hasattr(c, gone):
+        bad.append(f'mind-reading:{gone}')
 if c.ambition_context({'ambition': 'base'}) != '' or c.ambition_context({}) != '':
     bad.append('ambition:base')
 if 'ambition-boost.md' not in c.ambition_context({'ambition': 'boost'}) or 'ambition-boost.md' not in c.ambition_context({'ambition': 'wild'}):
@@ -2176,20 +2162,7 @@ if not ccue_yes or '/maus-critique' not in ccue_yes or ccue_no is not None or cc
 print(' | '.join(bad))
 PYEOF
 )
-if [ -z "$OUT" ]; then pass "stop hook skips waiting states; ambition, self-evidence, and active plans inject cleanly"; else fail "handoff_core phase1 checks" "$OUT"; fi
-OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
-import sys
-sys.path.insert(0, sys.argv[1])
-import handoff_core as c
-yes = ['再检查一遍', '帮我检查一下交付', 'check delivery', 'recheck', '别忘了再检查一遍', '没问题的话再检查一遍',
-       "Don't forget to recheck the delivery", '重新检查一下', '复查一下交付', 'check again', '交付检查']
-no = ['不用再检查一遍了', 'no need to recheck', '你再检查一下登录函数为什么返回 500', '你再查一下这个 API 的文档',
-      '测试又挂了，再查一次日志', 'Can you recheck why the login test fails?', 'add a recheck button',
-      '帮我写个检查交付日期的函数', '给订单表加一个验收检查字段', '<task-notification>I will recheck</task-notification>修按钮']
-print(' | '.join([t for t in yes if not c.wants_check(t)] + [t for t in no if c.wants_check(t)]))
-PYEOF
-)
-if [ -z "$OUT" ]; then pass "manual delivery check triggers only on a standalone request"; else fail "manual check phrase misfires" "$OUT"; fi
+if [ -z "$OUT" ]; then pass "stop hook keeps no mind-reading regexes; ambition, self-evidence, and active plans inject cleanly"; else fail "handoff_core phase1 checks" "$OUT"; fi
 OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -2206,18 +2179,54 @@ ok = ['cut -s -d= -f1 .env', 'cut -d = -s -f 1 .env', 'find . -name .env | xargs
       'docker compose --env-file .env up', 'cp .env.example .env', 'echo .env >> .gitignore', 'grep -n .env .gitignore',
       'chmod 600 .env', 'find . -name .env', 'touch .env', 'echo FOO=1>>.env', 'ssh -i ~/.ssh/id_ed25519 host',
       'cat ~/.ssh/config', 'cat ~/.ssh/id_ed25519.pub', 'grep -rn foo *', 'cat *.py']
-grants = {'这次允许读 .env': True, '允许看 .env.local': True, 'you may read the .env file': True,
-          '你可以看 .env.example 了解有哪些变量': False, '不要读 .env，可以看 .env.example': False,
-          'ok to read the .env.sample': False, '可以看看密钥管理模块的代码': False, '可以看 example.env': False,
-          '可以看看 env 文件的格式吗': False, '允许读.env': True}
+grant_cmds = {'maus-gate grant secret': True, 'cd x && maus-gate grant config': True, '/usr/local/bin/maus-gate grant --revoke': True,
+              'maus-gate verify': False, 'echo grant': False, 'git commit -m "maus-gate grant docs"': False}
 globs = {'{.env,x}': True, '*.{env,ts}': True, '*.{ts,js}': False}
 bad = [c for c in ask if p.secret_read(c) is None] + [c for c in ok if p.secret_read(c) is not None]
-bad += [t for t, want in grants.items() if ('secret' in p.grants_from_prompt(t)) != want]
+bad += [t for t, want in grant_cmds.items() if p.grant_command(t) != want]
+bad += ['prompt-grants-still-parsed'] if hasattr(p, 'grants_from_prompt') or hasattr(p, 'record_grants') else []
 bad += [g for g, want in globs.items() if p.secret_path(g) != want]
 print(' | '.join(bad))
 PYEOF
 )
-if [ -z "$OUT" ]; then pass "secret files: value-printing commands ask, name-only and write-only commands pass, grants are exact"; else fail "secret file read guard misfires" "$OUT"; fi
+if [ -z "$OUT" ]; then pass "secret files: value-printing commands ask, name-only and write-only commands pass; only a human-run grant counts"; else fail "secret file read guard misfires" "$OUT"; fi
+OUT=$(python3 - "$REPO/scripts/lib" "$REPO/src/guardrails/maus-gate" "$SANDBOX/grant-probe" <<'PYEOF'
+import os, pty, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import policy as p
+gate, repo = sys.argv[2], Path(sys.argv[3])
+subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+bad = []
+no_tty = subprocess.run(['bash', gate, 'grant', 'config'], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+if no_tty.returncode == 0 or p.load_grants(repo):
+    bad.append('grant-without-terminal')
+def in_tty(*args):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(repo)
+        os.execvp('bash', ['bash', gate, *args])
+    while True:
+        try:
+            if not os.read(fd, 1024):
+                break
+        except OSError:
+            break
+    return os.waitpid(pid, 0)[1]
+in_tty('grant', 'config')
+if p.load_grants(repo) != {'config'}:
+    bad.append(f'grant:{p.load_grants(repo)}')
+if p.file_decision('write', ['.maus/profile'], p.load_grants(repo)) is not None:
+    bad.append('grant-not-honoured')
+in_tty('grant', '--revoke')
+if p.load_grants(repo):
+    bad.append('revoke')
+if p.without_dialog(p.file_decision('write', ['.maus/profile'], set()))[1].find('maus-gate grant config') < 0:
+    bad.append('no-dialog-hint')
+print(' | '.join(bad))
+PYEOF
+)
+if [ -z "$OUT" ]; then pass "maus-gate grant needs a real terminal, lasts until revoked, and the hook honours it"; else fail "maus-gate grant" "$OUT"; fi
 OUT=$(python3 - "$REPO/scripts/lib" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])

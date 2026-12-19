@@ -62,6 +62,7 @@ Usage:
   maus-gate commit [args...]
   maus-gate verify [--since <ref>]
   maus-gate reseal [--dry-run]
+  maus-gate grant <deferred|config|secret|reseal|uninstall> | --revoke
   maus-gate uninstall [--dry-run] [--force]
   maus-gate doctor
   maus-gate prompt-check [args...]
@@ -109,6 +110,38 @@ case "$cmd" in
   verify)
     [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
     exec bash "$GATE_HOME/verify.sh" "$@"
+    ;;
+  grant)
+    scope=${1:-}
+    case "$scope" in
+      deferred | config | secret | reseal | uninstall | --revoke) ;;
+      *) die "Usage: maus-gate grant <deferred|config|secret|reseal|uninstall> | --revoke" ;;
+    esac
+    { [ -t 0 ] && [ -t 1 ]; } || die "Run this yourself in a terminal; an agent cannot grant on your behalf."
+    common=$(git rev-parse --git-common-dir 2>/dev/null) || die "Not inside a Git repository."
+    grant_file="$common/maus-grants.json"
+    [ ! -L "$grant_file" ] || die "$grant_file is a symlink."
+    exec python3 -I -B - "$grant_file" "$scope" <<'PY'
+import json, os, sys, tempfile, time
+path, scope = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding='utf-8') as fh:
+        data = json.load(fh)
+except (OSError, ValueError):
+    data = {}
+now = time.time()
+data = {k: v for k, v in data.items() if isinstance(v, (int, float)) and v > now} if isinstance(data, dict) else {}
+if scope == '--revoke':
+    data = {}
+    print('[maus-gate] All grants for this repository revoked.')
+else:
+    data[scope] = now + 3600
+    print(f"[maus-gate] Granted '{scope}' for this repository until {time.strftime('%H:%M', time.localtime(now + 3600))}.")
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
+with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+    json.dump(data, fh)
+os.replace(tmp, path)
+PY
     ;;
   reseal)
     [ -n "$GATE_HOME" ] || die "No active MAUS gate found."

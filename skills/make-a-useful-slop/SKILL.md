@@ -6,7 +6,7 @@ description: Use when planning, coding, reviewing, or gating a repository under 
 
 MAUS runs in **two speeds** so it never gets in the way of fast prototyping while still protecting serious work:
 
-- **Explore (`light` / exploration)**: Zero-friction prototyping and wish-first building. No `.maus/profile`, no pre-coding questionnaire, no delivery bounce — only secret protection stays active. Recorded in `docs/spec/decisions.md` and handled by `procedures/lite.md`.
+- **Explore (`light` / exploration)**: Zero-friction prototyping and wish-first building. No `.maus/profile`, no pre-coding questionnaire, no delivery check — only secret protection stays active. Recorded in `docs/spec/decisions.md` and handled by `procedures/lite.md`.
 - **Ship (`standard` / `strict` / `custom`)**: Serious delivery with deterministic Git gates (`maus-gate verify`), evidence-first review, and subscribed modules configured in `.maus/profile` (or legacy `.guardrails/profile`).
   - Translate mode and package names naturally into the user's language.
   - Treat any module ID listed under `manual=` as inactive unless the user explicitly asks for it.

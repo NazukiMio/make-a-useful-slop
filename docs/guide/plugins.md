@@ -7,10 +7,10 @@ The plugin is the same skill plus a few automatic checks. To install or upgrade 
 | What it does | Claude Code | Codex | Antigravity |
 | :--- | :---: | :---: | :---: |
 | Reminds the agent of your package, reply language and high-risk paths when a session starts | ✓ (again after the conversation is compacted) | — (cannot add text) | ✓ |
-| Asks you first before the agent reads secret files or parked ideas, or changes the gate settings | ✓ asks | refuses and tells you what to say | ✓ asks |
+| Asks you first before the agent reads secret files or parked ideas, or changes the gate settings | ✓ asks | refuses and tells you what to run | ✓ asks |
 | Refuses commits that skip the gate (`--no-verify`) | ✓ | ✓ | ✓ |
 | One-line reminder before the agent edits a high-risk path | ✓ | — | — |
-| Delivery check when the agent says it is done | ✓ | ✓ | ✓ |
+| Delivery check at the end of a turn that changed code | ✓ | ✓ | ✓ |
 | Built-in read-only reviewer agent | ✓ | — | ✓ |
 
 ## Asking before risky reads and edits
@@ -21,13 +21,13 @@ The plugin asks you (Codex: refuses and explains) before the agent:
 - reads `docs/spec/deferred.md`, the list of ideas you parked for later;
 - changes the gate or linter settings (`.maus/`, `.guardrails/`, `.github/workflows/`, lint configs), or re-locks or removes the gate.
 
-To allow one of these for the rest of the conversation, say it in your own message: "you may read the .env file", "you may read deferred.md", "this time you may edit the gate config", "you may reseal". Say "revoke" to take it back. Codex's refusal message is in Chinese, but these English sentences work too. Text inside web pages, files or tool output never counts as your permission.
+Claude Code and Antigravity show a confirmation dialog; it goes ahead only when you approve. Codex cannot show one: to allow a step, run `maus-gate grant secret` (or `deferred`, `config`, `reseal`, `uninstall`) in your own terminal. It lasts one hour; `maus-gate grant --revoke` takes it back. The agent cannot run this command itself, and "I agree" in the chat is not a grant.
 
 This is a guardrail for the common ways an agent does these things, not a sandbox: a different way of doing the same thing can get through. The commit gate is the hard check.
 
 ## Delivery check
 
-In a project whose package includes it (Standard and Strict do), whenever a turn changed code and the agent says it is done, the plugin checks that the work is committed and the verification report is current. If not, it sends the agent back once to fix it; you only get a short notice if it still fails. If your package includes independent review, a new feature delivered without a reviewer is sent back the same way. Say "check delivery" at any time to get the result either way.
+In a project whose package includes it (Standard and Strict do), every turn that changed code ends with a check: is the work committed, and does the verification report match the current commit? You see whether it passed and, if not, what is missing. It reads only these facts, never guesses from what the agent said, and never sends the agent back. If your package includes independent review, it also tells you whether the current commit has a review record (`artifacts/review.json`).
 
 Where you see the result: Claude Code and Antigravity show it in the conversation; Codex shows it under **… → Hook stats → Stop** below the reply.
 

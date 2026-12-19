@@ -29,7 +29,7 @@ The first time, the agent asks at most two questions and remembers the answers:
 - **Say when something is unclear**: "simpler please". It drops a level and remembers.
 - **Look at what you get**: when it is done, it tells you what works now, how to try it yourself, and what still needs your decision. Try it, and describe anything that looks wrong.
 
-With the plugin installed and a Standard or Strict package, the delivery is checked automatically every time the agent says it is done; say "check delivery" to check it yourself. Every decision you make is kept in `docs/spec/decisions.md`, so it is not asked again.
+With the plugin installed and a Standard or Strict package, every turn that changed code ends with an automatic delivery check that tells you whether it passed. Every decision you make is kept in `docs/spec/decisions.md`, so it is not asked again.
 
 ## More
 

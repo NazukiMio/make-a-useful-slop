@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
@@ -277,6 +278,10 @@ def git(repo, *args):
     return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
 
 
+def grant(target, *scopes, until=None):
+    (target / '.git' / 'maus-grants.json').write_text(json.dumps({s: until or time.time() + 3600 for s in scopes}))
+
+
 def make_repo(name):
     repo = sandbox / name
     repo.mkdir()
@@ -438,20 +443,17 @@ for harmless in ('npm install && .guardrails/verify.sh', '.guardrails/verify.sh 
     assert tool(repo, 'Bash', command=harmless) is None, harmless
 assert tool(repo, 'Bash', command=f"sed -i '' s/a/b/ {repo}/.maus/profile")[0] == 'ask'
 assert tool(repo, 'Bash', command=f'cat {repo}/docs/spec/deferred.md')[0] == 'ask'
-for refused in ("don't allow you to edit the lint config", '我没说过允许你改门禁配置', '你可以改一下 webpack 配置',
-                "you can't edit the gate config", 'you can change the payment modules'):
-    prompt(repo, refused)
-    assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask', refused
-prompt(repo, '不允许改门禁配置')
-assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask'
-prompt(repo, 'this time you may edit the gate config，也允许读冷存的想法')
+for said in ('this time you may edit the gate config，也允许读冷存的想法', '这次允许你改门禁配置'):
+    prompt(repo, said)
+    assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask', said
+assert tool(repo, 'Bash', command='maus-gate grant config')[0] == 'deny'
+grant(repo, 'config', 'deferred')
 assert tool(repo, 'Edit', file_path='.maus/profile') is None
 assert tool(repo, 'Read', file_path='docs/spec/deferred.md') is None
-other = hook('PreToolUse', repo, session_id='other', tool_name='Edit', tool_input={'file_path': '.maus/profile'})
-assert other['hookSpecificOutput']['permissionDecision'] == 'ask'
-prompt(repo, '收回授权')
+grant(repo, 'config', until=time.time() - 1)
 assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask'
-shutil.rmtree(data / 'grants')
+grant(repo)
+assert not (data / 'grants').exists()
 shutil.rmtree(data / 'handoff', ignore_errors=True)
 
 BLOCKED = [
@@ -540,8 +542,10 @@ for shell in ('cut -s -d= -f1 .env', "grep -q '^API_KEY=' .env", 'ls -la .env', 
               'docker compose --env-file .env up', 'npm run dev', 'rm .env'):
     assert tool(repo, 'Bash', command=shell) is None, shell
 prompt(repo, '这次允许读 .env')
+assert tool(repo, 'Bash', command='cat .env')[0] == 'ask'
+grant(repo, 'secret')
 assert tool(repo, 'Bash', command='cat .env') is None
-prompt(repo, '收回授权')
+grant(repo)
 assert tool(repo, 'Bash', command='cat .env')[0] == 'ask'
 
 first_note = risk_note('risk', file_path=str(repo / 'src/auth/login.py'), content='x')
@@ -568,11 +572,9 @@ for corrupt in ('null', '5', '[1]', 'not json'):
                          else corrupt)
     assert tool(repo, 'Write', file_path=str(repo / '.github/workflows/ci.yml'), content='x')[0] == 'ask', corrupt
     assert tool(repo, 'Bash', command='cat .env > src/auth/x.py')[0] == 'ask', corrupt
-prompt(repo, '这次允许读 .env')
-for grant_file in (data / 'grants').iterdir():
-    grant_file.write_text('{"at": "x", "scopes": ["secret"]}')
+(repo / '.git' / 'maus-grants.json').write_text('{"secret": "x"}')
 assert tool(repo, 'Bash', command='cat .env')[0] == 'ask'
-prompt(repo, '收回授权')
+grant(repo)
 for stale in list(reminders.iterdir()):
     stale.unlink()
     stale.mkdir()
@@ -582,155 +584,99 @@ assert risk_note('risk-none', file_path=str(repo / 'src/auth/login.py'), content
 (repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
 
 report = repo / 'artifacts/verify-report.json'
-
-
-def handoff(text='再检查一遍', **stop_fields):
-    prompt(repo, text)
-    result = hook('Stop', repo, **{'stop_hook_active': False, **stop_fields})
-    assert hook('Stop', repo, stop_hook_active=False) is None
-    return result
-
-
-assert handoff('不用再检查一遍了，帮我改个按钮') is None
-prompt(repo, '再检查一遍', permission_mode='plan')
-assert hook('Stop', repo, stop_hook_active=False) is None
-missing = handoff()
-assert missing['systemMessage'].startswith('MakeAUsefulSlop：交付核对没通过') and 'artifacts' not in missing['systemMessage']
-prefs_file.write_text('{"report": "technical"}')
-assert handoff('Please check the delivery')['systemMessage'].endswith('缺少 artifacts/verify-report.json。）')
-assert handoff('帮我检查一下交付')['systemMessage'].endswith('缺少 artifacts/verify-report.json。）')
-assert handoff('再检查一遍', stop_hook_active=True) is None
-assert handoff('再检查一遍', permission_mode='plan') is None
-prompt(repo, '再检查一遍')
-assert hook('Stop', repo, session_id='other-session', stop_hook_active=False) is None
-assert 'systemMessage' in hook('Stop', repo, stop_hook_active=False)
-prompt(repo, '再检查一遍')
-prompt(repo, '继续')
-assert hook('Stop', repo, stop_hook_active=False) is None
-prompt(repo, '再检查一遍')
-assert hook('Stop', plain, stop_hook_active=False) is None
-assert hook('Stop', repo, stop_hook_active=False) is None
-
-report.parent.mkdir()
-report.write_text('{invalid')
-assert '不符合 schema 0.5' in handoff()['systemMessage']
+review = repo / 'artifacts/review.json'
+turn_code = repo / 'src/turn_code.py'
+turn_code.parent.mkdir(parents=True, exist_ok=True)
+counter = iter(range(10_000))
 document = {
-    'schema_version': '0.5', 'profile_level': 'strict', 'head_sha': git(repo, 'rev-parse', 'HEAD'),
+    'schema_version': '0.5', 'profile_level': 'strict', 'head_sha': '',
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
     'manifest_ok': True, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
     'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
 }
-report.write_text(json.dumps(document))
-passed = handoff()
-assert passed == {'systemMessage': 'MakeAUsefulSlop：交付核对通过：这一版已通过自动验证，改动也都已提交。'}, passed
-report.write_text(json.dumps({**document, 'schema_version': '5.0'}))
-assert '核对通过' in handoff()['systemMessage']
-report.write_text(json.dumps({**document, 'schema_version': '4.1'}))
-assert '不符合 schema 0.5' in handoff()['systemMessage']
-report.write_text(json.dumps(document))
-(repo / 'untracked.txt').touch()
-assert '未提交变更' in handoff()['systemMessage']
-git(repo, 'add', 'untracked.txt')
-git(repo, 'commit', '-qm', 'Advance fixture')
-assert '旧提交' in handoff()['systemMessage']
-document.update(head_sha=git(repo, 'rev-parse', 'HEAD'), profile_level='standard')
-report.write_text(json.dumps(document))
-assert '档位不一致' in handoff()['systemMessage']
-prefs_file.unlink()
-auto_code = repo / 'src/auto_fix.py'
-auto_code.parent.mkdir(parents=True, exist_ok=True)
-prompt(repo, '帮我修一下导出按钮')
-auto_code.write_text('VALUE = 1\n')
-auto = hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修好，可以试一下导出了。')
-assert auto and auto.get('decision') == 'block' and '交付核对没通过' in auto['reason'] and 'verify.sh' in auto['reason'], auto
-notice = hook('Stop', repo, stop_hook_active=True, last_assistant_message='好了')
-assert notice and '补救过一次' in notice['systemMessage'] and 'verify.sh' not in notice['systemMessage'], notice
-assert hook('Stop', repo, stop_hook_active=True) is None
-for mixed in ('你再查一下这个 API 的文档，然后把按钮修好', '按钮修好后再检查一遍'):
-    prompt(repo, mixed)
-    auto_code.write_text(f'VALUE = {len(mixed)}\n')
-    mixed_out = hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修好，可以试了。')
-    assert mixed_out and mixed_out.get('decision') == 'block', (mixed, mixed_out)
-    assert '补救过一次' in hook('Stop', repo, stop_hook_active=True, last_assistant_message='好了')['systemMessage']
-prompt(repo, '再改一下')
-auto_code.write_text('VALUE = 2\n')
-assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='想先问你：按钮用哪个颜色？') is None
-prompt(repo, '看看文档')
-(repo / 'notes.md').write_text('docs only\n')
-assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='done') is None
-transcript_file = sandbox / 'claude-transcript.jsonl'
-transcript_file.write_text(json.dumps({'type': 'assistant', 'message': {'content': [
-    {'type': 'text', 'text': 'Fixed the export button, ready to try.'}]}}) + '\n')
-prompt(repo, 'one more fix')
-auto_code.write_text('VALUE = 3\n')
+PASS = 'MakeAUsefulSlop：交付核对通过：已提交，验证报告对应当前提交。'
+NO_REVIEW = '没有本提交的审稿记录（artifacts/review.json）。'
+
+
+def edit_code():
+    turn_code.write_text(f'VALUE = {next(counter)}\n')
+
+
+def commit_code(report_text=None, **fields):
+    edit_code()
+    git(repo, 'add', 'src/turn_code.py')
+    git(repo, 'commit', '-qm', 'turn')
+    report.parent.mkdir(exist_ok=True)
+    if report_text is not None:
+        report.write_text(report_text)
+    elif fields.get('write', True):
+        fields.pop('write', None)
+        report.write_text(json.dumps({**document, 'head_sha': git(repo, 'rev-parse', 'HEAD'), **fields}))
+
+
+def turn(action=None, text='继续', **stop_fields):
+    prompt(repo, text)
+    if action:
+        action()
+    result = hook('Stop', repo, **stop_fields)
+    assert hook('Stop', repo) is None
+    assert result is None or set(result) == {'systemMessage'}, result
+    return result
+
+
+# The check reads only deterministic state: no code change, no check, whatever the user or the agent said.
+assert turn(text='再检查一遍') is None
+assert turn(lambda: (repo / 'notes.md').write_text('docs only\n'), text='做好了吗') is None
 (repo / 'notes.md').unlink()
-assert hook('Stop', repo, stop_hook_active=False)['decision'] == 'block'
-git(repo, 'add', 'src/auto_fix.py')
-git(repo, 'commit', '-qm', 'Auto fix')
-report.write_text(json.dumps({**document, 'head_sha': git(repo, 'rev-parse', 'HEAD'), 'profile_level': 'strict'}))
-assert hook('Stop', repo, stop_hook_active=True) is None
-for name, words, reviewed in (('export_feature', '导出功能做好了，可以试了。', False), ('import_feature', '导入功能做好了。', True)):
-    prompt(repo, f'加一个{name}')
-    (repo / f'src/{name}.py').write_text('def run():\n    return 1\n')
-    git(repo, 'add', '.')
-    git(repo, 'commit', '-qm', name)
-    report.write_text(json.dumps({**document, 'head_sha': git(repo, 'rev-parse', 'HEAD'), 'profile_level': 'strict'}))
-    if reviewed:
-        with transcript_file.open('a') as handle:
-            handle.write(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Agent', 'input': {
-                'subagent_type': 'make-a-useful-slop:maus-reviewer', 'prompt': 'review'}}]}}) + '\n')
-    result = hook('Stop', repo, stop_hook_active=False, last_assistant_message=words)
-    if reviewed:
-        assert result is None, result
-    else:
-        assert result['decision'] == 'block' and '没看到独立审稿' in result['reason'], result
-        assert hook('Stop', repo, stop_hook_active=True) is None
-(repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
-scratch = repo / 'src/scratch.py'
-scratch.write_text('S = 1\n')
-prompt(repo, '修一下导出的小问题')
-(repo / 'src/export_feature.py').write_text('def run():\n    return 2\n')
-assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修复') is None
-scratch.unlink()
-cue_report = hook('UserPromptSubmit', repo, prompt='再加一个报表功能')
-assert '方向防膨胀提醒' in cue_report['hookSpecificOutput']['additionalContext'], cue_report
-(repo / 'src/report_feature.py').write_text('R = 1\n')
-with transcript_file.open('a') as handle:
-    handle.write(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Read', 'input': {
-        'file_path': 'skills/make-a-useful-slop/procedures/slop-audit.md'}}]}}) + '\n')
-reading_only = hook('Stop', repo, stop_hook_active=False, last_assistant_message='报表功能做好了')
-assert reading_only['decision'] == 'block' and '没看到独立审稿' in reading_only['reason'], reading_only
-assert hook('Stop', repo, stop_hook_active=True) is None
-cue_chart = hook('UserPromptSubmit', repo, prompt='再加一个图表功能，做完再检查一遍')
-assert '方向防膨胀提醒' in cue_chart['hookSpecificOutput']['additionalContext'], cue_chart
-(repo / 'src/chart_feature.py').write_text('C = 1\n')
-mixed_review = hook('Stop', repo, stop_hook_active=False, last_assistant_message='图表功能做好了')
-assert mixed_review['decision'] == 'block' and '没看到独立审稿' in mixed_review['reason'], mixed_review
-assert '补救过一次' in hook('Stop', repo, stop_hook_active=True)['systemMessage']
-(repo / 'src/chart_feature.py').unlink()
-(repo / 'src/report_feature.py').unlink()
-git(repo, 'checkout', '--', 'src/export_feature.py')
-(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
-transcript_file.unlink()
-auto_code.unlink()
-prompt(repo, '再检查一遍')
-prefs_file.write_text('{"report": "technical"}')
-(repo / '.guardrails/profile').write_text('level=bogus\n')
-assert 'profile（或 .guardrails/profile）缺失或无效' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
+prompt(repo, '改一下', permission_mode='plan')
+edit_code()
+assert hook('Stop', repo) is None
+dirty = turn(edit_code)['systemMessage']
+assert dirty.startswith('MakeAUsefulSlop：交付核对没通过：') and '未提交变更' in dirty, dirty
+prompt(repo, '继续')
+edit_code()
+assert hook('Stop', repo, session_id='other-session') is None
+assert '没通过' in hook('Stop', repo)['systemMessage']
+prompt(repo, '继续')
+edit_code()
+assert hook('Stop', plain) is None
+assert hook('Stop', repo) is None
+turn_code.unlink()
+
+assert '缺少 artifacts/verify-report.json' in turn(lambda: commit_code(write=False))['systemMessage']
+assert '不符合 schema 0.5' in turn(lambda: commit_code('{invalid'))['systemMessage']
+assert turn(lambda: commit_code())['systemMessage'] == PASS + NO_REVIEW
+
+
+def reviewed():
+    commit_code()
+    review.write_text(json.dumps({'head_sha': git(repo, 'rev-parse', 'HEAD'), 'reviewer': 'any-tool', 'verdict': 'PASS'}))
+
+
+assert turn(reviewed) == {'systemMessage': PASS}
+assert turn(lambda: commit_code(schema_version='5.0'))['systemMessage'].startswith(PASS)
+assert '不符合 schema 0.5' in turn(lambda: commit_code(schema_version='4.1'))['systemMessage']
+assert '档位不一致' in turn(lambda: commit_code(profile_level='standard'))['systemMessage']
+commit_code()
+assert '旧提交' in turn(lambda: commit_code(write=False))['systemMessage']
+assert '未通过' in turn(lambda: commit_code(overall_pass=False))['systemMessage']
+
 (repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
 assert '已订模块=critique:full,review' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
-prompt(repo, '再修一次')
-auto_code.write_text('VALUE = 9\n')
-assert hook('Stop', repo, stop_hook_active=False, last_assistant_message='已修好') is None
-prompt(repo, '再检查一遍')
-assert '未提交变更' in hook('Stop', repo, stop_hook_active=False)['systemMessage']
-auto_code.unlink()
+assert turn(lambda: commit_code(write=False))['systemMessage'] == 'MakeAUsefulSlop：' + NO_REVIEW
+assert turn(reviewed) is None
+(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
+prompt(repo, '继续')
+edit_code()
+(repo / '.guardrails/profile').write_text('level=bogus\n')
+assert 'profile（或 .guardrails/profile）缺失或无效' in hook('Stop', repo)['systemMessage']
 (repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n')
 assert tool(repo, 'Read', file_path='docs/spec/deferred.md')[0] == 'ask'
 assert '缺失或无效' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
 (repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
-assert hook('Stop', repo, data_dir=None, stop_hook_active=False) is None
+git(repo, 'checkout', '--', 'src/turn_code.py')
+assert hook('Stop', repo, data_dir=None) is None
 assert hook('UserPromptSubmit', repo, data_dir=None, prompt='再检查一遍') is None
 assert hook('Stop', repo, prompt='x', hook_event_name='Unknown') is None
 broken = subprocess.run(['bash', '-c', command], cwd=repo, env=env, input='not json',

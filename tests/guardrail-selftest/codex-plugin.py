@@ -5,6 +5,7 @@ import py_compile
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
@@ -240,17 +241,24 @@ def hook(name, turn, **overrides):
                             capture_output=True, text=True, check=True)
     if result.stdout:
         output = json.loads(result.stdout)
-        if set(output) == {'decision', 'reason'}:
-            assert output['decision'] == 'block'
-            return 'BLOCK:' + output['reason']
-        assert set(output) == {'systemMessage'}
+        assert set(output) == {'systemMessage'}, output
         return output['systemMessage']
     return ''
 
 
-def handoff(turn):
+code = repo / 'tool.py'
+counter = iter(range(10_000))
+
+
+def edit_code():
+    code.write_text(f'VALUE = {next(counter)}\n')
+
+
+def handoff(turn, action=edit_code, **stop):
     assert not hook('UserPromptSubmit', turn)
-    result = hook('Stop', turn)
+    if action:
+        action()
+    result = hook('Stop', turn, **stop)
     assert not hook('Stop', turn)
     return result
 
@@ -266,90 +274,78 @@ assert not handoff(1)
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
-assert not hook('UserPromptSubmit', 2, prompt='不用再检查一遍了')
-assert not hook('Stop', 2)
-assert not hook('UserPromptSubmit', 3, permission_mode='plan')
-assert not hook('Stop', 3)
-plain_note = handoff(4)
-assert plain_note.startswith('MakeAUsefulSlop · 交付核对没通过') and 'artifacts' not in plain_note, plain_note
+# Only deterministic state counts: what the user typed or the agent claimed never starts or skips the check.
+assert not handoff(2, action=None)
+assert not handoff(3, action=lambda: (repo / 'notes.md').write_text('docs\n'))
+assert not hook('UserPromptSubmit', 4, permission_mode='plan')
+edit_code()
+assert not hook('Stop', 4)
+plain_note = handoff(5)
+assert plain_note.startswith('MakeAUsefulSlop · 交付核对没通过') and '未提交变更' in plain_note, plain_note
 report_prefs = sandbox / 'handoff-xdg/make-a-useful-slop/prefs.json'
 assert json.loads(report_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
-report_prefs.write_text('{"report": "technical"}')
+git('add', '-A')
+git('commit', '-qm', 'Advance fixture')
 
 report = repo / 'artifacts/verify-report.json'
 report.parent.mkdir()
-report.write_text('{invalid')
-assert '不符合 schema 0.5' in handoff(5)
-
 document = {
-    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': git('rev-parse', 'HEAD'),
+    'schema_version': '0.5', 'profile_level': 'standard', 'head_sha': '',
     'gate2_sha': '', 'init_sha': '', 'diff_base': '', 'timestamp_utc': '2026-01-01T00:00:00Z',
     'manifest_ok': False, 'worktree_clean': True, 'tamper_files': [], 'suppression_hits': [],
     'high_risk_files': [], 'audit_required': False, 'gitleaks_exit': 0, 'comment_exit': 0,
     'lint_exit': 0, 'test_exit': 0, 'overall_pass': True,
 }
-report.write_text(json.dumps(document))
-assert '核对通过' in handoff(6)
-assert not hook('UserPromptSubmit', 7)
-assert not hook('Stop', 7, session_id='other-session')
-assert '核对通过' in hook('Stop', 7)
-(repo / 'untracked.txt').touch()
-assert '未提交变更' in handoff(8)
-git('add', 'untracked.txt')
-git('commit', '-qm', 'Advance fixture')
-assert '旧提交' in handoff(9)
-document.update(head_sha=git('rev-parse', 'HEAD'), overall_pass=False, test_exit=1)
-report.write_text(json.dumps(document))
-assert '验证未通过' in handoff(10)
-report_prefs.unlink()
-auto_code = repo / 'tool.py'
-assert not hook('UserPromptSubmit', 20, prompt='修一下导出按钮')
-auto_code.write_text('VALUE = 1\n')
-bounce = hook('Stop', 20, last_assistant_message='已修好，可以试了。')
-assert bounce.startswith('BLOCK:') and '交付核对没通过' in bounce and 'verify.sh' in bounce, bounce
-notice = hook('Stop', 20, stop_hook_active=True, last_assistant_message='好了')
-assert '补救过一次' in notice and 'verify.sh' not in notice, notice
-assert not hook('Stop', 20, stop_hook_active=True)
-assert not hook('UserPromptSubmit', 21, prompt='再改一下')
-auto_code.write_text('VALUE = 2\n')
-assert not hook('Stop', 21, last_assistant_message='想先问你：按钮用哪个颜色？')
-assert not hook('UserPromptSubmit', 22, prompt='one more')
-auto_code.write_text('VALUE = 3\n')
-codex_reply = json.dumps({'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'content': [
-    {'type': 'output_text', 'text': 'Done, ready to try.'}]}}) + '\n'
-assert hook('Stop', 22, transcript_suffix=codex_reply).startswith('BLOCK:')
-assert not hook('UserPromptSubmit', 24)
-assert not hook('Stop', 24, stop_hook_active=True)
-assert not hook('UserPromptSubmit', 23, prompt='just docs')
-(repo / 'notes.md').write_text('docs\n')
-assert not hook('Stop', 23, last_assistant_message='done')
+
+
+def commit_code(text=None, write=True, **fields):
+    edit_code()
+    git('add', 'tool.py')
+    git('commit', '-qm', 'turn')
+    if text is not None:
+        report.write_text(text)
+    elif write:
+        report.write_text(json.dumps({**document, 'head_sha': git('rev-parse', 'HEAD'), **fields}))
+
+
+assert '缺少 artifacts/verify-report.json' in handoff(6, lambda: commit_code(write=False))
+assert '不符合 schema 0.5' in handoff(7, lambda: commit_code('{invalid'))
+h8 = handoff(8, commit_code); assert h8 == 'MakeAUsefulSlop · 交付核对通过：已提交，验证报告对应当前提交。没有本提交的审稿记录（artifacts/review.json）。', h8
+assert not hook('UserPromptSubmit', 9)
+edit_code()
+assert not hook('Stop', 9, session_id='other-session')
+assert '没通过' in hook('Stop', 9)
+git('checkout', '--', 'tool.py')
+assert '旧提交' in handoff(10, lambda: commit_code(write=False))
+assert '验证未通过' in handoff(11, lambda: commit_code(overall_pass=False, test_exit=1))
 (repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief\n')
-assert not hook('UserPromptSubmit', 25, prompt='再修一次')
-auto_code.write_text('VALUE = 4\n')
-assert not hook('Stop', 25, last_assistant_message='已修好')
-assert '交付核对没通过' in handoff(26)
+assert not handoff(12)
+(repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief,review\n')
+assert handoff(13, lambda: commit_code(write=False)) == 'MakeAUsefulSlop · 没有本提交的审稿记录（artifacts/review.json）。'
+
+
+def reviewed():
+    commit_code(write=False)
+    (repo / 'artifacts/review.json').write_text(json.dumps({'head_sha': git('rev-parse', 'HEAD'), 'reviewer': 'x'}))
+
+
+assert not handoff(14, reviewed)
 (repo / '.maus/profile').write_text('preset=medium\n')
-auto_code.unlink()
-report_prefs.write_text('{"report": "technical"}')
-(repo / 'notes.md').unlink()
-assert not hook('UserPromptSubmit', 11)
+assert not hook('UserPromptSubmit', 15)
+edit_code()
 (repo / '.maus/profile').unlink()
-assert '缺失或无效' in hook('Stop', 11)
-assert not hook('Stop', 11)
+assert '缺失或无效' in hook('Stop', 15)
+assert not hook('Stop', 15)
 env['PLUGIN_DATA'] = '/dev/null'
-assert not hook('Stop', 12)
+assert not hook('Stop', 16)
 env['PLUGIN_DATA'] = str(sandbox / 'handoff-data')
 (repo / '.maus/profile').write_text('preset=medium\n')
-assert not hook('UserPromptSubmit', 13)
-assert not hook('Stop', 13, mode='plan')
-assert not hook('Stop', 13)
-assert not hook('UserPromptSubmit', 14)
-assert not hook('Stop', 14, transcript_path=None)
+assert not handoff(17, mode='plan')
+assert not handoff(18, transcript_path=None)
 long_turn = json.dumps({'type': 'response_item', 'payload': 'a' * 1_100_000}) + '\n'
-assert not hook('UserPromptSubmit', 15)
-assert '验证未通过' in hook('Stop', 15, transcript_suffix=long_turn)
-assert not hook('UserPromptSubmit', 16)
-assert not hook('Stop', 16, mode='plan', transcript_suffix=long_turn)
+assert '未提交变更' in handoff(19, transcript_suffix=long_turn)
+assert not handoff(20, mode='plan', transcript_suffix=long_turn)
+git('checkout', '--', 'tool.py')
 
 
 def pre(name, tool_input, session='session'):
@@ -364,22 +360,27 @@ def pre(name, tool_input, session='session'):
 profile_patch = {'command': '*** Begin Patch\n*** Update File: .maus/profile\n@@\n-a\n+b\n*** End Patch'}
 assert pre('Bash', {'command': 'git commit --no-verify -m x'})['permissionDecision'] == 'deny'
 denied = pre('apply_patch', profile_patch)
-assert denied['permissionDecision'] == 'deny' and '允许改门禁配置' in denied['permissionDecisionReason'], denied
+assert denied['permissionDecision'] == 'deny' and 'maus-gate grant config' in denied['permissionDecisionReason'], denied
 assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: .maus/preferences.json\n+{}\n*** End Patch'}) is None
 assert pre('apply_patch', {'command': '*** Begin Patch\n*** Update File: src/guardrails/lib.sh\n@@\n-a\n+b\n*** End Patch'}) is None
 assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: src/x.py\n+x\n*** End Patch'}) is None
-assert '允许读搁置的想法' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
+assert 'maus-gate grant deferred' in pre('Bash', {'command': 'cat docs/spec/deferred.md'})['permissionDecisionReason']
 secret_denied = pre('Bash', {'command': 'cat .env.local'})
-assert secret_denied['permissionDecision'] == 'deny' and '允许读 .env' in secret_denied['permissionDecisionReason'], secret_denied
+assert secret_denied['permissionDecision'] == 'deny' and 'maus-gate grant secret' in secret_denied['permissionDecisionReason'], secret_denied
 assert pre('Bash', {'command': 'cut -s -d= -f1 .env.local'}) is None
-assert '允许重新锁定门禁' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
-assert '允许重新锁定门禁' in pre('Bash', {'command': 'maus-gate reseal'})['permissionDecisionReason']
+assert 'maus-gate grant reseal' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
+assert 'maus-gate grant reseal' in pre('Bash', {'command': 'maus-gate reseal'})['permissionDecisionReason']
 assert pre('Bash', {'command': 'maus-gate reseal --dry-run'}) is None
 assert not hook('UserPromptSubmit', 40, prompt='这次允许你改门禁配置')
 assert not hook('Stop', 40)
+assert pre('apply_patch', profile_patch)['permissionDecision'] == 'deny'
+assert pre('Bash', {'command': 'maus-gate grant config'})['permissionDecision'] == 'deny'
+grants = repo / '.git/maus-grants.json'
+grants.write_text(json.dumps({'config': time.time() + 3600}))
 assert pre('apply_patch', profile_patch) is None
-assert not hook('UserPromptSubmit', 41, prompt='收回授权')
-assert not hook('Stop', 41)
+grants.write_text(json.dumps({'config': time.time() - 1}))
+assert pre('apply_patch', profile_patch)['permissionDecision'] == 'deny'
+grants.unlink()
 heredoc = {'command': "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .maus/profile\n@@\n-a\n+b\n*** End Patch\nEOF"}
 assert pre('Bash', heredoc)['permissionDecision'] == 'deny'
 assert pre('Bash', {'command': f"sed -i '' s/a/b/ {repo}/.maus/profile"})['permissionDecision'] == 'deny'
@@ -393,22 +394,6 @@ for sneaky in ('printf x >| .maus/profile', 'echo x 2> .maus/profile'):
     assert pre('Bash', {'command': sneaky})['permissionDecision'] == 'deny', sneaky
 assert pre('apply_patch', profile_patch, session='other')['permissionDecision'] == 'deny'
 
-document.update(overall_pass=True, test_exit=0)
-for turn, name, reviewed in ((30, 'export_feature', False), (31, 'import_feature', True)):
-    assert not hook('UserPromptSubmit', turn, prompt=f'加一个{name}')
-    (repo / f'{name}.py').write_text('X = 1\n')
-    git('add', '.')
-    git('commit', '-qm', name)
-    document.update(head_sha=git('rev-parse', 'HEAD'))
-    report.write_text(json.dumps(document))
-    reviewer_call = json.dumps({'type': 'response_item', 'payload': {
-        'type': 'function_call', 'name': 'spawn_agent', 'arguments': json.dumps({'agent': 'maus-reviewer'})}}) + '\n'
-    result = hook('Stop', turn, last_assistant_message='做好了', transcript_suffix=reviewer_call if reviewed else '')
-    if reviewed:
-        assert not result, result
-    else:
-        assert result.startswith('BLOCK:') and '没看到独立审稿' in result, result
-        assert not hook('Stop', turn, stop_hook_active=True)
 assert not (plugin / 'hooks/__pycache__').exists()
 
 package(legacy, '--uninstall')

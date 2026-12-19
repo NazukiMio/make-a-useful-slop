@@ -8,7 +8,7 @@
 | :--- | :--- |
 | 技能 `make-a-useful-slop` | 与独立 Skill 相同的工作流，只保留 `adapters/claude.md` |
 | `maus-session`（`SessionStart`） | 在有有效 `.guardrails/profile` 的仓库里，把回复语言、套餐、已订模块和 `high_risk_paths` 写入会话上下文（开场和每次对话被压缩后都会写，所以压缩后 AI 不会换成别的语言；回复语言由插件按你在本仓说的第一句话自动记进 `prefs.json`，按钮上的英文不算）；有 `.guardrails/` 但 profile 写错时改为提示修好 |
-| `maus-guard`（`PreToolUse`） | AI 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加、读项目里其他文档不受影响）、读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，都不受影响；`source .env` 会把值载进 AI 的 shell，仍要问）、用 `Edit`/`Write` 或明显的 shell 写入去改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）、运行 `reseal.sh` / `uninstall.sh` 前先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。你在自己的消息里说一句「这次允许你改门禁配置」（或「允许读搁置的想法」「允许读 .env」「允许重新锁定门禁」），本次会话内就不再问。设了 `high_risk_paths` 时，AI 改这些路径里的文件前，会在 AI 的上下文里补一句提醒（最小改动、改完跑检查、交付前独立审稿、只用官方直连模型）；不问你也不拦，每条规则每次对话只提醒一次（子代理单独算），对话被压缩后重新提醒一次；删除或复制整个目录（如 `rm -rf src/auth`）也算。其余调用不输出任何内容 |
+| `maus-guard`（`PreToolUse`） | AI 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加、读项目里其他文档不受影响）、读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，都不受影响；`source .env` 会把值载进 AI 的 shell，仍要问）、用 `Edit`/`Write` 或明显的 shell 写入去改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）、运行 `reseal.sh` / `uninstall.sh` 前先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。每次询问都是 Claude Code 自己的确认框；你在终端里亲自运行过 `maus-gate grant <类别>` 的话，1 小时内不再问。设了 `high_risk_paths` 时，AI 改这些路径里的文件前，会在 AI 的上下文里补一句提醒（最小改动、改完跑检查、交付前独立审稿、只用官方直连模型）；不问你也不拦，每条规则每次对话只提醒一次（子代理单独算），对话被压缩后重新提醒一次；删除或复制整个目录（如 `rm -rf src/auth`）也算。其余调用不输出任何内容 |
 | `maus-handoff`（`UserPromptSubmit` + `Stop`） | 按需开启的交付检查，见下文 |
 | 代理 `maus-reviewer` | 全新上下文的 Deep 档审稿人（`model: opus`），工具为 `Read, Grep, Glob, Bash, Skill`，不给编辑或写入工具 |
 
@@ -44,11 +44,9 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 ## 交付检查
 
-**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（标准、严格默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件）、AI 又在宣布完成（如“做好了”“已修复”），插件就会自动核对 `artifacts/verify-report.json` 和 Git 状态；没通过就先退回给 AI 一次，让它自己提交并运行 `.guardrails/verify.sh` 补救，补救后仍没通过才给你一条大白话提醒。只改文档、或 AI 还在向你提问的回合保持静默。订了独立审稿的项目，交付新功能（新增代码文件或改动较大）时还会核对这一轮有没有派审稿子代理，没有就同样退回给 AI 一次。
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（标准、严格默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件），回合结束时插件就核对 Git 状态和 `artifacts/verify-report.json`，告诉你「交付核对通过」或「交付核对没通过」加原因。它只看确定的状态（本轮有没有改代码、改动有没有提交、报告对不对应当前提交），不读 AI 说了什么，也不把 AI 退回去重做。订了独立审稿的项目，还会说明当前提交有没有审稿记录 `artifacts/review.json`（谁审、用什么工具审都行，只要 `head_sha` 对得上）。只改文档的回合和计划模式保持静默。
 
-想让它不管有没有改代码都核对一次，直接在对话里说「再检查一遍」「帮我检查一下交付」或「check delivery」就行。这时无论通过与否，回合结束都会给你一条结果：通过就说通过，没通过就说明缺什么。说「不用再检查了」这类否定句不会触发；这句话要单独说（「你再查一下文档」这种在说别的事的话不算），也不会关掉这一轮的自动核对。
-
-检查复用 `scripts/lib/handoff_core.py`，Git 状态与 `artifacts/verify-report.json` 的判定规则与 Antigravity、Codex 插件一致。自动核对时，报告有效、普通回合、计划模式以及被你中断的回合都保持静默。每次请求最多检查一次，`stop_hook_active` 为真时 Hook 不再介入，因此不会死循环。
+检查复用 `scripts/lib/handoff_core.py`，三个插件的判定规则一致。
 
 ## 已验证的行为
 

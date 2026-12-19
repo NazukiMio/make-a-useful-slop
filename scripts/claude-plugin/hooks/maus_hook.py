@@ -132,13 +132,12 @@ def pre_tool_use(event):
         return None
     cwd = event_cwd(event)
     name = event.get('tool_name')
-    session = event.get('session_id')
     if name == 'Bash':
         command = tool_input.get('command')
         repo = _core.guarded_repo(cwd)
         if not isinstance(command, str) or repo is None:
             return None
-        grants = _policy.load_grants(plugin_data(), session, repo)
+        grants = _policy.load_grants(repo)
         decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
                                           config_active=_core.read_profile(repo, GUARDRAILS) is not None)
         written = [rel for target in _policy.shell_writes(command) for rel in _policy.repo_rel(repo, target, cwd) or []]
@@ -154,7 +153,7 @@ def pre_tool_use(event):
             repo = _core.guarded_repo(cwd)
         if repo is None:
             return None
-        decision = _policy.file_decision(kind, rels, _policy.load_grants(plugin_data(), session, repo),
+        decision = _policy.file_decision(kind, rels, _policy.load_grants(repo),
                                          config_active=_core.read_profile(repo, GUARDRAILS) is not None,
                                          raws=[p for p in (raw, tool_input.get('glob')) if isinstance(p, str)])
         written = rels if kind == 'write' else []
@@ -179,7 +178,6 @@ def user_prompt_submit(event):
     cwd = event_cwd(event)
     guarded = _core.guarded_repo(cwd)
     if guarded is not None:
-        _policy.record_grants(plugin_data(), event.get('session_id'), guarded, event.get('prompt'))
         _core.remember_language(event.get('prompt'))
     plain_repo = _core.git_root(cwd) if cwd else None
     cues = []
@@ -190,17 +188,9 @@ def user_prompt_submit(event):
     if marker is not None:
         marker.unlink(missing_ok=True)
         if event.get('permission_mode') != 'plan':
-            explicit = _core.wants_check(event.get('prompt'))
             repo = maus_repo(cwd)
-            if repo is not None and (explicit or _core.checks_enabled(repo, GUARDRAILS)):
-                path = event.get('transcript_path')
-                try:
-                    submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0
-                except OSError:
-                    submitted_at = 0
-                registration = {'repo': str(repo), 'explicit': explicit,
-                                'explore': (not explicit) and _core.is_explore_turn(event.get('prompt')),
-                                'start': _core.code_state(repo), 'submitted_at': submitted_at}
+            if repo is not None and _core.checks_enabled(repo, GUARDRAILS):
+                registration = {'repo': str(repo), 'start': _core.code_state(repo)}
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=marker.parent, delete=False) as pending:
                     json.dump(registration, pending)
@@ -219,28 +209,17 @@ def stop(event):
     except (OSError, ValueError):
         return None
     marker.unlink(missing_ok=True)
-    if not isinstance(registration, dict):
-        return None
-    bounced = registration.get('bounced') is True
-    if event.get('permission_mode') == 'plan' or (event.get('stop_hook_active') and not bounced):
+    if not isinstance(registration, dict) or event.get('permission_mode') == 'plan':
         return None
     cwd = event_cwd(event)
     repo = _core.git_root(cwd) if cwd else None
     if repo is None or str(repo) != registration.get('repo'):
         return None
     try:
-        records = _core.transcript_records(event.get('transcript_path'), registration.get('submitted_at', 0))
-    except (OSError, ValueError):
-        records = []
-    verdict = _core.turn_verdict(repo, GUARDRAILS, registration, _core.last_assistant_text(event), records,
-                                 bounced=bounced)
-    if verdict is None:
-        return None
-    action, text = verdict
-    if action == 'bounce':
-        marker.write_text(json.dumps({**registration, 'bounced': True}), encoding='utf-8')
-        return {'decision': 'block', 'reason': text}
-    return {'systemMessage': f'MakeAUsefulSlop：{text}'}
+        text = _core.turn_verdict(repo, GUARDRAILS, registration)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        text = _core.FAIL_NOTE.format(reason='无法读取或检查本轮交付证据。')
+    return {'systemMessage': f'MakeAUsefulSlop：{text}'} if text else None
 
 
 HANDLERS = {
