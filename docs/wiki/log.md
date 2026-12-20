@@ -12,3 +12,5 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-19] decision | Batch 9a: verify runs only declared checks (artifacts/brief.json proof + .maus/policy.json verify); language probes removed, report schema 0.6
 ## [2026-12-20] decision | Batch 9b: .maus/policy.json replaces .maus/profile (one-shot maus-gate migrate, no compat reader); protected list not added
 ## [2026-12-20] howto | Wiki: policy.json readers map, old-repo migrate steps, temp-index commits, three Batch 9b gotchas
+## [2026-12-20] lint | Commit docs-tree zoning (archive v0.8/v0.9 plans, research subfolders, docs-map.md)
+## [2026-12-20] decision | Batch 11: `maus-gate freeze`/`thaw` frozen verifiers, `artifacts/goal.json` run contract judged by `hard_verify_runner.py --goal`, Stop check silent during goal runs; seal kept

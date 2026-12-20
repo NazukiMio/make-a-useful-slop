@@ -47,6 +47,7 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
 | New project / new feature | Explore: build directly via `procedures/lite.md`. Ship with `critique`: run `procedures/product-critique.md` (ambiguity-gated) |
 | Audit / review existing repo | `procedures/product-critique.md` "Existing Project", then `procedures/slop-audit.md` |
 | Bugfix / small edit | Small-fix path in active profile (minimal diff, targeted verification, no heavy review) |
+| Unattended run (`/goal`, `/loop`, Persistent mode, "keep going until it passes") | `procedures/long-run.md` (goal contract, frozen judge, external runner each round) |
 | Delivery / wrap-up | Verify directly in the main session; if `delivery` is active and code changed, make sure `artifacts/brief.json` holds this task's proof commands, commit, and run `maus-gate verify` (it runs only declared checks) before claiming done; report the 3 delivery items below |
 
 - If `adapters/` inside this skill has a file, read it directly instead of guessing client behavior.
@@ -58,7 +59,7 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
   - `structure` -> `structure-check.md`
   - `ui` -> `frontend.md` (UI feedback -> `frontend-iterate.md`)
   - `prompt` -> `prompt-check.md`
-- On-demand procedures (load only when triggered): `onboarding.md`, `lite.md`, `graduate.md`, `bootstrap.md`, `upgrade.md`, `guardrail-forger.md`, `verify-forge.md`, `ambition-boost.md`, `spokesperson.md`, `frontend-extract.md`, `ui-anti-slop-taste.md`, `team.md` (before spawning any reviewer/subagent).
+- On-demand procedures (load only when triggered): `onboarding.md`, `lite.md`, `graduate.md`, `long-run.md`, `bootstrap.md`, `upgrade.md`, `guardrail-forger.md`, `verify-forge.md`, `ambition-boost.md`, `spokesperson.md`, `frontend-extract.md`, `ui-anti-slop-taste.md`, `team.md` (before spawning any reviewer/subagent).
 
 ## Implementation & Delivery
 

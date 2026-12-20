@@ -63,6 +63,8 @@ Usage:
   maus-gate verify [--since <ref>]
   maus-gate reseal [--dry-run]
   maus-gate grant <deferred|config|secret|reseal|uninstall> | --revoke
+  maus-gate freeze [--add] <verifier-or-test-paths...> | --status [--json] | --check
+  maus-gate thaw
   maus-gate uninstall [--dry-run] [--force]
   maus-gate doctor
   maus-gate prompt-check [args...]
@@ -142,6 +144,16 @@ with os.fdopen(fd, 'w', encoding='utf-8') as fh:
     json.dump(data, fh)
 os.replace(tmp, path)
 PY
+    ;;
+  freeze | thaw)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    case "$cmd:${1:-}" in
+      freeze:--status) shift; exec python3 -I -B "$GATE_HOME/freeze.py" status "$@" ;;
+      freeze:--check) exec python3 -I -B "$GATE_HOME/freeze.py" check ;;
+    esac
+    { [ -t 0 ] && [ -t 1 ]; } || die "Run this yourself in a terminal; an agent cannot freeze or thaw its own verifier."
+    if [ "$cmd" = thaw ]; then exec python3 -I -B "$GATE_HOME/freeze.py" thaw; fi
+    exec python3 -I -B "$GATE_HOME/freeze.py" freeze "$@"
     ;;
   reseal)
     [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
@@ -226,6 +238,7 @@ PY
       VERSION
       commit-gate.sh
       comment-guard.py
+      freeze.py
       lib.sh
       maus-gate
       pre-commit

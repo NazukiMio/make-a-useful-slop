@@ -15,6 +15,9 @@ CONFIG_DIRS = ('.guardrails', '.github/workflows')
 CONFIG_PATTERN = re.compile(r'^(?:\.golangci\.[^/]+|eslint\.config\.[^/]+|\.eslintrc(?:\.[^/]+)?)$')
 GRANT_SCOPES = ('deferred', 'config', 'reseal', 'uninstall', 'secret')
 GRANT_FILE = 'maus-grants.json'
+FROZEN_FILE = 'maus-frozen.json'
+EDIT_FROZEN = ('MakeAUsefulSlop：{rel} 已为长跑冻结（验证器或测试），不能改。确需修改，请用户在自己的终端运行 '
+               '`maus-gate thaw` 解冻。')
 READ_DEFERRED = 'MakeAUsefulSlop：{rel} 是搁置的计划外想法，用户确认后再读。'
 EDIT_CONFIG = 'MakeAUsefulSlop：{rel} 属于门禁或检查配置（含套餐模块），改动要人类确认。'
 READ_SECRET = ('MakeAUsefulSlop：{rel} 可能含密钥，读到的内容会进入对话。只想知道有哪些变量，用 `cut -s -d= -f1 {rel}` '
@@ -33,13 +36,15 @@ BRACE = re.compile(r'\{([^{}]*,[^{}]*)\}')
 XARGS_OPTS = {'-n', '-I', '-P', '-L', '-a', '-d', '-E', '-s', '--max-args', '--replace', '--arg-file', '--delimiter'}
 NO_DIALOG = '当前客户端不能弹窗确认：请用户在自己的终端里运行 `maus-gate grant {scope}`（1 小时内有效），再重试。'
 GRANT_BY_HUMAN = 'MakeAUsefulSlop：`maus-gate grant` 只能由用户在自己的终端里运行，AI 不能替用户授权。'
+FREEZE_BY_HUMAN = ('MakeAUsefulSlop：`maus-gate freeze` / `thaw` 只能由用户在自己的终端里运行；'
+                   '查看状态用 `maus-gate freeze --status`。')
 SEGMENT = re.compile(r'\|\||&&|(?<!>)\||[;\n]')
 REDIRECT = re.compile(r'(?<!>)>>?\|?\s*([^\s;|&<>]+)')
 APPEND = re.compile(r'(?<![\d>])>>\s*([^\s;|&<>]+)')
 PATCH_HEADER = re.compile(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$', re.MULTILINE)
 
 
-def grant_file(repo):
+def common_dir_file(repo, name):
     if repo is None:
         return None
     try:
@@ -50,7 +55,22 @@ def grant_file(repo):
     common = found.stdout.strip()
     if found.returncode != 0 or not common:
         return None
-    return (Path(repo) / common) / GRANT_FILE
+    return (Path(repo) / common) / name
+
+
+def grant_file(repo):
+    return common_dir_file(repo, GRANT_FILE)
+
+
+def load_frozen(repo):
+    """Repo-relative paths the human froze with `maus-gate freeze` for an unattended run."""
+    path = common_dir_file(repo, FROZEN_FILE)
+    try:
+        data = json.loads(path.read_text(encoding='utf-8')) if path and not path.is_symlink() else {}
+    except (OSError, ValueError):
+        return frozenset()
+    files = data.get('files') if isinstance(data, dict) else None
+    return frozenset(k for k in files if isinstance(k, str)) if isinstance(files, dict) else frozenset()
 
 
 def load_grants(repo):
@@ -73,12 +93,22 @@ def load_grants(repo):
     return found
 
 
-def grant_command(command):
+def gate_subcommands(command):
     if not isinstance(command, str) or 'maus-gate' not in command:
-        return False
+        return []
     tokens = commit_guard.tokenize(command)
-    return any(Path(tok).name == 'maus-gate' and commit_guard.command_words(tokens, idx + 1)[:1] == ['grant']
-               for idx, tok in enumerate(tokens))
+    return [commit_guard.command_words(tokens, idx + 1)[:2] for idx, tok in enumerate(tokens)
+            if Path(tok).name == 'maus-gate']
+
+
+def grant_command(command):
+    return any(words[:1] == ['grant'] for words in gate_subcommands(command))
+
+
+def freeze_command(command):
+    """True for `maus-gate freeze <paths>` or `maus-gate thaw`; status and check stay open to the agent."""
+    return any(words[:1] == ['thaw'] or (words[:1] == ['freeze'] and words[1:2] not in (['--status'], ['--check']))
+               for words in gate_subcommands(command))
 
 
 def guarded_config(rel):
@@ -218,7 +248,11 @@ def xargs_reads(words):
     return True
 
 
-def file_decision(kind, rels, grants, config_active=True, raws=()):
+def file_decision(kind, rels, grants, config_active=True, raws=(), frozen=frozenset()):
+    if kind == 'write' and frozen:
+        hit = next((r for r in rels if r in frozen), None)
+        if hit:
+            return 'deny', EDIT_FROZEN.format(rel=hit), None
     if kind == 'read' and 'secret' not in grants:
         hit = next((p for p in [*rels, *raws] if secret_path(p)), None)
         if hit:
@@ -279,7 +313,7 @@ def shell_writes(command):
     return targets
 
 
-def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config_active=True):
+def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config_active=True, frozen=frozenset()):
     if not isinstance(command, str) or not command.strip():
         return None
     reason = commit_guard.is_blocked_git_commit(command, known_aliases=aliases or {})
@@ -287,6 +321,8 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
         return 'deny', reason, None
     if grant_command(command):
         return 'deny', GRANT_BY_HUMAN, None
+    if freeze_command(command):
+        return 'deny', FREEZE_BY_HUMAN, None
     reason = commit_guard.confirm_request(command)
     if reason:
         scope = 'uninstall' if reason == commit_guard.UNINSTALL else 'reseal'
@@ -305,6 +341,11 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
     patch_targets = PATCH_HEADER.findall(command) if 'apply_patch' in command else []
     for segment in [*SEGMENT.split(command), *(['apply_patch'] if patch_targets else [])]:
         words = split_words(segment)
+        if frozen:
+            targets = patch_targets if segment == 'apply_patch' else written_paths(segment, words)
+            hit = next((r for t in targets for r in rels(t) if r in frozen), None)
+            if hit:
+                return 'deny', EDIT_FROZEN.format(rel=hit), None
 
         if 'deferred' not in grants and 'deferred.md' in segment.casefold():
             appended = {m.group(1) for m in APPEND.finditer(segment)}

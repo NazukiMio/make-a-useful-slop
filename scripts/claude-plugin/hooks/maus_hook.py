@@ -139,7 +139,8 @@ def pre_tool_use(event):
             return None
         grants = _policy.load_grants(repo)
         decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
-                                          config_active=_core.read_level(repo, GUARDRAILS) is not None)
+                                          config_active=_core.read_level(repo, GUARDRAILS) is not None,
+                                          frozen=_policy.load_frozen(repo))
         written = [rel for target in _policy.shell_writes(command) for rel in _policy.repo_rel(repo, target, cwd) or []]
     else:
         if name in ('Read', 'Grep'):
@@ -155,7 +156,8 @@ def pre_tool_use(event):
             return None
         decision = _policy.file_decision(kind, rels, _policy.load_grants(repo),
                                          config_active=_core.read_level(repo, GUARDRAILS) is not None,
-                                         raws=[p for p in (raw, tool_input.get('glob')) if isinstance(p, str)])
+                                         raws=[p for p in (raw, tool_input.get('glob')) if isinstance(p, str)],
+                                         frozen=_policy.load_frozen(repo))
         written = rels if kind == 'write' else []
     note = high_risk_note(event, repo, written) if decision is None or decision[0] == 'ask' else None
     output = {'hookEventName': 'PreToolUse'}

@@ -21,7 +21,7 @@ The plugin asks you (Codex: refuses and explains) before the agent:
 - reads `docs/spec/deferred.md`, the list of ideas you parked for later;
 - changes the gate or linter settings (`.maus/`, `.guardrails/`, `.github/workflows/`, lint configs), or re-locks or removes the gate.
 
-Claude Code and Antigravity show a confirmation dialog; it goes ahead only when you approve. Codex cannot show one: to allow a step, run `maus-gate grant secret` (or `deferred`, `config`, `reseal`, `uninstall`) in your own terminal. It lasts one hour; `maus-gate grant --revoke` takes it back. The agent cannot run this command itself, and "I agree" in the chat is not a grant.
+Claude Code and Antigravity show a confirmation dialog; it goes ahead only when you approve. Codex cannot show one: to allow a step, run `maus-gate grant secret` (or `deferred`, `config`, `reseal`, `uninstall`) in your own terminal. It lasts one hour; `maus-gate grant --revoke` takes it back. The agent cannot run this command itself, and "I agree" in the chat is not a grant. Before leaving the agent on a long unattended run, freeze the tests that judge it: `maus-gate freeze tests/` in your own terminal. Until you run `maus-gate thaw`, the agent cannot edit those files, and `maus-gate verify` and commits fail if they change.
 
 This is a guardrail for the common ways an agent does these things, not a sandbox: a different way of doing the same thing can get through. The commit gate is the hard check.
 

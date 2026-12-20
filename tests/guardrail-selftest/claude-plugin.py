@@ -456,6 +456,13 @@ grant(repo, 'config', until=time.time() - 1)
 assert tool(repo, 'Edit', file_path='.maus/profile')[0] == 'ask'
 grant(repo)
 assert not (data / 'grants').exists()
+(repo / '.git' / 'maus-frozen.json').write_text(json.dumps({'files': {'tests/check.py': 'x'}}))
+assert tool(repo, 'Edit', file_path='tests/check.py')[0] == 'deny'
+assert tool(repo, 'Bash', command='echo 1 > tests/check.py')[0] == 'deny'
+assert tool(repo, 'Bash', command='maus-gate thaw')[0] == 'deny'
+assert tool(repo, 'Bash', command='maus-gate freeze --status') is None
+(repo / '.git' / 'maus-frozen.json').unlink()
+assert tool(repo, 'Edit', file_path='tests/check.py') is None
 shutil.rmtree(data / 'handoff', ignore_errors=True)
 
 BLOCKED = [

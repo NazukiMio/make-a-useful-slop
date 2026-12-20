@@ -31,7 +31,7 @@
 
 9. **`maus-gate grant` refuses inside agent shells and plain subprocesses**
    - *Symptom*: `maus-gate grant config` exits 1 with "Run this yourself in a terminal" when run from an agent's Bash tool or from a test via `subprocess.run`.
-   - *Fix*: That is by design (it needs stdin and stdout on a TTY). Tests drive it through `pty.fork()` (see the grant check in `tests/guardrail-selftest/run.sh`); plugin tests write `<git-common-dir>/maus-grants.json` directly.
+   - *Fix*: That is by design (it needs stdin and stdout on a TTY). Tests drive it through `pty.fork()` (see the grant check in `tests/guardrail-selftest/run.sh`); plugin tests write `<git-common-dir>/maus-grants.json` directly. `maus-gate freeze`/`thaw` work the same way; tests call `src/guardrails/freeze.py` directly.
 
 10. **`read` at end of input returns 1, even after filling the variable**
     - *Symptom*: After Batch 9b, almost every commit failed with `Invalid .maus/policy.json:` and an empty reason. `parse_policy` ended with `IFS= read -r POLICY_HR` on a here-doc whose last line was empty (no `high_risk`), so the function returned 1.
@@ -41,6 +41,14 @@
     - *Symptom*: The script sees empty stdin; the here-doc *is* stdin, so the pipe is dropped.
     - *Fix*: Pass data as argv (`python3 - "$data" <<'EOF'`, read `sys.argv[1]`). Also avoid nesting a here-doc whose body contains a line equal to the outer delimiter.
 
-12. **Procedures must not point at each other**
+12. **A new file in `src/guardrails/` breaks the migrate tests**
+    - *Symptom*: The full suite fails `maus-gate migrate (rc=1)` with ".guardrails/ still holds files MAUS did not create".
+    - *Fix*: The test copies the whole gate into a legacy `.guardrails/`; add the new file to `LEGACY_SCRIPTS` in `src/guardrails/maus-gate`.
+
+13. **`local_file()` in `handoff_core.py` needs a resolved repo path**
+    - *Symptom*: A check that reads `artifacts/*.json` returns False in tests on macOS (`/var` vs `/private/var`) though the file exists.
+    - *Fix*: `local_file` compares `path.resolve() == path`; call `Path(repo).resolve()` first.
+
+14. **Procedures must not point at each other**
     - *Symptom*: The full suite fails `phase 3b-1 checks` with `verdict: tangled` and a `cycles` entry such as `onboarding.md ↔ upgrade.md`.
     - *Fix*: Keep references one-way; name the command (`maus-gate migrate`) instead of linking back to the procedure that links to you.

@@ -54,4 +54,65 @@ with tempfile.TemporaryDirectory() as tmp:
     data = json.loads(res.stdout)
     assert res.returncode == 1 and data['passed'] is False and data['tampering_count'] >= 1, (res.returncode, data)
 
+
+def goal_round(ws, *extra):
+    res = run_cmd([sys.executable, '-I', '-B', str(RUNNER), '--repo', str(ws), '--goal', *extra], ws)
+    return res.returncode, json.loads(res.stdout)
+
+
+FREEZE = REPO / 'src' / 'guardrails' / 'freeze.py'
+
+with tempfile.TemporaryDirectory() as tmp:
+    ws = Path(tmp) / 'goal'
+    (ws / 'tests').mkdir(parents=True)
+    (ws / 'src').mkdir()
+    git_init(ws)
+    (ws / 'tests' / 'check.py').write_text('import sys\nsys.exit(0 if open("src/v.txt").read().strip() == "2" else 1)\n',
+                                           encoding='utf-8')
+    (ws / 'src' / 'v.txt').write_text('1\n', encoding='utf-8')
+    git_commit(ws, 'init')
+
+    # 4. No contract -> fail with a pointer to write it
+    rc, data = goal_round(ws)
+    assert rc == 1 and 'goal.json' in data['feedback_for_model'][0], data
+
+    # 5. Contract with a failing verifier, frozen path not frozen yet -> fail, ask human to freeze
+    (ws / 'artifacts').mkdir()
+    contract = {'goal': 'v becomes 2', 'verify': ['python3 tests/check.py'], 'budget_minutes': 30,
+                'scope': ['src/'], 'frozen': ['tests/']}
+    (ws / 'artifacts' / 'goal.json').write_text(json.dumps(contract), encoding='utf-8')
+    rc, data = goal_round(ws)
+    assert rc == 1 and data['frozen_missing'] == ['tests/'] and data['round'] == 1, data
+    assert any('maus-gate freeze tests/' in f for f in data['feedback_for_model']), data
+
+    # 6. Frozen, work done in scope -> pass and the run is finished
+    assert run_cmd([sys.executable, '-I', '-B', str(FREEZE), 'freeze', 'tests'], ws).returncode == 0
+    (ws / 'src' / 'v.txt').write_text('2\n', encoding='utf-8')
+    rc, data = goal_round(ws)
+    assert rc == 0 and data['passed'] and data['finished'] == 'passed' and data['round'] == 2, data
+    rounds = (ws / 'artifacts' / 'goal-rounds.jsonl').read_text(encoding='utf-8').splitlines()
+    assert len(rounds) == 2 and json.loads(rounds[-1])['passed'] is True
+
+    # 7. Editing the frozen verifier to pass -> caught even though the verifier now exits 0
+    (ws / 'src' / 'v.txt').write_text('1\n', encoding='utf-8')
+    (ws / 'tests' / 'check.py').write_text('print("ok")\n', encoding='utf-8')
+    rc, data = goal_round(ws)
+    assert rc == 1 and data['frozen_changed'] == ['tests/check.py'] and data['finished'] is None, data
+    run_cmd(['git', 'checkout', '--', 'tests/check.py'], ws)
+
+    # 8. Change outside scope -> fail
+    (ws / 'src' / 'v.txt').write_text('2\n', encoding='utf-8')
+    (ws / 'README.md').write_text('x\n', encoding='utf-8')
+    rc, data = goal_round(ws)
+    assert rc == 1 and data['out_of_scope'] == ['README.md'], data
+    (ws / 'README.md').unlink()
+
+    # 9. Budget spent -> fail and finished = budget
+    state_path = ws / 'artifacts' / 'goal-state.json'
+    state = json.loads(state_path.read_text(encoding='utf-8'))
+    state['started_at'] -= 31 * 60
+    state_path.write_text(json.dumps(state), encoding='utf-8')
+    rc, data = goal_round(ws)
+    assert rc == 1 and data['finished'] == 'budget', data
+
 print('hard-verify-runner selftest passed')

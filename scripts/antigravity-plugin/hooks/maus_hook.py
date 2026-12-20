@@ -231,13 +231,13 @@ def handle_pre_tool_use(event, cwd):
     active = read_level(repo, GUARDRAILS) is not None
     if name == 'run_command':
         decision = _policy.shell_decision(args.get('CommandLine'), grants, _guard.configured_aliases(cwd), repo=repo,
-                                          cwd=cwd, config_active=active)
+                                          cwd=cwd, config_active=active, frozen=_policy.load_frozen(repo))
     elif name in READ_TOOLS or name in WRITE_TOOLS:
         rels = [rel for key in PATH_KEYS if isinstance(args.get(key), str)
                 for rel in (_policy.repo_rel(repo, args[key], cwd) or [])]
         raws = [args[key] for key in PATH_KEYS if isinstance(args.get(key), str)]
         decision = _policy.file_decision('read' if name in READ_TOOLS else 'write', rels, grants, config_active=active,
-                                         raws=raws)
+                                         raws=raws, frozen=_policy.load_frozen(repo))
     else:
         return {}
     if decision is None:

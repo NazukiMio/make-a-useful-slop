@@ -222,6 +222,12 @@ module_check() {
   record_check module "$name" "$rc"
 }
 
+if [ -e "$(git rev-parse --git-common-dir)/maus-frozen.json" ]; then
+  FROZEN_RC=0
+  python3 -I -B "$GATE_HOME/freeze.py" check || FROZEN_RC=$?
+  record_check frozen "maus-gate freeze --check" "$FROZEN_RC"
+fi
+
 if has_module prompt "$POLICY_AUTO"; then
   if [ -f "$PROMPT_BUDGET_FILE" ]; then
     module_check prompt-check python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE"

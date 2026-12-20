@@ -59,12 +59,12 @@ def pre_tool_use(event, data):
     active = read_level(repo, GUARDRAILS) is not None
     if name == 'Bash':
         decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
-                                          config_active=active)
+                                          config_active=active, frozen=_policy.load_frozen(repo))
     else:
         raws = _policy.patch_paths(command) if name == 'apply_patch' else [
             tool_input.get(key) for key in ('file_path', 'path', 'notebook_path') if tool_input.get(key)]
         rels = [rel for raw in raws for rel in (_policy.repo_rel(repo, raw, cwd) or [])]
-        decision = _policy.file_decision('write', rels, grants, config_active=active)
+        decision = _policy.file_decision('write', rels, grants, config_active=active, frozen=_policy.load_frozen(repo))
     decision = _policy.without_dialog(decision)
     if decision is None:
         return None

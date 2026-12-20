@@ -21,7 +21,7 @@ AI 做下面这些事之前，插件会先问你（Codex 是先拒绝并说明�
 - 读 `docs/spec/deferred.md`，也就是你推到以后再说的想法；
 - 改门禁或检查规则的设置（`.maus/`、`.guardrails/`、`.github/workflows/`、各种 lint 配置），或者重新锁定、卸载门禁。
 
-Claude Code 和 Antigravity 会弹出确认框，你点同意才放行。Codex 不能弹框，要放行就在你自己的终端里运行 `maus-gate grant secret`（或 `deferred`、`config`、`reseal`、`uninstall`），1 小时内有效；`maus-gate grant --revoke` 立即收回。AI 自己不能运行这条命令，对话里的「我同意」也不算授权。
+Claude Code 和 Antigravity 会弹出确认框，你点同意才放行。Codex 不能弹框，要放行就在你自己的终端里运行 `maus-gate grant secret`（或 `deferred`、`config`、`reseal`、`uninstall`），1 小时内有效；`maus-gate grant --revoke` 立即收回。AI 自己不能运行这条命令，对话里的「我同意」也不算授权。 让 AI 无人值守长跑之前，先冻结给它打分的测试：在你自己的终端运行 `maus-gate freeze tests/`。运行 `maus-gate thaw` 之前，AI 改不了这些文件；它们一旦变了，`maus-gate verify` 和提交都会失败。
 
 它只防 AI 顺手的常见写法，不是沙箱，换个写法就可能拦不住。真正的硬关卡是提交门禁。
 

@@ -134,6 +134,11 @@ if has_module ui "$POLICY_AUTO"; then
   fi
 fi
 
+# Step 2d: verifier files frozen for an unattended run must not change.
+if [ -e "$(git rev-parse --git-common-dir)/maus-frozen.json" ]; then
+  python3 -I -B "$GATE_HOME/freeze.py" check || block
+fi
+
 # Step 3: comment guard on staged code files. Tests and linters run in maus-gate verify, from the declared checks.
 if engineering_enabled; then
   ALL_CODE=()

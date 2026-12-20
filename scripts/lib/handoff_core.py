@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 REPORT = 'artifacts/verify-report.json'
@@ -18,6 +19,8 @@ CODE_EXTS = ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 
 CODE_PATHSPECS = tuple(f':(glob)**/*.{ext}' for ext in CODE_EXTS)
 INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTALL)
 REVIEW_FILE = 'artifacts/review.json'
+GOAL_FILE = 'artifacts/goal.json'
+GOAL_STATE_FILE = 'artifacts/goal-state.json'
 PASS_NOTE = '交付核对通过：已提交，验证报告对应当前提交。'
 FAIL_NOTE = '交付核对没通过：{reason}'
 NO_REVIEW = f'没有本提交的审稿记录（{REVIEW_FILE}）。'
@@ -222,9 +225,33 @@ def review_recorded(repo, head):
     return isinstance(data, dict) and data.get('head_sha') == head
 
 
+def goal_run_active(repo, now=None):
+    """An unattended run is on: artifacts/goal.json exists and its judge has not recorded an outcome or a spent budget."""
+    repo = Path(repo).resolve()
+    goal_path, state_path = repo / GOAL_FILE, repo / GOAL_STATE_FILE
+    if not local_file(goal_path):
+        return False
+    try:
+        goal = json.loads(goal_path.read_text(encoding='utf-8')[:65_536])
+        state = json.loads(state_path.read_text(encoding='utf-8')[:65_536]) if local_file(state_path) else {}
+    except (OSError, ValueError):
+        return False
+    if not isinstance(goal, dict) or not isinstance(state, dict) or state.get('finished'):
+        return False
+    budget, started = goal.get('budget_minutes'), state.get('started_at')
+    if isinstance(budget, (int, float)) and isinstance(started, (int, float)):
+        return (time.time() if now is None else now) - started <= budget * 60
+    return True
+
+
 def turn_verdict(repo, guardrails_dir, registration):
-    """Deterministic end-of-turn check: only runs when this turn changed code; never sends the model back."""
+    """Deterministic end-of-turn check: only runs when this turn changed code; never sends the model back.
+
+    During an unattended goal run the external judge records every round, so the turn check stays silent.
+    """
     if not isinstance(registration, dict) or not code_changed(repo, registration.get('start')):
+        return None
+    if goal_run_active(repo):
         return None
     details = read_policy(repo, guardrails_dir)
     if details is None:
