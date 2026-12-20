@@ -6,7 +6,7 @@ node_modules/
 /.claude/
 # Original Conversation
 docs/archive/source/梦开始的地方.md
-docs/research/Jev-Engineering-for-Coding-Agents.pdf
+docs/research/studies/Jev-Engineering-for-Coding-Agents.pdf
 
 # Third-party UI preset (local reference only)
 templates/ui-presets/ParticleEffectsButtons-master/
@@ -19,9 +19,9 @@ lab/
 .oil-ui/
 docs/design/studio-v2-handoff.md
 docs/research/ai_3.md
-docs/research/discussion.md
-docs/research/frontend-research-01.md
-docs/research/frontend-research-02.md
+docs/research/studies/discussion.md
+docs/research/studies/frontend-research-01.md
+docs/research/studies/frontend-research-02.md
 
 # MAUS-START (managed by MakeAUsefulSlop)
 artifacts/

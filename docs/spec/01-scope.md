@@ -18,9 +18,8 @@
 - 独立桌面窗口 / 常驻托盘 App（延后到独立浏览器总面板验证有真实需求后再议）。
 - 任何需要用户手工重签封条或记忆暗语/命令的流程。
 
-## 后续阶段（见 `docs/spec/v0.8-roadmap.md`）
-- 阶段 2：订阅模型支持「套餐 + 自定义（可纯订前端）」、自动/手动触发分离、MIT 公理结构健康度上屏。
-- 阶段 3：运行端（Runtime）与各 harness 薄插件剥离（Antigravity 保留内嵌薄壳，其他 harness 统一走本机浏览器总面板）。
+## 后续阶段（当前施工计划见 `docs/spec/plans/v1.0-slim-harness-plan.md`）
+- 阶段 2 & 阶段 3（订阅自定义、MIT 公理上屏、Runtime 剥离）已完成，旧计划已归档至 `docs/archive/spec/`。
 
 ## 验收标准
 - MAUS 本仓改 Studio 样式/前端时，`tests/guardrail-selftest/run.sh --suite studio` 在 15 秒内完成校验。

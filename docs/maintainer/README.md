@@ -1,7 +1,7 @@
 # For maintainers / 维护者文档
 
-For people changing MakeAUsefulSlop itself. Users only need [README](../../README.md), [START](../../START.md) and [docs/guide](../guide/plugins.md).
-给修改 MakeAUsefulSlop 本身的人看。普通用户只需要 README、START 和 docs/guide。
+For people changing MakeAUsefulSlop itself. Users only need [README](../../README.md), [START](../../START.md) and [docs/guide](../guide/plugins.md). For compiled architecture, decisions, gotchas, and doc zoning rules, see [docs/wiki/index.md](../wiki/index.md).
+给修改 MakeAUsefulSlop 本身的人看。普通用户只需要 README、START 和 docs/guide。编译好的架构、决策、踩坑与文档分区规则见 [docs/wiki/index.md](../wiki/index.md)。
 
 ## Self-test / 自测
 
@@ -30,7 +30,7 @@ The frozen runtime under `~/.local/share/maus/runtime/` owns guardrails, templat
 
 | Path | What it is |
 | :--- | :--- |
-| `skills/make-a-useful-slop/` | The shared skill: `SKILL.md` (≤30 lines), `procedures/`, `profiles/`, `adapters/`, `tools/`, `resources/` |
+| `skills/make-a-useful-slop/` | The shared skill: `SKILL.md` (unpacked, ≤100 lines), `procedures/`, `profiles/`, `adapters/`, `tools/`, `resources/` |
 | `src/guardrails/`, `templates/` | Commit gate, `verify.sh`, comment guard, base lint configs, CI workflow template |
 | `scripts/install-skill.sh` | Installer for every target, `--upgrade`, `--uninstall`, `--sync` |
 | `scripts/lib/` | Shared hook code: delivery check, commit guard, read/write policy |

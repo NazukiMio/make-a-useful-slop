@@ -5,6 +5,7 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-18] setup | Initialize docs/wiki/ starter pages (howto, architecture, decisions, gotchas) on refactor/v1.0-slim-harness
 ## [2026-12-18] decision | Complete v1.0 Slim Harness Batch 4–6 (UI physical floor split, Studio MCP pruning, maus_erosion.py, graduate.md, hard_verify_runner.py)
 ## [2026-12-18] decision | Sync Studio UI with v1.0 backend (drop retired debug/routing/backup UI, studio.html 433.1 KiB) and log pycache/maus-gate gotchas
+## [2026-12-18] lint | Zone repository docs (archive 7 completed v0.8/v0.9 plans to docs/archive/spec/, split docs/research/ into audits/studies/papers/_external, add docs-map.md, refresh docs/INDEX.md)
 ## [2026-12-19] decision | Batch 6.6: restore narrowed portable profile export/import (overview + top-bar modal) and add on-demand redacted issue report in Studio settings
 ## [2026-12-19] decision | Batch 7.5: drop auto-learning (signals, watch, candidates, modes, promotion, nightly-propose); Studio 「我的偏好」 with manual principles; knobs inject only non-default values
 ## [2026-12-19] decision | Batch 8: Stop hook keeps only deterministic delivery/review checks (notify, no bounce); chat-phrase grants replaced by native ask or human-run `maus-gate grant`
