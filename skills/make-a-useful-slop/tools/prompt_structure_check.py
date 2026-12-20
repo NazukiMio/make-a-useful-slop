@@ -38,7 +38,7 @@ ASSET_SCAN_DIRS = ('skills', 'prompts', 'agents')
 SHARED_STATE_TOKENS = (
     'prefs.json',
     'habits.json',
-    '.maus/profile',
+    '.maus/policy.json',
     'docs/spec/decisions.md',
     'docs/spec/deferred.md',
     'docs/spec/impossible.md',

@@ -2,7 +2,7 @@
 
 [中文](plugins.zh-CN.md) · [Back to START](../../START.md)
 
-The plugin is the same skill plus a few automatic checks. To install or upgrade it, hand this repository to your AI and say "install MakeAUsefulSlop for yourself by following INSTALL.md". In a folder without MakeAUsefulSlop's gate (no `.maus/profile` or `.guardrails/`), the plugin does nothing at all.
+The plugin is the same skill plus a few automatic checks. To install or upgrade it, hand this repository to your AI and say "install MakeAUsefulSlop for yourself by following INSTALL.md". In a folder without MakeAUsefulSlop's gate (no `.maus/policy.json`), the plugin does nothing at all.
 
 | What it does | Claude Code | Codex | Antigravity |
 | :--- | :---: | :---: | :---: |

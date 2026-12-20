@@ -140,14 +140,14 @@ git('config', 'user.name', 'Selftest')
 git('config', 'user.email', 'selftest@example.com')
 git('config', 'commit.gpgsign', 'false')
 (repo / '.maus').mkdir()
-(repo / '.maus/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"], "high_risk": ["internal/auth/**"]}\n', encoding='utf-8')
 (repo / 'README.md').write_text('# app\n', encoding='utf-8')
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
-assert '套餐=标准（preset=medium' in session_msg and 'high_risk_paths=internal/auth/**' in session_msg
+assert '档位=标准' in session_msg and 'high_risk=internal/auth/**' in session_msg
 assert f"Load skill '{expected_name}' (alias: '{expected_alias}')" in session_msg, session_msg
 assert '未定汇报档位' in session_msg
 agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
@@ -173,7 +173,7 @@ def guard(name, args, conversation='conv-guard'):
 
 
 assert guard('view_file', {'AbsolutePath': str(repo / 'docs/spec/deferred.md')}).get('decision') == 'force_ask'
-assert guard('write_to_file', {'TargetFile': str(repo / '.maus/profile'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/policy.json'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
 assert guard('write_to_file', {'TargetFile': str(repo / '.maus/preferences.json'), 'CodeContent': '{}'}) == {}
 assert guard('write_to_file', {'TargetFile': str(repo / 'src/guardrails/lib.sh'), 'CodeContent': 'x'}) == {}
 assert guard('replace_file_content', {'TargetFile': str(repo / 'src/app.py')}) == {}
@@ -183,18 +183,18 @@ assert guard('read_file', {'Path': str(sandbox / 'home/.ssh/config')}) == {}
 assert guard('view_file', {'AbsolutePath': str(repo / '.env.sample')}) == {}
 assert guard('run_command', {'CommandLine': 'head -3 .env'}).get('decision') == 'force_ask'
 assert guard('run_command', {'CommandLine': 'cut -s -d= -f1 .env'}) == {}
-assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .maus/profile'}).get('decision') == 'force_ask'
+assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .maus/policy.json'}).get('decision') == 'force_ask'
 assert guard('run_command', {'CommandLine': 'maus-gate reseal'}).get('decision') == 'force_ask'
 assert guard('run_command', {'CommandLine': 'maus-gate reseal --dry-run'}) == {}
 assert run_hook(CMD_PRE_INV, {'hookEventName': 'PreInvocation', 'cwd': str(repo), 'conversationId': 'conv-guard',
                               'lastUserInput': '<USER_REQUEST>这次允许你改门禁配置</USER_REQUEST>'}) == {}
 assert json.loads(agy_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
-assert guard('write_to_file', {'TargetFile': str(repo / '.maus/profile'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/policy.json'), 'CodeContent': 'x'}).get('decision') == 'force_ask'
 assert guard('run_command', {'CommandLine': 'maus-gate grant config'}).get('decision') == 'deny'
 (repo / '.git/maus-grants.json').write_text(json.dumps({'config': time.time() + 3600}))
-assert guard('write_to_file', {'TargetFile': str(repo / '.maus/profile'), 'CodeContent': 'x'}) == {}
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/policy.json'), 'CodeContent': 'x'}) == {}
 (repo / '.git/maus-grants.json').unlink()
-assert guard('write_to_file', {'TargetFile': str(repo / '.maus/profile')}, 'conv-other').get('decision') == 'force_ask'
+assert guard('write_to_file', {'TargetFile': str(repo / '.maus/policy.json')}, 'conv-other').get('decision') == 'force_ask'
 for protected in ('docs/spec/Deferred.md', 'docs/spec/deferred.md', 'docs/human/../spec/deferred.md'):
     res = run_hook(CMD_PRE_TOOL, {
         'hookEventName': 'PreToolUse',
@@ -208,11 +208,11 @@ assert run_hook_raw(CMD_PRE_TOOL, {
     'cwd': str(repo),
     'toolCall': {'name': 'read_file', 'args': {'Path': 'README.md'}},
 }).stdout == ''
-(repo / '.maus/profile').write_text('preset=medium\nmodules=bogus\n', encoding='utf-8')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["bogus"]}\n', encoding='utf-8')
 assert run_hook(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
                                'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/spec/deferred.md'}}}).get('decision') == 'force_ask'
 assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
-(repo / '.maus/profile').write_text('preset=medium\nhigh_risk_paths=internal/auth/**\n', encoding='utf-8')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"], "high_risk": ["internal/auth/**"]}\n', encoding='utf-8')
 
 for bad_cmd in (
     'git commit --no-verify -m x',
@@ -337,10 +337,10 @@ def reviewed():
 
 
 assert turn(60, reviewed) == '> **MakeAUsefulSlop 交付检查**：交付核对通过：已提交，验证报告对应当前提交。'
-profile_text = (repo / '.maus/profile').read_text(encoding='utf-8')
-(repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief\n', encoding='utf-8')
+profile_text = (repo / '.maus/policy.json').read_text(encoding='utf-8')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "critique:brief", "security:light"]}\n', encoding='utf-8')
 assert turn(70) == ''
-(repo / '.maus/profile').write_text(profile_text, encoding='utf-8')
+(repo / '.maus/policy.json').write_text(profile_text, encoding='utf-8')
 git('checkout', '--', 'tool.py')
 
 plan_prompt = 'check delivery'

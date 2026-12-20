@@ -9,7 +9,7 @@ Zero-friction path for wish-first prototyping, exploratory builds, web toys, and
 
 ## 2. Skip Heavy Ceremony
 
-- Skip `procedures/bootstrap.md`, `.maus/profile`, sealing, and `maus-gate verify`.
+- Skip `procedures/bootstrap.md`, `.maus/policy.json`, sealing, and `maus-gate verify`.
 - Skip independent review subagents and multi-item decision forms.
 
 ## 3. Fast Local Sanity Check

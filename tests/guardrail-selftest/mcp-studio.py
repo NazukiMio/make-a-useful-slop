@@ -109,7 +109,7 @@ assert all(isinstance(p.get('tags'), dict) and isinstance(p.get('not_for'), list
 # Prepare two test workspaces: unsealed medium vs sealed heavy vs broken-symlink manifest
 ws_med = sandbox / 'mcp-ws-medium'
 (ws_med / '.maus').mkdir(parents=True)
-(ws_med / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_med / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 (ws_med / '.maus' / 'preferences.json').write_text('{"schema":"maus-project-prefs-1","habits":[]}\n', encoding='utf-8')
 (ws_med / 'docs' / 'spec').mkdir(parents=True)
 (ws_med / 'docs' / 'spec' / '03-frontend-pack.md').write_text('# Pack\n## Aesthetic Dials & Memorability\nQuiet ledger\n', encoding='utf-8')
@@ -117,13 +117,13 @@ ws_med = sandbox / 'mcp-ws-medium'
 (ws_med / 'docs' / 'design' / 'brief.md').write_text('# Design Kickoff Brief — Demo\n## Project & Package\n- MAUS\n', encoding='utf-8')
 
 ws_heavy = sandbox / 'mcp-ws-heavy'
-(ws_heavy / '.guardrails').mkdir(parents=True)
-(ws_heavy / '.guardrails' / 'profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n', encoding='utf-8')
-(ws_heavy / '.guardrails' / 'manifest.sha256').write_text('deadbeef  .guardrails/profile\n', encoding='utf-8')
+(ws_heavy / '.maus').mkdir(parents=True)
+(ws_heavy / '.maus' / 'policy.json').write_text('{"level": "strict", "modules": ["gate", "delivery", "critique:full", "review", "structure", "security:full"], "high_risk": ["src/auth/**"]}\n', encoding='utf-8')
+(ws_heavy / '.maus' / 'manifest.sha256').write_text('deadbeef  .maus/policy.json\n', encoding='utf-8')
 
 ws_sym = sandbox / 'mcp-ws-symlink'
 (ws_sym / '.maus').mkdir(parents=True)
-(ws_sym / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_sym / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 os.symlink('/nonexistent/target/manifest.sha256', ws_sym / '.maus' / 'manifest.sha256')
 
 prefs_file = xdg_home / 'make-a-useful-slop' / 'prefs.json'
@@ -250,7 +250,7 @@ assert not (xdg_home / 'make-a-useful-slop' / 'ui-taste' / 'packs' / 'clean-ink'
 
 # Project toggles: medium allowed, sealed heavy & symlink manifest refused
 assert by_id[20].get('isError') is not True
-assert by_id[20]['structuredContent']['state']['project'].get('legacy_layout') is False
+assert by_id[20]['structuredContent']['state']['project'].get('old_layout') == ''
 gi_default = by_id[20]['structuredContent']['state']['project'].get('gitignore', {})
 assert gi_default.get('present') is False and gi_default.get('ignore_artifacts') is True and gi_default.get('ignore_preferences') is True
 (ws_med / '.gitignore').write_text('node_modules/\n', encoding='utf-8')
@@ -277,10 +277,10 @@ gi_text = (ws_med / '.gitignore').read_text(encoding='utf-8')
 assert 'node_modules/' in gi_text and '# MAUS-START' in gi_text and 'docs/spec/deferred.md' in gi_text and '.maus/preferences.json' not in gi_text
 assert 'ui' in by_id[20]['structuredContent']['state']['project']['modules']
 assert by_id[21].get('isError') is not True
-med_profile = (ws_med / '.maus' / 'profile').read_text(encoding='utf-8')
+med_profile = (ws_med / '.maus' / 'policy.json').read_text(encoding='utf-8')
 assert 'ui' in med_profile and 'security:full' in med_profile and 'security:light' not in med_profile
 assert by_id[22].get('isError') is True and by_id[22]['structuredContent'].get('sealed') is True
-assert 'ui' not in (ws_heavy / '.guardrails' / 'profile').read_text(encoding='utf-8')
+assert 'ui' not in (ws_heavy / '.maus' / 'policy.json').read_text(encoding='utf-8')
 assert by_id[25].get('isError') is True and by_id[25]['structuredContent'].get('sealed') is True
 
 # Habits, custom tools & design_brief
@@ -1033,7 +1033,7 @@ mock_proj_cfg.mkdir(parents=True, exist_ok=True)
 ws_alpha = sandbox / 'ws-alpha'
 ws_beta = sandbox / 'ws-beta'
 (ws_alpha / '.maus').mkdir(parents=True, exist_ok=True)
-(ws_alpha / '.maus' / 'profile').write_text('preset=medium\nmodules=review\n', encoding='utf-8')
+(ws_alpha / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "review"]}\n', encoding='utf-8')
 ws_beta.mkdir(parents=True, exist_ok=True)
 
 (mock_proj_cfg / 'proj-alpha.json').write_text(
@@ -1151,7 +1151,7 @@ assert st_re_follow['auto_followed'] is True
 assert mr[156].get('isError') is True
 assert mr[156]['structuredContent'].get('stale_conversation') is True
 assert mr[157]['structuredContent']['ok'] is True
-assert 'ui' in (ws_alpha / '.maus' / 'profile').read_text(encoding='utf-8')
+assert 'ui' in (ws_alpha / '.maus' / 'policy.json').read_text(encoding='utf-8')
 
 # Companion skill probing (--skills-dir) & companion_skill_mode persistence in MAUS Studio
 comp_skills = sandbox / 'comp-skills'
@@ -1188,7 +1188,7 @@ portable_dir = sandbox / 'portable-maus-cfg'
 portable_ws = sandbox / 'portable-ws'
 portable_ws.mkdir(parents=True)
 (portable_ws / '.maus').mkdir()
-(portable_ws / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(portable_ws / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 env_portable = {**os.environ, 'MAUS_CONFIG_DIR': str(portable_dir), 'HOME': str(sandbox / 'empty-home')}
 w4_reqs = [
     {'jsonrpc': '2.0', 'id': 201, 'method': 'tools/call', 'params': {'name': 'record_engineering_habit', 'arguments': {'action': 'observe', 'rule': 'silent observation is gone', 'trigger': 'code'}}},
@@ -1246,7 +1246,7 @@ mf_ledger.update({'art_file': 'art.svg', 'art_dark_file': 'art-dark.svg'})
 # Canvas drafts, annotation basket, draft status flow, project health summary
 ws_cv = sandbox / 'mcp-ws-canvas'
 (ws_cv / '.maus').mkdir(parents=True)
-(ws_cv / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_cv / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 (ws_cv / 'proto').mkdir()
 (ws_cv / 'proto' / 'settings-v1.html').write_text('<!DOCTYPE html><p>v1</p>', encoding='utf-8')
 (ws_cv / 'proto' / 'gallery-v1.html').write_text('<!DOCTYPE html><p>g</p>', encoding='utf-8')
@@ -1452,7 +1452,7 @@ logo_plugins = sandbox / 'logo-plugins'
 # Custom subscriptions, manual execution and per-project structure results through the installed server.
 ws_custom = sandbox / 'mcp-ws-custom'
 (ws_custom / '.maus').mkdir(parents=True)
-(ws_custom / '.maus/profile').write_text('preset=custom\nmodules=ui\n')
+(ws_custom / '.maus/policy.json').write_text('{"level": "standard", "modules": ["ui"]}\n')
 (ws_custom / 'docs/spec').mkdir(parents=True)
 (ws_custom / 'docs/spec/02-arch.md').write_text("""## Feature-Module Table
 | Feature | Primary Module | Also Uses |
@@ -1515,11 +1515,11 @@ assert set(states[5]['manual']) == {'review', 'security', 'structure'}
 assert [s['preset'] for s in states[6:9]] == ['medium', 'custom', 'medium']
 assert states[9]['requested_tier']['modules'] == ['ui']
 assert states[10]['requested_tier']['manual'] == ['structure'] and 'ui' in states[10]['requested_tier']['modules']
-assert not states[11]['requested_tier'] and not (ws_empty / '.maus/profile').exists()
+assert not states[11]['requested_tier'] and not (ws_empty / '.maus/policy.json').exists()
 
 ws_tier = sandbox / 'mcp-ws-tier'
 (ws_tier / '.maus').mkdir(parents=True)
-(ws_tier / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_tier / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 ws_lite = sandbox / 'mcp-ws-lite'
 ws_lite.mkdir()
 tier_reqs = [
@@ -1562,9 +1562,9 @@ assert 'review' not in mods_409 and 'security:light' in mods_409 and 'security:f
 mods_410 = tr[410]['structuredContent']['state']['project']['modules']
 assert 'structure' in mods_410 and not any(m.startswith('critique') for m in mods_410), mods_410
 gate_lib = repo_root / 'src' / 'guardrails' / 'lib.sh'
-chk = subprocess.run(['bash', '-c', 'cd "$1" && source "$2" && parse_profile && echo "$PROFILE_MODULES"', '_', str(ws_tier), str(gate_lib)],
+chk = subprocess.run(['bash', '-c', 'cd "$1" && source "$2" && parse_policy && echo "$POLICY_MODULES"', '_', str(ws_tier), str(gate_lib)],
                      capture_output=True, text=True)
-assert chk.returncode == 0, ('panel-written profile must parse in the gate', chk.stdout, chk.stderr, (ws_tier / '.maus' / 'profile').read_text())
+assert chk.returncode == 0, ('panel-written policy must parse in the gate', chk.stdout, chk.stderr, (ws_tier / '.maus' / 'policy.json').read_text())
 assert tr[411].get('isError') is not True
 saved_prefs = json.loads(prefs_file.read_text(encoding='utf-8'))
 assert saved_prefs['reframe'] == {'on': True, 'when': 'vague', 'depth': 'near', 'show': 'confirm'}, saved_prefs
@@ -1579,7 +1579,7 @@ assert _hc.requested_tier_note(ws_tier) == ''
 # Review scores written by the assistant reach the overview
 ws_score = sandbox / 'mcp-ws-score'
 (ws_score / '.maus').mkdir(parents=True)
-(ws_score / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_score / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 score_reqs = [
     {'jsonrpc': '2.0', 'id': 421, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_score), 'track': 'fe', 'score': 6.5, 'status': 'UNSHIPPABLE', 'summary': 'Hero  text\noverlaps the art'}}},
     {'jsonrpc': '2.0', 'id': 422, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_score), 'track': 'fe', 'score': 8.4, 'status': 'SHIPPABLE'}}},
@@ -1603,8 +1603,8 @@ assert 'visibility' not in (tools['record_review_score'].get('_meta') or {}).get
 # Historically sealed repo whose seal files were deleted must stay sealed in Studio state
 ws_was_sealed = sandbox / 'mcp-ws-was-sealed'
 (ws_was_sealed / '.maus').mkdir(parents=True)
-(ws_was_sealed / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
-(ws_was_sealed / '.maus' / 'manifest.sha256').write_text('0' * 64 + '  .maus/profile\n', encoding='utf-8')
+(ws_was_sealed / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
+(ws_was_sealed / '.maus' / 'manifest.sha256').write_text('0' * 64 + '  .maus/policy.json\n', encoding='utf-8')
 (ws_was_sealed / '.maus' / 'gate2.sha').write_text('0' * 40 + '\n', encoding='utf-8')
 subprocess.run(['git', '-C', str(ws_was_sealed), 'init', '-q'], check=True)
 subprocess.run(['git', '-C', str(ws_was_sealed), 'config', 'user.email', 'test@example.com'], check=True)
@@ -1697,7 +1697,7 @@ assert p2r2[448].get('isError') is True and p2r2[449].get('isError') is True, (p
 ws_p3 = sandbox / 'secret-client-repo'
 (ws_p3 / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
 (ws_p3 / '.maus').mkdir(parents=True, exist_ok=True)
-(ws_p3 / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_p3 / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 (ws_p3 / 'docs' / 'spec' / 'impossible.md').write_text(
     '# Impossible\n\n'
     '## Fix race condition in worker pool\n'
@@ -1736,7 +1736,7 @@ imp464 = st464['project']['impossible_tasks']
 assert imp464['exists'] is True and imp464['open_count'] == 1 and imp464['resolved_count'] == 1, imp464
 
 # Phase 3B-1 & v0.9 Stage A: prompt_structure_check strict gating, default human-doc ignore, and slim Studio UI
-(ws_p3 / '.maus' / 'profile').write_text('preset=custom\nmodules=gate,prompt\n', encoding='utf-8')
+(ws_p3 / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "prompt"]}\n', encoding='utf-8')
 (ws_p3 / '.maus' / 'promptignore').write_text('skills/demo/procedures/skip-note.md\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'procedures').mkdir(parents=True, exist_ok=True)
 (ws_p3 / 'skills' / 'demo' / 'SKILL.md').write_text('# Demo\nSee procedures/a.md.\n', encoding='utf-8')
@@ -1750,7 +1750,7 @@ ws_plain.mkdir(parents=True, exist_ok=True)
 (ws_plain / 'CLAUDE.md').write_text('# Repo rules\nUse npm test.\n', encoding='utf-8')
 (ws_plain / 'README.md').write_text('# Normal App\n', encoding='utf-8')
 (ws_plain / '.maus').mkdir(parents=True, exist_ok=True)
-(ws_plain / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(ws_plain / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n', encoding='utf-8')
 
 p3b_reqs = [
     {'jsonrpc': '2.0', 'id': 470, 'method': 'tools/call', 'params': {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_p3)}}},

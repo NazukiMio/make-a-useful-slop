@@ -6,7 +6,6 @@ cd "$ROOT"
 GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$GATE_HOME/lib.sh"
-resolve_config_dir
 DRY_RUN=false
 if [ "$#" -eq 1 ] && [ "$1" = --dry-run ]; then
   DRY_RUN=true
@@ -15,10 +14,14 @@ elif [ "$#" -ne 0 ]; then
   exit 2
 fi
 
-emit_legacy_migration_notice
+OLD=$(old_layout)
+if [ -n "$OLD" ]; then
+  echo "[reseal] $OLD is the old config layout. $MIGRATE_HINT Then reseal." >&2
+  exit 1
+fi
 
-if is_local_only_file "$PROFILE_FILE"; then
-  echo "[reseal] $PROFILE_FILE is local-only (.git/info/exclude). Remove it from .git/info/exclude and commit it before sealing." >&2
+if is_local_only_file "$POLICY_FILE"; then
+  echo "[reseal] $POLICY_FILE is local-only (.git/info/exclude). Remove it from .git/info/exclude and commit it before sealing." >&2
   exit 1
 fi
 
@@ -31,16 +34,16 @@ HEAD_SHA=$(git rev-parse HEAD)
 WATCHED=("$CONFIG_DIR/" .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json pyproject.toml
   ruff.toml .ruff.toml mypy.ini package.json .github/workflows/
   ':(glob)**/package.json' ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*')
-if [ "$LEGACY_CONFIG" -eq 0 ] && { [ -n "$(git ls-files .guardrails 2>/dev/null)" ] || [ -n "$(git ls-tree -r --name-only HEAD -- .guardrails 2>/dev/null)" ]; }; then
+if { [ -n "$(git ls-files .guardrails 2>/dev/null)" ] || [ -n "$(git ls-tree -r --name-only HEAD -- .guardrails 2>/dev/null)" ]; }; then
   WATCHED+=(.guardrails/)
 fi
 NOT_WATCHED=(":(exclude)$GATE2_FILE" ":(exclude)$GATE2_INIT_FILE" ":(exclude)$MANIFEST_FILE")
-[ "$LEGACY_CONFIG" -eq 0 ] && NOT_WATCHED+=(":(exclude).maus/preferences.json")
+NOT_WATCHED+=(":(exclude).maus/preferences.json")
 SEAL_FILES=("$GATE2_FILE" "$GATE2_INIT_FILE" "$MANIFEST_FILE")
 
 watched() {
   case "$1" in
-    .maus/preferences.json) [ "$LEGACY_CONFIG" -eq 1 ] && return 0 || return 1 ;;
+    .maus/preferences.json) return 1 ;;
     "$CONFIG_DIR"/* | .guardrails/* | .gitleaks.toml | .gitleaksignore | .gitattributes | .golangci.* | eslint.config.* | \
       tsconfig.json | pyproject.toml | ruff.toml | .ruff.toml | mypy.ini | package.json | .github/workflows/* | \
       */package.json | */tsconfig.json | */eslint.config.*) return 0 ;;
@@ -61,7 +64,7 @@ write_manifest() {
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     case "$f" in
       "$GATE2_FILE" | "$MANIFEST_FILE" | "$GATE2_INIT_FILE") continue ;;
-      .maus/preferences.json) [ "$LEGACY_CONFIG" -eq 0 ] && continue ;;
+      .maus/preferences.json) continue ;;
     esac
     git check-ignore -q -- "$f" && continue
     sealed+=("$f")
@@ -74,7 +77,7 @@ write_manifest() {
     git check-ignore -q -- "$sub_cfg" && continue
     sealed+=("$sub_cfg")
   done < <(git -c core.quotePath=false ls-files -z -- ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*')
-  if [ "$LEGACY_CONFIG" -eq 0 ] && [ -d "$CONFIG_DIR/vendored" ]; then
+  if [ -d "$CONFIG_DIR/vendored" ]; then
     for f in "$CONFIG_DIR/vendored"/*; do
       [ -f "$f" ] && [ ! -L "$f" ] && [ "${f##*/}" != ".DS_Store" ] || continue
       git check-ignore -q -- "$f" && continue
@@ -118,13 +121,9 @@ if [ -n "$SEALED_INIT" ] && [ "$SEALED_INIT" != "$CUR_INIT" ]; then
 fi
 
 need_gate_version=false
-if [ "$LEGACY_CONFIG" -eq 0 ]; then
-  cur_gv=""
-  [ -f "$GATE_VERSION_FILE" ] && cur_gv=$(tr -d '[:space:]' <"$GATE_VERSION_FILE")
-  if [ "$cur_gv" != "$GATE_VERSION" ]; then
-    need_gate_version=true
-  fi
-fi
+cur_gv=""
+[ -f "$GATE_VERSION_FILE" ] && cur_gv=$(tr -d '[:space:]' <"$GATE_VERSION_FILE")
+[ "$cur_gv" = "$GATE_VERSION" ] || need_gate_version=true
 
 pending=$(git -c core.quotePath=false status --porcelain --untracked-files=all -- "${WATCHED[@]}" "${NOT_WATCHED[@]}")
 committed=""

@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
                        for p in plugin.rglob('*'))
     project = home / 'project'
     (project / '.maus').mkdir(parents=True)
-    (project / '.maus/profile').write_text('preset=custom\nmodules=ui,structure\nmanual=structure\n')
+    (project / '.maus/policy.json').write_text('{"level": "standard", "modules": ["ui", "structure"], "manual": ["structure"]}\n')
     (project / '.maus/mitignore').write_text('templates/\n')
     (project / 'docs/spec').mkdir(parents=True)
     (project / 'docs/spec/02-arch.md').write_text("""## Feature-Module Table

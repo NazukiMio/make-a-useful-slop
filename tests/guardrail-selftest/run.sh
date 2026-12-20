@@ -117,6 +117,22 @@ if [ "$SUITE" = "docs" ]; then
   exit $?
 fi
 
+MEDIUM_MODS=gate,delivery,critique:brief,review,security:light
+HEAVY_MODS=gate,delivery,critique:full,review,structure,security:full
+# policy_json <level> <modules,csv> [manual,csv] [high_risk,csv]: prints a .maus/policy.json
+policy_json() {
+  python3 -I -B -c '
+import json, sys
+split = lambda v: [x for x in v.split(",") if x]
+doc = {"level": sys.argv[1], "modules": split(sys.argv[2])}
+if len(sys.argv) > 3 and sys.argv[3]:
+    doc["manual"] = split(sys.argv[3])
+if len(sys.argv) > 4 and sys.argv[4]:
+    doc["high_risk"] = split(sys.argv[4])
+print(json.dumps(doc))
+' "$@"
+}
+
 new_repo() {
   R="$SANDBOX/$1"
   local level=${2:-standard}
@@ -129,10 +145,11 @@ new_repo() {
   cp "$REPO/src/guardrails/pre-commit" "$R/.git/hooks/pre-commit"
   chmod +x "$R/.git/hooks/pre-commit"
   cp "$REPO/templates/.gitleaks.toml" "$R/.gitleaks.toml"
-  {
-    printf 'preset=%s\n' "$( [ "$level" = strict ] && echo heavy || echo medium )"
-    [ -n "$hr" ] && printf 'high_risk_paths=%s\n' "$hr"
-  } >"$R/.maus/profile"
+  if [ "$level" = strict ]; then
+    policy_json strict "$HEAVY_MODS" "" "$hr" >"$R/.maus/policy.json"
+  else
+    policy_json standard "$MEDIUM_MODS" "" "$hr" >"$R/.maus/policy.json"
+  fi
   printf 'artifacts/\nnode_modules\n.mypy_cache/\n.ruff_cache/\n__pycache__/\n.pytest_cache/\n' >"$R/.gitignore"
   mkdir -p "$R/artifacts"
   printf '{"done_when": ["fixture commits"], "proof": ["true"]}\n' >"$R/artifacts/brief.json"
@@ -329,7 +346,7 @@ EOF
       && printf '%s' "$OUT" | grep -q 'No checks declared'; then
       pass "no declared checks fails verify and says where to declare them"
     else fail "no declared checks (rc=$RC)" "$OUT"; fi
-    printf '{"verify": ["test -f calc.py"]}\n' >"$R/.maus/policy.json"
+    printf '{"level": "standard", "modules": ["gate", "security:light"], "verify": ["test -f calc.py"]}\n' >"$R/.maus/policy.json"
     git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm policy
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && jq -e '.checks == [{"source": "policy", "command": "test -f calc.py", "exit": 0}]' "$JSON" >/dev/null; then
@@ -361,7 +378,7 @@ EOF
 
   echo "== 6e ui-check skips build output marked linguist-generated"
   new_repo ui-generated
-  printf 'modules=delivery,review,ui\n' >>"$R/.maus/profile"
+  policy_json standard gate,delivery,review,ui,security:light >"$R/.maus/policy.json"
   mkdir -p "$R/out"
   printf '<style>a{color:#ff0000;background:#00ff00}</style>\n' >"$R/out/app.html"
   gate
@@ -391,7 +408,7 @@ EOF
     setup_py tamper
     git -C "$R" add -A && git -C "$R" commit -q -m "guardrails" 2>&1
     git -C "$R" rev-parse HEAD >"$R/.maus/gate2.sha"
-    (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
+    (cd "$R" && shasum -a 256 .maus/policy.json .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
     gcommit "seal"
     expect_ok "seal commit passes the hook"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
@@ -428,7 +445,7 @@ EOF
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml .golangci.yml >.maus/manifest.sha256)
+    (cd "$R" && shasum -a 256 .maus/policy.json .maus/gate2-init.sha .gitleaks.toml .golangci.yml >.maus/manifest.sha256)
     gcommit "seal"
     expect_ok "pure-Go strict seal commit passes"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
@@ -467,9 +484,9 @@ EOF
     gcommit "sneak gate config edit"
     expect_block "sealed repo: plain commit of a changed gate config is blocked" "maus-gate reseal"
     git -C "$R" reset -q
-    printf 'preset=medium\n' >"$R/.maus/profile"
+    policy_json standard "$MEDIUM_MODS" >"$R/.maus/policy.json"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '\.gitleaks\.toml' && printf '%s' "$OUT" | grep -q 'profile' \
+    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '\.gitleaks\.toml' && printf '%s' "$OUT" | grep -q 'policy.json' \
       && git -C "$R" diff --quiet -- .maus/manifest.sha256 .maus/gate2.sha; then
       pass "sealed repo: reseal --dry-run lists the uncommitted gate edits and writes nothing"
     else fail "sealed dry-run (rc=$RC)" "$OUT"; fi
@@ -619,31 +636,37 @@ EOF
     else fail "verify check-script tamper" "$OUT"; fi
   else skip "reseal flow" "needs gitleaks and jq"; fi
 
-  echo "== 7d profile missing / invalid / legacy L1 fail-closed"
+  echo "== 7d policy missing / invalid / old profile fail-closed"
   new_repo prof-missing
-  rm -f "$R/.maus/profile"
+  rm -f "$R/.maus/policy.json"
   printf '# doc\n' >"$R/README.md"
   gate
-  expect_block "missing .maus/profile blocked at commit" "procedure: bootstrap"
+  expect_block "missing .maus/policy.json blocked at commit" "procedure: bootstrap"
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "no-profile"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 2 ] && [ "$(jq -r .profile_level "$JSON")" = invalid ] && [ "$(jq -r .manifest_ok "$JSON")" = false ] && [ "$(jq -r .overall_pass "$JSON")" = false ]; then
     cp "$JSON" "$SANDBOX/report-invalid.json"
-    pass "missing .maus/profile caught by verify (exit 2)"
+    pass "missing .maus/policy.json caught by verify (exit 2)"
   else fail "missing profile verify (rc=$RC)" "$OUT"; fi
 
-  for bad_prof in "level=L1" "level=L9" "unknown_key=foo"; do
-    printf '%s\n' "$bad_prof" >"$R/.maus/profile"
+  for bad_prof in '{"level": "L1", "modules": ["gate"]}' 'level=standard' '{"level": "standard", "modules": ["gate"], "preset": "medium"}'; do
+    printf '%s\n' "$bad_prof" >"$R/.maus/policy.json"
     gate
-    expect_block "invalid profile '$bad_prof' blocked at commit" "procedure: bootstrap"
+    expect_block "invalid policy '$bad_prof' blocked at commit" "procedure: bootstrap"
   done
+  rm -f "$R/.maus/policy.json"
+  printf 'preset=medium\n' >"$R/.maus/profile"
+  gate
+  expect_block "an old .maus/profile is not read; the gate asks for maus-gate migrate" "maus-gate migrate"
+  rm -f "$R/.maus/profile"
+  printf '%s\n' 'level=standard' >"$R/.maus/policy.json"
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "bad-profile"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   if [ "$RC" -eq 2 ] && [ "$(jq -r .profile_level "$JSON")" = invalid ]; then
-    pass "invalid profile caught by verify (exit 2)"
+    pass "invalid policy caught by verify (exit 2)"
   else fail "invalid profile verify (rc=$RC)" "$OUT"; fi
 
   echo "== 7e red-team bypass regressions & high_risk_paths"
@@ -653,30 +676,30 @@ EOF
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
   printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
-  (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
+  (cd "$R" && shasum -a 256 .maus/policy.json .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal-strict"
   expect_ok "strict minimal seal commit passes"
 
-  printf 'preset=medium\n' >"$R/.maus/profile"
+  policy_json standard "$MEDIUM_MODS" >"$R/.maus/policy.json"
   gate
   expect_block "downgrade strict->standard blocked at commit-gate" "downgrade/tamper blocked"
 
-  git -C "$R" checkout -- .maus/profile
-  printf 'preset=medium\n' >"$R/.maus/profile"
-  git -C "$R" add .maus/profile
-  printf 'preset=heavy\n' >"$R/.maus/profile"
+  git -C "$R" checkout -- .maus/policy.json
+  policy_json standard "$MEDIUM_MODS" >"$R/.maus/policy.json"
+  git -C "$R" add .maus/policy.json
+  policy_json strict "$HEAVY_MODS" >"$R/.maus/policy.json"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
-  expect_block "index/worktree desync on .maus/profile blocked at commit-gate" "Partially staged"
-  git -C "$R" reset -q HEAD .maus/profile && git -C "$R" checkout -- .maus/profile
+  expect_block "index/worktree desync on .maus/policy.json blocked at commit-gate" "Partially staged"
+  git -C "$R" reset -q HEAD .maus/policy.json && git -C "$R" checkout -- .maus/policy.json
 
-  (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
-  printf 'preset=medium\n' >"$R/.maus/profile"
-  (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
+  (cd "$R" && shasum -a 256 .maus/policy.json .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
+  policy_json standard "$MEDIUM_MODS" >"$R/.maus/policy.json"
+  (cd "$R" && shasum -a 256 .maus/policy.json .maus/gate2-init.sha .gitleaks.toml >.maus/manifest.sha256)
   git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "downgrade-with-manifest-rewrite"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   JSON="$R/artifacts/verify-report.json"
-  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | index(".maus/profile") != null' "$JSON")" = true ]; then
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] && [ "$(jq -r '.tamper_files | index(".maus/policy.json") != null' "$JSON")" = true ]; then
     cp "$JSON" "$SANDBOX/report-strict-tamper.json"
     pass "verify catches --no-verify downgrade even if manifest rewritten"
   else fail "downgrade + manifest rewrite (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
@@ -689,21 +712,21 @@ EOF
     pass "verify catches deleting all 3 seal files (no L1 exemption)"
   else fail "delete all 3 seal files (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
-  new_repo untracked-profile strict
+  new_repo untracked-policy strict
   printf '# safe\n' >"$R/README.md"
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
   (cd "$R" && shasum -a 256 .gitleaks.toml >.maus/manifest.sha256)
   gate
-  expect_block "sealed manifest omitting profile blocked at commit-gate" "does not track .maus/profile"
-  git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "omit-profile-from-manifest"
+  expect_block "sealed manifest omitting policy blocked at commit-gate" "does not track .maus/policy.json"
+  git -C "$R" add -A && git -C "$R" commit -q --no-verify -m "omit-policy-from-manifest"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   RC=$?
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 2 ] && [ "$(jq -r .manifest_ok "$JSON")" = false ]; then
-    pass "verify rejects sealed manifest omitting .maus/profile"
-  else fail "omitted profile verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
+    pass "verify rejects sealed manifest omitting .maus/policy.json"
+  else fail "omitted policy verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
   new_repo redteam-comments
   printf 'package p\n\n// to''do lowercase\nconst X = 1\n' >"$R/a.go"
@@ -766,7 +789,7 @@ EOF
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
     printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2-init.sha"
-    (cd "$R" && shasum -a 256 .maus/profile .maus/gate2-init.sha .gitleaks.toml .golangci.yml >.maus/manifest.sha256)
+    (cd "$R" && shasum -a 256 .maus/policy.json .maus/gate2-init.sha .gitleaks.toml .golangci.yml >.maus/manifest.sha256)
     gcommit "seal-hr"
     expect_ok "standard + high_risk_paths seal passes"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
@@ -817,7 +840,7 @@ EOF
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
-    (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
+    (cd "$R" && shasum -a 256 .maus/policy.json .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
     gcommit "seal"
     printf '# TO''DO: dirty blob\ndef fn(x):\n    return x\n' >"$R/app/a.py"
     git -C "$R" add app/a.py
@@ -836,7 +859,7 @@ EOF
     git -C "$R" add -A && git -C "$R" commit -q -m "base"
     INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
     printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
-    (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
+    (cd "$R" && shasum -a 256 .maus/policy.json .gitleaks.toml pyproject.toml >.maus/manifest.sha256)
     gcommit "seal"
     EXT_PY="$SANDBOX/ext-suppress.py"
     printf 'import os  # no''qa: F401\n' >"$EXT_PY"
@@ -858,14 +881,14 @@ EOF
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
-  (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml >.maus/manifest.sha256)
+  (cd "$R" && shasum -a 256 .maus/policy.json .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal"
   expect_ok "seal-tamper-v411 base passes"
 
-  git -C "$R" rm -q --cached .maus/profile
+  git -C "$R" rm -q --cached .maus/policy.json
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
-  expect_block "git rm --cached .maus/profile blocked at commit-gate" "procedure: bootstrap"
-  git -C "$R" reset -q HEAD .maus/profile
+  expect_block "git rm --cached .maus/policy.json blocked at commit-gate" "procedure: bootstrap"
+  git -C "$R" reset -q HEAD .maus/policy.json
 
   git -C "$R" rm -q .maus/manifest.sha256
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
@@ -875,7 +898,7 @@ EOF
   (cd "$R" && shasum -a 256 .gitleaks.toml >.maus/manifest.sha256)
   git -C "$R" add .maus/manifest.sha256
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
-  expect_block "trimmed manifest omitting core files blocked at commit-gate" "does not track .maus/profile"
+  expect_block "trimmed manifest omitting core files blocked at commit-gate" "does not track .maus/policy.json"
   git -C "$R" commit -q --no-verify -m "trim-manifest"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   JSON="$R/artifacts/verify-report.json"
@@ -884,10 +907,10 @@ EOF
   else fail "trimmed manifest verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
   for bad_hr in "./internal/auth/**" "internal/auth/" "a/../b/**"; do
-    printf 'preset=medium\nhigh_risk_paths=%s\n' "$bad_hr" >"$R/.maus/profile"
-    git -C "$R" add .maus/profile
+    policy_json standard "$MEDIUM_MODS" "" "$bad_hr" >"$R/.maus/policy.json"
+    git -C "$R" add .maus/policy.json
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" commit 2>&1); RC=$?
-    expect_block "malformed high_risk_paths '$bad_hr' rejected" "procedure: bootstrap"
+    expect_block "malformed high_risk '$bad_hr' rejected" "procedure: bootstrap"
   done
 
   new_repo sha-norm standard
@@ -896,7 +919,7 @@ EOF
   FULL_SHA=$(git -C "$R" rev-parse HEAD)
   SHORT_SHA=$(git -C "$R" rev-parse --short=7 HEAD)
   printf '%s\n' "$FULL_SHA" >"$R/.maus/gate2.sha"
-  (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml >.maus/manifest.sha256)
+  (cd "$R" && shasum -a 256 .maus/policy.json .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal"
   printf '%s\n' "$SHORT_SHA" >"$R/.maus/gate2.sha"
   gcommit "short-gate2"
@@ -939,7 +962,7 @@ EOF
   git -C "$R" add -A && git -C "$R" commit -q -m "base"
   INIT_COMMIT=$(git -C "$R" rev-parse HEAD)
   printf '%s\n' "$INIT_COMMIT" >"$R/.maus/gate2.sha"
-  (cd "$R" && shasum -a 256 .maus/profile .gitleaks.toml >.maus/manifest.sha256)
+  (cd "$R" && shasum -a 256 .maus/policy.json .gitleaks.toml >.maus/manifest.sha256)
   gcommit "seal"
   git -C "$R" rm -q .maus/manifest.sha256 .maus/gate2.sha
   git -C "$R" commit -q --no-verify -m "strip-seal"
@@ -960,77 +983,74 @@ EOF
 
 fi
 
-echo "== 7i presets and modules"
+echo "== 7i policy levels and modules"
 PARSE_SH=bash
 [ -x /bin/bash ] && PARSE_SH=/bin/bash
 new_repo pkg-parse standard
 BAD_COMBOS=""
-for preset in medium heavy; do
+for lvl in standard strict; do
   for d in "" delivery; do for rv in "" review; do for st in "" structure; do
     for cq in "" critique:brief critique:full; do for sc in "" security:light security:full; do
       mods=$(printf '%s,' $d $rv $st $cq $sc); mods=${mods%,}
-      printf 'preset=%s\nmodules=%s\n' "$preset" "$mods" >"$R/.maus/profile"
+      policy_json "$lvl" "$mods" >"$R/.maus/policy.json"
       want=ok
       { [ "$sc" = security:full ] && [ -z "$rv" ]; } && want=bad
+      [ -z "$mods" ] && want=empty
       # shellcheck disable=SC2016
-      got=$(cd "$R" && "$PARSE_SH" -c 'source "$1/src/guardrails/lib.sh"; if l=$(read_profile); then echo "ok $l $(read_modules | tr " " ,)"; else echo "bad $(profile_problem)"; fi' _ "$REPO")
-      lvl=standard; [ "$preset" = heavy ] && lvl=strict
+      got=$(cd "$R" && "$PARSE_SH" -c 'source "$1/src/guardrails/lib.sh"; if l=$(read_level); then echo "ok $l $(read_modules | tr " " ,)"; else echo "bad $(policy_problem)"; fi' _ "$REPO")
       case "$want:$got" in
-        "ok:ok $lvl $mods" | bad:bad\ *needs*) ;;
+        "ok:ok $lvl $mods" | bad:bad\ *needs* | empty:bad\ *empty*) ;;
         *) BAD_COMBOS="$BAD_COMBOS
-$preset [$mods] want=$want got=$got" ;;
+$lvl [$mods] want=$want got=$got" ;;
       esac
     done; done
   done; done; done
 done
-if [ -z "$BAD_COMBOS" ]; then pass "all 144 preset x module combinations parse or name the missing dependency (run by $PARSE_SH)"
-else fail "preset x module combinations" "$BAD_COMBOS"; fi
-printf 'preset=medium\n' >"$R/.maus/profile"
-D=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
-printf 'preset=heavy\n' >"$R/.maus/profile"
-H=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
-printf 'preset=standard\n' >"$R/.maus/profile"
-SA=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
-printf 'preset=strict\n' >"$R/.maus/profile"
-HA=$(cd "$R" && bash -c 'source "$1/src/guardrails/lib.sh"; read_modules' _ "$REPO")
-if [ "$D" = "delivery critique:brief review security:light" ] && [ "$H" = "delivery critique:full review structure security:full" ] \
-  && [ "$SA" = "$D" ] && [ "$HA" = "$H" ]; then
-  pass "presets default to their modules when modules= is absent; standard/strict are aliases of medium/heavy"
-else fail "preset defaults" "$D / $H / $SA / $HA"; fi
-for spec in "preset=medium\nmodules=bogus|unknown module 'bogus'" "preset=medium\nmodules=structure\nmanual=review|invalid or duplicate manual" \
-  "preset=medium\nmodules=review,review|listed twice" "preset=light|light preset installs no gate" \
-  "level=standard|replaced by preset" "preset=medium\nmodules=\nmodules=|modules= is set twice" \
-  "preset=medium\nmodules=delivery review|separated by commas" "preset=medium\nmodules=critique:brief critique:full|separated by commas"; do
-  printf '%b\n' "${spec%%|*}" >"$R/.maus/profile"
+if [ -z "$BAD_COMBOS" ]; then pass "all 144 level x module combinations parse or name the problem (run by $PARSE_SH)"
+else fail "level x module combinations" "$BAD_COMBOS"; fi
+for spec in '{"level": "standard", "modules": ["bogus"]}|unknown module '"'"'bogus'"'" \
+  '{"level": "standard", "modules": ["structure"], "manual": ["review"]}|invalid or duplicate manual' \
+  '{"level": "standard", "modules": ["review", "review"]}|listed twice' \
+  '{"level": "light", "modules": ["gate"]}|must be "standard" or "strict"' \
+  '{"level": "standard", "modules": "gate,review"}|must be a list' \
+  '{"level": "standard", "modules": ["gate"], "preset": "medium"}|unknown key '"'"'preset'"'" \
+  '{"level": "standard", "modules": ["gate"], "verify": [""]}|non-empty strings' \
+  '{"level": "standard", "modules": ["review", "security:full"], "manual": ["review"]}|automatic security:full needs automatic review'; do
+  printf '%s\n' "${spec%%|*}" >"$R/.maus/policy.json"
   gate
-  expect_block "bad profile names the problem: ${spec##*|}" "${spec##*|}"
+  expect_block "bad policy names the problem: ${spec##*|}" "${spec##*|}"
 done
+printf '{"level": "standard", "modules": [" gate ", "review"]}\n' >"$R/.maus/policy.json"
+# shellcheck disable=SC2016
+got=$(cd "$R" && "$PARSE_SH" -c 'source "$1/src/guardrails/lib.sh"; read_level && read_modules' _ "$REPO")
+if [ "$got" = "standard
+gate review" ]; then pass "spaces around module names are trimmed"; else fail "module name whitespace" "$got"; fi
 
 new_repo custom-ui standard
-printf 'preset=custom\nmodules=ui\n' >"$R/.maus/profile"
+policy_json standard ui >"$R/.maus/policy.json"
 printf 'X = 1  # 临时方案\n' >"$R/broken.py"
 gate
-expect_ok "custom UI alone skips engineering checks"
-if printf '%s' "$OUT" | grep -q "no automatic 'gate' module"; then
-  pass "custom UI alone warns that automatic gate is off"
-else fail "custom UI commit gate warning" "$OUT"; fi
-printf 'preset=custom\nmodules=gate,structure,critique:brief,prompt,ui\nmanual=gate,structure,critique,prompt\n' >"$R/.maus/profile"
+expect_ok "ui alone skips engineering checks"
+if printf '%s' "$OUT" | grep -q "the 'gate' module is not on"; then
+  pass "ui alone warns that automatic gate is off"
+else fail "ui-only commit gate warning" "$OUT"; fi
+policy_json standard gate,structure,critique:brief,prompt,ui gate,structure,critique,prompt >"$R/.maus/policy.json"
 gate
 expect_ok "manual modules stay out of commit"
 if have jq; then
   (cd "$R" && git commit -qm manual)
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   expect_ok "manual engineering and prompt skipped by verify"
-  if printf '%s' "$OUT" | grep -q "no automatic 'gate' module"; then
-    pass "verify warns when custom profile has no automatic gate"
-  else fail "custom verify warning" "$OUT"; fi
+  if printf '%s' "$OUT" | grep -q "the 'gate' module is not on"; then
+    pass "verify warns when the gate module is not automatic"
+  else fail "manual gate verify warning" "$OUT"; fi
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify --include-manual prompt 2>&1); RC=$?
   expect_block "manual prompt runs on demand" "prompt-budget"
 fi
-printf 'preset=custom\nmodules=gate\n' >"$R/.maus/profile"
+policy_json standard gate >"$R/.maus/policy.json"
 printf 'Y = 2  # 临时方案\n' >"$R/broken.py"
 gate
-expect_block "custom gate opts into engineering checks" "COMMENT-SLOP"
+expect_block "the gate module opts into engineering checks" "COMMENT-SLOP"
 
 echo "== 7j prompt module (length limits and wording rules for text written for AI)"
 new_repo prompt-unit standard
@@ -1105,7 +1125,7 @@ if [ -z "$BADCFG" ]; then pass "prompt-check rejects malformed or missing rules 
 else fail "prompt-check bad rules" "$BADCFG"; fi
 
 new_repo prompt-gate standard
-printf 'modules=delivery,review,prompt\n' >>"$R/.maus/profile"
+policy_json standard gate,delivery,review,prompt,security:light >"$R/.maus/policy.json"
 mkdir -p "$R/skills/a"
 printf 'limit skills/**/*.md 3 -\ndeny skills/**/*.md NEEDS_DECISION\n' >"$R/.maus/prompt-budget"
 printf 'ok\n' >"$R/skills/a/SKILL.md"
@@ -1128,12 +1148,12 @@ git -C "$R" rm -q .maus/prompt-budget
 gate
 expect_block "prompt module on without .maus/prompt-budget names the procedure" 'prompt-budget is missing'
 reset_tree
-printf 'preset=medium\n' >"$R/.maus/profile"
+policy_json standard "$MEDIUM_MODS" >"$R/.maus/policy.json"
 printf '1\n2\n3\n4\n5\n' >"$R/skills/a/SKILL.md"
 gcommit "module off: long text commits"
 expect_ok "without the prompt module, long text files commit as before"
 if have jq; then
-  printf 'preset=medium\nmodules=delivery,review,prompt\n' >"$R/.maus/profile"
+  policy_json standard gate,delivery,review,prompt,security:light >"$R/.maus/policy.json"
   gcommit "turn the module on"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   JSON="$R/artifacts/verify-report.json"
@@ -1144,22 +1164,14 @@ if have jq; then
 else skip "prompt module verify" "jq missing"; fi
 
 
-R="$SANDBOX/pkg-parse"
-printf 'preset=medium\r\nmodules= delivery ,\treview\r\n' >"$R/.maus/profile"
-# shellcheck disable=SC2016
-got=$(cd "$R" && "$PARSE_SH" -c 'source "$1/src/guardrails/lib.sh"; read_profile && read_modules' _ "$REPO")
-if [ "$got" = "standard
-delivery review" ]; then pass "CRLF and spaces around commas still parse"; else fail "CRLF/whitespace profile" "$got"; fi
-
 if have gitleaks && have jq; then
   pkg_verify() {
-    local name=$1 preset=$2 mods=$3 hr=$4 want_audit=$5 lvl=standard
-    [ "$preset" = heavy ] && lvl=strict
+    local name=$1 lvl=$2 mods=$3 hr=$4 want_audit=$5
     new_repo "pkg-$name" "$lvl" "$hr"
-    [ "$mods" = - ] || printf 'modules=%s\n' "$mods" >>"$R/.maus/profile"
+    policy_json "$lvl" "$mods" "" "$hr" >"$R/.maus/policy.json"
     printf '# app\n' >"$R/README.md"
     gcommit base
-    if [ "$RC" -eq 0 ] && { [ "$preset" = heavy ] || [ -n "$hr" ]; }; then
+    if [ "$RC" -eq 0 ] && { [ "$lvl" = strict ] || [ -n "$hr" ]; }; then
       OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     fi
     local vout
@@ -1170,18 +1182,18 @@ if have gitleaks && have jq; then
       pass "$name: clean commit passes verify, audit_required=$want_audit"
     else fail "$name (rc=$RC)" "$OUT $vout $(cat "$JSON" 2>/dev/null)"; fi
   }
-  pkg_verify medium-default medium - "" false
-  pkg_verify medium-none medium "" "" false
-  pkg_verify medium-security-full medium "delivery,review,security:full" "" true
-  pkg_verify medium-high-risk medium - "src/pay/**" false
-  pkg_verify heavy-default heavy - "" true
-  pkg_verify heavy-no-security heavy "delivery,critique:full,review,structure" "" false
-  R="$SANDBOX/pkg-heavy-default"
-  printf 'preset=heavy\nmodules=delivery,critique:full,review,structure\n' >"$R/.maus/profile"
+  pkg_verify standard-default standard "$MEDIUM_MODS" "" false
+  pkg_verify standard-gate-only standard gate "" false
+  pkg_verify standard-security-full standard "gate,delivery,review,security:full" "" true
+  pkg_verify standard-high-risk standard "$MEDIUM_MODS" "src/pay/**" false
+  pkg_verify strict-default strict "$HEAVY_MODS" "" true
+  pkg_verify strict-no-security strict "gate,delivery,critique:full,review,structure" "" false
+  R="$SANDBOX/pkg-strict-default"
+  policy_json strict gate,delivery,critique:full,review,structure >"$R/.maus/policy.json"
   gcommit "drop security"
-  expect_block "heavy: dropping a module without a human-approved reseal is blocked" "maus-gate reseal"
-  git -C "$R" checkout -q -- .maus/profile
-else skip "preset verify combinations" "gitleaks/jq missing"; fi
+  expect_block "strict: dropping a module without a human-approved reseal is blocked" "maus-gate reseal"
+  git -C "$R" checkout -q -- .maus/policy.json
+else skip "level verify combinations" "gitleaks/jq missing"; fi
 
 echo "== 7l decoupled architecture: version bounds, local-only, legacy migrate, release tarball, offline vendor, self-hosting"
 if have gitleaks && have jq; then
@@ -1206,14 +1218,11 @@ if have gitleaks && have jq; then
   else fail "gate-version upgrade compatibility (rc=$RC)" "$OUT"; fi
 
   new_repo local-only-std standard
-  git -C "$R" rm -rqf --cached .maus/profile 2>/dev/null || true
   printf '# app\n' >"$R/README.md"
   cat >"$R/.git/info/exclude" <<'EXC'
 # MAUS-LOCAL-ONLY-START
-.maus/profile
+.maus/policy.json
 .maus/prompt-budget
-.maus/linter-exceptions
-.maus/approved-suppressions.txt
 # MAUS-LOCAL-ONLY-END
 EXC
   gcommit "initial local-only commit"
@@ -1223,44 +1232,57 @@ EXC
     && [ -z "$(git -C "$R" ls-files .maus)" ]; then
     pass "local-only unsealed standard keeps .maus untracked and passes verify with clean worktree"
   else fail "local-only standard verify (rc=$RC)" "$OUT"; fi
-  printf 'preset=heavy\n' >"$R/.maus/profile"
+  policy_json strict "$HEAVY_MODS" >"$R/.maus/policy.json"
   printf 'x\n' >"$R/a.txt"
   gate
-  expect_block "local-only rejects preset=heavy" "only supported for unsealed Standard"
-  printf 'preset=medium\nhigh_risk_paths=src/**\n' >"$R/.maus/profile"
+  expect_block "local-only rejects level strict" "only supports unsealed standard"
+  policy_json standard "$MEDIUM_MODS" "" "src/**" >"$R/.maus/policy.json"
   gate
-  expect_block "local-only rejects high_risk_paths" "only supported for unsealed Standard"
+  expect_block "local-only rejects high_risk" "only supports unsealed standard"
   git -C "$R" reset -q -- a.txt && rm -f "$R/a.txt"
 
   new_legacy_repo legacy-mig strict
   mkdir -p "$R/.maus"
   printf '{"schema":"maus-project-prefs-1","habits":[{"id":"h1","rule":"keep me"}]}\n' >"$R/.maus/preferences.json"
   printf '# app\n' >"$R/README.md"
-  gcommit "base legacy"
-  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
-  expect_ok "legacy .guardrails/ reseal still works"
+  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm "base legacy"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-  if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'maus-gate migrate'; then
-    pass "legacy .guardrails/ verify still works and emits migration notice"
-  else fail "legacy compat verify (rc=$RC)" "$OUT"; fi
+  if [ "$RC" -eq 2 ] && jq -e '.tamper_files | any(contains("maus-gate migrate"))' "$R/artifacts/verify-report.json" >/dev/null; then
+    pass "a legacy .guardrails/ layout is not read; verify fails and names maus-gate migrate"
+  else fail "legacy layout verify (rc=$RC)" "$OUT"; fi
   DRY_MIG=$(cd "$R" && "$REPO/src/guardrails/maus-gate" migrate --dry-run 2>&1)
-  if printf '%s' "$DRY_MIG" | grep -q 'would move .guardrails/profile -> .maus/profile' && [ -d "$R/.guardrails" ]; then
-    pass "maus-gate migrate --dry-run previews changes without mutating repo"
+  if printf '%s' "$DRY_MIG" | grep -q 'would replace .guardrails/profile with .maus/policy.json' \
+    && printf '%s' "$DRY_MIG" | grep -q '"level": "strict"' && [ -d "$R/.guardrails" ] && [ ! -e "$R/.maus/policy.json" ]; then
+    pass "maus-gate migrate --dry-run previews the converted policy without mutating repo"
   else fail "migrate --dry-run" "$DRY_MIG"; fi
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" migrate 2>&1); RC=$?
-  if [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails" ] && [ -f "$R/.maus/profile" ] \
+  if [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails" ] && [ ! -e "$R/.maus/profile" ] \
+    && jq -e '.level == "strict" and .modules == ["gate", "delivery", "critique:full", "review", "structure", "security:full"]' "$R/.maus/policy.json" >/dev/null \
+    && git -C "$R" diff --cached --name-only | grep -qx '.maus/policy.json' \
     && grep -q 'keep me' "$R/.maus/preferences.json" \
     && grep -q '^# MAUS-START' "$R/.gitignore" \
     && grep -q '^\.maus/preferences\.json$' "$R/.gitignore" \
     && [ -x "$R/.git/hooks/pre-commit" ] && ! git -C "$R" config --get core.hooksPath >/dev/null; then
-    pass "maus-gate migrate moves config to .maus/, removes judge scripts, preserves preferences.json, wires pre-commit, syncs .gitignore"
-  else fail "maus-gate migrate (rc=$RC)" "$OUT"; fi
-  git -C "$R" add .gitignore && git -C "$R" -c core.hooksPath=/dev/null commit -qm "sync maus gitignore"
+    pass "maus-gate migrate converts the profile, removes judge scripts, preserves preferences.json, wires pre-commit, stages the change"
+  else fail "maus-gate migrate (rc=$RC)" "$OUT $(git -C "$R" status --short)"; fi
+  git -C "$R" add .gitignore && git -C "$R" -c core.hooksPath=/dev/null commit -qm "migrate to policy.json"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
   VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
   if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && ! grep -q '\.guardrails/' "$R/.maus/manifest.sha256"; then
-    pass "migrated sealed repo reseals cleanly to .maus/ boundary and passes verify"
+    pass "migrated strict repo reseals cleanly to the .maus/ boundary and passes verify"
   else fail "migrated reseal/verify (rc=$RC vrc=$VRC)" "$OUT $VOUT"; fi
+
+  new_repo profile-mig standard
+  rm -f "$R/.maus/policy.json"
+  printf 'preset=custom\nmodules=gate,ui\nmanual=ui\n' >"$R/.maus/profile"
+  printf '{"verify": ["true"]}\n' >"$R/.maus/policy.json"
+  printf '# app\n' >"$R/README.md"
+  git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm "base profile"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" migrate 2>&1); RC=$?
+  if [ "$RC" -eq 0 ] && jq -e '. == {"level": "standard", "modules": ["gate", "ui"], "manual": ["ui"], "verify": ["true"]}' "$R/.maus/policy.json" >/dev/null; then
+    gate
+    expect_ok "a migrated custom profile commits with the converted policy, keeping verify"
+  else fail "custom profile migrate (rc=$RC)" "$OUT $(cat "$R/.maus/policy.json" 2>/dev/null)"; fi
 
   new_repo sync-ignore-repo standard
   printf 'dist/\n*.tmp\n' >"$R/.gitignore"
@@ -1283,7 +1305,7 @@ EXC
   else fail "uninstall gitignore cleanup (rc=$RC)" "$OUT"; fi
   new_repo sync-ignore-local standard
   printf 'keep-only\n' >"$R/.gitignore"
-  printf '# MAUS-LOCAL-ONLY-START\n.maus/profile\n# MAUS-LOCAL-ONLY-END\n' >>"$R/.git/info/exclude"
+  printf '# MAUS-LOCAL-ONLY-START\n.maus/policy.json\n# MAUS-LOCAL-ONLY-END\n' >>"$R/.git/info/exclude"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" sync-ignore 2>&1); RC=$?
   if [ "$RC" -eq 0 ] && ! grep -q '^# MAUS-START' "$R/.gitignore" && grep -q '^keep-only$' "$R/.gitignore"; then
     pass "maus-gate sync-ignore skips .gitignore under --local-only mode"
@@ -1324,16 +1346,13 @@ EXC
   cp -R "$REPO/templates/ui-presets" "$R/templates/ui-presets"
   cp "$REPO/skills/make-a-useful-slop/SKILL.md" "$R/skills/make-a-useful-slop/SKILL.md"
   (cd "$R" && bash scripts/install-skill.sh --sync >/dev/null 2>&1)
-  cat >"$R/.maus/profile" <<'PROF'
-preset=medium
-modules=delivery,critique:brief,review,security:light,ui,prompt
-PROF
+  policy_json standard gate,delivery,critique:brief,review,security:light,ui,prompt >"$R/.maus/policy.json"
   printf 'limit skills/make-a-useful-slop/SKILL.md 100 -\n' >"$R/.maus/prompt-budget"
   printf '{"schema":"maus-project-prefs-1","habits":[]}\n' >"$R/.maus/preferences.json"
   gcommit "self-host initial commit"
   expect_ok "self-hosting repo commits cleanly under external judge"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-  POL_OK=$(python3 -I -B -c "import sys; sys.path.insert(0, sys.argv[1]); import policy; assert not policy.guarded_config('src/guardrails/lib.sh'); assert not policy.guarded_config('.maus/preferences.json'); assert policy.guarded_config('.maus/profile'); print('OK')" "$REPO/scripts/lib" 2>&1)
+  POL_OK=$(python3 -I -B -c "import sys; sys.path.insert(0, sys.argv[1]); import policy; assert not policy.guarded_config('src/guardrails/lib.sh'); assert not policy.guarded_config('.maus/preferences.json'); assert policy.guarded_config('.maus/policy.json'); print('OK')" "$REPO/scripts/lib" 2>&1)
   if [ "$RC" -eq 0 ] && [ "$POL_OK" = "OK" ] && (cd "$R" && bash scripts/install-skill.sh --check-sync >/dev/null 2>&1); then
     pass "self-hosting repo passes verify with bumped src/guardrails/VERSION, 0 diff, and unblocked src/guardrails edits"
   else fail "self-hosting simulation (rc=$RC pol=$POL_OK)" "$OUT"; fi
@@ -1658,9 +1677,9 @@ if [ "$RC" -ne 0 ] && [ -f "$R/.maus/approved-suppressions.txt" ] && printf '%s'
 else fail "repo uninstall deleted untracked gate files (rc=$RC)" "$OUT"; fi
 rm "$R/.maus/approved-suppressions.txt"
 (cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall --dry-run >/dev/null 2>&1)
-DRY_OK=$([ -f "$R/.maus/profile" ] && [ -f "$R/.git/hooks/pre-commit" ] && echo yes)
+DRY_OK=$([ -f "$R/.maus/policy.json" ] && [ -f "$R/.git/hooks/pre-commit" ] && echo yes)
 OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
-if [ "$DRY_OK" = yes ] && [ "$RC" -eq 0 ] && [ ! -e "$R/.maus/profile" ] && [ ! -e "$R/.git/hooks/pre-commit" ] \
+if [ "$DRY_OK" = yes ] && [ "$RC" -eq 0 ] && [ ! -e "$R/.maus/policy.json" ] && [ ! -e "$R/.git/hooks/pre-commit" ] \
   && [ -f "$R/.maus/preferences.json" ]; then
   pass "decoupled repo uninstall removes gate config + managed pre-commit and preserves .maus/preferences.json"
 else fail "decoupled repo uninstall (rc=$RC dry=$DRY_OK)" "$OUT"; fi
@@ -1729,14 +1748,14 @@ if '非主干自动提交已开' in c.git_workflow_context({'branch_policy': 'ma
 scope_repo = Path(sys.argv[2]) / 'scope-probe'
 (scope_repo / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
 (scope_repo / '.maus').mkdir(parents=True, exist_ok=True)
-(scope_repo / '.maus' / 'profile').write_text('preset=medium\n', encoding='utf-8')
+(scope_repo / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "critique:brief"]}\n', encoding='utf-8')
 (scope_repo / 'docs' / 'spec' / '01-scope.md').write_text('# Scope\n\n## [CUT / 本阶段冻结不加]\n- 冻结新顶层弹窗。\n', encoding='utf-8')
 fnote = c.scope_freeze_note(scope_repo)
 if '冻结新顶层弹窗' not in fnote:
     bad.append(f'freeze:{fnote}')
 ccue_yes = c.critique_turn_cue(scope_repo, '<USER_REQUEST>\n请帮我新增一个监控弹窗\n</USER_REQUEST>')
 ccue_no = c.critique_turn_cue(scope_repo, '<USER_REQUEST>\n修一下按钮颜色\n</USER_REQUEST>')
-(scope_repo / '.maus' / 'profile').write_text('preset=custom\nmodules=gate\nmanual=critique\n', encoding='utf-8')
+(scope_repo / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "critique:brief"], "manual": ["critique"]}\n', encoding='utf-8')
 ccue_manual = c.critique_turn_cue(scope_repo, '请新增一个系统模块')
 if not ccue_yes or '/maus-critique' not in ccue_yes or ccue_no is not None or ccue_manual is not None:
     bad.append(f'critique_cue:{ccue_yes}|{ccue_no}|{ccue_manual}')
@@ -1797,12 +1816,12 @@ def in_tty(*args):
 in_tty('grant', 'config')
 if p.load_grants(repo) != {'config'}:
     bad.append(f'grant:{p.load_grants(repo)}')
-if p.file_decision('write', ['.maus/profile'], p.load_grants(repo)) is not None:
+if p.file_decision('write', ['.maus/policy.json'], p.load_grants(repo)) is not None:
     bad.append('grant-not-honoured')
 in_tty('grant', '--revoke')
 if p.load_grants(repo):
     bad.append('revoke')
-if p.without_dialog(p.file_decision('write', ['.maus/profile'], set()))[1].find('maus-gate grant config') < 0:
+if p.without_dialog(p.file_decision('write', ['.maus/policy.json'], set()))[1].find('maus-gate grant config') < 0:
     bad.append('no-dialog-hint')
 print(' | '.join(bad))
 PYEOF

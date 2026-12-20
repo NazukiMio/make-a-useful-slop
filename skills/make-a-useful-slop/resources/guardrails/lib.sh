@@ -4,60 +4,22 @@
 GATE_HOME=${GATE_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
 GATE_VERSION=$(tr -d '[:space:]' <"$GATE_HOME/VERSION" 2>/dev/null || echo unknown)
 CONFIG_DIR=".maus"
-LEGACY_CONFIG=0
-PROFILE_FILE=".maus/profile"
+POLICY_FILE=".maus/policy.json"
 MANIFEST_FILE=".maus/manifest.sha256"
 GATE_VERSION_FILE=".maus/gate-version"
 PROMPT_BUDGET_FILE=".maus/prompt-budget"
-POLICY_FILE=".maus/policy.json"
 UI_RUNTIME_FILE=".maus/ui-runtime.sh"
 GATE2_FILE=".maus/gate2.sha"
 GATE2_INIT_FILE=".maus/gate2-init.sha"
-PROFILE_LOCAL_ONLY=0
-_LEGACY_NOTICED=0
+POLICY_LOCAL_ONLY=0
+MIGRATE_HINT="Run 'maus-gate migrate --dry-run', then 'maus-gate migrate' to convert it to $POLICY_FILE."
 
-set_config_dir_vars() {
-  CONFIG_DIR=$1
-  LEGACY_CONFIG=$2
-  PROFILE_FILE="$CONFIG_DIR/profile"
-  MANIFEST_FILE="$CONFIG_DIR/manifest.sha256"
-  GATE_VERSION_FILE="$CONFIG_DIR/gate-version"
-  PROMPT_BUDGET_FILE="$CONFIG_DIR/prompt-budget"
-  POLICY_FILE="$CONFIG_DIR/policy.json"
-  UI_RUNTIME_FILE="$CONFIG_DIR/ui-runtime.sh"
-  GATE2_FILE="$CONFIG_DIR/gate2.sha"
-  GATE2_INIT_FILE="$CONFIG_DIR/gate2-init.sha"
-}
-
-resolve_config_dir() {
-  local staged=0
-  [ "${1:-}" = "--staged" ] && staged=1
-  if [ "$staged" -eq 1 ]; then
-    if git cat-file -e ":.maus/profile" 2>/dev/null || [ -f ".maus/profile" ] || [ -L ".maus/profile" ] || [ -f ".maus/manifest.sha256" ]; then
-      set_config_dir_vars ".maus" 0
-      return 0
-    fi
-    if git cat-file -e ":.guardrails/profile" 2>/dev/null || [ -f ".guardrails/profile" ] || [ -L ".guardrails/profile" ] || [ -f ".guardrails/manifest.sha256" ] || [ -d ".guardrails" ]; then
-      set_config_dir_vars ".guardrails" 1
-      return 0
-    fi
-  else
-    if [ -f ".maus/profile" ] || [ -L ".maus/profile" ] || [ -f ".maus/manifest.sha256" ] || [ -f ".maus/gate2.sha" ]; then
-      set_config_dir_vars ".maus" 0
-      return 0
-    fi
-    if [ -f ".guardrails/profile" ] || [ -L ".guardrails/profile" ] || [ -f ".guardrails/manifest.sha256" ] || [ -d ".guardrails" ]; then
-      set_config_dir_vars ".guardrails" 1
-      return 0
-    fi
-  fi
-  set_config_dir_vars ".maus" 0
-}
-
-emit_legacy_migration_notice() {
-  if [ "${LEGACY_CONFIG:-0}" -eq 1 ] && [ "${_LEGACY_NOTICED:-0}" -eq 0 ]; then
-    _LEGACY_NOTICED=1
-    echo "[maus] Legacy .guardrails/ layout detected. Run 'maus-gate migrate --dry-run' then 'maus-gate migrate' to move config to .maus/ and remove vendored gate scripts." >&2
+# old_layout: prints the pre-policy config this gate no longer reads (.maus/profile or a .guardrails/ directory).
+old_layout() {
+  if [ -e .maus/profile ] || [ -L .maus/profile ] || git cat-file -e ":.maus/profile" 2>/dev/null; then
+    echo .maus/profile
+  elif [ -d .guardrails ] || git cat-file -e ":.guardrails/profile" 2>/dev/null; then
+    echo .guardrails/
   fi
 }
 
@@ -117,34 +79,7 @@ check_gate_version() {
   return 0
 }
 
-resolve_config_dir
-
-validate_high_risk_paths() {
-  local raw=$1 item ws
-  [ -n "$raw" ] || return 0
-  local -a items=()
-  IFS=',' read -r -a items <<<"$raw" || true
-  for item in "${items[@]}"; do
-    ws="${item%%[![:space:]]*}"
-    item="${item#"$ws"}"
-    ws="${item##*[![:space:]]}"
-    item="${item%"$ws"}"
-    [ -n "$item" ] || continue
-    case "$item" in
-      . | ./* | /* | */ | .. | ../* | */.. | */../*) return 1 ;;
-    esac
-  done
-  return 0
-}
-
 MODULES_KNOWN="gate delivery review structure prompt ui critique:brief critique:full security:light security:full"
-
-preset_modules() {
-  case "$1" in
-    medium) echo "delivery critique:brief review security:light" ;;
-    heavy) echo "delivery critique:full review structure security:full" ;;
-  esac
-}
 
 trim() {
   local s=$1 ws
@@ -154,145 +89,132 @@ trim() {
   printf '%s' "${s%"$ws"}"
 }
 
-normalize_modules() {
-  local raw=$1 item id ids=" " out=""
-  local -a items=()
-  IFS=',' read -r -a items <<<"$raw" || true
-  for item in ${items[@]+"${items[@]}"}; do
-    item=$(trim "$item")
-    [ -n "$item" ] || continue
-    case "$item" in *[[:space:]]*) PROFILE_ERROR="modules must be separated by commas, not spaces ('$item')"; return 1 ;; esac
-    case " $MODULES_KNOWN " in
-      *" $item "*) ;;
-      *) PROFILE_ERROR="unknown module '$item' (known: ${MODULES_KNOWN// /, })"; return 1 ;;
-    esac
-    id=${item%%:*}
-    case "$ids" in *" $id "*) PROFILE_ERROR="module '$id' is listed twice"; return 1 ;; esac
-    ids="$ids$id "
-    out="$out $item"
-  done
-  case "$out " in *" security:full "*)
-    case "$ids" in *" review "*) ;; *) PROFILE_ERROR="module 'security:full' needs 'review' (the reviewer runs it)"; return 1 ;; esac ;;
-  esac
-  NORMALIZED_MODULES="${out# }"
-}
-
-parse_profile() {
-  local src staged=0 manual_raw="" seen_manual=0 item id
-  local -a manual_ids=()
-  PROFILE_AUTO="" PROFILE_MANUAL=""
-  PROFILE_ERROR="" PROFILE_PRESET="" PROFILE_MODULES="" PROFILE_HR="" PROFILE_LOCAL_ONLY=0
-  if [ "${1:-}" = "--staged" ]; then
-    staged=1
-    resolve_config_dir --staged
-    if git cat-file -e ":$PROFILE_FILE" 2>/dev/null; then
-      src=$(git show ":$PROFILE_FILE") || { PROFILE_ERROR="cannot read the staged profile"; return 1; }
-    elif is_local_only_file "$PROFILE_FILE"; then
-      if [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ] || [ -f "$GATE2_INIT_FILE" ]; then
-        PROFILE_ERROR="local-only $PROFILE_FILE is not allowed in a sealed repo"
-        return 1
-      fi
-      PROFILE_LOCAL_ONLY=1
-      src=$(cat "$PROFILE_FILE") || { PROFILE_ERROR="cannot read local-only $PROFILE_FILE"; return 1; }
-    else
-      PROFILE_ERROR="no staged $PROFILE_FILE"
-      return 1
-    fi
-  elif [ -f "$PROFILE_FILE" ] && [ ! -L "$PROFILE_FILE" ]; then
-    if is_local_only_file "$PROFILE_FILE"; then
-      if [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ] || [ -f "$GATE2_INIT_FILE" ]; then
-        PROFILE_ERROR="local-only $PROFILE_FILE is not allowed in a sealed repo"
-        return 1
-      fi
-      PROFILE_LOCAL_ONLY=1
-    fi
-    src=$(cat "$PROFILE_FILE") || { PROFILE_ERROR="cannot read $PROFILE_FILE"; return 1; }
-  else
-    PROFILE_ERROR="$PROFILE_FILE is missing"
+# parse_policy [--staged]: reads $POLICY_FILE into POLICY_LEVEL, POLICY_MODULES, POLICY_MANUAL,
+# POLICY_AUTO (modules that run automatically) and POLICY_HR (comma-joined high_risk globs).
+parse_policy() {
+  local src old out
+  POLICY_ERROR="" POLICY_LEVEL="" POLICY_MODULES="" POLICY_MANUAL="" POLICY_AUTO="" POLICY_HR="" POLICY_LOCAL_ONLY=0
+  old=$(old_layout)
+  if [ -n "$old" ]; then
+    POLICY_ERROR="$old is the old config layout and is no longer read. $MIGRATE_HINT"
     return 1
   fi
-  local line seen_hr=0 seen_mod=0 mods=""
-  while IFS= read -r line || [ -n "$line" ]; do
-    line="${line%$'\r'}"
-    if [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]]; then
-      continue
-    elif [[ "$line" =~ ^[[:space:]]*preset=(medium|heavy|standard|strict|custom)[[:space:]]*$ ]]; then
-      [ -z "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset= is set twice"; return 1; }
-      PROFILE_PRESET="${BASH_REMATCH[1]}"
-      [ "$PROFILE_PRESET" = standard ] && PROFILE_PRESET=medium
-      [ "$PROFILE_PRESET" = strict ] && PROFILE_PRESET=heavy
-    elif [[ "$line" =~ ^[[:space:]]*modules=(.*)$ ]]; then
-      [ "$seen_mod" -eq 0 ] || { PROFILE_ERROR="modules= is set twice"; return 1; }
-      normalize_modules "${BASH_REMATCH[1]}" || return 1
-      mods=$NORMALIZED_MODULES
-      seen_mod=1
-    elif [[ "$line" =~ ^[[:space:]]*manual=(.*)$ ]]; then
-      [ "$seen_manual" -eq 0 ] || { PROFILE_ERROR="manual= is set twice"; return 1; }
-      manual_raw=${BASH_REMATCH[1]}
-      seen_manual=1
-    elif [[ "$line" =~ ^[[:space:]]*high_risk_paths=(.*)$ ]]; then
-      [ "$seen_hr" -eq 0 ] || { PROFILE_ERROR="high_risk_paths= is set twice"; return 1; }
-      validate_high_risk_paths "${BASH_REMATCH[1]}" ||
-        { PROFILE_ERROR="high_risk_paths must be repo-relative globs without ./, .., or a trailing /"; return 1; }
-      PROFILE_HR=$(trim "${BASH_REMATCH[1]}")
-      seen_hr=1
-    elif [[ "$line" =~ ^[[:space:]]*preset= ]]; then
-      PROFILE_ERROR="preset must be medium (standard), heavy (strict) or custom; the light preset installs no gate"
-      return 1
-    elif [[ "$line" =~ ^[[:space:]]*level= ]]; then
-      PROFILE_ERROR="level= was replaced by preset=medium|heavy|custom"
-      return 1
-    else
-      PROFILE_ERROR="unrecognized line '$(trim "$line")'"
+  if [ "${1:-}" = "--staged" ] && git cat-file -e ":$POLICY_FILE" 2>/dev/null; then
+    src=$(git show ":$POLICY_FILE") || { POLICY_ERROR="cannot read the staged $POLICY_FILE"; return 1; }
+  elif [ -f "$POLICY_FILE" ] && [ ! -L "$POLICY_FILE" ]; then
+    if [ "${1:-}" = "--staged" ] && ! is_local_only_file "$POLICY_FILE"; then
+      POLICY_ERROR="no staged $POLICY_FILE"
       return 1
     fi
-  done <<EOF
-$src
+    if is_local_only_file "$POLICY_FILE"; then
+      if [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ] || [ -f "$GATE2_INIT_FILE" ]; then
+        POLICY_ERROR="local-only $POLICY_FILE is not allowed in a sealed repo"
+        return 1
+      fi
+      POLICY_LOCAL_ONLY=1
+    fi
+    src=$(cat "$POLICY_FILE") || { POLICY_ERROR="cannot read $POLICY_FILE"; return 1; }
+  else
+    POLICY_ERROR="$POLICY_FILE is missing"
+    return 1
+  fi
+  out=$(python3 -I -B - "$MODULES_KNOWN" "$POLICY_LOCAL_ONLY" "$src" <<'PYEOF'
+import json
+import re
+import sys
+
+known = sys.argv[1].split()
+local_only = sys.argv[2] == "1"
+
+
+def fail(msg):
+    print("ERROR " + msg)
+    sys.exit(0)
+
+
+try:
+    doc = json.loads(sys.argv[3])
+except ValueError as error:
+    fail(f"not valid JSON ({error})")
+if not isinstance(doc, dict):
+    fail("must be a JSON object")
+extra = sorted(set(doc) - {"level", "modules", "manual", "high_risk", "verify"})
+if extra:
+    fail(f"unknown key '{extra[0]}' (known: level, modules, manual, high_risk, verify)")
+level = doc.get("level")
+if level not in ("standard", "strict"):
+    fail("'level' must be \"standard\" or \"strict\"")
+
+
+def strings(key):
+    value = doc.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        fail(f"'{key}' must be a list of non-empty strings")
+    return [v.strip() for v in value]
+
+
+modules = strings("modules")
+if not modules:
+    fail("'modules' is empty; remove MAUS from the repo instead of keeping an empty policy")
+ids = []
+for item in modules:
+    if item not in known:
+        fail(f"unknown module '{item}' (known: {', '.join(known)})")
+    if item.split(":")[0] in ids:
+        fail(f"module '{item.split(':')[0]}' is listed twice")
+    ids.append(item.split(":")[0])
+manual = strings("manual")
+for item in manual:
+    if not re.fullmatch(r"[a-z]+", item) or item not in ids or manual.count(item) > 1:
+        fail(f"invalid or duplicate manual module '{item}'")
+auto = [m for m in modules if m.split(":")[0] not in manual]
+if "security:full" in modules and "review" not in ids:
+    fail("module 'security:full' needs 'review' (the reviewer runs it)")
+if "security:full" in auto and "review" not in [m.split(":")[0] for m in auto]:
+    fail("automatic security:full needs automatic review")
+high_risk = strings("high_risk")
+for pat in high_risk:
+    if "," in pat or pat in (".", "..") or pat.startswith(("./", "/", "../")) or pat.endswith("/") \
+            or pat.endswith("/..") or "/../" in pat:
+        fail("'high_risk' entries must be repo-relative globs without ./, .., commas or a trailing /")
+strings("verify")
+if local_only and (level == "strict" or high_risk):
+    fail("a local-only (git-ignored) policy only supports unsealed standard; commit it for strict or high_risk")
+print(level)
+print(" ".join(modules))
+print(" ".join(manual))
+print(" ".join(auto))
+print(",".join(high_risk))
+PYEOF
+) || { POLICY_ERROR="cannot parse $POLICY_FILE"; return 1; }
+  case "$out" in
+    "ERROR "*) POLICY_ERROR="$POLICY_FILE: ${out#ERROR }"; return 1 ;;
+  esac
+  # POLICY_MANUAL is read by verify.sh (--include-manual) and handoff_core.py.
+  # shellcheck disable=SC2034
+  { IFS= read -r POLICY_LEVEL; IFS= read -r POLICY_MODULES; IFS= read -r POLICY_MANUAL
+    IFS= read -r POLICY_AUTO; IFS= read -r POLICY_HR || true; } <<EOF
+$out
 EOF
-  [ -n "$PROFILE_PRESET" ] || { PROFILE_ERROR="preset=medium|heavy|custom is missing"; return 1; }
-  if [ "$PROFILE_LOCAL_ONLY" -eq 1 ]; then
-    if [ "$PROFILE_PRESET" = heavy ] || [ -n "$PROFILE_HR" ]; then
-      PROFILE_ERROR="local-only (.git/info/exclude) $PROFILE_FILE is only supported for unsealed Standard mode; commit $PROFILE_FILE for Strict or high_risk_paths"
-      return 1
-    fi
-  fi
-  if [ "$seen_mod" -eq 1 ]; then PROFILE_MODULES=$mods; else PROFILE_MODULES=$(preset_modules "$PROFILE_PRESET"); fi
-  if [ "$PROFILE_PRESET" = custom ] && [ -z "$PROFILE_MODULES" ]; then
-    PROFILE_ERROR="custom needs explicit modules=; use Light for no modules"; return 1
-  fi
-  IFS=',' read -r -a manual_ids <<<"$manual_raw" || true
-  for item in ${manual_ids[@]+"${manual_ids[@]}"}; do
-    id=$(trim "$item")
-    if ! [[ "$id" =~ ^[a-z]+$ ]] || ! has_module "$id" "$PROFILE_MODULES" || has_module "$id" "$PROFILE_MANUAL"; then
-      PROFILE_ERROR="invalid or duplicate manual module '$id'"; return 1
-    fi
-    PROFILE_MANUAL="${PROFILE_MANUAL:+$PROFILE_MANUAL }$id"
-  done
-  for item in $PROFILE_MODULES; do
-    has_module "${item%%:*}" "$PROFILE_MANUAL" || PROFILE_AUTO="${PROFILE_AUTO:+$PROFILE_AUTO }$item"
-  done
-  if has_module security:full "$PROFILE_AUTO" && ! has_module review "$PROFILE_AUTO"; then
-    PROFILE_ERROR="automatic security:full needs automatic review"; return 1
-  fi
+  return 0
 }
 
-# Pre-custom profiles always ran engineering checks and opportunistic secret scans.
 engineering_enabled() {
-  [ "$PROFILE_PRESET" != custom ] || has_module gate "$PROFILE_AUTO"
+  has_module gate "$POLICY_AUTO"
 }
 
 scan_enabled() {
-  has_module security "$PROFILE_AUTO" || { [ "$PROFILE_PRESET" != custom ] && ! has_module security "$PROFILE_MANUAL"; }
+  has_module security "$POLICY_AUTO"
 }
 
-read_profile() {
-  parse_profile "$@" || return 1
-  if [ "$PROFILE_PRESET" = heavy ]; then echo strict; else echo standard; fi
+read_level() {
+  parse_policy "$@" || return 1
+  echo "$POLICY_LEVEL"
 }
 
 read_modules() {
-  parse_profile "$@" || return 1
-  printf '%s\n' "$PROFILE_MODULES"
+  parse_policy "$@" || return 1
+  printf '%s\n' "$POLICY_MODULES"
 }
 
 has_module() {
@@ -300,14 +222,14 @@ has_module() {
   return 1
 }
 
-profile_problem() {
-  parse_profile "$@" && return 1
-  printf '%s\n' "$PROFILE_ERROR"
+policy_problem() {
+  parse_policy "$@" && return 1
+  printf '%s\n' "$POLICY_ERROR"
 }
 
 read_high_risk_paths() {
-  parse_profile "$@" || { echo; return 0; }
-  printf '%s\n' "$PROFILE_HR"
+  parse_policy "$@" || { echo; return 0; }
+  printf '%s\n' "$POLICY_HR"
 }
 
 match_high_risk_files() {
@@ -403,42 +325,18 @@ manifest_tracks_file() {
   [ -f "$MANIFEST_FILE" ] && grep -Eq "^[0-9a-fA-F]{64}[[:space:]]+\*?${escaped}$" "$MANIFEST_FILE"
 }
 
-manifest_tracks_profile() {
-  manifest_tracks_file "$PROFILE_FILE"
-}
-
 manifest_missing_core() {
-  local f mods="${1:-${PROFILE_MODULES:-}}"
-  local -a req=()
-  if [ "${LEGACY_CONFIG:-0}" -eq 1 ]; then
-    req=(
-      .guardrails/profile
-      .guardrails/commit-gate.sh
-      .guardrails/verify.sh
-      .guardrails/comment-guard.py
-      .guardrails/prompt-check.py
-      .guardrails/lib.sh
-      .guardrails/pre-commit
-      .guardrails/verify-report.schema.json
-    )
-    [ -f .guardrails/gate2-init.sha ] && req+=(.guardrails/gate2-init.sha)
-    [ -f .guardrails/prompt-budget ] && req+=(.guardrails/prompt-budget)
-    if has_module ui "$mods" && [ -f .guardrails/ui-check.py ]; then
-      req+=(.guardrails/ui-check.py)
-    fi
-  else
-    req=("$PROFILE_FILE")
-    [ -f "$GATE_VERSION_FILE" ] && req+=("$GATE_VERSION_FILE")
-    [ -f "$GATE2_INIT_FILE" ] && req+=("$GATE2_INIT_FILE")
-    [ -f "$POLICY_FILE" ] && req+=("$POLICY_FILE")
-    [ -f "$PROMPT_BUDGET_FILE" ] && req+=("$PROMPT_BUDGET_FILE")
-    [ -f "$UI_RUNTIME_FILE" ] && req+=("$UI_RUNTIME_FILE")
-    if [ -d "$CONFIG_DIR/vendored" ]; then
-      for f in "$CONFIG_DIR/vendored"/*; do
-        [ -f "$f" ] && [ ! -L "$f" ] && [ "${f##*/}" != ".DS_Store" ] || continue
-        req+=("$f")
-      done
-    fi
+  local f
+  local -a req=("$POLICY_FILE")
+  [ -f "$GATE_VERSION_FILE" ] && req+=("$GATE_VERSION_FILE")
+  [ -f "$GATE2_INIT_FILE" ] && req+=("$GATE2_INIT_FILE")
+  [ -f "$PROMPT_BUDGET_FILE" ] && req+=("$PROMPT_BUDGET_FILE")
+  [ -f "$UI_RUNTIME_FILE" ] && req+=("$UI_RUNTIME_FILE")
+  if [ -d "$CONFIG_DIR/vendored" ]; then
+    for f in "$CONFIG_DIR/vendored"/*; do
+      [ -f "$f" ] && [ ! -L "$f" ] && [ "${f##*/}" != ".DS_Store" ] || continue
+      req+=("$f")
+    done
   fi
   for f in "${req[@]}"; do
     manifest_tracks_file "$f" || printf '%s\n' "$f"
@@ -666,9 +564,9 @@ forbidden_symlinks() {
   done < <(git -c core.quotePath=false ls-files -s)
 }
 
-check_profile_manifest() {
+check_policy_manifest() {
   [ -f "$MANIFEST_FILE" ] || return 0
-  local entry escaped="${PROFILE_FILE//./\\.}"
+  local entry escaped="${POLICY_FILE//./\\.}"
   entry=$(grep -E "^[0-9a-fA-F]{64}[[:space:]]+\\*?${escaped}$" "$MANIFEST_FILE" || true)
   [ -n "$entry" ] || return 2
   command -v shasum >/dev/null 2>&1 || return 1

@@ -12,7 +12,7 @@
 | 红线 | 要求 |
 | :--- | :--- |
 | **命名空间隔离** | 所有 Hook 分组名、自定义子代理名、配置键必须带 `maus-` 前缀（如 `maus-session`、`maus-guard`、`maus-handoff`、`maus-reviewer`），禁止占用通用名字。 |
-| **非 MAUS 仓零干扰** | 工作区没有有效 `.guardrails/profile` 时，所有 Hook 必须静默弃权（不注入提示、不拦工具、不写任何文件）。 |
+| **非 MAUS 仓零干扰** | 工作区没有有效 `.maus/policy.json` 时，所有 Hook 必须静默弃权（不注入提示、不拦工具、不写任何文件）。 |
 | **安全边界零削弱** | 绝不允许为了“放行普通命令”而返回宽泛的 `allow` 绕过宿主或其它插件的安全检查。若宿主工具拦截钩子缺少安全弃权方式（例如实测发现：Antigravity `PreToolUse` 返回 `{}` 缺 `decision` 会被视为 `deny`，只有空 stdout 才真正弃权），必须先测清弃权协议；若宿主确实无法安全弃权，宁可不上拦截钩子也禁止返回 blanket `allow`。 |
 | **本体与校验单一真相源** | 共享指令（`SKILL.md`、`profiles/`、`procedures/`）与 `.guardrails/` 保持 100% 客户端中立；交付报告核验必须复用 [handoff_core.py](../../scripts/lib/handoff_core.py)，禁止各端分叉一套报告校验规则。 |
 | **状态与包体隔离** | 插件运行时标记与默认模式存宿主 `$PLUGIN_DATA`；用户的“拒绝升级插件”记录存 `${XDG_CONFIG_HOME:-~/.config}/make-a-useful-slop/plugin-prefs.json`。**严禁**将个人偏好写入 Skill 包体目录或任何项目 Git 仓库。 |
@@ -50,7 +50,7 @@
 
 3. **出最小方案并过 Gate 1**：向用户展示宿主支持/不支持的能力清单、拟安装的 Hook 与文件清单，确认后再写入。
 4. **上线前 6 项自测验收清单**：
-   1. 非 MAUS 仓（无 `.guardrails/profile`）所有 Hook 均静默且不阻断任何工具。
+   1. 非 MAUS 仓（无 `.maus/policy.json`）所有 Hook 均静默且不阻断任何工具。
    2. 命中规则时拦截准确，**未命中规则时绝不返回宽泛 `allow`**。
    3. 交付检查在无标记回合、`plan` 模式、用户取消时均静默；有效报告静默，缺失/脏树/过期/失败报告按用户选定模式生效且不死循环。
    4. 独立审稿子代理为只读且可追溯本会话原生回复。

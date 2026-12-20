@@ -16,7 +16,7 @@ Run `python3 <skill-dir>/tools/maus_erosion.py --repo .` to inspect the prototyp
 
 ## 3. Attach Minimal Ship Gates
 
-- Run the repo bootstrap procedure to initialize `.maus/profile` (`preset=medium`, or `preset=heavy` if auth/money/privacy is involved) and wire `.git/hooks/pre-commit`.
+- Run the repo bootstrap procedure to initialize `.maus/policy.json` (`"level": "standard"`, or `"strict"` if auth/money/privacy is involved) and wire `.git/hooks/pre-commit`.
 - Record the graduation decision in `docs/spec/decisions.md` (`package=standard` or `package=strict`, superseding `package=light`).
 
 ## 4. One-Page Graduation Report

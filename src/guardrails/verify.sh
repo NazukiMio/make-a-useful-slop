@@ -8,7 +8,6 @@ cd "$ROOT" || exit 1
 GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$GATE_HOME/lib.sh"
-resolve_config_dir
 
 SINCE_REF=""
 INCLUDE_MANUAL=""
@@ -38,8 +37,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-emit_legacy_migration_notice
-
 normalize_sha() {
   local raw=$1
   [[ "$raw" =~ ^[0-9a-fA-F]{4,64}$ ]] || return 1
@@ -66,29 +63,28 @@ HEAD_SHA=$(git rev-parse --verify -q HEAD) || {
   exit 1
 }
 
-PROFILE_LEVEL=$(read_profile) || PROFILE_LEVEL="invalid"
+LEVEL=$(read_level) || LEVEL="invalid"
 HR_PATTERNS=""
-PROFILE_MODULES=""
-if [ "$PROFILE_LEVEL" != "invalid" ]; then
-  parse_profile || exit 2
-  HR_PATTERNS=$PROFILE_HR
+if [ "$LEVEL" != "invalid" ]; then
+  parse_policy || exit 2
+  HR_PATTERNS=$POLICY_HR
   if [ -n "$INCLUDE_MANUAL" ]; then
     case "$INCLUDE_MANUAL" in
       gate|ui|prompt|security) ;;
       *) echo "Use the corresponding MAUS procedure for this module." >&2; exit 2 ;;
     esac
-    has_module "$INCLUDE_MANUAL" "$PROFILE_MANUAL" || { echo "Unknown manual module" >&2; exit 2; }
-    for item in $PROFILE_MODULES; do
-      if [ "${item%%:*}" = "$INCLUDE_MANUAL" ]; then PROFILE_AUTO="$PROFILE_AUTO $item"; fi
+    has_module "$INCLUDE_MANUAL" "$POLICY_MANUAL" || { echo "Unknown manual module" >&2; exit 2; }
+    for item in $POLICY_MODULES; do
+      if [ "${item%%:*}" = "$INCLUDE_MANUAL" ]; then POLICY_AUTO="$POLICY_AUTO $item"; fi
     done
   fi
 fi
 
 SEAL_REQUIRED=false
-if [ "$PROFILE_LEVEL" = "strict" ] \
+if [ "$LEVEL" = "strict" ] \
   || [ -n "$HR_PATTERNS" ] \
   || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2_FILE" ] || [ -f "$GATE2_INIT_FILE" ] \
-  || [ -n "$(git log -n 1 --format=%H -- "$MANIFEST_FILE" "$GATE2_FILE" "$GATE2_INIT_FILE" .guardrails/manifest.sha256 .guardrails/gate2.sha .guardrails/gate2-init.sha 2>/dev/null)" ]; then
+  || [ -n "$(git log -n 1 --format=%H -- "$MANIFEST_FILE" "$GATE2_FILE" "$GATE2_INIT_FILE" 2>/dev/null)" ]; then
   SEAL_REQUIRED=true
 fi
 
@@ -104,13 +100,13 @@ if [ -f "$GATE2_INIT_FILE" ]; then
 fi
 
 MANIFEST_OK=false
-if [ -f "$MANIFEST_FILE" ] && [ -z "$(manifest_missing_core "$(read_modules 2>/dev/null || true)")" ] && manifest_ok; then
+if [ -f "$MANIFEST_FILE" ] && [ -z "$(manifest_missing_core)" ] && manifest_ok; then
   MANIFEST_OK=true
 fi
 
 TAMPER=""
-if [ "$PROFILE_LEVEL" = "invalid" ]; then
-  append_tamper "$PROFILE_FILE (invalid: $(profile_problem))"
+if [ "$LEVEL" = "invalid" ]; then
+  append_tamper "$POLICY_FILE (invalid: $(policy_problem))"
 fi
 if [ -f "$GATE_VERSION_FILE" ] && [ ! -L "$GATE_VERSION_FILE" ] && ! check_gate_version; then
   append_tamper "$GATE_VERSION_FILE (installed gate $GATE_VERSION < required $(tr -d '[:space:]' <"$GATE_VERSION_FILE"))"
@@ -123,19 +119,11 @@ if [ "$SEAL_REQUIRED" = true ]; then
     if [ "$(git cat-file -t "$GATE2_NORM")" = commit ] && ! git merge-base --is-ancestor "$GATE2_NORM" HEAD; then
       append_tamper "$GATE2_FILE (not an ancestor of HEAD)"
     fi
-    if [ "$LEGACY_CONFIG" -eq 1 ]; then
-      GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
-        .guardrails/ ':(exclude).guardrails/gate2.sha' ':(exclude).guardrails/gate2-init.sha' \
-        ':(exclude).guardrails/manifest.sha256' \
-        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json \
-        ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*' ruff.toml .ruff.toml mypy.ini .github/workflows/)
-    else
-      GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
-        .maus/ ':(exclude).maus/gate2.sha' ':(exclude).maus/gate2-init.sha' \
-        ':(exclude).maus/manifest.sha256' ':(exclude).maus/preferences.json' \
-        .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json \
-        ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*' ruff.toml .ruff.toml mypy.ini .github/workflows/)
-    fi
+    GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
+      .maus/ ':(exclude).maus/gate2.sha' ':(exclude).maus/gate2-init.sha' \
+      ':(exclude).maus/manifest.sha256' ':(exclude).maus/preferences.json' \
+      .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json \
+      ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*' ruff.toml .ruff.toml mypy.ini .github/workflows/)
     append_tamper "$GATE2_DIFF"
     append_tamper "$(field_tamper "$GATE2_NORM")"
   fi
@@ -186,8 +174,8 @@ if engineering_enabled; then
     is_infra_path "$f" && continue
     ALL_CODE+=("$f")
   done < <(git -c core.quotePath=false ls-files -z)
-elif [ "$PROFILE_PRESET" = custom ]; then
-  echo "[verify] Note: preset=custom has no automatic 'gate' module; the comment check and the declared-checks requirement are skipped. Add 'gate' to modules= in .maus/profile to enable them." >&2
+elif [ "$LEVEL" != "invalid" ]; then
+  echo "[verify] Note: the 'gate' module is not on; the comment check and the declared-checks requirement are skipped. Add \"gate\" to modules in $POLICY_FILE to enable them." >&2
 fi
 
 # the checks themselves are declared: this task's proof in artifacts/brief.json, the repo default in the policy file
@@ -234,7 +222,7 @@ module_check() {
   record_check module "$name" "$rc"
 }
 
-if has_module prompt "$PROFILE_AUTO"; then
+if has_module prompt "$POLICY_AUTO"; then
   if [ -f "$PROMPT_BUDGET_FILE" ]; then
     module_check prompt-check python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE"
   else
@@ -243,7 +231,7 @@ if has_module prompt "$PROFILE_AUTO"; then
   fi
 fi
 
-if has_module ui "$PROFILE_AUTO"; then
+if has_module ui "$POLICY_AUTO"; then
   UI_RT_STATUS="not_configured"
   UI_RT_EXIT=0
   UI_RT_NOTES=""
@@ -339,7 +327,7 @@ if [ -n "$HR_PATTERNS" ] && [ -n "$CHANGED_FILES" ]; then
 fi
 HR_JSON=$(to_array "$HR_MATCHES")
 AUDIT_REQUIRED=false
-if has_module security:full "$PROFILE_AUTO" || [ "$HR_JSON" != "[]" ]; then
+if has_module security:full "$POLICY_AUTO" || [ "$HR_JSON" != "[]" ]; then
   AUDIT_REQUIRED=true
 fi
 
@@ -380,7 +368,7 @@ if [ "$GITLEAKS_EXIT" -eq 0 ] || { [ "$SEAL_REQUIRED" = false ] && [ "$GITLEAKS_
 fi
 
 PASS=false
-if [ "$PROFILE_LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MANIFEST_OK" = true ]; } &&
+if [ "$LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MANIFEST_OK" = true ]; } &&
   [ "$TAMPER_JSON" = "[]" ] && [ "$CLEAN" = true ] &&
   [ "$GITLEAKS_OK" = true ] && [ "$COMMENT_EXIT" -eq 0 ] && [ "$CHECKS_FAILED" -eq 0 ] &&
   { [ "$CHECKS_DECLARED" = true ] || ! engineering_enabled; }; then
@@ -389,7 +377,7 @@ fi
 
 SCHEMA_FILE="$GATE_HOME/verify-report.schema.json"
 jq -n \
-  --arg schema_version "$(jq -r .properties.schema_version.const "$SCHEMA_FILE")" --arg profile_level "$PROFILE_LEVEL" \
+  --arg schema_version "$(jq -r .properties.schema_version.const "$SCHEMA_FILE")" --arg profile_level "$LEVEL" \
   --arg head_sha "$HEAD_SHA" --arg gate2_sha "$GATE2_NORM" --arg init_sha "$INIT_NORM" \
   --arg diff_base "$DIFF_BASE" --arg timestamp_utc "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson manifest_ok "$MANIFEST_OK" --argjson worktree_clean "$CLEAN" \
@@ -413,5 +401,5 @@ fi
 
 cat "$REPORT"
 if [ "$PASS" = true ]; then exit 0; fi
-if [ "$PROFILE_LEVEL" = "invalid" ] || [ "$TAMPER_JSON" != "[]" ] || { [ "$SEAL_REQUIRED" = true ] && [ "$MANIFEST_OK" != true ]; }; then exit 2; fi
+if [ "$LEVEL" = "invalid" ] || [ "$TAMPER_JSON" != "[]" ] || { [ "$SEAL_REQUIRED" = true ] && [ "$MANIFEST_OK" != true ]; }; then exit 2; fi
 exit 1

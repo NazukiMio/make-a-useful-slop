@@ -30,9 +30,9 @@ def run(repo, *args, check=True, **extra_env):
 def bootstrap(repo, expected):
     mode = run(repo, 'sh', '-c', detect).stdout.strip()
     assert mode == expected, (repo, mode)
-    if not (repo / '.maus/profile').exists():
+    if not (repo / '.maus/policy.json').exists():
         (repo / '.maus').mkdir(parents=True, exist_ok=True)
-        (repo / '.maus/profile').write_text('preset=medium\n')
+        (repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "security:light"]}\n')
     run(repo, 'sh', '-c', activate, hook_mode=mode)
 
 
@@ -77,8 +77,8 @@ for case in ('fresh', 'custom', 'default-active', 'connected'):
         commit(repo, error='TEAM-HOLD')
         hold.unlink()
     commit(repo)
-    (repo / '.maus/profile').write_text('level=invalid\n')
-    commit(repo, error='Invalid .maus/profile')
+    (repo / '.maus/policy.json').write_text('level=invalid\n')
+    commit(repo, error='Invalid .maus/policy.json')
     if team_hook:
         assert (repo / '.git/team-runs').read_text().splitlines() == ['run'] * 4
     print(f'PASS {case}')

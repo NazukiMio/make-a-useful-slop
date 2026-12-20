@@ -146,11 +146,11 @@ def _resolve_version():
 
 
 def _resolve_project_config_dir(ws):
-    for rel, is_legacy in (('.maus', False), ('.guardrails', True)):
-        base = ws / rel
-        if (base / 'profile').exists() or (base / 'profile').is_symlink() or (base / 'manifest.sha256').exists():
-            return base, is_legacy
     return ws / '.maus', False
+
+
+def _old_layout(ws):
+    return next((rel for rel in ('.maus/profile', '.guardrails/profile') if os.path.lexists(ws / rel)), '')
 
 
 def _resolve_skill_dir():
@@ -599,23 +599,43 @@ def _matching_tier(modules, manual):
     return 'custom'
 
 
-def _parse_profile_file(profile_path):
-    fields = {}
-    for raw in profile_path.read_text(encoding='utf-8', errors='replace').splitlines():
-        line = raw.strip()
-        if not line or line.startswith('#'):
-            continue
-        key, _, value = line.partition('=')
-        fields[key] = value.strip()
-    preset = fields.get('preset', '')
-    preset = {'standard': 'medium', 'strict': 'heavy'}.get(preset, preset)
-    modules = list(PRESET_MODULES.get(preset, []))
-    if 'modules' in fields:
-        modules = [m.strip() for m in fields['modules'].split(',') if m.strip()]
-        if preset in ('medium', 'heavy') and 'gate' not in modules:
-            modules.insert(0, 'gate')
-    manual = [m.strip() for m in fields.get('manual', '').split(',') if m.strip()]
-    return preset, modules, fields.get('high_risk_paths', ''), manual
+def _parse_policy_file(policy_path):
+    """Returns (level, modules, high_risk, manual), or None when the file is not a usable policy."""
+    try:
+        doc = json.loads(policy_path.read_text(encoding='utf-8', errors='replace'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get('level') not in ('standard', 'strict'):
+        return None
+
+    def strings(key):
+        value = doc.get(key, [])
+        return [v.strip() for v in value if isinstance(v, str) and v.strip()] if isinstance(value, list) else []
+
+    modules = strings('modules')
+    if not modules:
+        return None
+    return doc['level'], modules, ','.join(strings('high_risk')), strings('manual')
+
+
+def _write_policy(policy_path, modules, manual):
+    """Studio edits only level/modules/manual of an unsealed standard policy and keeps every other key."""
+    doc = {}
+    if policy_path.is_file():
+        try:
+            loaded = json.loads(policy_path.read_text(encoding='utf-8'))
+            doc = loaded if isinstance(loaded, dict) else {}
+        except (OSError, ValueError):
+            doc = {}
+    doc['level'] = 'standard'
+    doc['modules'] = list(modules)
+    if manual:
+        doc['manual'] = list(manual)
+    else:
+        doc.pop('manual', None)
+    ordered = {k: doc[k] for k in ('level', 'modules', 'manual', 'high_risk', 'verify') if k in doc}
+    ordered.update({k: v for k, v in doc.items() if k not in ordered})
+    _atomic_write_text(policy_path, json.dumps(ordered, ensure_ascii=False, indent=2) + '\n')
 
 
 def _structure_snapshot(data):
@@ -1723,7 +1743,7 @@ def _resolve_workspace_path(workspace_path):
         cwd = Path.cwd().resolve()
     except OSError:
         return ''
-    if (cwd / '.maus' / 'profile').is_file() or (cwd / '.guardrails' / 'profile').is_file() or (cwd / '.git').exists():
+    if (cwd / '.maus' / 'policy.json').is_file() or (cwd / '.git').exists():
         return str(cwd)
     return ''
 
@@ -1762,7 +1782,7 @@ def _is_repo_local_only(ws: Path) -> bool:
         if s == '# MAUS-LOCAL-ONLY-END':
             in_block = False
             continue
-        if in_block and s in ('.maus/profile', '/.maus/profile'):
+        if in_block and s in ('.maus/policy.json', '/.maus/policy.json'):
             return True
     return False
 
@@ -1954,8 +1974,10 @@ def _read_project_state(workspace_path):
             'frontend_pack': {'present': False, 'path': '', 'sections': {}},
             'design_brief': {'present': False, 'path': '', 'title': '', 'sections': {}},
         }
-    cfg_dir, legacy_layout = _resolve_project_config_dir(ws)
-    profile_path = cfg_dir / 'profile'
+    cfg_dir, _ = _resolve_project_config_dir(ws)
+    policy_path = cfg_dir / 'policy.json'
+    old_layout = _old_layout(ws)
+    parsed = None if old_layout or not policy_path.is_file() or policy_path.is_symlink() else _parse_policy_file(policy_path)
     seal_files_present = any(
         (cfg_dir / fname).exists() or (cfg_dir / fname).is_symlink()
         for fname in ('manifest.sha256', 'gate2.sha', 'gate2-init.sha')
@@ -1964,7 +1986,7 @@ def _read_project_state(workspace_path):
     gitignore_state = _read_maus_gitignore(ws)
     frontend_pack = _summarize_frontend_pack(ws)
     design_brief = _summarize_design_brief(ws)
-    if not profile_path.is_file() or profile_path.is_symlink():
+    if parsed is None:
         sealed = seal_files_present or history_sealed
         reason = '检测到安全防篡改清单' if seal_files_present else (
             'Git 历史曾密封（仅删工作区封条不会解封，验收仍会拦截；需执行 maus-gate reseal 重新封存）' if history_sealed else ''
@@ -1973,9 +1995,9 @@ def _read_project_state(workspace_path):
             'loaded': True,
             'workspace_path': str(ws),
             'profile_exists': False,
-            'config_dir': '.guardrails' if legacy_layout else '.maus',
-            'legacy_layout': legacy_layout,
-            'package_label': '轻量或未初始化',
+            'config_dir': '.maus',
+            'old_layout': old_layout,
+            'package_label': '旧配置待迁移' if old_layout else '轻量或未初始化',
             'preset': '',
             'modules': [],
             'high_risk_paths': '',
@@ -1987,10 +2009,13 @@ def _read_project_state(workspace_path):
             'frontend_pack': frontend_pack,
             'design_brief': design_brief,
         }
-    preset, modules, high_risk_paths, manual = _parse_profile_file(profile_path)
-    sealed = preset in ('heavy', 'strict') or bool(high_risk_paths) or seal_files_present or history_sealed
+    level, modules, high_risk_paths, manual = parsed
+    preset = 'heavy' if level == 'strict' else _matching_tier(modules, manual)
+    if preset == 'heavy' and level != 'strict':
+        preset = 'custom'
+    sealed = level == 'strict' or bool(high_risk_paths) or seal_files_present or history_sealed
     reasons = []
-    if preset in ('heavy', 'strict'):
+    if level == 'strict':
         reasons.append('严格档项目')
     if high_risk_paths:
         reasons.append('已配置高风险路径')
@@ -1999,17 +2024,13 @@ def _read_project_state(workspace_path):
     if history_sealed:
         reasons.append('Git 历史曾密封（仅删工作区封条不会解封，验收仍会拦截；需执行 maus-gate reseal 重新封存）')
     display_tier = preset
-    if not sealed and preset in ('custom', 'medium'):
-        match = _matching_tier(modules, manual)
-        # Matching strict checks alone does not seal a project.
-        display_tier = 'custom' if match == 'heavy' else match
     pkg_label = TIER_LABELS.get(display_tier, '未识别')
     return {
         'loaded': True,
         'workspace_path': str(ws),
         'profile_exists': True,
-        'config_dir': '.guardrails' if legacy_layout else '.maus',
-        'legacy_layout': legacy_layout,
+        'config_dir': '.maus',
+        'old_layout': '',
         'package_label': pkg_label,
         'preset': preset,
         'display_tier': display_tier,
@@ -2019,7 +2040,7 @@ def _read_project_state(workspace_path):
         'sealed': sealed,
         'seal_missing': history_sealed,
         'seal_reason': ' / '.join(reasons),
-        'editable': (not sealed) and (preset in ('medium', 'custom')),
+        'editable': not sealed,
         'gitignore': gitignore_state,
         'frontend_pack': frontend_pack,
         'design_brief': design_brief,
@@ -3994,10 +4015,12 @@ class MausStudioServer:
                 return self._err('请先选择有效的项目目录。')
             repo = Path(ws).expanduser().resolve()
             cfg, _ = _resolve_project_config_dir(repo)
-            profile, request = cfg / 'profile', cfg / REQUESTED_TIER_FILE
-            if cfg.is_symlink() or profile.is_symlink() or request.is_symlink():
+            policy, request = cfg / 'policy.json', cfg / REQUESTED_TIER_FILE
+            if cfg.is_symlink() or policy.is_symlink() or request.is_symlink():
                 return self._err('项目配置路径是符号链接，拒绝写入。')
             current = _read_project_state(str(repo))
+            if current.get('old_layout'):
+                return self._err('旧配置待迁移：在对话中运行 maus-gate migrate。')
             if current['sealed']:
                 msg = (
                     '该项目 Git 历史曾密封但工作区封条缺失（删文件不会解封），请先在对话中处理或重新封存。'
@@ -4035,12 +4058,7 @@ class MausStudioServer:
                        'requested_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}
                 _atomic_write_text(request, json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
             else:
-                text = f'preset={tier}\n'
-                if tier == 'custom':
-                    text += 'modules=' + ','.join(mods) + '\n'
-                    if manual:
-                        text += 'manual=' + ','.join(manual) + '\n'
-                _atomic_write_text(profile, text)
+                _write_policy(policy, mods, manual)
                 request.unlink(missing_ok=True)
             return self._ok('已更新检查设置。', {'ok': True, 'notes': notes, 'state': self.build_state(str(repo))})
 

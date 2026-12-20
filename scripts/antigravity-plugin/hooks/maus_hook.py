@@ -16,8 +16,8 @@ _core = importlib.import_module('handoff_core')
 _sessions = importlib.import_module('sessions')
 check_report = _core.check_report
 git_root = _core.git_root
-read_profile = _core.read_profile
-read_profile_details = _core.read_profile_details
+read_level = _core.read_level
+read_policy = _core.read_policy
 _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 
@@ -199,14 +199,14 @@ def handle_session_start(event, cwd):
         if not pctx:
             return {}
         return {'injectSteps': [{'systemMessage': {'systemMessage': _core.language_line() + pctx}}]}
-    details = read_profile_details(repo, GUARDRAILS)
+    details = read_policy(repo, GUARDRAILS)
     if details is None:
-        warning = _core.profile_warning(repo)
+        warning = _core.policy_warning(repo)
         if warning is None:
             return {}
         msg = _core.language_line() + warning
     else:
-        msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.profile_summary(details)}"
+        msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.policy_summary(details)}"
         msg += f" Load skill '{SKILL_NAME}' (alias: '{SKILL_ALIAS}') for planning, coding, or review."
         msg += _core.report_context()
         msg += _core.profile_context(repo, guarded=True)
@@ -228,7 +228,7 @@ def handle_pre_tool_use(event, cwd):
     if repo is None:
         return {}
     grants = _policy.load_grants(repo)
-    active = read_profile(repo, GUARDRAILS) is not None
+    active = read_level(repo, GUARDRAILS) is not None
     if name == 'run_command':
         decision = _policy.shell_decision(args.get('CommandLine'), grants, _guard.configured_aliases(cwd), repo=repo,
                                           cwd=cwd, config_active=active)
@@ -258,7 +258,7 @@ def handle_pre_invocation(event, cwd):
     repo = git_root(cwd)
     cue = _core.critique_turn_cue(repo, user_text)
     cues = [cue] if cue else []
-    if repo is not None and read_profile(repo, GUARDRAILS) is not None and _core.checks_enabled(repo, GUARDRAILS):
+    if repo is not None and read_level(repo, GUARDRAILS) is not None and _core.checks_enabled(repo, GUARDRAILS):
         turn_info = inspect_transcript(event)
         marker = marker_path(event, turn_info['turn_key'])
         if marker is not None and not marker.exists():

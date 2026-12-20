@@ -1,6 +1,6 @@
 # frontend
 
-Strict UI design contract, asset pipeline, and visual guardrails (module `ui`). Load ONLY when `ui` is subscribed in `.maus/profile` (or `.guardrails/profile`); never load for pure backend, CLI, or Light projects. Feedback on an already delivered UI or prototype: go straight to `procedures/frontend-iterate.md`.
+Strict UI design contract, asset pipeline, and visual guardrails (module `ui`). Load ONLY when `ui` is in `modules` of `.maus/policy.json`; never load for pure backend, CLI, or Light projects. Feedback on an already delivered UI or prototype: go straight to `procedures/frontend-iterate.md`.
 
 ## 1. Kickoff Brief, 6-Line Decisions & Ambiguous-Word Ban
 Check personal taste via `python3 <skill-dir>/tools/ui_taste.py show` (skip silently if missing), lock **product category** + **target surface** (`workbench`, `ledger`, `reading`, `landing`, `portfolio`, `experimental`; `desktop-wide`, `side-pane-390`, `mobile`), then run `python3 <skill-dir>/tools/ui_brief.py probe --category <cat> --host-mcps <active-mcps> --repo .` and initialize `docs/design/brief.md`, `references/`, and `assets/` (`ui_brief.py init` + `validate-brief`).

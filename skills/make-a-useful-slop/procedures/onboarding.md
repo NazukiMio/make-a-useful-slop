@@ -4,7 +4,7 @@ Set the repository mode once when starting on a new repo. Never ask what is alre
 
 ## 1. When to Run
 
-- First use in a repo: no mode/package entry exists in `docs/spec/decisions.md` and `.maus/profile` (or legacy `.guardrails/profile`) is missing or invalid.
+- First use in a repo: no mode/package entry exists in `docs/spec/decisions.md` and `.maus/policy.json` is missing or invalid (an old `.maus/profile` or `.guardrails/` needs `maus-gate migrate`, not onboarding).
 - The user explicitly asks to change mode/modules, or `.maus/requested-tier.json` exists (picked in Studio: confirm file changes, apply, and delete it).
 
 ## 2. Two-Speed Mode Choice (Ask at Most 1 Question)
@@ -12,13 +12,13 @@ Set the repository mode once when starting on a new repo. Never ask what is alre
 Do a 10-second risk screen (auth, money, privacy, public writes), recommend the right mode in one sentence, and let the user confirm or customize:
 
 1. **Explore (`light` / exploration)** — *Best for prototypes, wish-first building, and single-file scripts*
-   - Zero-friction coding via `procedures/lite.md`: no `.maus/profile`, no pre-coding questionnaire, no delivery check. Only secret protection stays active.
+   - Zero-friction coding via `procedures/lite.md`: no `.maus/policy.json`, no pre-coding questionnaire, no delivery check. Only secret protection stays active.
    - Upgrade to Ship anytime when the prototype is ready to maintain.
 
 2. **Ship (`standard` / `strict` / `custom`)** — *Best for daily tools, iterative products, and high-risk repos*
-   - **Standard (`preset=medium`)**: `delivery`, `critique:brief`, `review`, `security:light` plus Git commit gates.
-   - **Strict (`preset=heavy`)**: Standard + `critique:full`, `structure`, `security:full`, and sealed gates (recommended for auth/money/privacy/core libs; note upfront that sealing and `gitleaks` require 1–2 extra approvals).
-   - **Custom (`preset=custom`)**: Explicit `modules=...` and optional `manual=...` CSV (keep `gate` unless the user explicitly turns off engineering checks).
+   - **Standard (`"level": "standard"`)**: modules `gate`, `delivery`, `critique:brief`, `review`, `security:light`.
+   - **Strict (`"level": "strict"`)**: Standard with `critique:full`, `structure`, `security:full`, and sealed gates (recommended for auth/money/privacy/core libs; note upfront that sealing and `gitleaks` require 1–2 extra approvals).
+   - **Custom**: `"level": "standard"` with any `modules` list and optional `manual` list (keep `gate` unless the user explicitly turns off engineering checks).
    - Optional Ship modules: `ui` (web frontends -> `procedures/frontend.md`) and `prompt` (on-demand prompt audit -> `procedures/prompt-check.md`).
    - If `security:full` is enabled, auto-include `review` and inform the user. If a sensitive repo omits `security:full`, remind once and record the outcome in `docs/spec/decisions.md`.
 

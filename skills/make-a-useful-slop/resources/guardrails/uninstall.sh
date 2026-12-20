@@ -6,7 +6,6 @@ cd "$ROOT"
 GATE_HOME=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$GATE_HOME/lib.sh"
-resolve_config_dir
 
 DRY_RUN=false
 FORCE=false
@@ -39,11 +38,7 @@ if [ "$managed_pre" = true ] && [ -n "$callers" ]; then
   callers=$(printf '%s\n' "$callers" | grep -vF "$pre_hook" | grep -v 'hooks/pre-commit$' || true)
 fi
 
-if [ "$LEGACY_CONFIG" -eq 1 ]; then
-  if [ ! -d .guardrails ] || [ -L .guardrails ]; then
-    echo "[uninstall] No .guardrails/ directory in $ROOT; nothing to remove." >&2
-    exit 1
-  fi
+if [ -d .guardrails ] && [ ! -L .guardrails ] && [ ! -e "$POLICY_FILE" ] && [ ! -e .maus/profile ]; then
   unsaved=$(git -c core.quotePath=false status --porcelain --ignored -- .guardrails)
   if [ -n "$unsaved" ]; then
     echo "[uninstall] .guardrails/ has uncommitted or untracked files that Git cannot restore after deletion:"

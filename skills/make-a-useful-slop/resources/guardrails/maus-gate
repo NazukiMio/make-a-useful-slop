@@ -199,14 +199,24 @@ PY
     done
     ROOT=$(git rev-parse --show-toplevel) || die "Run inside a git repository."
     cd "$ROOT"
-    [ -d .guardrails ] && [ ! -L .guardrails ] || die "No legacy .guardrails/ directory found in $ROOT."
+    # shellcheck source=/dev/null
+    . "$GATE_HOME/lib.sh"
+    HAVE_LEGACY=false
+    [ -d .guardrails ] && [ ! -L .guardrails ] && HAVE_LEGACY=true
+    PROFILE_SRC=""
+    for f in .maus/profile .guardrails/profile; do
+      if [ -f "$f" ] && [ ! -L "$f" ]; then PROFILE_SRC=$f; break; fi
+    done
+    [ "$HAVE_LEGACY" = true ] || [ -n "$PROFILE_SRC" ] ||
+      die "Nothing to migrate: no .maus/profile and no legacy .guardrails/ directory in $ROOT."
+    [ ! -L .maus/profile ] && [ ! -L "$POLICY_FILE" ] || die "Refusing to migrate a symlinked .maus/profile or $POLICY_FILE."
+    PROFILE_LOCAL=false
+    [ -n "$PROFILE_SRC" ] && is_local_only_file "$PROFILE_SRC" && PROFILE_LOCAL=true
     CONFIG_ITEMS=(
-      profile
       prompt-budget
       approved-suppressions.txt
       linter-exceptions
       lang-rules.sh
-      policy.json
       ui-runtime.sh
       gate2.sha
       gate2-init.sha
@@ -232,42 +242,140 @@ PY
       .guardrails | ./.guardrails) unset_hooks=true ;;
     esac
     pre_hook="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit"
+    OLD_POLICY='{}'
+    if [ -f "$POLICY_FILE" ]; then OLD_POLICY=$(cat "$POLICY_FILE"); fi
+    if [ -f .guardrails/policy.json ] && [ ! -f "$POLICY_FILE" ]; then OLD_POLICY=$(cat .guardrails/policy.json); fi
+    NEW_POLICY=""
+    if [ -n "$PROFILE_SRC" ]; then
+      NEW_POLICY=$(python3 -I -B - "$PROFILE_SRC" "$OLD_POLICY" <<'PYEOF'
+import json
+import sys
+
+PRESETS = {
+    "medium": ["gate", "delivery", "critique:brief", "review", "security:light"],
+    "heavy": ["gate", "delivery", "critique:full", "review", "structure", "security:full"],
+}
+fields = {}
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for raw in handle:
+        line = raw.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            fields[key.strip()] = value.strip()
+preset = {"standard": "medium", "strict": "heavy"}.get(fields.get("preset", ""), fields.get("preset", ""))
+if preset not in ("medium", "heavy", "custom"):
+    sys.stderr.write(f"[maus-gate] {sys.argv[1]}: preset must be medium, heavy or custom; fix it before migrating.\n")
+    sys.exit(1)
+
+
+def split(value):
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+modules = split(fields["modules"]) if "modules" in fields else list(PRESETS.get(preset, []))
+manual = split(fields.get("manual", ""))
+if preset != "custom":
+    # medium and heavy always ran the engineering gate and the secret scan unless security was manual.
+    if "gate" not in modules:
+        modules.insert(0, "gate")
+    if not any(m.split(":")[0] == "security" for m in modules):
+        modules.append("security:light")
+try:
+    old = json.loads(sys.argv[2] or "{}")
+except ValueError:
+    old = None
+if not isinstance(old, dict):
+    sys.stderr.write("[maus-gate] The existing policy.json is not a JSON object; fix it before migrating.\n")
+    sys.exit(1)
+policy = {"level": "strict" if preset == "heavy" else "standard", "modules": modules}
+if manual:
+    policy["manual"] = manual
+high_risk = split(fields.get("high_risk_paths", ""))
+if high_risk:
+    policy["high_risk"] = high_risk
+if old.get("verify"):
+    policy["verify"] = old["verify"]
+print(json.dumps(policy, indent=2, ensure_ascii=False))
+PYEOF
+) || exit 1
+    fi
     if [ "$DRY_RUN" = true ]; then
-      for f in "${CONFIG_ITEMS[@]}"; do
-        [ -e ".guardrails/$f" ] && [ ! -e ".maus/$f" ] && printf '[dry-run] would move .guardrails/%s -> .maus/%s\n' "$f" "$f"
-      done
-      for f in "${LEGACY_SCRIPTS[@]}"; do
-        [ -e ".guardrails/$f" ] && printf '[dry-run] would remove vendored .guardrails/%s\n' "$f"
-      done
-      [ "$unset_hooks" = false ] || printf '[dry-run] would unset core.hooksPath (%s) and install %s\n' "$hooks" "$pre_hook"
-      printf '[dry-run] would sync # MAUS-START..# MAUS-END block in .gitignore\n'
+      if [ "$HAVE_LEGACY" = true ]; then
+        for f in "${CONFIG_ITEMS[@]}"; do
+          [ -e ".guardrails/$f" ] && [ ! -e ".maus/$f" ] && printf '[dry-run] would move .guardrails/%s -> .maus/%s\n' "$f" "$f"
+        done
+        for f in "${LEGACY_SCRIPTS[@]}"; do
+          [ -e ".guardrails/$f" ] && printf '[dry-run] would remove vendored .guardrails/%s\n' "$f"
+        done
+        [ "$unset_hooks" = false ] || printf '[dry-run] would unset core.hooksPath (%s) and install %s\n' "$hooks" "$pre_hook"
+      fi
+      if [ -n "$PROFILE_SRC" ]; then
+        printf '[dry-run] would replace %s with %s:\n%s\n' "$PROFILE_SRC" "$POLICY_FILE" "$NEW_POLICY"
+      fi
+      printf '[dry-run] would stage the migration (nothing is committed)\n'
       exit 0
     fi
     mkdir -p .maus
-    for f in "${CONFIG_ITEMS[@]}"; do
-      if [ -e ".guardrails/$f" ] && [ ! -e ".maus/$f" ]; then
-        mv ".guardrails/$f" ".maus/$f"
-      fi
-    done
-    for f in "${LEGACY_SCRIPTS[@]}"; do
-      rm -f ".guardrails/$f"
-    done
-    rm -rf .guardrails/__pycache__
-    rmdir .guardrails 2>/dev/null || true
-    if [ "$unset_hooks" = true ]; then
-      git config --local --unset core.hooksPath
-      mkdir -p "$(dirname "$pre_hook")"
-      if [ ! -e "$pre_hook" ] || grep -q 'MAUS-MANAGED-PRE-COMMIT' "$pre_hook" 2>/dev/null; then
-        cp "$GATE_HOME/pre-commit" "$pre_hook"
-        chmod +x "$pre_hook"
-      else
-        printf '[maus-gate] Existing %s preserved; invoke "maus-gate commit" in it.\n' "$pre_hook" >&2
+    MOVED=()
+    if [ "$HAVE_LEGACY" = true ]; then
+      for f in "${CONFIG_ITEMS[@]}"; do
+        if [ -e ".guardrails/$f" ] && [ ! -e ".maus/$f" ]; then
+          mv ".guardrails/$f" ".maus/$f"
+          MOVED+=(".maus/$f")
+        fi
+      done
+      for f in "${LEGACY_SCRIPTS[@]}" profile policy.json; do
+        rm -f ".guardrails/$f"
+      done
+      rm -rf .guardrails/__pycache__
+      rmdir .guardrails 2>/dev/null || printf '[maus-gate] .guardrails/ still holds files MAUS did not create; move or delete them, or the gate keeps asking for a migration.\n' >&2
+      if [ "$unset_hooks" = true ]; then
+        git config --local --unset core.hooksPath
+        mkdir -p "$(dirname "$pre_hook")"
+        if [ ! -e "$pre_hook" ] || grep -q 'MAUS-MANAGED-PRE-COMMIT' "$pre_hook" 2>/dev/null; then
+          cp "$GATE_HOME/pre-commit" "$pre_hook"
+          chmod +x "$pre_hook"
+        else
+          printf '[maus-gate] Existing %s preserved; invoke "maus-gate commit" in it.\n' "$pre_hook" >&2
+        fi
       fi
     fi
-    "$0" sync-ignore
-    printf '[maus-gate] Migrated config to .maus/ and removed legacy judge scripts.\n'
+    if [ -n "$PROFILE_SRC" ]; then
+      printf '%s\n' "$NEW_POLICY" >"$POLICY_FILE"
+      rm -f .maus/profile
+      if [ "$PROFILE_LOCAL" = true ] && ! git cat-file -e "HEAD:$POLICY_FILE" 2>/dev/null; then
+        EXCLUDE="$(git rev-parse --path-format=absolute --git-path info/exclude)"
+        mkdir -p "$(dirname "$EXCLUDE")"
+        python3 -I -B - "$EXCLUDE" <<'PYEOF'
+import os
+import sys
+
+path = sys.argv[1]
+lines = open(path, encoding="utf-8").read().splitlines() if os.path.isfile(path) else []
+if "# MAUS-LOCAL-ONLY-START" in lines:
+    lines = [".maus/policy.json" if line.strip() in (".maus/profile", "/.maus/profile") else line for line in lines]
+    start = lines.index("# MAUS-LOCAL-ONLY-START")
+    end = lines.index("# MAUS-LOCAL-ONLY-END", start) if "# MAUS-LOCAL-ONLY-END" in lines[start:] else len(lines)
+    if ".maus/policy.json" not in lines[start:end]:
+        lines.insert(start + 1, ".maus/policy.json")
+else:
+    lines += ["# MAUS-LOCAL-ONLY-START", ".maus/policy.json", "# MAUS-LOCAL-ONLY-END"]
+with open(path, "w", encoding="utf-8") as handle:
+    handle.write("\n".join(lines) + "\n")
+PYEOF
+      fi
+    fi
+    git rm -r -q --cached --ignore-unmatch -- .guardrails .maus/profile >/dev/null
+    for f in ${MOVED[@]+"${MOVED[@]}"} "$POLICY_FILE"; do
+      if [ -f "$f" ] && ! git check-ignore -q -- "$f"; then git add -- "$f"; fi
+    done
+    if [ -n "$PROFILE_SRC" ]; then
+      parse_policy || die "The converted $POLICY_FILE is invalid: $POLICY_ERROR Fix it by hand; the old profile content is in git history."
+    fi
+    if [ "$PROFILE_LOCAL" = false ]; then "$0" sync-ignore; fi
+    printf '[maus-gate] Migrated to %s and staged the change; review with git status, then commit.\n' "$POLICY_FILE"
     if [ -f .maus/manifest.sha256 ] || [ -f .maus/gate2.sha ]; then
-      printf '[maus-gate] Repo is sealed: review "maus-gate reseal --dry-run" and run "maus-gate reseal" to lock the .maus/ boundary.\n'
+      printf '[maus-gate] Repo is sealed: review "maus-gate reseal --dry-run" and run "maus-gate reseal" (it commits the migration).\n'
     fi
     exit 0
     ;;
@@ -314,7 +422,7 @@ PY
     fi
     # shellcheck source=/dev/null
     . "$GATE_HOME/lib.sh"
-    if [ "$FORCE_GITIGNORE" = false ] && is_local_only_file .maus/profile; then
+    if [ "$FORCE_GITIGNORE" = false ] && is_local_only_file "$POLICY_FILE"; then
       printf '[maus-gate] Local-only mode: keeping .gitignore untouched (.git/info/exclude handles local files).\n'
       exit 0
     fi

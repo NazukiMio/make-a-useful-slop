@@ -226,9 +226,9 @@ def turn_verdict(repo, guardrails_dir, registration):
     """Deterministic end-of-turn check: only runs when this turn changed code; never sends the model back."""
     if not isinstance(registration, dict) or not code_changed(repo, registration.get('start')):
         return None
-    details = read_profile_details(repo, guardrails_dir)
+    details = read_policy(repo, guardrails_dir)
     if details is None:
-        return FAIL_NOTE.format(reason='当前仓库的 .maus/profile（或 .guardrails/profile）缺失或无效。')
+        return FAIL_NOTE.format(reason='当前仓库的 .maus/policy.json 缺失、无效，或还是旧配置没迁移。')
     modules = details['modules']
     if 'delivery' in modules:
         message = check_report(repo, details['level'], guardrails_dir)
@@ -242,7 +242,7 @@ def turn_verdict(repo, guardrails_dir, registration):
 
 
 def checks_enabled(repo, guardrails_dir):
-    details = read_profile_details(repo, guardrails_dir)
+    details = read_policy(repo, guardrails_dir)
     return details is not None and bool({'delivery', 'review'} & set(details['modules']))
 
 
@@ -253,34 +253,43 @@ def git_root(cwd):
     return None
 
 
-def repo_profile_path(repo):
-    for rel in ('.maus/profile', '.guardrails/profile'):
-        cand = repo / rel
-        if local_file(cand):
-            return cand
+POLICY_REL = '.maus/policy.json'
+OLD_LAYOUT = ('.maus/profile', '.guardrails/profile')
+MEDIUM_MODULES = ['gate', 'delivery', 'critique:brief', 'review', 'security:light']
+
+
+def repo_policy_path(repo):
+    cand = repo / POLICY_REL
+    return cand if local_file(cand) else None
+
+
+def read_level(repo, guardrails_dir):
+    if repo_policy_path(repo) is None:
+        return None
+    level = run(repo, ['bash', '-c', 'source "$1" && read_level', '_', guardrails_dir / 'lib.sh'])
+    if level.returncode == 0:
+        return level.stdout.strip()
     return None
 
 
-def read_profile(repo, guardrails_dir):
-    if repo_profile_path(repo) is None:
+def read_policy(repo, guardrails_dir):
+    """The gate's own parse of .maus/policy.json: level, automatic modules, manual modules, high_risk globs."""
+    if repo_policy_path(repo) is None:
         return None
-    profile = run(repo, ['bash', '-c', 'source "$1" && read_profile', '_', guardrails_dir / 'lib.sh'])
-    if profile.returncode == 0:
-        return profile.stdout.strip()
-    return None
-
-
-def read_profile_details(repo, guardrails_dir):
-    if repo_profile_path(repo) is None:
-        return None
-    script = ('source "$1" && parse_profile || exit 1; '
-              'printf "%s\\n%s\\n%s\\n%s\\n" "$PROFILE_PRESET" "$PROFILE_AUTO" "$PROFILE_HR" "$PROFILE_MANUAL"')
+    script = ('source "$1" && parse_policy || exit 1; '
+              'printf "%s\\n%s\\n%s\\n%s\\n%s\\n" "$POLICY_LEVEL" "$POLICY_AUTO" "$POLICY_HR" "$POLICY_MANUAL" "$POLICY_MODULES"')
     result = run(repo, ['bash', '-c', script, '_', guardrails_dir / 'lib.sh'])
     if result.returncode != 0:
         return None
-    preset, modules, high_risk, manual = (result.stdout.split('\n') + [''] * 4)[:4]
-    return {'level': 'strict' if preset == 'heavy' else 'standard', 'preset': preset,
-            'modules': modules.split(), 'manual': manual.split(), 'high_risk_paths': high_risk}
+    level, modules, high_risk, manual, every = (result.stdout.split('\n') + [''] * 5)[:5]
+    if level == 'strict':
+        tier = 'heavy'
+    elif not manual.split() and sorted(every.split()) == sorted(MEDIUM_MODULES):
+        tier = 'medium'
+    else:
+        tier = 'custom'
+    return {'level': level, 'tier': tier, 'modules': modules.split(), 'manual': manual.split(),
+            'high_risk_paths': high_risk}
 
 
 def guarded_repo(cwd):
@@ -289,7 +298,7 @@ def guarded_repo(cwd):
     repo = git_root(cwd)
     if repo is None:
         return None
-    for rel in ('.maus/profile', '.maus/manifest.sha256', '.maus/gate2.sha'):
+    for rel in (POLICY_REL, '.maus/profile', '.maus/manifest.sha256', '.maus/gate2.sha'):
         if os.path.lexists(repo / rel):
             return repo
     guard = repo / '.guardrails'
@@ -301,20 +310,20 @@ def guarded_repo(cwd):
 
 
 def delivery_enabled(repo, guardrails_dir):
-    details = read_profile_details(repo, guardrails_dir)
+    details = read_policy(repo, guardrails_dir)
     return details is not None and 'delivery' in details['modules']
 
 
-def profile_summary(details):
-    name = TIER_NAMES[details['preset']]
-    text = f"套餐={name}（preset={details['preset']}，对用户说「{name}」）；已订模块={','.join(details['modules']) or '无'}"
+def policy_summary(details):
+    name = TIER_NAMES[details['tier']]
+    text = f"档位={name}（对用户说「{name}」，level={details['level']}）；自动模块={','.join(details['modules']) or '无'}"
     if details.get('manual'):
         text += f"；仅在用户主动要求时运行={','.join(details['manual'])}（平时不触发）"
     if details['high_risk_paths']:
-        text += f"；high_risk_paths={details['high_risk_paths']}"
-    if details['preset'] == 'custom' and 'gate' not in details['modules']:
-        text += '（注意：custom 未含自动 gate，工程门禁已关闭；若基于标准档微调请保留 gate）'
-    return text + '。未订的模块不要执行；用户要增减模块时按 onboarding.md 改 profile 并记进 decisions.md。'
+        text += f"；high_risk={details['high_risk_paths']}"
+    if 'gate' not in details['modules']:
+        text += '（注意：没开 gate，工程门禁已关闭）'
+    return text + '。没开的模块不要执行；用户要增减模块时按 onboarding.md 改 .maus/policy.json 并记进 decisions.md。'
 
 
 HIGH_RISK_NOTE = ('MakeAUsefulSlop：{rel} 在高风险路径（{rule}）里：只做最小改动，改完跑 maus-gate verify，'
@@ -342,8 +351,10 @@ def high_risk_rule(patterns, rel):
                  if rule and any(glob_to_re(rule).fullmatch(path) for path in (rel, rel.rstrip('/') + '/_'))), None)
 
 
-PROFILE_BROKEN = ('MakeAUsefulSlop：本仓库已接入门禁，但 profile 缺失或无效，提交会被门禁拦下；'
-                  '先按技能 make-a-useful-slop 的 onboarding.md 修好 .maus/profile。')
+POLICY_BROKEN = ('MakeAUsefulSlop：本仓库已接入门禁，但 .maus/policy.json 缺失或无效，提交会被门禁拦下；'
+                 '先按技能 make-a-useful-slop 的 onboarding.md 修好它。')
+POLICY_OLD = ('MakeAUsefulSlop：本仓库还是旧配置（{old}），门禁已不再读取，提交会被拦下；'
+              '请用户运行 maus-gate migrate（或 /maus-upgrade）一次性迁移到 .maus/policy.json。')
 
 
 def gate_wired(repo):
@@ -368,11 +379,12 @@ def gate_wired(repo):
     return False
 
 
-def profile_warning(repo):
-    if (os.path.lexists(repo / '.maus/profile')
-            or os.path.lexists(repo / '.guardrails/profile')
-            or gate_wired(repo)):
-        return PROFILE_BROKEN
+def policy_warning(repo):
+    old = next((rel for rel in OLD_LAYOUT if os.path.lexists(repo / rel)), None)
+    if old:
+        return POLICY_OLD.format(old=old)
+    if os.path.lexists(repo / POLICY_REL) or gate_wired(repo):
+        return POLICY_BROKEN
     return None
 
 
@@ -418,7 +430,7 @@ def version_drift(repo, guardrails_dir):
         if req and not _version_ge(ours, req):
             return f'已安装插件门禁版本 {ours} 低于仓库要求版本 {req}，请先升级 MAUS 插件后重跑 maus-gate verify。'
         return ''
-    if not os.path.lexists(repo / '.maus/profile') and local_file(repo / '.guardrails/VERSION'):
+    if not os.path.lexists(repo / POLICY_REL) and local_file(repo / '.guardrails/VERSION'):
         theirs = gate_version(repo / '.guardrails')
         if ours != theirs:
             return f'仓库门禁版本 {theirs} 与插件版本 {ours} 不一致，可运行 /maus-upgrade（或 maus-gate migrate）一键升级到外置裁判与 .maus/ 配置。'
@@ -544,7 +556,7 @@ def requested_tier_note(repo):
     tier = doc.get('tier') if isinstance(doc, dict) else None
     if tier not in TIER_NAMES:
         return ''
-    return (f"用户在 MAUS Studio 里把这个项目的自动检查档位选成了「{TIER_NAMES[tier]}」（preset={tier}，记录在 .maus/requested-tier.json）。"
+    return (f"用户在 MAUS Studio 里把这个项目的自动检查档位选成了「{TIER_NAMES[tier]}」（记录在 .maus/requested-tier.json）。"
             "开工前先按 onboarding.md 向用户说明要改哪些文件并请确认；改完或用户取消后删掉这个文件。")
 
 
@@ -643,37 +655,19 @@ def scope_freeze_note(repo):
 
 
 def _critique_active_fast(repo):
-    p = repo_profile_path(Path(repo).resolve())
+    p = repo_policy_path(Path(repo).resolve())
     if p is None:
         return False
     try:
-        if p.stat().st_size > 8192:
+        if p.stat().st_size > 65536:
             return False
-        lines = p.read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
+        doc = json.loads(p.read_text(encoding='utf-8', errors='replace'))
+    except (OSError, ValueError):
         return False
-    preset = ''
-    modules = []
-    manual = set()
-    has_modules = False
-    for raw in lines:
-        line = raw.strip()
-        if not line or line.startswith('#') or '=' not in line:
-            continue
-        k, _, v = line.partition('=')
-        k, v = k.strip(), v.strip()
-        if k == 'preset':
-            preset = v
-        elif k == 'modules':
-            has_modules = True
-            modules = [x.strip() for x in v.split(',') if x.strip()]
-        elif k == 'manual':
-            manual = {x.strip().split(':', 1)[0] for x in v.split(',') if x.strip()}
-    if 'critique' in manual:
+    if not isinstance(doc, dict) or not isinstance(doc.get('modules'), list):
         return False
-    if has_modules:
-        return any(m == 'critique' or m.startswith('critique:') for m in modules)
-    return preset in ('medium', 'heavy')
+    manual = doc.get('manual') if isinstance(doc.get('manual'), list) else []
+    return 'critique' not in manual and any(isinstance(m, str) and m.split(':')[0] == 'critique' for m in doc['modules'])
 
 
 CRITIQUE_EXPANSION_RE = re.compile(

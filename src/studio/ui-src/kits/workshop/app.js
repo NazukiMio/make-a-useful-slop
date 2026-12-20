@@ -624,7 +624,7 @@ export function startWorkshop(rootEl, getState, actions) {
       <span class="proj-name">${esc(p.name || baseName(p.workspace_path))}<small>${esc([p.package_label, ...(p.harnesses || [])].filter(Boolean).join(' · '))}</small></span><span class="proj-meta">${esc(meta)}</span></button></li>`;
     }).join('') : `<li class="status">还没有登记项目。在对话里运行 ${q(shortcut('-onboarding', 'maus'))} 登记当前仓库</li>`;
     const pr = project();
-    $('#upgrade').hidden = !(pr.loaded && pr.legacy_layout);
+    $('#upgrade').hidden = !(pr.loaded && pr.old_layout);
     if (pr.modules?.includes('structure')) {
       const signature = JSON.stringify([ws(),pr.structure]);
       if (citySignature !== signature) {
@@ -713,7 +713,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (b.dataset.proj !== ws()) actions.selectProject(b.dataset.proj);
   });
   on($('#ws-select'), 'change', (e) => { if (e.target.value && e.target.value !== ws()) actions.selectProject(e.target.value); });
-  on($('#upgrade-go'), 'click', () => sendToChat(`${shortcut('-upgrade')} 请帮我把项目「${ws()}」从旧版 MAUS 升级到新版外置裁判与 .maus/ 配置（先只读预览变动，等我确认后再执行）。`, '升级请求'));
+  on($('#upgrade-go'), 'click', () => sendToChat(`${shortcut('-upgrade')} 请帮我把项目「${ws()}」把旧配置迁移到 .maus/policy.json（先运行 maus-gate migrate --dry-run 给我看，等我确认后再执行）。`, '升级请求'));
   on($('#verify-fix'), 'click', () => {
     const v = project().verify_summary || {};
     sendToChat(`[MAUS 验收未过]\n项目：${ws()}\n最近一次验收有 ${v.failed} 项没过，第一项是「${v.top_failure}」。请重新跑验收，查出原因后先告诉我打算怎么修。`, '验收修复请求');
@@ -1953,7 +1953,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const sealNote = project().seal_missing
       ? '该项目 Git 历史曾密封但当前工作区封条缺失（删文件不会解封，验收会报篡改），请先确认重新封存（maus-gate reseal）后再调整。'
       : (project().sealed ? '项目已密封，请保留密封保护。' : '请按项目里的 requested-tier.json 应用全部模块及触发方式。');
-    return `${shortcut('-onboarding')} 请把项目「${ws()}」的自动检查档位从「${TIER_NAME[curTier()]}」改成「${TIER_NAME[tier]}」（preset=${tier}）。${sealNote}先告诉我会改哪些文件，等我确认再改，改完删掉这个记录。`;
+    return `${shortcut('-onboarding')} 请把项目「${ws()}」的自动检查档位从「${TIER_NAME[curTier()]}」改成「${TIER_NAME[tier]}」。${sealNote}先告诉我会改哪些文件，等我确认再改，改完删掉这个记录。`;
   }
   on($('#tier-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-tier]'); if (!b) return;

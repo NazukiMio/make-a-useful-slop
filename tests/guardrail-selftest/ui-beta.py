@@ -22,7 +22,7 @@ def run(cmd, cwd):
     return subprocess.run(cmd, cwd=cwd, env=hook_env, capture_output=True, text=True, check=False)
 
 
-def init_gate_repo(name, profile_text):
+def init_gate_repo(name, policy_text):
     r = sandbox / name
     (r / '.maus').mkdir(parents=True, exist_ok=True)
     (r / '.git' / 'hooks').mkdir(parents=True, exist_ok=True)
@@ -32,13 +32,13 @@ def init_gate_repo(name, profile_text):
     subprocess.run(['git', 'config', 'commit.gpgsign', 'false'], cwd=r, check=True)
     shutil.copy(guardrails_src / 'pre-commit', r / '.git' / 'hooks' / 'pre-commit')
     (r / '.git' / 'hooks' / 'pre-commit').chmod(0o755)
-    (r / '.maus' / 'profile').write_text(profile_text, encoding='utf-8')
+    (r / '.maus' / 'policy.json').write_text(policy_text, encoding='utf-8')
     (r / '.gitignore').write_text('artifacts/\n', encoding='utf-8')
     return r
 
 
 # 1. `ui` enabled: commit-gate blocks raw-color, no-zoom-disable, missing reduced-motion, and accepts clean code
-r_on = init_gate_repo('ui-on', 'preset=medium\nmodules=delivery,ui\n')
+r_on = init_gate_repo('ui-on', '{"level": "standard", "modules": ["gate", "delivery", "ui", "security:light"]}\n')
 (r_on / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
 (r_on / 'docs' / 'spec' / '03-frontend-pack.md').write_text(
     '# Pack\n## Aesthetic Dials\n- 4/5/2\n## Preset Anchor\n- editorial-paper\n'
@@ -105,7 +105,7 @@ if shutil.which('jq'):
 
 
 # 3. `ui` disabled: raw-color HTML commits without blocking (strict module isolation)
-r_off = init_gate_repo('ui-off', 'preset=medium\nmodules=delivery\n')
+r_off = init_gate_repo('ui-off', '{"level": "standard", "modules": ["gate", "delivery", "security:light"]}\n')
 (r_off / 'index.html').write_text(
     '<!DOCTYPE html><html><body><div style="color:#ff00aa">hi</div></body></html>\n',
     encoding='utf-8',
@@ -535,7 +535,7 @@ assert set(cat_data['reference_sources'].keys()) == {'workbench', 'ledger', 'rea
 assert len(cat_data['taste_tournament']) == 3
 
 # (b) Probe detects connected host MCPs and recommends <= 2 missing tools without duplication
-probe_repo = init_gate_repo('brief-probe', 'preset=medium\nmodules=delivery,ui\n')
+probe_repo = init_gate_repo('brief-probe', '{"level": "standard", "modules": ["gate", "delivery", "ui", "security:light"]}\n')
 res = run(
     [
         sys.executable, '-I', '-B', str(brief_tool),
@@ -588,7 +588,7 @@ assert (probe_repo / 'docs' / 'design' / 'assets').is_dir()
 assert 'swiss-bench' in init_out['personal_packs']
 assert init_out['diminishing_returns_note'], 'expected diminishing returns note above 10 drafts'
 brief_text = brief_md.read_text(encoding='utf-8')
-assert 'medium (delivery,ui)' in brief_text and 'purple-glow-kpi-cards' in brief_text and 'swiss-bench' in brief_text
+assert 'standard (gate,delivery,ui,security:light)' in brief_text and 'purple-glow-kpi-cards' in brief_text and 'swiss-bench' in brief_text
 
 # (e) Re-running init without --force refuses to overwrite; --force succeeds
 sentinel = brief_text + '\n<!-- keep -->\n'
@@ -627,7 +627,7 @@ res = run([sys.executable, '-I', '-B', str(Path(os.environ['MAUS_RUNTIME_HOME'])
 assert res.returncode == 0 and json.loads(res.stdout)['category'] == 'workbench', res.stderr
 
 # (h) Regression checks: symlink escape blocked, malformed personal manifest skipped, default XDG store resolved
-sym_repo = init_gate_repo('brief-symlink', 'preset=medium\nmodules=delivery,ui\n')
+sym_repo = init_gate_repo('brief-symlink', '{"level": "standard", "modules": ["gate", "delivery", "ui", "security:light"]}\n')
 outside_new = sandbox / 'outside-new.txt'
 outside_existing = sandbox / 'outside-existing.txt'
 outside_existing.write_text('KEEP_ME', encoding='utf-8')
@@ -651,7 +651,7 @@ xdg_packs = xdg_cfg / 'make-a-useful-slop' / 'ui-taste' / 'packs'
     '{"id":"valid-wb","name":"Valid Workbench","tags":{"category":["workbench"]}}',
     encoding='utf-8',
 )
-xdg_repo = init_gate_repo('brief-xdg', 'preset=medium\nmodules=delivery,ui\n')
+xdg_repo = init_gate_repo('brief-xdg', '{"level": "standard", "modules": ["gate", "delivery", "ui", "security:light"]}\n')
 env_xdg = dict(os.environ, XDG_CONFIG_HOME=str(xdg_cfg))
 res = subprocess.run(
     [sys.executable, '-I', '-B', str(brief_tool), 'init', '--repo', str(xdg_repo), '--category', 'workbench', '--catalog', str(catalog_file)],
@@ -719,7 +719,7 @@ skill_map = {s['id']: s for s in probe_skills.get('detected_skills', [])}
 assert 'oil-ui' in skill_map and skill_map['oil-ui']['is_pro'] is True, probe_skills
 assert 'oil-motion-effect' in skill_map, probe_skills
 
-brief_asset_repo = init_gate_repo('brief-assets', 'preset=medium\nmodules=delivery,ui\n')
+brief_asset_repo = init_gate_repo('brief-assets', '{"level": "standard", "modules": ["gate", "delivery", "ui", "security:light"]}\n')
 res = run(
     [
         sys.executable, '-I', '-B', str(brief_tool),

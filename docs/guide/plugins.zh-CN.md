@@ -2,7 +2,7 @@
 
 [English](plugins.md) · [回到快速上手](../../START.zh-CN.md)
 
-插件就是同一份技能，再加上几项自动检查。安装或升级时，把这个仓库交给你的 AI，说「按 INSTALL.md 帮你自己装上 MakeAUsefulSlop」。在没装 MakeAUsefulSlop 门禁的文件夹里（没有 `.maus/profile` 或 `.guardrails/`），插件什么都不做。
+插件就是同一份技能，再加上几项自动检查。安装或升级时，把这个仓库交给你的 AI，说「按 INSTALL.md 帮你自己装上 MakeAUsefulSlop」。在没装 MakeAUsefulSlop 门禁的文件夹里（没有 `.maus/policy.json`），插件什么都不做。
 
 | 它做什么 | Claude Code | Codex | Antigravity |
 | :--- | :---: | :---: | :---: |

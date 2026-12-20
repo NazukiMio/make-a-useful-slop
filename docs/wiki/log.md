@@ -9,3 +9,4 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-19] decision | Batch 7.5: drop auto-learning (signals, watch, candidates, modes, promotion, nightly-propose); Studio 「我的偏好」 with manual principles; knobs inject only non-default values
 ## [2026-12-19] decision | Batch 8: Stop hook keeps only deterministic delivery/review checks (notify, no bounce); chat-phrase grants replaced by native ask or human-run `maus-gate grant`
 ## [2026-12-19] decision | Batch 9a: verify runs only declared checks (artifacts/brief.json proof + .maus/policy.json verify); language probes removed, report schema 0.6
+## [2026-12-20] decision | Batch 9b: .maus/policy.json replaces .maus/profile (one-shot maus-gate migrate, no compat reader); protected list not added

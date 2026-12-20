@@ -10,12 +10,12 @@ Default Ship tier for daily tools, UIs, CLIs, and iterative products. Follows th
 - **Substantial change or new feature**:
   - When `delivery` is active, commit and run `maus-gate verify` (generating `artifacts/verify-report.json`; pass `--since <pre-task-sha>` if sealed).
   - When `review` is active, run `procedures/slop-audit.md` after main-session verification passes.
-- **Security-sensitive change** (auth, permissions, money, privacy, public writes, `high_risk_paths`, or `audit_required == true`):
+- **Security-sensitive change** (auth, permissions, money, privacy, public writes, `high_risk`, or `audit_required == true`):
   - Run security gate + checklist (`security:light` in the main session; `security:full` in the reviewer).
 - **Major UI change or new screen** (`ui` active):
   - Run real-browser verification (`ui_runtime_check.py --strict-visual`) and visual review per `procedures/frontend.md`.
 
 ## Guardrails & Flow
 
-- **Setup**: Custom requires declared checks only with `gate`. Standard runs `procedures/bootstrap.md` (`preset=medium`) and `procedures/guardrail-forger.md` §1 only; skip `/tmp` drills and sealing unless `high_risk_paths` is set.
+- **Setup**: Custom requires declared checks only with `gate`. Standard runs `procedures/bootstrap.md` (`"level": "standard"`) and `procedures/guardrail-forger.md` §1 only; skip `/tmp` drills and sealing unless `high_risk` is set.
 - **Product rhythm**: Clarify only when ambiguous; once the first working version runs, check core UX per `procedures/product-critique.md` and report the top suggestions alongside delivery, and park unplanned ideas in `docs/spec/deferred.md`.

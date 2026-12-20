@@ -16,22 +16,23 @@ def run_bash(script, cwd):
     return subprocess.run(['bash', '-c', script], cwd=cwd, capture_output=True, text=True, check=False)
 
 
-# 1. Profile parsing for optional `ui` module
-case_dir = sandbox / 'profile-repo'
+# 1. Policy parsing for optional `ui` module
+case_dir = sandbox / 'policy-repo'
 (case_dir / '.maus').mkdir(parents=True, exist_ok=True)
 
-(case_dir / '.maus' / 'profile').write_text('preset=medium\nmodules=delivery,ui\n', encoding='utf-8')
-res = run_bash(f'source "{lib_sh}" && parse_profile && printf "%s" "$PROFILE_MODULES"', case_dir)
+(case_dir / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "ui", "security:light"]}\n', encoding='utf-8')
+res = run_bash(f'source "{lib_sh}" && parse_policy && printf "%s" "$POLICY_MODULES"', case_dir)
 assert res.returncode == 0, res.stderr
 assert 'ui' in res.stdout.split(), res.stdout
 
-(case_dir / '.maus' / 'profile').write_text('preset=medium\nmodules=ui,ui\n', encoding='utf-8')
-res = run_bash(f'source "{lib_sh}" && parse_profile', case_dir)
+(case_dir / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["ui", "ui"]}\n', encoding='utf-8')
+res = run_bash(f'source "{lib_sh}" && parse_policy', case_dir)
 assert res.returncode != 0, 'duplicate ui module should fail'
 
-for preset in ('medium', 'heavy'):
-    (case_dir / '.maus' / 'profile').write_text(f'preset={preset}\n', encoding='utf-8')
-    res = run_bash(f'source "{lib_sh}" && parse_profile && printf "%s" "$PROFILE_MODULES"', case_dir)
+for preset, doc in (('standard', ["gate", "delivery", "critique:brief", "review", "security:light"]),
+                    ('strict', ["gate", "delivery", "critique:full", "review", "structure", "security:full"])):
+    (case_dir / '.maus' / 'policy.json').write_text(json.dumps({'level': preset, 'modules': doc}), encoding='utf-8')
+    res = run_bash(f'source "{lib_sh}" && parse_policy && printf "%s" "$POLICY_MODULES"', case_dir)
     assert res.returncode == 0, res.stderr
     assert 'ui' not in res.stdout.split(), f'default preset {preset} must not enable ui: {res.stdout}'
 

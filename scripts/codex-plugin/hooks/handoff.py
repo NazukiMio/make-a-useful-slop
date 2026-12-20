@@ -15,7 +15,7 @@ _sessions = importlib.import_module('sessions')
 _guard = importlib.import_module('commit_guard')
 _policy = importlib.import_module('policy')
 git_root = _core.git_root
-read_profile = _core.read_profile
+read_level = _core.read_level
 
 GUARDRAILS = RUNTIME / 'guardrails'
 
@@ -56,7 +56,7 @@ def pre_tool_use(event, data):
     if repo is None:
         return None
     grants = _policy.load_grants(repo)
-    active = read_profile(repo, GUARDRAILS) is not None
+    active = read_level(repo, GUARDRAILS) is not None
     if name == 'Bash':
         decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
                                           config_active=active)
@@ -95,7 +95,7 @@ def handle(event):
         cue = _core.critique_turn_cue(repo, event.get('prompt'))
         cues = [cue] if cue else []
         if (event.get('permission_mode') != 'plan' and repo is not None
-                and read_profile(repo, GUARDRAILS) is not None and _core.checks_enabled(repo, GUARDRAILS)):
+                and read_level(repo, GUARDRAILS) is not None and _core.checks_enabled(repo, GUARDRAILS)):
             path = event.get('transcript_path')
             try:
                 submitted_at = Path(path).stat().st_size if isinstance(path, str) else 0

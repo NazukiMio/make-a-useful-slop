@@ -87,26 +87,20 @@ def split_csv(raw):
 
 
 def read_profile_summary(repo_path):
-    prof_path = repo_path / '.maus' / 'profile'
-    if not prof_path.is_file():
-        prof_path = repo_path / '.guardrails' / 'profile'
-    if not prof_path.is_file():
+    policy_path = repo_path / '.maus' / 'policy.json'
+    if not policy_path.is_file() or policy_path.is_symlink():
         return ''
     try:
-        vals = {}
-        for line in prof_path.read_text(encoding='utf-8', errors='replace').splitlines():
-            line = line.strip()
-            if not line or line.startswith('#') or '=' not in line:
-                continue
-            k, v = line.split('=', 1)
-            vals[k.strip()] = v.strip()
-        preset = vals.get('preset', '')
-        modules = vals.get('modules', '')
-        if preset and modules:
-            return f'{preset} ({modules})'
-        return preset or modules
-    except OSError:
+        doc = json.loads(policy_path.read_text(encoding='utf-8', errors='replace'))
+    except (OSError, ValueError):
         return ''
+    if not isinstance(doc, dict):
+        return ''
+    level = doc.get('level') if isinstance(doc.get('level'), str) else ''
+    modules = ','.join(m for m in doc.get('modules', []) if isinstance(m, str)) if isinstance(doc.get('modules'), list) else ''
+    if level and modules:
+        return f'{level} ({modules})'
+    return level or modules
 
 
 def check_artifacts_ignored(repo_path):

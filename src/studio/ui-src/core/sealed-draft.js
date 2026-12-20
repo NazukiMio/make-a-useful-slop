@@ -145,15 +145,15 @@ export function buildSealedChangePrompt({
 
   const lines = [
     `${cmd} 请调整已封存项目「${workspacePath}」的检查订阅配置：`,
-    `- 档位变更：从「${curName}」（${currentTier}）调整为「${targetName}」（preset=${targetTier}）`,
+    `- 档位变更：从「${curName}」调整为「${targetName}」（写进 .maus/policy.json）`,
   ];
 
   if (targetTier === 'light') {
-    lines.push('- 目标配置：切为轻量档（移除 .maus/profile 及门禁约束，记录到 docs/spec/decisions.md）');
+    lines.push('- 目标配置：切为轻量档（移除 .maus/policy.json 及门禁约束，记录到 docs/spec/decisions.md）');
   } else {
-    lines.push(`- 目标模块：modules=${targetMods.length ? targetMods.join(',') : '无'}`);
+    lines.push(`- 目标模块 modules：${targetMods.length ? targetMods.join(',') : '无'}`);
     if (targetManual.length > 0) {
-      lines.push(`- 仅手动触发：manual=${targetManual.join(',')}`);
+      lines.push(`- 仅手动触发 manual：${targetManual.join(',')}`);
     }
     if (targetTier === 'custom' && (!targetMods.includes('gate') || targetManual.includes('gate'))) {
       lines.push('- 注意：目标配置未包含自动工程门禁 gate，请向我确认是否确实要关闭自动工程检查');

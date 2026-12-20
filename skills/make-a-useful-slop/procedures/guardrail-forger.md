@@ -5,7 +5,7 @@ Resolve base templates from this skill's `resources/templates/` (markdown-only: 
 ## 1. Initial Setup (Standard stops at step 3)
 1. Read `docs/spec/02-arch.md` and the repo's own build/test setup. Decide the commands that prove this repo works (its test runner, type checker, linter), the way a new teammate would.
 2. Propose them as repo defaults in `.maus/policy.json`: `{"verify": ["<command>", ...]}`. This file is gate config: the human approves the edit (and reseals if the repo is sealed). Per-task proof goes in `artifacts/brief.json` (the inline task brief), not here. Optional starter linter configs live in `resources/templates/` (`go-golangci-base.yml`, `py-ruff-base.toml`, `ts-eslint-base.mjs`); use them only when the repo has no linter yet.
-3. **`standard` stops here and commits configs**: Skip `/tmp` drills and sealing during normal `standard` setup; if `high_risk_paths` is set, run initial repo sealing via `maus-gate reseal`.
+3. **`standard` stops here and commits configs**: Skip `/tmp` drills and sealing during normal `standard` setup; if `high_risk` is set, run initial repo sealing via `maus-gate reseal`.
 4. **`strict` (or user-requested seal) only**: Run 1 negative + 1 positive boundary drill in `mktemp -d`; then run `maus-gate reseal --dry-run` (show changed files to user) and `maus-gate reseal` (human approves once; commits via gate, never `--no-verify`).
 
 ## 2. Same Issue Reworked >=2 Times (Turn Lessons into Rules)

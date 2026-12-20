@@ -1,5 +1,5 @@
 {
-  "description": "maus-session, maus-guard and maus-handoff hooks; silent outside repositories with a valid .guardrails/profile",
+  "description": "maus-session, maus-guard and maus-handoff hooks; silent outside repositories with a valid .maus/policy.json",
   "modules": ["./register.jsx"],
   "hooks": {
     "SessionStart": [

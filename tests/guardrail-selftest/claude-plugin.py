@@ -304,22 +304,24 @@ assert hook('Stop', plain, stop_hook_active=False) is None
 assert not data.exists()
 
 unwired = make_repo('claude-unwired-repo')
-(unwired / '.guardrails').mkdir()
-assert hook('SessionStart', unwired, source='startup') is None, 'gate not wired, no profile: stay quiet'
-git(unwired, 'config', 'core.hooksPath', str(unwired / '.guardrails'))
+(unwired / '.maus').mkdir()
+assert hook('SessionStart', unwired, source='startup') is None, 'gate not wired, no policy: stay quiet'
+git(unwired, 'config', 'core.hooksPath', str(unwired / '.maus'))
 assert '缺失或无效' in hook('SessionStart', unwired, source='startup')['hookSpecificOutput']['additionalContext']
 git(unwired, 'config', 'core.hooksPath', '.husky')
 assert hook('SessionStart', unwired, source='startup') is None, 'hooks run by another manager: stay quiet'
 git(unwired, 'config', 'core.hooksPath', '/dev/null')
-(unwired / '.guardrails/profile').symlink_to(unwired / 'missing-profile')
+(unwired / '.maus/policy.json').symlink_to(unwired / 'missing-policy')
 assert '缺失或无效' in hook('SessionStart', unwired, source='startup')['hookSpecificOutput']['additionalContext']
-(unwired / '.guardrails/profile').unlink()
-(unwired / '.guardrails/profile').write_text('level=bogus\n')
+(unwired / '.maus/policy.json').unlink()
+(unwired / '.maus/policy.json').write_text('level=bogus\n')
 assert '缺失或无效' in hook('SessionStart', unwired, source='startup')['hookSpecificOutput']['additionalContext']
+(unwired / '.maus/profile').write_text('preset=medium\n')
+assert 'maus-gate migrate' in hook('SessionStart', unwired, source='startup')['hookSpecificOutput']['additionalContext']
 
 repo = make_repo('claude-maus-repo')
-(repo / '.guardrails').mkdir()
-(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
+(repo / '.maus').mkdir()
+(repo / '.maus/policy.json').write_text('{"level": "strict", "modules": ["gate", "delivery", "critique:full", "review", "structure", "security:full"], "high_risk": ["src/auth/**"]}\n')
 (repo / 'docs/spec/outside').mkdir(parents=True)
 (repo / 'docs/spec/deferred.md').write_text('later\n')
 (repo / 'link-to-human').symlink_to(repo / 'docs/human', target_is_directory=True)
@@ -334,7 +336,7 @@ git(repo, 'commit', '-qm', 'Initialize fixture')
 
 context = hook('SessionStart', repo, source='startup')['hookSpecificOutput']
 assert context['hookEventName'] == 'SessionStart'
-assert '套餐=严格（preset=heavy' in context['additionalContext'] and 'high_risk_paths=src/auth/**' in context['additionalContext']
+assert '档位=严格' in context['additionalContext'] and 'high_risk=src/auth/**' in context['additionalContext']
 assert 'maus-reviewer' in context['additionalContext']
 assert '未定汇报档位' in context['additionalContext'] and '大白话优先' in context['additionalContext']
 prefs_file = xdg / 'make-a-useful-slop/prefs.json'
@@ -579,9 +581,9 @@ for stale in list(reminders.iterdir()):
     stale.unlink()
     stale.mkdir()
 assert 'additionalContext' in hook('SessionStart', repo, session_id='risk', source='compact')['hookSpecificOutput']
-(repo / '.guardrails/profile').write_text('preset=heavy\n')
+(repo / '.maus/policy.json').write_text('{"level": "strict", "modules": ["gate", "delivery", "critique:full", "review", "structure", "security:full"]}\n')
 assert risk_note('risk-none', file_path=str(repo / 'src/auth/login.py'), content='x') is None
-(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
+(repo / '.maus/policy.json').write_text('{"level": "strict", "modules": ["gate", "delivery", "critique:full", "review", "structure", "security:full"], "high_risk": ["src/auth/**"]}\n')
 
 report = repo / 'artifacts/verify-report.json'
 review = repo / 'artifacts/review.json'
@@ -664,19 +666,19 @@ assert '未通过' in turn(lambda: commit_code(overall_pass=False))['systemMessa
 assert '没有声明检查命令' in turn(lambda: commit_code(overall_pass=False, checks_declared=False))['systemMessage']
 assert '工作区有改动' in turn(lambda: commit_code(overall_pass=False, worktree_clean=False))['systemMessage']
 
-(repo / '.guardrails/profile').write_text('preset=heavy\nmodules=critique:full,review\n')
-assert '已订模块=critique:full,review' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
+(repo / '.maus/policy.json').write_text('{"level": "strict", "modules": ["critique:full", "review"]}\n')
+assert '自动模块=critique:full,review' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
 assert turn(lambda: commit_code(write=False))['systemMessage'] == 'MakeAUsefulSlop：' + NO_REVIEW
 assert turn(reviewed) is None
-(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
+(repo / '.maus/policy.json').write_text('{"level": "strict", "modules": ["gate", "delivery", "critique:full", "review", "structure", "security:full"], "high_risk": ["src/auth/**"]}\n')
 prompt(repo, '继续')
 edit_code()
-(repo / '.guardrails/profile').write_text('level=bogus\n')
-assert 'profile（或 .guardrails/profile）缺失或无效' in hook('Stop', repo)['systemMessage']
-(repo / '.guardrails/profile').write_text('preset=medium\nmodules=bogus\n')
+(repo / '.maus/policy.json').write_text('level=bogus\n')
+assert 'policy.json 缺失、无效' in hook('Stop', repo)['systemMessage']
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["bogus"]}\n')
 assert tool(repo, 'Read', file_path='docs/spec/deferred.md')[0] == 'ask'
 assert '缺失或无效' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']
-(repo / '.guardrails/profile').write_text('preset=heavy\nhigh_risk_paths=src/auth/**\n')
+(repo / '.maus/policy.json').write_text('{"level": "strict", "modules": ["gate", "delivery", "critique:full", "review", "structure", "security:full"], "high_risk": ["src/auth/**"]}\n')
 git(repo, 'checkout', '--', 'src/turn_code.py')
 assert hook('Stop', repo, data_dir=None) is None
 assert hook('UserPromptSubmit', repo, data_dir=None, prompt='再检查一遍') is None

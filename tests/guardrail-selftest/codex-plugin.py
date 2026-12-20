@@ -270,7 +270,7 @@ git('config', 'user.email', 'selftest@example.com')
 git('config', 'commit.gpgsign', 'false')
 assert not handoff(1)
 (repo / '.maus').mkdir()
-(repo / '.maus/profile').write_text('preset=medium\n')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n')
 git('add', '.')
 git('commit', '-qm', 'Initialize fixture')
 
@@ -318,9 +318,9 @@ assert '没通过' in hook('Stop', 9)
 git('checkout', '--', 'tool.py')
 assert '旧提交' in handoff(10, lambda: commit_code(write=False))
 assert '检查命令没通过：pytest -q' in handoff(11, lambda: commit_code(overall_pass=False, checks=[{'source': 'brief', 'command': 'pytest -q', 'exit': 1}]))
-(repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief\n')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "critique:brief", "security:light"]}\n')
 assert not handoff(12)
-(repo / '.maus/profile').write_text('preset=medium\nmodules=critique:brief,review\n')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "critique:brief", "review", "security:light"]}\n')
 assert handoff(13, lambda: commit_code(write=False)) == 'MakeAUsefulSlop · 没有本提交的审稿记录（artifacts/review.json）。'
 
 
@@ -330,16 +330,16 @@ def reviewed():
 
 
 assert not handoff(14, reviewed)
-(repo / '.maus/profile').write_text('preset=medium\n')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n')
 assert not hook('UserPromptSubmit', 15)
 edit_code()
-(repo / '.maus/profile').unlink()
-assert '缺失或无效' in hook('Stop', 15)
+(repo / '.maus/policy.json').unlink()
+assert '缺失、无效' in hook('Stop', 15)
 assert not hook('Stop', 15)
 env['PLUGIN_DATA'] = '/dev/null'
 assert not hook('Stop', 16)
 env['PLUGIN_DATA'] = str(sandbox / 'handoff-data')
-(repo / '.maus/profile').write_text('preset=medium\n')
+(repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"]}\n')
 assert not handoff(17, mode='plan')
 assert not handoff(18, transcript_path=None)
 long_turn = json.dumps({'type': 'response_item', 'payload': 'a' * 1_100_000}) + '\n'

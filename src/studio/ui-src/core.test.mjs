@@ -842,7 +842,6 @@ test('sealed-draft supports tier preview, custom module rules, and specific prom
     sealMissing: false,
   });
   assert.match(lightPrompt, /\/maus-onboarding/);
-  assert.match(lightPrompt, /preset=light/);
   assert.match(lightPrompt, /轻量档/);
   assert.match(lightPrompt, /已封存/);
 
@@ -867,8 +866,8 @@ test('sealed-draft supports tier preview, custom module rules, and specific prom
     moduleNames: { review: '独立评审把关', security: '敏感密钥拦截', ui: '前端设计与视觉检查' },
   });
   assert.match(customPrompt, /\/maus-o-onboarding/);
-  assert.match(customPrompt, /preset=custom/);
-  assert.match(customPrompt, /manual=ui/);
+  assert.match(customPrompt, /policy\.json/);
+  assert.match(customPrompt, /manual：ui/);
   assert.match(customPrompt, /新增开启：前端设计与视觉检查 \(ui\) \[仅手动\]/);
   assert.match(customPrompt, /关闭移除：独立评审把关 \(review\)/);
   assert.match(customPrompt, /强度调整：敏感密钥拦截 \(security:full -> security:light\)/);

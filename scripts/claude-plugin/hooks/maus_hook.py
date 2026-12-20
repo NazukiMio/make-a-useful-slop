@@ -29,7 +29,7 @@ def maus_repo(cwd):
     if cwd is None:
         return None
     repo = _core.git_root(cwd)
-    if repo is None or _core.read_profile(repo, GUARDRAILS) is None:
+    if repo is None or _core.read_level(repo, GUARDRAILS) is None:
         return None
     return repo
 
@@ -50,14 +50,14 @@ def session_start(event):
         if not pctx:
             return None
         return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': _core.language_line() + pctx}}
-    details = _core.read_profile_details(repo, GUARDRAILS)
+    details = _core.read_policy(repo, GUARDRAILS)
     if details is None:
-        warning = _core.profile_warning(repo)
+        warning = _core.policy_warning(repo)
         if warning is None:
             return None
         context = _core.language_line() + warning
     else:
-        context = _core.language_line() + (f"MakeAUsefulSlop plugin active: {_core.profile_summary(details)} "
+        context = _core.language_line() + (f"MakeAUsefulSlop plugin active: {_core.policy_summary(details)} "
                    "Load skill 'make-a-useful-slop' for planning, coding, or review; "
                    "use the read-only 'maus-reviewer' agent for independent review.")
         context += _core.report_context()
@@ -96,7 +96,7 @@ def high_risk_note(event, repo, rels):
 
 
 def fresh_reminder(event, repo, rels):
-    details = _core.read_profile_details(repo, GUARDRAILS) if rels else None
+    details = _core.read_policy(repo, GUARDRAILS) if rels else None
     patterns = details['high_risk_paths'] if details else ''
     hits = [(rel, rule) for rel in rels if patterns and (rule := _core.high_risk_rule(patterns, rel))]
     path = reminder_path(event) if hits else None
@@ -139,7 +139,7 @@ def pre_tool_use(event):
             return None
         grants = _policy.load_grants(repo)
         decision = _policy.shell_decision(command, grants, _guard.configured_aliases(cwd), repo=repo, cwd=cwd,
-                                          config_active=_core.read_profile(repo, GUARDRAILS) is not None)
+                                          config_active=_core.read_level(repo, GUARDRAILS) is not None)
         written = [rel for target in _policy.shell_writes(command) for rel in _policy.repo_rel(repo, target, cwd) or []]
     else:
         if name in ('Read', 'Grep'):
@@ -154,7 +154,7 @@ def pre_tool_use(event):
         if repo is None:
             return None
         decision = _policy.file_decision(kind, rels, _policy.load_grants(repo),
-                                         config_active=_core.read_profile(repo, GUARDRAILS) is not None,
+                                         config_active=_core.read_level(repo, GUARDRAILS) is not None,
                                          raws=[p for p in (raw, tool_input.get('glob')) if isinstance(p, str)])
         written = rels if kind == 'write' else []
     note = high_risk_note(event, repo, written) if decision is None or decision[0] == 'ask' else None
