@@ -13,6 +13,19 @@ MakeAUsefulSlop combines a **thin, unpacked skill layer** with **deterministic l
 | **MAUS Studio** | `src/studio/` | Stdio MCP server (`maus_mcp_server.py`), loopback browser host (`web_server.py`), and bundled UI (`ui-src/` -> `studio.html`). Target v1.0 focus: Artboard spatial annotation + Delivery Proof Board. |
 | **Selftest Harness** | `tests/guardrail-selftest/` | End-to-end bash + Python tests (`run.sh` with `--suite docs|studio|all`). |
 
+## Repo Config: `.maus/policy.json`
+
+One file holds a target repo's gate settings (Batch 9b): `level` (`standard`|`strict`), `modules` (explicit list), `manual`, `high_risk` (globs) and `verify` (commands). Nothing else is read; an old `.maus/profile` or `.guardrails/` makes the gate stop and point to `maus-gate migrate`.
+
+Four places read it, and a format change must touch all of them plus the selftest fixtures:
+
+| Reader | Function | Used for |
+| :--- | :--- | :--- |
+| `src/guardrails/lib.sh` | `parse_policy` (sets `POLICY_*`) | commit gate, verify, reseal; the validator of record |
+| `scripts/lib/handoff_core.py` | `read_policy`, `policy_summary`, `policy_warning` | session context line and Stop checks in all host hooks |
+| `src/studio/maus_mcp_server.py` | `_parse_policy_file`, `_write_policy` | Studio tier buttons and module switches (tier is derived: strict → heavy, default set → medium, else custom) |
+| `skills/make-a-useful-slop/tools/ui_brief.py` | `read_profile_summary` | package label in the design brief |
+
 ## Key Invariants
 
 - **Single-agent iterative loop first**: Planning, coding, and verification run in the main session; subagents are reserved for independent review or isolated `worktree_arena` bake-offs.

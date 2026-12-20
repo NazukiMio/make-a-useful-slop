@@ -32,3 +32,15 @@
 9. **`maus-gate grant` refuses inside agent shells and plain subprocesses**
    - *Symptom*: `maus-gate grant config` exits 1 with "Run this yourself in a terminal" when run from an agent's Bash tool or from a test via `subprocess.run`.
    - *Fix*: That is by design (it needs stdin and stdout on a TTY). Tests drive it through `pty.fork()` (see the grant check in `tests/guardrail-selftest/run.sh`); plugin tests write `<git-common-dir>/maus-grants.json` directly.
+
+10. **`read` at end of input returns 1, even after filling the variable**
+    - *Symptom*: After Batch 9b, almost every commit failed with `Invalid .maus/policy.json:` and an empty reason. `parse_policy` ended with `IFS= read -r POLICY_HR` on a here-doc whose last line was empty (no `high_risk`), so the function returned 1.
+    - *Fix*: End such read chains with `|| true` and an explicit `return 0`.
+
+11. **`printf … | python3 - <<'EOF'` loses the piped data**
+    - *Symptom*: The script sees empty stdin; the here-doc *is* stdin, so the pipe is dropped.
+    - *Fix*: Pass data as argv (`python3 - "$data" <<'EOF'`, read `sys.argv[1]`). Also avoid nesting a here-doc whose body contains a line equal to the outer delimiter.
+
+12. **Procedures must not point at each other**
+    - *Symptom*: The full suite fails `phase 3b-1 checks` with `verdict: tangled` and a `cycles` entry such as `onboarding.md ↔ upgrade.md`.
+    - *Fix*: Keep references one-way; name the command (`maus-gate migrate`) instead of linking back to the procedure that links to you.

@@ -45,4 +45,19 @@ To launch the standalone Studio web UI from an installed runtime without a host 
 python3 ~/.local/share/maus/runtime/studio/web_server.py
 ```
 
+## 5. Move an Old Repo to `.maus/policy.json`
+
+A repo set up before Batch 9b still has `.maus/profile` (or a `.guardrails/` directory); the gate refuses it until it is converted once:
+
+```bash
+maus-gate migrate --dry-run   # shows the converted policy.json
+maus-gate migrate             # converts, stages; nothing is committed
+git commit                    # unsealed repos
+maus-gate reseal              # sealed / strict / high_risk repos instead of a plain commit
+```
+
+## 6. Commit Only Your Part When the Tree Has Someone Else's Staged Work
+
+The maintainer often has uncommitted doc reorganisation staged. Build the commit from a temporary index so their staging stays put: `GIT_INDEX_FILE=<tmp> git read-tree HEAD`, `git add` your files, write blobs for files that also hold their hunks (HEAD plus only your lines) with `git hash-object -w` + `git update-index --cacheinfo`, then `git write-tree`, `git commit-tree -p HEAD`, `git update-ref HEAD`, and finally `git reset -q HEAD -- <your files>` with the normal index. Check afterwards that their renames still show as staged.
+
 Source reference: [docs/maintainer/README.md](../maintainer/README.md).
