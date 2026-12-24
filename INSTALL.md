@@ -19,7 +19,7 @@ If `git`, `python3` or `jq` is missing (on macOS a window may offer to install d
 | Claude Code | block A below | `bash scripts/install-skill.sh --target claude` |
 | Codex | block B below | `bash scripts/install-skill.sh --target codex` |
 | Antigravity | `bash scripts/install-skill.sh --target antigravity` (Subagent Edition, aliases `make-a-useful-slop` / `maus`) or `--target antigravity-official` (Official Edition, built-in subagents only, aliases `make-a-useful-slop-official` / `maus-o`; both can coexist, enable one at a time) | `bash scripts/install-skill.sh --target antigravity-skill` |
-| Other tools | only if the user asks for one: follow `docs/maintainer/plugin-forging.md` and `skills/make-a-useful-slop/procedures/plugin-forge.md`, and show the user your plan before building anything | default: `bash scripts/install-skill.sh --target custom --dest <the folder your tool loads skills from>/make-a-useful-slop` (note the last folder); add `--markdown-only` if your tool may not run scripts from a skill |
+| Other tools | only if the user asks for one: follow `docs/maintainer/plugin-forging.md`, and show the user your plan before building anything | default: `bash scripts/install-skill.sh --target custom --dest <the folder your tool loads skills from>/make-a-useful-slop` (note the last folder); add `--markdown-only` if your tool may not run scripts from a skill |
 
 Block A (Claude Code plugin):
 

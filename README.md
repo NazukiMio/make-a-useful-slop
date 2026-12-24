@@ -12,7 +12,7 @@ English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.
 
 ---
 
-MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that combines **fake-requirement filtering, design critique, evidence-based review and lightweight Git gates**: get good inputs before writing code, keep cutting fake requirements while building, stop mid-build itchiness from bolting on bloat, and add security checks only when the project actually calls for them.
+MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that combines **fake-requirement filtering, design critique, evidence-based review and lightweight Git gates**: settle what is unclear before writing code, keep cutting fake requirements while building, stop mid-build itchiness from bolting on bloat, and add security checks only when the project actually calls for them.
 
 ## What pain points does it solve?
 
@@ -24,8 +24,8 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 
 ## How it solves them
 
-1. **Plan before code**: the agent restates your idea in plain words, writes down what "working" looks like with normal and edge examples, and cuts what you do not need.
-   ~~*Spend an extra ten minutes talking rather than dirtying the input and burning out fixing it later.*~~
+1. **Clear idea? It starts right away**: it only stops to ask one or two questions when your words could mean two different products, or when a choice is hard to undo. For serious work it first writes down what "done" looks like and the command that proves it.
+   ~~*Ask what needs asking, rather than dirtying the input and burning out fixing it later.*~~
 2. **Mid-task drop-in ideas?**: the agent questions the new idea instead of saying yes, and parks it for later when it derails the main goal.
 3. **Comments doing the talking?**: the commit gate blocks chatty comments and leaked keys; tests run from the proof commands the agent writes down before coding.
    *~~You aren't even reading the code line by line anymore — who exactly are those flirty little comments written for?~~*
@@ -46,7 +46,7 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 
 1. Ask your AI to install it (see the box at the top).
 2. In a new project folder, say: "Use make-a-useful-slop to help me build: `<what you want>`".
-3. Answer its few questions, then try what it delivers. Details: [Quick Start](START.md).
+3. Answer if it asks something, then try what it delivers. Details: [Quick Start](START.md).
 
 ## Honest boundaries
 

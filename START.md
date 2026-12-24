@@ -18,10 +18,11 @@ Open a new project folder and say:
 
 It does not switch itself on in every folder, so research or writing work is left alone. In an existing project, "use make-a-useful-slop to review this project" works the same way.
 
-The first time, the agent asks at most two questions and remembers the answers:
+The first time, the agent asks at most one setup question and remembers the answer:
 
 - **Which package?** It checks whether the project touches accounts, money or private data and recommends Light, Standard or Strict with a one-line reason. Reply "OK", or adjust it. [What the packages contain](docs/guide/packages.md)
-- **How should it report to you?** It shows the same issue written plainly, balanced, and technically; pick the one you like.
+
+It reports in plain words by default; say "more technical" to change that. If your idea is clear it starts building right away, and asks one or two questions only when it could be read two ways or a choice is hard to undo.
 
 ## 3. While it works, you only do three things
 

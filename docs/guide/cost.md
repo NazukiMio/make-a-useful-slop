@@ -13,6 +13,6 @@ MakeAUsefulSlop trades a predictable up-front token increment (clarifying, real 
 
 **What you get in return**: it does not make a single run cheaper on API bills—it uses a bounded review increment to catch defects that slip past green unit tests (like a numeric overflow bypassing a budget cap or broken cold-start flows). The workflow pays off most on long-lived projects; for a one-off script, pick Light.
 
-**Saving money**: the most expensive part is the review, so it pays to give routine work (running tests, reading logs) to a cheaper model and keep the strongest model for review. If you use your own API keys or a relay, say "help me set up model routing" and the agent walks you through it in a few questions. Keys are never written into project files.
+**Saving money**: the most expensive part is the review, so it pays to give routine work (running tests, reading logs) to a cheaper model and keep the strongest model for review.
 
 **Honest limits**: these numbers come from test runs on an earlier version with one model family. Your bill depends on the project, the models and their prices; treat them as an order of magnitude, not a quote.

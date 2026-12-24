@@ -2,7 +2,7 @@
 
 [中文](packages.zh-CN.md) · [Back to START](../../START.md)
 
-In your first conversation the agent asks at most two setup questions: which package, and how it should report to you. You never need to remember the details below; just say what you want to change.
+In your first conversation the agent asks at most one setup question: which package. Reports are in plain words until you ask for another style. You never need to remember the details below; just say what you want to change.
 
 ## Packages
 
@@ -10,7 +10,7 @@ In your first conversation the agent asks at most two setup questions: which pac
 | :--- | :--- | :---: | :---: | :---: |
 | Commit gate | Before each commit, blocks chatty comments and leaked keys (key scanning needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
 | Delivery check | After a turn that changed code, checks that the work is committed and that the proof commands the agent declared passed | — | ✓ | ✓ |
-| Requirements check | Restates your idea, cuts features you do not need, stops scope creep | asked once | short | full |
+| Requirements check | Asks when your idea is ambiguous, cuts features you do not need, stops scope creep | only if stuck | short | full |
 | Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
 | Structure check | Shows which features get tangled with each other (a hint, never forced) | — | can add | ✓ |
 | Prompt check | For projects whose product is text for AI (skills, prompts): length limits per file that the commit gate enforces, raised only with your OK, plus an extra review and a quick scenario test when those files change. Suggested when the agent finds such files | — | can add | can add |
