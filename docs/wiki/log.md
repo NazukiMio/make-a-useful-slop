@@ -17,3 +17,6 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-24] decision | Batch 11.5: Reframe restates requests for the model itself, shows the user at most one line; when/depth knobs removed
 ## [2026-12-24] decision | v1.1 plan: scaffolding strength by measured model results, measure before cutting, Studio stays
 ## [2026-12-24] lint | One docs map (docs/INDEX.md), one archive (docs/research/); stale design, self-hosting and verification docs retired, live facts moved to howto.md
+## [2026-12-24] howto | Ablation ruler: scripts/ablation.py + tests/ablation (6 groups, 12 cases), dry run and judge check cost nothing
+## [2026-12-24] howto | Ablation ruler also drives Gemini through agy: separate signed-in home, in-workspace plugin, quota floor instead of a USD cap
+## [2026-12-24] query | Gemini Helium pilot: 24/24 pass with and without the planning and review groups; cases must get harder before more runs

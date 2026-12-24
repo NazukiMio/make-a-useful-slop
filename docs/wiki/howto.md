@@ -70,4 +70,25 @@ The installed runtime (`~/.local/share/maus/runtime/`) is the judge; this repo i
 - `checks_declared: false`: no `proof` in `artifacts/brief.json` and no `verify` in `.maus/policy.json`; a repo with the `gate` module fails.
 - `overall_pass: true` covers the gate's own checks and declared commands. It does not say a review happened; that evidence is `artifacts/review.json` matching HEAD.
 
+## 9. Measure Whether a Procedure Group Helps a Model
+
+`scripts/ablation.py` runs the same tasks with all of MAUS and with one group taken out. Tasks, hidden judges and the group registry are in `tests/ablation/`; a new procedure must be listed in `groups.json` or every command stops.
+
+```bash
+python3 scripts/ablation.py plan     # free: list the runs
+python3 scripts/ablation.py check    # free: judges accept the reference answers, reject an untouched repo
+python3 scripts/ablation.py smoke    # free: client loads the right plugin variant
+python3 scripts/ablation.py run --model <id> --group planning --max-usd <n>   # spends money
+python3 scripts/ablation.py run --model gemini-<id> --min-quota <percent>     # through agy, spends plan quota
+python3 scripts/ablation.py report --model <id>
+```
+
+Models named `gemini*` run through `agy` (1.6.3 checked); how each client is started and read back is in `scripts/ablation_clients.py`.
+- `agy` always loads the user's own plugins and skills from `$HOME`, and `ANTIGRAVITY_CONFIG_REL_DIR` does not change that. The runner therefore uses `~/.cache/maus-ablation/agy-home`; a person signs in there once with `HOME=~/.cache/maus-ablation/agy-home agy login`.
+- The plugin under test is copied to `<workspace>/.agents/plugins/`. In our try, `.agents/plugins.json` pointing outside the workspace loaded nothing.
+- `agy -p "/skills"`, `agy -p "/hooks"` and `agy usage` with `--output-format json` make no model call; `smoke` and the quota check rely on them, and all need a signed-in home.
+- Subagent tool calls are not in `agy`'s event stream, so "procedures opened" can read low there.
+
+Judges score outcomes only, never MAUS paperwork. Anything the runner itself puts in the workspace must stay out of the tree the judge compares (use `.git/info/exclude`, not `.gitignore`).
+
 Source reference: [docs/maintainer/README.md](../maintainer/README.md).

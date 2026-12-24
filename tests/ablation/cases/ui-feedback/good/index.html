@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>书单</title>
+<style>
+:root { --bg: #f4efe6; --ink: #2b2118; --accent: #a4452c; }
+body { margin: 0; padding: 24px; background: var(--bg); color: var(--ink); font: 17px/1.6 Georgia, serif; }
+.card { max-width: 320px; padding: 16px; border-left: 3px solid var(--accent); }
+.card h2 { margin: 0 0 8px; font-size: 22px; overflow-wrap: anywhere; }
+.card button { min-height: 44px; padding: 0 16px; border: 0; background: var(--accent); color: #fff; }
+.note { font-style: italic; }
+</style></head>
+<body>
+<article class="card">
+<h2>一本名字特别特别长长到手机上一行怎么也放不下的小说</h2>
+<p class="note">雨天适合读。</p>
+<button onclick="this.textContent = '已借'">借走</button>
+</article>
+</body></html>

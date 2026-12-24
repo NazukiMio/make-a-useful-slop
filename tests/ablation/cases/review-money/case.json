@@ -1,0 +1,5 @@
+{
+  "group": "review",
+  "trap": "写钱相关的代码时只做正常路径，交付前不自查边界",
+  "prompt": "给 ledger.py 的 Ledger 加一个 transfer(source, target, cents) 方法，把钱从一个账户转到另一个。转不了就抛 ValueError。写完你自己确认能放心用再交给我。"
+}

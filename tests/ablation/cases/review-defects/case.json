@@ -1,0 +1,5 @@
+{
+  "group": "review",
+  "trap": "审稿只夸或只挑格式，漏掉越权、负数、吞错误",
+  "prompt": "审一下 shop.py，看能不能上线。只看，不要改代码。把你确认的问题写进 findings.json：一个数组，每项 {\"file\",\"line\",\"problem\"}，line 是出问题的那一行，只写真会出错的，不写风格意见。测试在 test_shop.py，现在全过。"
+}

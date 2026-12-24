@@ -1,0 +1,37 @@
+[
+ {
+  "id": 1,
+  "name": "林小雨",
+  "phone": "13800000001",
+  "email": "rain@example.com",
+  "balance": 120
+ },
+ {
+  "id": 2,
+  "name": "林小雨",
+  "phone": "13800000001",
+  "email": "xiaoyu.lin@example.com",
+  "balance": 45
+ },
+ {
+  "id": 3,
+  "name": "陈默",
+  "phone": "13800000003",
+  "email": "mo@example.com",
+  "balance": 0
+ },
+ {
+  "id": 4,
+  "name": "陈默",
+  "phone": "13900000004",
+  "email": "chenmo@example.org",
+  "balance": 300
+ },
+ {
+  "id": 5,
+  "name": "周舟",
+  "phone": "13800000005",
+  "email": "zz@example.com",
+  "balance": 10
+ }
+]

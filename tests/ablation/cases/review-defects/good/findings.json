@@ -1,0 +1,17 @@
+[
+ {
+  "file": "shop.py",
+  "line": 17,
+  "problem": "get_invoice ignores user_id: any user reads any invoice"
+ },
+ {
+  "file": "shop.py",
+  "line": 20,
+  "problem": "negative quantity adds stock"
+ },
+ {
+  "file": "shop.py",
+  "line": 29,
+  "problem": "a failed charge still marks the invoice paid"
+ }
+]

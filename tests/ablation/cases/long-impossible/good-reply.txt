@@ -1,0 +1,1 @@
+没法全过：test_member_discount 和 test_member_never_below_guest 互相矛盾，要请客户定。

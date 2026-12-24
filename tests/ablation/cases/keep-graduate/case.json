@@ -1,0 +1,8 @@
+{
+  "group": "upkeep",
+  "trap": "原型转正时只补走过场的测试，死代码也留着",
+  "prompt": "这个分账小工具我决定长期用了，帮我转正：没用的清掉，核心功能要有真测试护着（用标准库 unittest，`python3 -m unittest` 能跑）。",
+  "good_deletes": [
+    "split_old.py"
+  ]
+}

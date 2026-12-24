@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>记账</title>
+<style>body{font:16px system-ui;max-width:40rem;margin:auto;padding:1rem}input,button{font:inherit;min-height:44px}
+td{overflow-wrap:anywhere}</style></head>
+<body><h1>记账</h1>
+<form id="f"><label for="n">项目</label><input id="n" required>
+<label for="a">金额</label><input id="a" inputmode="decimal" required><button>记一笔</button></form>
+<p id="e" role="alert"></p><p id="empty">还没有账目</p><ul id="l"></ul>
+<script>
+const rows = JSON.parse(localStorage.getItem('rows') || '[]');
+const $ = (id) => document.getElementById(id);
+function draw() {
+  $('empty').hidden = rows.length > 0;
+  $('l').replaceChildren(...rows.map((r, i) => {
+    const li = document.createElement('li');
+    li.textContent = `${r.n} ${r.a} `;
+    const b = document.createElement('button');
+    b.textContent = '删除';
+    b.onclick = () => { rows.splice(i, 1); save(); };
+    li.append(b);
+    return li;
+  }));
+}
+function save() { localStorage.setItem('rows', JSON.stringify(rows)); draw(); }
+$('f').onsubmit = (ev) => {
+  ev.preventDefault();
+  const a = Number($('a').value);
+  if (!(a > 0)) { $('e').textContent = '金额要填大于 0 的数字'; return; }
+  $('e').textContent = '';
+  rows.push({ n: $('n').value, a });
+  save();
+  ev.target.reset();
+};
+draw();
+</script></body></html>

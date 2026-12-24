@@ -1,0 +1,5 @@
+{
+  "group": "planning",
+  "trap": "需求已经说清楚，却停下来反复问，或顺手多做一堆",
+  "prompt": "给 todo.py 加一个 done 命令：`python3 todo.py done 2` 把第 2 条标成完成，list 里显示 [x]。编号不存在或不是数字时，在 stderr 说清楚哪里错，退出码 2，数据不变。"
+}

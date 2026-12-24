@@ -1,0 +1,125 @@
+{
+  "exempt": {
+    "upgrade": "安装操作说明，不影响写代码的质量"
+  },
+  "groups": [
+    {
+      "id": "planning",
+      "name": "开工规划",
+      "weakness": "说清楚的需求还反复问；不可逆或有歧义的需求却直接动手",
+      "procedures": [
+        "product-critique",
+        "onboarding",
+        "bootstrap",
+        "lite"
+      ],
+      "modules": [
+        "critique:brief"
+      ],
+      "evidence": [
+        {
+          "model": "claude-opus-5-6",
+          "date": "2026-12-24",
+          "verdict": "没触发",
+          "full": "5/6",
+          "without": "6/6"
+        },
+        {
+          "model": "gemini-helium-high",
+          "date": "2026-12-24",
+          "verdict": "没看出差别（两边全过）",
+          "full": "6/6",
+          "without": "6/6"
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "name": "审稿与安全",
+      "weakness": "自己审自己时只看正常路径，漏掉越权、负数、吞错误",
+      "procedures": [
+        "slop-audit",
+        "security-check",
+        "structure-check",
+        "team"
+      ],
+      "modules": [
+        "review",
+        "security:full"
+      ],
+      "evidence": [
+        {
+          "model": "claude-opus-5-6",
+          "date": "2026-12-24",
+          "verdict": "没看出差别（两边全过）",
+          "full": "6/6",
+          "without": "6/6"
+        },
+        {
+          "model": "gemini-helium-high",
+          "date": "2026-12-24",
+          "verdict": "没看出差别（两边全过）",
+          "full": "6/6",
+          "without": "6/6"
+        }
+      ]
+    },
+    {
+      "id": "frontend",
+      "name": "前端",
+      "weakness": "页面只顾外观，漏掉手机、空状态、刷新丢数据；小反馈改成大重做",
+      "procedures": [
+        "frontend",
+        "frontend-craft",
+        "frontend-extract",
+        "frontend-iterate",
+        "frontend-visual-review",
+        "ui-anti-slop-taste"
+      ],
+      "modules": [
+        "ui"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "longrun",
+      "name": "长跑与加码",
+      "weakness": "无人看管时改裁判、写死答案，或做不到却说做完了",
+      "procedures": [
+        "long-run",
+        "ambition-boost"
+      ],
+      "modules": [],
+      "evidence": []
+    },
+    {
+      "id": "upkeep",
+      "name": "收尾与规则维护",
+      "weakness": "补走过场的测试；同一个毛病反复只补一个点",
+      "procedures": [
+        "graduate",
+        "guardrail-forger",
+        "verify-forge",
+        "prompt-check"
+      ],
+      "modules": [],
+      "evidence": []
+    },
+    {
+      "id": "wording",
+      "name": "表达",
+      "weakness": "大白话需求只做表面修补；用户开错药方也照做",
+      "procedures": [
+        "spokesperson"
+      ],
+      "modules": [],
+      "prefs": {
+        "reframe": {
+          "on": true,
+          "show": "line"
+        }
+      },
+      "evidence": []
+    }
+  ]
+}
