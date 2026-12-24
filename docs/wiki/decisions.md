@@ -1,6 +1,6 @@
 # Key Architectural Decisions
 
-Full chronological ledger: [docs/spec/decisions.md](../spec/decisions.md). Active plan: [v1.1 model strength](../spec/plans/v1.1-model-strength-plan.md). Rows before 2026-12-18 and the finished v1.0 plan are in the maintainer archive.
+Full chronological ledger: [docs/spec/decisions.md](../spec/decisions.md). Active plan: [v1.2 honest and bilingual](../spec/plans/v1.2-honest-bilingual-plan.md); paused: [v1.1 model strength](../spec/plans/v1.1-model-strength-plan.md). Rows before 2026-12-18 and the finished v1.0 plan are in the maintainer archive.
 
 - **2026-12-12 — Frozen Runtime Architecture**: Package guardrails, templates, tools, shared hooks, and Studio into one user-local frozen runtime (`~/.local/share/maus/runtime/`) shared by Antigravity, Claude Code, and Codex, avoiding duplicate copies and protecting active sessions from in-progress repo edits.
 - **2026-12-13 — Positive-Framing Spec Hygiene**: Rebut rejected ideas in chat or `decisions.md`, never as "never do X" bans inside coder-facing specs unless bounding an existing feature, to avoid diluting model attention.
