@@ -1,4 +1,4 @@
-# 02-arch — MakeAUsefulSlop (v0.8.0-beta)
+# 02-arch — MakeAUsefulSlop
 
 ## Stack & Verification
 - Runtime: Python 3 stdlib (`src/guardrails/`, `src/studio/maus_mcp_server.py`, `scripts/lib/`, `skills/make-a-useful-slop/tools/`) + vanilla ES modules (`src/studio/ui-src/`, bundled by `esbuild` into single-file `src/studio/studio.html`) + Bash (`src/guardrails/*.sh`, `scripts/install-skill.sh`).

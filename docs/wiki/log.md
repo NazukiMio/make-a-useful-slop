@@ -14,3 +14,6 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-20] howto | Wiki: policy.json readers map, old-repo migrate steps, temp-index commits, three Batch 9b gotchas
 ## [2026-12-20] lint | Commit docs-tree zoning (archive v0.8/v0.9 plans, research subfolders, docs-map.md)
 ## [2026-12-20] decision | Batch 11: `maus-gate freeze`/`thaw` frozen verifiers, `artifacts/goal.json` run contract judged by `hard_verify_runner.py --goal`, Stop check silent during goal runs; seal kept
+## [2026-12-24] decision | Batch 11.5: Reframe restates requests for the model itself, shows the user at most one line; when/depth knobs removed
+## [2026-12-24] decision | v1.1 plan: scaffolding strength by measured model results, measure before cutting, Studio stays
+## [2026-12-24] lint | One docs map (docs/INDEX.md), one archive (docs/research/); stale design, self-hosting and verification docs retired, live facts moved to howto.md

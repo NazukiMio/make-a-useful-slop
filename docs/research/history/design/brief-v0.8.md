@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # Design Kickoff Brief — MAUS Studio
 
 ## Project & Package

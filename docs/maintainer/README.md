@@ -38,12 +38,12 @@ The frozen runtime under `~/.local/share/maus/runtime/` owns guardrails, templat
 | `tests/guardrail-selftest/` | End-to-end selftest |
 | `docs/guide/` | User guides (English + 中文) |
 | `docs/spec/` | Decision log and design specs, read by the agent |
-| `docs/archive/`, `docs/audit/`, `docs/research/` | History and research, HUMAN-ONLY: not loaded into agent context |
+| `docs/research/` | History, audits and research, HUMAN-ONLY: not loaded into agent context |
 
 ## Reference / 参考
 
 - [Per-host plugin details](plugins/claude.md) (also [codex](plugins/codex.md), [antigravity](plugins/antigravity.md)): hook events, upgrade rules, verified behavior
 - [Plugin charter and forging for other hosts](plugin-forging.md)
-- [Iterating with an installed snapshot](self-hosting.md) ([中文](self-hosting.zh-CN.md))
-- [Verification report and behavior acceptance](verification-protocol.md)
+- [Working on MAUS with an installed copy](../wiki/howto.md), [reading `verify-report.json`](../wiki/howto.md)
+- [All docs, and where new ones go](../INDEX.md)
 - [Decision log](../spec/decisions.md)

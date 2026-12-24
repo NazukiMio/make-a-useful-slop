@@ -4,7 +4,7 @@
    - *Symptom*: Running `rm <tracked-md-file>` and then `run.sh --suite docs` fails with `cannot be read ([Errno 2] No such file or directory)`.
    - *Fix*: Use `git rm` (or stage the deletion in git) before running `--suite docs`.
 
-2. **Exact `HUMAN-ONLY` header required in `docs/research/`, `docs/audit/`, `docs/archive/`**
+2. **Exact `HUMAN-ONLY` header required on tracked Markdown in `docs/research/`**
    - *Symptom*: `run.sh --suite docs` fails with `HUMAN-ONLY header missing` even if line 1 starts with `<!-- HUMAN-ONLY: ... -->`.
    - *Fix*: Line 1 must match the exact string `<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->`.
 

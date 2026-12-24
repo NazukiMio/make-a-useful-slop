@@ -25,16 +25,11 @@
 2. **升级保留用户选择**：
    - 未显式指定覆盖参数时，原地升级必须保留用户既有偏好。
    - **Antigravity**：`install-skill.sh --target antigravity`（子代理版，别名 `maus`）与 `--target antigravity-official`（官方子代理版，无 `agents/`，别名 `maus-o`）均可原地升级并共存，保留 `$PLUGIN_DATA` 与 `config.json` 开关状态。见 [Antigravity 原生插件](plugins/antigravity.md)。
-   - **Claude Code**：`install-skill.sh --target claude-plugin --upgrade` 原子替换受管 marketplace 目录；不触碰 `${CLAUDE_PLUGIN_DATA}`，包内文件被改动或多出文件时拒绝升级。Claude Code 直接读取该目录，新会话或 `/reload-plugins` 即生效。见 [Claude Code 原生插件](plugins/claude.zh-CN.md)。
+   - **Claude Code**：`install-skill.sh --target claude-plugin --upgrade` 原子替换受管 marketplace 目录；不触碰 `${CLAUDE_PLUGIN_DATA}`，包内文件被改动或多出文件时拒绝升级。Claude Code 直接读取该目录，新会话或 `/reload-plugins` 即生效。见 [Claude Code 原生插件](plugins/claude.md)。
    - **Codex**：`install-skill.sh --target codex-plugin --upgrade` 原地替换受管插件包，保留 marketplace 清单、安装策略和其他插件。用户在 Codex 刷新安装缓存后须重新审阅 Hook 信任。见 [Codex 本地插件试点](plugins/codex.md)。
 3. **预览与冲突提示**：支持 `--dry-run` 预演；若检测到同宿主存在旧版独立 Skill 可能遮蔽插件开关，必须打印清晰告警。
 
-## 四、触发礼仪：何时推荐升级为插件
-
-- **仅在中长型项目定级阶段触发**：`standard` 进入“新项目 / 新特性 / 阶段里程碑”或 `strict` 定级时，若当前处于独立 Skill 模式且本机 `plugin-prefs.json` 未记为 `declined`，按 [plugin-forge.md](../../skills/make-a-useful-slop/procedures/plugin-forge.md) 轻声询问一次。
-- **严禁推销式打扰**：单次代码审计、`standard` 局部小修（1–3 文件无新需求）直接不问；用户拒绝后写入 `plugin-prefs.json`，此后永久静默，直到用户自己重提升级。
-
-## 五、任意 Harness 插件锻造流程（无官方包时）
+## 四、任意 Harness 插件锻造流程（无官方包时）
 
 1. **优先排查官方包**：先查 `scripts/install-skill.sh --help`，已有官方插件目标（如 `antigravity`、`antigravity-official`、`claude-plugin`、`codex-plugin`）直接走官方安装器，不重复造轮子。
 2. **实地探测宿主能力矩阵**（先看宿主文档，不猜、不虚构）：

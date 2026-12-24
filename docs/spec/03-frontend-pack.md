@@ -1,32 +1,28 @@
-# 03-frontend-pack — MAUS Studio (v0.8.0-beta)
+# 03-frontend-pack — MAUS Studio
+
+Values live in `src/studio/ui-src/kits/workshop/styles.css` (theme blocks at the top). If this page and that file disagree, the file wins.
 
 ## Aesthetic Dials & Memorability
-- Mode: **Soft Plane Workbench** (official pack `maus-soft-plane`, kit `kits/workshop/`; no skin switcher)
-- Dials: Density `5/10` (Welcome/Gallery) / `4/10` (Editorial Prefs) | Variance `6/10` (Welcome) / `3/10` (Rules/Forms) | Motion `3/10` (`140ms-160ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `prefers-reduced-motion` compliant)
-- Visual Anchor: Warm alabaster (`#f5f4f0`) & stepped graphite (`#111214`) with `10px` card radius, space-first grouping, hairline borders (`1px`), and a single editorial terracotta (`#c2410c` Light / `#f08354` Dark) primary accent budget
-- **Must Fold**:
-  - Collapse Welcome Functional Bento into a 1-column priority stack on `390px` side-pane, keeping Active Project status + Primary Nav tabs visible on screen 1
-  - Fold JSON bundle import/export, custom-tool JSON editor, and habit quick-presets inside collapsible disclosures/drawers
-  - Render Style Specimen Deck as 1 active slide at a time (`1/4`–`4/4`) rather than stacking all 4 views vertically
+- Mode: **Soft Plane Workbench**, official pack `maus-soft-plane`, kit `kits/workshop/`, light and dark, no skin switcher
+- Look: cool blue-grey canvas, floating 20px planes, one indigo accent, amber only for "waiting on you", ink-black primary buttons
+- **Must Fold**: at side-pane width everything becomes one column with project status and navigation on the first screen; JSON import/export and custom-tool editing stay behind a disclosure or modal
 
 ## Preset / Reference Anchor
-- Primary aesthetic anchor: `maus-soft-plane` (MAUS 柔面工作台): cool blue-grey canvas, floating 20px planes, one indigo accent, one amber signal, ink-black primary; see `templates/ui-presets/designs/maus-soft-plane.md`
-- Structural references: Figma Community `AI Agent UI Kit` (`1280px` & `390px` dual layouts, rule cards, tag chips), `Settings - Modern Theme Selector` (grouped preference navigation & visual specimen cards), `Visual Studio Code Toolkit` (compact rail & 6-state rule rows)
-- Architecture: MIT Independence Axiom 3-layer separation (`adapters/ -> core/ -> kits/`) allowing full UI kits or legacy palette skins to swap with zero business-logic edits
+- `templates/ui-presets/designs/maus-soft-plane.md`
+- Structure: `adapters/ -> core/ -> kits/`, one direction only, so a kit can be swapped without touching logic
 
 ## Token Boundaries
-- Colors (Light): `--ui-bg: #f5f4f0`, `--ui-surface: #ffffff`, `--ui-surface-muted: #eeece6`, `--ui-border: #dcd9d0`, `--ui-text: #18181b`, `--ui-text-muted: #575650`, `--ui-accent: #c2410c`, `--ui-accent-contrast: #ffffff`, `--ui-danger: #b42318`, `--ui-warn: #9a5200`
-- Colors (Dark): `--ui-bg: #111214`, `--ui-surface: #181a1e`, `--ui-surface-muted: #21242a`, `--ui-border: #2b2f38`, `--ui-text: #f1f0ec`, `--ui-text-muted: #9da3ae`, `--ui-accent: #f08354`, `--ui-accent-contrast: #111214`, `--ui-danger: #f87171`, `--ui-warn: #f5b942`
-- Domain Rationale: Quiet alabaster & stepped graphite surfaces let style card specimens, swatches, and active project rules act as the focal content while keeping semantic badges readable (`>= 5.18:1` WCAG contrast)
-- Typography & Shadow Dosage: Max 2 font families (`--ui-font-display` + `--ui-font-body`) plus `--ui-font-mono` for tokens/paths; `--ui-radius: 10px` (default `atelier`, `0px` under `kinetic` skin); soft ambient card elevation in light mode, stepped lightness + subtle top edge highlight in dark mode, zero nested bordered boxes
-- Disallowed: No raw `#hex`/`rgb()`/`hsl()` outside theme definitions, zero external URLs in offline `studio.html`, no `user-scalable=no`
+- Surfaces: `--canvas`, `--plane`, `--plane-hi`, `--plane-sunk`; text: `--ink`, `--ink-2`, `--ink-3`
+- Signals: `--accent` (`#4f54e0` light / `#8d91ff` dark), `--amber` (`#c96d0a` / `#f0a243`), `--primary`
+- Radius: `--r-plane` 20px, `--r-in` 8px, `--r-content` 4px
+- Disallowed: raw colors outside the theme blocks, external URLs in the built `studio.html`, `user-scalable=no`
 
 ## Anti-Slop List
-- Max font families: `2` (plus monospace token readout); body/inputs `>= 14px` desktop (`>= 16px` mobile touch inputs to prevent iOS zoom)
-- Motion range: `100ms-180ms` (`transform`/`opacity` only, mandatory `@media (prefers-reduced-motion: reduce)`)
-- Banned clones: Zero 4-equal KPI grids, zero fake charts/sparklines, zero pastel consumer-chat gradients, zero identical layout across all tabs, zero AI chat streams
-- **Copy Voice**: Direct plain-language Chinese guidance with live concrete examples; never leak internal labels (`BLOCK`, `NEEDS_DECISION`, `PASS`, `[KEEP]`) or exclamation-heavy hype
+- UI text is labels and short states only: no explanatory paragraphs, no placeholder examples posing as real data
+- No equal KPI grids, no fake charts, no nested bordered boxes
+- Motion honours `prefers-reduced-motion`
+- Internal labels (`BLOCK`, `PASS`, `[KEEP]`) never reach the screen
 
 ## Controlled Tension (60/40 Creative Split)
-- **Baseline 60%**: Calm ink-on-paper editing surfaces in Editorial Preferences & Rejection Habits (`max-width: 760px`) and high-legibility Workbench tables for Project Rules & Tool Connectors
-- **Focal Break 40%**: Asymmetric Functional Bento hub on Welcome (nav-first workspace snapshot) + interactive 4-Slide Style Specimen Deck (`Tokens`, `Workbench`, `Showcase`, `390px + DESIGN.md`)
+- **60% calm**: settings, rules and tools read as plain forms
+- **40% focal**: overview, artboard annotation and the city view carry the visual weight

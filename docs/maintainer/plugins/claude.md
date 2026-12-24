@@ -1,22 +1,22 @@
-# Claude Code Native Plugin
+# Claude Code 原生插件
 
-[English](claude.md) · [中文](claude.zh-CN.md) · [Plugin Charter & Forging](../plugin-forging.md)
+[插件规章与通用锻造指南](../plugin-forging.md)
 
-The plugin bundles the same MakeAUsefulSlop skill and Claude adapter as `--target claude`, plus hooks and a read-only reviewer agent. It needs Claude Code with plugin support, Git, Bash and Python 3, and it has been tested with Claude Code 2.1.330.
+插件与 `--target claude` 打包同一份 MakeAUsefulSlop 技能和 Claude 适配器，另外附带 Hook 和只读审稿代理。需要支持插件的 Claude Code、Git、Bash 和 Python 3，已在 Claude Code 2.1.330 实测。
 
-| Component | What it does |
+| 组件 | 作用 |
 | :--- | :--- |
-| Skill `make-a-useful-slop` | The same workflow as the standalone skill, with only `adapters/claude.md` |
-| `maus-session` (`SessionStart`) | In a repo with a valid `.maus/policy.json`, adds the reply language, the package, its subscribed modules, and `high_risk` to session context (at startup and again after every compaction, so the agent keeps your language; the plugin records the language in `prefs.json` from your first message in such a repo, and English button labels don't count); if `.guardrails/` exists but the profile is broken, says so instead |
-| `maus-guard` (`PreToolUse`) | Asks you before the agent reads `docs/spec/deferred.md` (parked ideas; appending to it and reading your other docs is fine) or the contents of a secret file (`.env`, `.env.*` except example/sample/template files, private keys such as `*.pem`/`*.key`/`id_rsa`, anything under `.ssh/`; listing variable names with `cut -s -d= -f1 .env`, `grep -q`, `ls`/`test`, running a program with `--env-file`, using a key with `ssh -i`/`ssh-add`, and `.pub`, `config` or `known_hosts` under `.ssh/` are fine; `source .env` still asks because it loads values into the agent's shell), edits gate or linter config (`.guardrails/` including the package in `profile`, `.gitleaks.toml`, `.golangci.*`, `eslint.config.*`, `ruff.toml`, `mypy.ini`, `.github/workflows/`) with `Edit`/`Write` or an obvious shell write, or runs `reseal.sh` / `uninstall.sh`; denies `git commit --no-verify`, `-n` and `-c core.hooksPath=…`. Each ask is Claude Code's own confirmation dialog; a grant you ran yourself with `maus-gate grant <kind>` in a terminal skips it for one hour. When `high_risk` is set, an edit to a file under those paths adds one line to the agent's context (keep the change minimal, run the checks, get an independent review before delivery, use only official direct model endpoints); it neither asks nor blocks, fires once per rule per conversation (each subagent counts separately), and once more after the conversation is compacted; writing a whole directory such as `rm -rf src/auth` counts too. Every other call gets no output |
-| `maus-handoff` (`UserPromptSubmit` + `Stop`) | Opt-in delivery check, described below |
-| Agent `maus-reviewer` | Fresh-context reviewer on the Deep tier (`model: opus`) with `Read, Grep, Glob, Bash, Skill` and no edit or write tools |
+| 技能 `make-a-useful-slop` | 与独立 Skill 相同的工作流，只保留 `adapters/claude.md` |
+| `maus-session`（`SessionStart`） | 在有有效 `.maus/policy.json` 的仓库里，把回复语言、套餐、已订模块和 `high_risk` 写入会话上下文（开场和每次对话被压缩后都会写，所以压缩后 AI 不会换成别的语言；回复语言由插件按你在本仓说的第一句话自动记进 `prefs.json`，按钮上的英文不算）；有 `.guardrails/` 但 profile 写错时改为提示修好 |
+| `maus-guard`（`PreToolUse`） | AI 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加、读项目里其他文档不受影响）、读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，都不受影响；`source .env` 会把值载进 AI 的 shell，仍要问）、用 `Edit`/`Write` 或明显的 shell 写入去改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）、运行 `reseal.sh` / `uninstall.sh` 前先问你；拒绝 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…`。每次询问都是 Claude Code 自己的确认框；你在终端里亲自运行过 `maus-gate grant <类别>` 的话，1 小时内不再问。设了 `high_risk` 时，AI 改这些路径里的文件前，会在 AI 的上下文里补一句提醒（最小改动、改完跑检查、交付前独立审稿、只用官方直连模型）；不问你也不拦，每条规则每次对话只提醒一次（子代理单独算），对话被压缩后重新提醒一次；删除或复制整个目录（如 `rm -rf src/auth`）也算。其余调用不输出任何内容 |
+| `maus-handoff`（`UserPromptSubmit` + `Stop`） | 按需开启的交付检查，见下文 |
+| 代理 `maus-reviewer` | 全新上下文的 Deep 档审稿人（`model: opus`），工具为 `Read, Grep, Glob, Bash, Skill`，不给编辑或写入工具 |
 
-Outside a repository with a valid `.maus/policy.json`, every hook stays silent and writes nothing.
+仓库没有有效 `.maus/policy.json` 时，所有 Hook 都保持静默，也不写任何文件。
 
-## Install
+## 安装
 
-Run this from the MakeAUsefulSlop checkout. Keep the marketplace directory: Claude Code reads the plugin straight from it.
+在 MakeAUsefulSlop 源码仓运行以下命令。marketplace 目录要保留：Claude Code 直接从这里读取插件。
 
 ```sh
 marketplace_dir="$HOME/.local/share/make-a-useful-slop/claude-marketplace"
@@ -25,37 +25,37 @@ claude plugin marketplace add "$marketplace_dir"
 claude plugin install make-a-useful-slop@make-a-useful-slop-local
 ```
 
-Add `--dry-run` to the first command to preview it. The installer refuses a `--dest` inside Claude Code's own plugin storage.
+第一条命令加 `--dry-run` 只预览。`--dest` 指向 Claude Code 自己的插件存储目录时，安装器会拒绝。
 
-If `~/.claude/skills/make-a-useful-slop` also exists, the installer warns you. Claude Code would load both copies of the skill, so remove the standalone one once the plugin works.
+如果 `~/.claude/skills/make-a-useful-slop` 同时存在，安装器会提醒你。Claude Code 会同时加载两份技能，插件确认可用后请删掉独立 Skill。
 
-## Upgrade in place
+## 原地升级
 
-Run this from the newer checkout, using the same marketplace directory:
+在新版源码仓运行，`--dest` 仍用原来的 marketplace 目录：
 
 ```sh
 bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" --upgrade --dry-run
 bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" --upgrade
 ```
 
-Then start a new session, or run `/reload-plugins` in an open one. `claude plugin update` is not needed: Claude Code reports that a local-folder plugin has nothing to update and picks up the new files on reload.
+然后发起新会话，或在已打开的会话里运行 `/reload-plugins`。不需要 `claude plugin update`：对本地目录插件，Claude Code 会提示无需更新，重新加载时读取新文件。
 
-An upgrade leaves `${CLAUDE_PLUGIN_DATA}` and your Claude Code settings alone, and removes the `hooks/handoff-mode.txt` left by older versions. The installer records a checksum for every packaged file. It refuses to upgrade a directory it did not create, or one containing edited or extra files, so it never overwrites your changes. Repackage into a new directory in that case.
+升级不会改动 `${CLAUDE_PLUGIN_DATA}` 和 Claude Code 设置；旧版留下的 `hooks/handoff-mode.txt` 会随升级删除。安装器会记录每个打包文件的校验值。目标目录不是安装器创建的，或其中有被改过、多出来的文件时，安装器拒绝升级，避免覆盖你的修改；这种情况请另选目录重新打包。
 
-## Delivery check
+## 交付检查
 
-**It runs automatically; there is nothing to memorize.** In a repository initialized with MakeAUsefulSlop whose package includes the delivery check (Standard and Strict do by default), every turn that changed code files (web files such as HTML/CSS/Vue/Svelte included) ends with a check of the Git state and `artifacts/verify-report.json`: you get "delivery check passed" or "delivery check failed" with the reason. It reads only deterministic state (did this turn change code, is it committed, does the report match the current commit), never what the agent said, and never sends the agent back. If the package includes independent review, it also says whether the current commit has a review record in `artifacts/review.json` (any reviewer or tool counts, as long as `head_sha` matches). Docs-only turns and plan mode stay silent.
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（标准、严格默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件），回合结束时插件就核对 Git 状态和 `artifacts/verify-report.json`，告诉你「交付核对通过」或「交付核对没通过」加原因。它只看确定的状态（本轮有没有改代码、改动有没有提交、报告对不对应当前提交），不读 AI 说了什么，也不把 AI 退回去重做。订了独立审稿的项目，还会说明当前提交有没有审稿记录 `artifacts/review.json`（谁审、用什么工具审都行，只要 `head_sha` 对得上）。只改文档的回合和计划模式保持静默。
 
-The check reuses `scripts/lib/handoff_core.py`, so all three plugins apply the same rules.
+检查复用 `scripts/lib/handoff_core.py`，三个插件的判定规则一致。
 
-## Verified behavior
+## 已验证的行为
 
-`tests/guardrail-selftest/claude-plugin.py` checks the package, the hooks against synthetic Claude Code events, and the installer's upgrade rules. It runs as part of `bash tests/guardrail-selftest/run.sh`. Before release, the plugin was also checked by hand in Claude Code 2.1.330:
+`tests/guardrail-selftest/claude-plugin.py` 检查包结构、用模拟的 Claude Code 事件检查各个 Hook，并检查安装器的升级规则；它包含在 `bash tests/guardrail-selftest/run.sh` 里。发布前还在 Claude Code 2.1.330 里手动核对过：
 
-- `claude plugin validate --strict` passes for the marketplace and the plugin.
-- `marketplace add` and `install` work from an isolated `CLAUDE_CONFIG_DIR`, and `claude plugin details` lists the skill, `maus-reviewer` and the 4 hooks.
-- Live `claude -p --plugin-dir` sessions showed the session context and the read guard (in both `default` and `bypassPermissions` mode), and denied `--no-verify` without creating a commit. (These live runs predate 0.6.0; the delivery check now runs automatically or when you ask for it, as described above, and is covered by the selftest.) A non-MAUS repo stayed silent.
+- `claude plugin validate --strict` 对 marketplace 和插件都通过。
+- 在隔离的 `CLAUDE_CONFIG_DIR` 中 `marketplace add` 与 `install` 均成功，`claude plugin details` 列出技能、`maus-reviewer` 和 4 个 Hook。
+- 真实的 `claude -p --plugin-dir` 会话中，会话上下文和读取保护均生效（`default` 与 `bypassPermissions` 模式都验证过），`--no-verify` 被拒绝且没有产生提交。（以上实测早于 0.6.0；交付检查现在按上文自动进行或在你要求时进行，由自测覆盖。）非 MAUS 仓库保持静默。
 
-The commit guard reads the command text: it catches `git` behind wrappers (`env`, `sudo`, `time`…), inside `( )`, `$( )`, backticks, `bash -c` and `eval`, and `GIT_CONFIG_*` overrides of `core.hooksPath`. Commands it cannot see, such as a script file or a git alias, still get through, and `.guardrails/verify.sh` remains the check that catches commits made without the gate. It may also deny harmless text like `echo git commit --no-verify`.
+提交保护只分析命令文本：能识别包在 `env`、`sudo`、`time` 等之后，或放在 `( )`、`$( )`、反引号、`bash -c`、`eval` 里的 `git`，以及用 `GIT_CONFIG_*` 改写 `core.hooksPath` 的写法。脚本文件或 git 别名里的命令它看不到，这类绕过仍由 `.guardrails/verify.sh` 在事后查出。它也可能误拒 `echo git commit --no-verify` 这类无害文本。
 
-The guard reads the paths given to `Read`, `Grep`, `Edit`, `Write`, `MultiEdit` and `NotebookEdit`, plus obvious shell forms (`cat`, redirects, `sed -i`, `cp`/`mv`/`rm`, `git checkout --`). It covers the common forms an agent uses in passing and does not chase workarounds: a different form (such as `python -c "open('.env')"`, reading through a variable, or a recursive search over the whole project) gets through. It is a guardrail, not a sandbox; the commit gate is the hard check. Non-interactive `claude -p` cannot answer the guard's question, so it treats the read as refused.
+保护能看到传给 `Read`、`Grep`、`Edit`、`Write`、`MultiEdit`、`NotebookEdit` 的路径，以及明显的 shell 写法（`cat`、重定向、`sed -i`、`cp`/`mv`/`rm`、`git checkout --`）。它只防 AI 顺手的常见写法，不追绕法：换个写法（比如 `python -c "open('.env')"`、先存进变量再读、在整个项目里递归搜索）就拦不住。它是防护栏，不是沙箱；真正的硬关卡是提交门禁。非交互的 `claude -p` 无法回答保护提出的确认，会把这次读取当作被拒绝。

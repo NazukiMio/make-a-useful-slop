@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # MAUS Studio v2 后端支持清单与数据契约计划
 
 > 状态：前端交互小样已定调（`.oil-ui/studio-dashboard/prototype/studio-v5.html`），本文档用于反哺后端开发与 MCP 接口升级。
@@ -148,6 +149,7 @@ AI 生成 1~3 套候选方案 / 页面截图
 
 - **登记自用工具不再手填配置**：Studio 只收集显示名称、调用名（`[a-z0-9-]+`）、调用方式（MCP / 命令行 / Skill / 网页 API / 不确定）、官网或仓库，以及可选的类别、收费、能接的活、快捷指令、是否需要登录或密钥、补充说明、用户自写的 JSON。前端把这些拼成一段「请用 /maus-tools 接入」的提示词，经 `inject_message` 发进对话（没有钩子时复制到剪贴板）。工具先以 `pending: true` 进入工具台，显示「接入中」；`/maus-tools` 接好后调用 `register_tool {id, …, handoff: true}` 把它转为已接入。自写 JSON 只做格式校验，交给助手审核后再写入，Studio 不直接落盘。
 - **意图转译（`prefs.json` 新增 `reframe`）**：`{"on": false, "when": "asked|low|vague|always", "depth": "term|why|near", "show": "tail|confirm", "skip_learned": true, "tips": true}`。`when` 四档逐级包含：`asked` 对话里不主动转译，只在用户问「这个怎么说来着」时解释，其余静默记进术语本，需要确认意图时直接用标准说法提问但不展开；`low` 同一说法入库后又被大白话提到 3 次，主动解释一次；`vague` 描述含糊、需要确认意图时顺带讲术语和原理；`always` 每个新需求都转译。`depth` 控制讲多深，`show=tail` 附在回复末尾、`confirm` 先停下确认。灵感来自 pstack 的 `/reframe`。
+  - 2026-12-24 起以 `{"on", "show": "hidden|line|confirm"}` 为准：转述给模型自己用，不再教用户术语；`when`、`depth`、术语本和小贴士均不做。
 - **术语本**：新增 `<config>/terms.json`，条目为 `{said, term, why, first_seen, mentions, learned}`。同一术语讲过 3 次或用户自己用对了即标记 `learned`，`skip_learned` 打开时之后只写名字。`build_state` 回传条目数和已掌握数；术语本只在本机。
 - **总览小贴士（`reframe.tips`，新安装默认 `true`）**：每天最多挑一条未掌握的条目，在已有的评审或交接流程里顺手生成，不单独调用模型。意图转译关闭时，小贴士带「试试意图转译」入口；开启后只显示最近记下的词。`tips=false` 时不挑选、不记录、不消耗任何 token；如果意图转译也关着，术语本完全停止更新。
 - **习惯分前端与后端**：习惯记录新增 `kind: "fe" | "eng"`，与已有的 `scope: "global" | "project"` 正交，Studio 同时展示两者：采纳待选时可切换范围，项目习惯可「升为全局」（调用 `app_promote_project_habit`）。`fe` 习惯注入前端设计与实现流程；`eng` 习惯微调检查、评审与交付流程（如汇报前先自检、提交信息语言）。`record_engineering_habit` 观察时由助手判定类别，用户可以在 Studio 里改。

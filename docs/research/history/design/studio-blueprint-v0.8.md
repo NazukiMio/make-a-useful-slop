@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # MAUS Studio Blueprint (`0.8.0-beta`)
 
 > Contract & architecture blueprint for MAUS Studio before Phase 2/3 code changes. Visual DNA: `03-beta-v2-creative` (`kinetic-poster` ink-on-paper material tokens) paired with page-matched layout archetypes and a 3-layer MIT Axiomatic Design frontend split.

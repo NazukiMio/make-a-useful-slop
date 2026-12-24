@@ -5,7 +5,7 @@ node_modules/
 .DS_Store
 /.claude/
 # Original Conversation
-docs/archive/source/梦开始的地方.md
+docs/research/history/source/梦开始的地方.md
 docs/research/studies/Jev-Engineering-for-Coding-Agents.pdf
 
 # Third-party UI preset (local reference only)

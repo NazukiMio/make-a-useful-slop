@@ -60,4 +60,14 @@ maus-gate reseal              # sealed / strict / high_risk repos instead of a p
 
 The maintainer often has uncommitted doc reorganisation staged. Build the commit from a temporary index so their staging stays put: `GIT_INDEX_FILE=<tmp> git read-tree HEAD`, `git add` your files, write blobs for files that also hold their hunks (HEAD plus only your lines) with `git hash-object -w` + `git update-index --cacheinfo`, then `git write-tree`, `git commit-tree -p HEAD`, `git update-ref HEAD`, and finally `git reset -q HEAD -- <your files>` with the normal index. Check afterwards that their renames still show as staged.
 
+## 7. Work on MAUS While Using MAUS
+
+The installed runtime (`~/.local/share/maus/runtime/`) is the judge; this repo is the code under test. Install a copy, never `--link`: with a link, editing the repo also edits the rules checking you. Don't edit the installed copy mid-task; reinstall after the change has passed.
+
+## 8. Read `artifacts/verify-report.json`
+
+- `checks[]`: every declared command that ran, its source (`brief`, `policy`, `module`, `frozen`) and exit code.
+- `checks_declared: false`: no `proof` in `artifacts/brief.json` and no `verify` in `.maus/policy.json`; a repo with the `gate` module fails.
+- `overall_pass: true` covers the gate's own checks and declared commands. It does not say a review happened; that evidence is `artifacts/review.json` matching HEAD.
+
 Source reference: [docs/maintainer/README.md](../maintainer/README.md).

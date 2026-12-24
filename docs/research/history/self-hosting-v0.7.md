@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # Iterating on MakeAUsefulSlop with an Installed Snapshot (v0.7.1)
 
 [README](../../README.md) · [Quick Start](../../START.md) · **Self-Hosting (EN)** | [中文维护指南](self-hosting.zh-CN.md) · [Prior Test Report](../archive/test-report.md)

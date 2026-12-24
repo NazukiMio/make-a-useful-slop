@@ -1,3 +1,4 @@
+<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->
 # 用已安装版本迭代主仓指南（v0.7.1）
 
 [中文 README](../human/README.zh-CN.md) · [中文快速上手](../../START.zh-CN.md) · **中文迭代指南** | [English Guide](self-hosting.md) · [历史实证报告](../archive/test-report.zh-CN.md)

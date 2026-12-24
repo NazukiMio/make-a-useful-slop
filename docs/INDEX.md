@@ -1,36 +1,19 @@
-# MAUS 文档与知识库地图
+# MAUS 文档地图
 
-进仓库不知道先看哪？按角色和用途分 6 个区，各归其位：
+全仓文档只有这一张地图。新文档先在下表找到位置再写；同一件事只写一处。
 
-## 1. 给用户看的（上手、套餐、费用、案例）
-- [README.md](../README.md)：项目介绍与整体能力（中文终稿位于 [docs/human/README.zh-CN.md](human/README.zh-CN.md)）
-- [START.md](../START.md) / [START.zh-CN.md](../START.zh-CN.md)：5 分钟上手
-- [INSTALL.md](../INSTALL.md) 与 [docs/guide/](guide/plugins.md)：安装与分模块说明（中英双语）
-- [docs/showcase/](showcase/valisememo-one-prompt-frontend.zh-CN.md)：真实项目案例展示
+| 你要找 | 去哪 | 规矩 |
+| :--- | :--- | :--- |
+| 怎么用 MAUS | [README](../README.md)、[START](../START.md)（[中文](../START.zh-CN.md)）、[INSTALL](../INSTALL.md)、[docs/guide/](guide/plugins.md)、[案例](showcase/valisememo-one-prompt-frontend.zh-CN.md) | 给用户看，中英双语、有行数上限。中文 README 终稿在 [docs/human/](human/README.zh-CN.md)，AI 只改旁边的 `README.zh-CN.ai-draft.md` |
+| 现在做到哪、下一步 | [v1.1 计划](spec/plans/v1.1-model-strength-plan.md) | `docs/spec/plans/` 只放进行中的计划 |
+| 怎么跑、为什么这样、踩过的坑 | [docs/wiki/index.md](wiki/index.md) | 接手的 AI 先读这里；代码和测试与它冲突时改它 |
+| 产品边界与结构 | [01-scope](spec/01-scope.md)、[02-arch](spec/02-arch.md)、[03-frontend-pack](spec/03-frontend-pack.md) | 门禁和工具会读，文件名不能改 |
+| 用户拍过的板 | [decisions.md](spec/decisions.md) | 按时间追加；技术决策的来由写在 wiki |
+| 数据格式约定 | [记忆外接](spec/memory-provider-contract.md)、[风格档案](spec/ui-taste-schema.md) | 改格式时同步改 |
+| 搁置的想法、做不到的事 | `docs/spec/deferred.md`、[impossible.md](spec/impossible.md) | 前者只在用户点名时读 |
+| 改 MAUS 本身、打包插件 | [docs/maintainer/](maintainer/README.md) | 给维护者 |
+| 历史、审计、调研 | `docs/research/` | 档案。用户没点名就不读；首行必须是 `HUMAN-ONLY` 标记 |
 
-## 2. 项目知识库（`docs/wiki/` · AI 与维护者速查入口）
-- [docs/wiki/index.md](wiki/index.md)：编译好的项目知识索引（命令、架构、核心决策、踩坑与文档分区规矩）
-- [docs/wiki/docs-map.md](wiki/docs-map.md)：文档分区规则与计划归档流程
+`docs/research/` 里：`history/` 是旧计划、旧设计和旧决策原文，`audits/` 是审计与实测，`studies/` 是方法研究，`papers/` 是论文材料，`_external/` 是本地参考仓（不进 git）。
 
-## 3. 活规范与当前计划（`docs/spec/`）
-- [docs/spec/01-scope.md](spec/01-scope.md)：产品范围与核心体验边界
-- [docs/spec/02-arch.md](spec/02-arch.md)：代码架构与单向依赖边界
-- [docs/spec/03-frontend-pack.md](spec/03-frontend-pack.md)：Studio 视觉契约
-- [docs/spec/decisions.md](spec/decisions.md)：已拍板的长期决策账本（按时间追加）
-- [docs/spec/impossible.md](spec/impossible.md)：待模型/工具升级重测的能力边界档案（按需读取）
-- [docs/spec/memory-provider-contract.md](spec/memory-provider-contract.md) / [docs/spec/ui-taste-schema.md](spec/ui-taste-schema.md)：外接记忆与风格档案数据结构契约
-- **当前进行中的计划（`docs/spec/plans/`）**：
-  - [v1.0-slim-harness-plan.md](spec/plans/v1.0-slim-harness-plan.md)：v1.0 剪枝与新枝分批施工计划（进行中 · Batch 1–6 + 实验 Batch 7）
-
-## 4. 设计资产（`docs/design/`）
-- [docs/design/brief.md](design/brief.md)、[docs/design/studio-blueprint.md](design/studio-blueprint.md)、[docs/design/studio-v2-backend-plan.md](design/studio-v2-backend-plan.md)：Studio 启动简报、设计蓝图与后端契约
-
-## 5. 维护者运维（`docs/maintainer/`）
-- [docs/maintainer/README.md](maintainer/README.md)：自测命令、冻结发布与目录说明
-- `docs/maintainer/plugins/`、`plugin-forging.md`、`self-hosting*.md`、`verification-protocol.md`：各端插件打包、自托管与验证协议
-
-## 6. 历史、审计与调研档案（`HUMAN-ONLY`，不加载进日常 AI 上下文）
-- `docs/archive/`：历史版本文档、旧测试报告与已完成/已取代的旧计划（`docs/archive/spec/` 含 v0.8 / v0.9 历史计划）
-- `docs/audit/`：v2–v5 实测审计与基准报告
-- `docs/research/`：按属性分为 `audits/`（深度审计）、`studies/`（行业/方法论研究）、`papers/`（科研写作与理论文献）、`_external/`（本地外部参考仓）
-- `artifacts/`：本地自测日志、验证报告与截图（不进 git）
+计划做完或被取代时：用 `git mv` 移到 `docs/research/history/plans/`，首行加 `<!-- HUMAN-ONLY: DO NOT LOAD INTO AGENT CONTEXT -->`，更新本页，再跑 `bash tests/guardrail-selftest/run.sh --suite docs`。
