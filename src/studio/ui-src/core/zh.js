@@ -94,7 +94,7 @@ export const ZH = {
   'No empty explanatory copy': '文案不写解释性的空话',
   'Mobile {w}': '手机 {w}',
   'Desktop {w}': '桌面 {w}',
-  'Just now': '刚刚',
+  'just now': '刚刚',
   '{min} min ago': '{min} 分钟前',
   '{x1} h ago': '{x1} 小时前',
   '{x1} d ago': '{x1} 天前',

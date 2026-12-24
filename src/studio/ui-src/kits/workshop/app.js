@@ -105,7 +105,7 @@ function ago(iso) {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return '';
   const min = Math.round((Date.now() - t) / 60000);
-  if (min < 1) return tr('Just now');
+  if (min < 1) return tr('just now');
   if (min < 60) return tr('{min} min ago', { min });
   if (min < 60 * 24) return tr('{x1} h ago', { x1: Math.round(min / 60) });
   if (min < 60 * 24 * 7) return tr('{x1} d ago', { x1: Math.round(min / 1440) });
