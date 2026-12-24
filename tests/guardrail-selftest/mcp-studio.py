@@ -1311,23 +1311,23 @@ for t in ('app_get_canvas_state', 'app_save_canvas_annotations', 'app_set_draft_
     assert cv_tools[t]['_meta']['ui']['visibility'] == ['app'], t
 assert cvr[301]['structuredContent']['pushed'] == ['set-a', 'gal-a']
 assert cvr[301]['structuredContent']['summary']['counts']['review'] == 2
-assert cvr[302].get('isError') is True and '项目目录内' in cvr[302]['structuredContent']['error']
-assert cvr[303].get('isError') is True and '符号链接' in cvr[303]['structuredContent']['error']
+assert cvr[302].get('isError') is True and 'inside the project folder' in cvr[302]['structuredContent']['error'] and cvr[302]['structuredContent']['error_key'].endswith(': {raw_path}')
+assert cvr[303].get('isError') is True and 'symbolic link' in cvr[303]['structuredContent']['error']
 assert cvr[304]['structuredContent']['summary']['pending_annotations'] == 2
 assert cvr[305].get('isError') is True
 assert sum(len(g['annotations']) for g in cvr[307]['structuredContent']['groups']) == 3
 msg = cvr[308]['structuredContent']['message']
-assert msg.startswith('[MAUS Studio 画板批注]') and '## 设置' in msg and '## 风格画廊' in msg and '(24%, 36%)' in msg and '框选 30%×20%' in msg
+assert msg.startswith('[MAUS Studio canvas notes]') and '## 设置' in msg and '## 风格画廊' in msg and '(24%, 36%)' in msg and 'box 30%×20%' in msg
 assert cvr[308]['structuredContent']['count'] == 3 and cvr[308]['structuredContent']['marked_sent'] is False
 assert sum(len(g['annotations']) for g in cvr[3081]['structuredContent']['groups']) == 3, 'building the message must not mark sent'
 assert cvr[3083].get('isError') is True, 'confirm without annotation_ids is refused'
 assert cvr[309]['structuredContent']['count'] == 3, 'still pending until confirmed'
 assert cvr[310].get('isError') is True, 'review -> sent is not allowed'
 assert cvr[3081] and sorted(cvr[308]['structuredContent']['annotation_ids']) == ['gal-a', 'set-a']
-assert cvr[3111]['structuredContent']['dry_run'] is True and cvr[3111]['structuredContent']['message'].startswith('[MAUS Studio 方案已通过]')
+assert cvr[3111]['structuredContent']['dry_run'] is True and cvr[3111]['structuredContent']['message'].startswith('[MAUS Studio designs approved]')
 assert 'summary' not in cvr[3111]['structuredContent'], 'dry_run must not write the status'
 assert cvr[3112].get('isError') is True, 'dry_run is only for sent'
-assert cvr[312]['structuredContent']['message'].startswith('[MAUS Studio 方案已通过]')
+assert cvr[312]['structuredContent']['message'].startswith('[MAUS Studio designs approved]')
 assert cvr[314]['structuredContent']['summary']['counts'] == {'review': 1, 'ready': 0, 'sent': 1, 'archived': 0}
 st = cvr[315]['structuredContent']['state']
 proj = st['project']
@@ -1337,9 +1337,9 @@ assert proj['canvas_summary']['counts']['review'] == 1
 assert st['summary_counts']['pending_drafts'] == 1 and st['summary_counts']['pending_annotations'] == 1
 assert st['capabilities'] == {'inject_message': False}
 assert cvr[316].get('isError') is True
-assert cvr[317].get('isError') is True and '隐藏' in cvr[317]['structuredContent']['error']
-assert cvr[318].get('isError') is True and '换一个 id' in cvr[318]['structuredContent']['error']
-assert cvr[319].get('isError') is True and '超出' in cvr[319]['structuredContent']['error']
+assert cvr[317].get('isError') is True and 'hidden' in cvr[317]['structuredContent']['error']
+assert cvr[318].get('isError') is True and 'Use a new id' in cvr[318]['structuredContent']['error']
+assert cvr[319].get('isError') is True and 'outside the page' in cvr[319]['structuredContent']['error']
 assert cvr[321]['structuredContent']['data_url'].startswith('data:image/png;base64,')
 assert cvr[322]['structuredContent']['html'].startswith('<!DOCTYPE html>')
 assert cvr[325]['structuredContent']['groups'] == [], 're-push drops stale unsent annotations'
@@ -1388,7 +1388,7 @@ _write_ho('handover.json', {
 p_ho, r_ho = _state_ho(*[_call(i, 'app_read_shot', {'workspace_path': str(ws_ho), 'path': f'artifacts/ui-shots/{n}.png'}) for i, n in ((2, 'a'), (3, 'other'), (4, 'link'))])
 v_ho = p_ho['verify_summary']
 assert v_ho['status'] == 'pass', v_ho
-assert [(c['name'], c['ok']) for c in v_ho['checks']] == [('密钥扫描', None), ('代码注释', True), ('删除后能撤销', True), ('改动都已提交', True), ('另一个 AI 复查', None)], v_ho
+assert [(c['name'], c['ok']) for c in v_ho['checks']] == [('Secrets', None), ('Code comments', True), ('删除后能撤销', True), ('All changes committed', True), ('Review by another AI', None)], v_ho
 h_ho = p_ho['handover']
 assert h_ho['goal'] == '删除后可以撤销' and h_ho['not_tried'] == ['断网时撤销'], h_ho
 assert h_ho['decisions'] == [{'question': '显示多久？', 'options': ['5 秒', '10 秒'], 'recommended': '5 秒'}], h_ho
@@ -1397,7 +1397,7 @@ assert r_ho[2]['structuredContent']['data_url'].startswith('data:image/png;base6
 assert r_ho[3].get('isError') is True and r_ho[4].get('isError') is True, 'only screenshots listed in the handover are readable'
 _write_ho('review.json', {'head_sha': head_ho, 'verdict': 'BLOCK'})
 v_ho = _state_ho()[0]['verify_summary']
-assert v_ho['status'] == 'fail' and v_ho['top_failure'] == '另一个 AI 复查', v_ho
+assert v_ho['status'] == 'fail' and v_ho['top_failure'] == 'Review by another AI', v_ho
 _write_ho('review.json', {'head_sha': head_ho, 'verdict': 'PASS'})
 (ws_ho / '.maus' / 'review-history.json').write_text('{"rounds": []}', encoding='utf-8')
 assert _state_ho()[0]['verify_summary']['status'] == 'pass', 'records Studio writes do not outdate a result'
@@ -1577,7 +1577,7 @@ assert 0 <= proof['score'] < 8 and all(e['cycle'] for e in proof['edges'])
 assert all(d['preview'] == [1] and d['count'] == 1 for d in proof['districts'])
 assert proof == states[3]['structure'] and proof['verdict'] == 'tangled', proof
 assert len(proof['edges']) == 2 and all('index.js:1' in edge['evidence'] for edge in proof['edges']), proof
-assert 'review' in states[4]['modules'] and '前置模块' in responses[4]['notes'][0]
+assert 'review' in states[4]['modules'] and 'security check needs it' in responses[4]['notes'][0]
 assert set(states[5]['manual']) == {'review', 'security', 'structure'}
 assert [s['preset'] for s in states[6:9]] == ['medium', 'custom', 'medium']
 assert states[9]['requested_tier']['modules'] == ['ui']

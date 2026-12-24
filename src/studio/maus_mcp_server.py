@@ -24,6 +24,24 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
+
+class Msg(str):
+    """English text that also carries its key and values, so the panel can show it in the user's language (ui-src/core/zh.js)."""
+
+    def __new__(cls, key, params):
+        text = super().__new__(cls, key.format(**params) if params else key)
+        text.key, text.params = key, params
+        return text
+
+
+def say(key, **params):
+    return Msg(key, {k: v if isinstance(v, (int, float)) else str(v) for k, v in params.items()})
+
+
+def _exc_text(exc):
+    return exc.args[0] if exc.args and isinstance(exc.args[0], Msg) else str(exc)
+
+
 # Same list as MODULES_KNOWN in src/guardrails/lib.sh; the panel may toggle any of them on an unsealed project.
 SUPPORTED_TOOLS = ('gate', 'delivery', 'review', 'structure', 'prompt', 'ui', 'critique:brief', 'critique:full', 'security:light', 'security:full')
 TIER_PRESETS = ('light', 'medium', 'heavy', 'custom')
@@ -32,7 +50,7 @@ PRESET_MODULES = {
     'medium': ['gate', 'delivery', 'critique:brief', 'review', 'security:light'],
     'heavy': ['gate', 'delivery', 'critique:full', 'review', 'structure', 'security:full'],
 }
-TIER_LABELS = dict(zip(TIER_PRESETS, ('轻量', '标准', '严格', '自定义')))
+TIER_LABELS = dict(zip(TIER_PRESETS, (say('Light'), say('Standard'), say('Strict'), say('Custom'))))
 REQUESTED_TIER_FILE = 'requested-tier.json'
 CONV_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
 HABIT_TRIGGERS = frozenset({'report', 'ui', 'code', 'scope'})
@@ -62,7 +80,7 @@ PACK_META_KEYS = (
     'color_rationale', 'copy_voice', 'anti_slop', 'tension_hint',
     'whitespace_budget', 'dials', 'craft_limits', 'tags', 'not_for',
     'source_ref', 'design_library_ref', 'css_file', 'design_file',
-    'specimen_file', 'saved_at', 'imported_at',
+    'specimen_file', 'saved_at', 'imported_at', 'en',
 )
 
 
@@ -659,7 +677,7 @@ def _structure_snapshot(data):
 
 def _structure_result(repo, skill_dir):
     if not skill_dir:
-        return {'error': '找不到结构检查工具'}, []
+        return {'error': say('The structure check tool was not found')}, []
     try:
         proc = subprocess.run([sys.executable, '-I', '-B', str(skill_dir / 'tools' / 'structure_check.py'),
                                '--city', '--repo', str(repo)], capture_output=True, text=True, timeout=12)
@@ -667,10 +685,10 @@ def _structure_result(repo, skill_dir):
         if data.get('verdict') == 'table_error':
             return {'error': ' '.join(data['errors'])}, []
         if proc.returncode or data.get('verdict') not in ('independent', 'ordered', 'tangled', 'incomplete'):
-            return {'error': '结构检查未完成'}, []
+            return {'error': say('The structure check did not finish')}, []
         return _structure_snapshot(data)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return {'error': '结构检查未完成，请重试'}, []
+        return {'error': say('The structure check did not finish. Try again')}, []
 
 
 def _change_subscription(modules, manual, module, enabled, mode):
@@ -687,19 +705,19 @@ def _change_subscription(modules, manual, module, enabled, mode):
     if 'security:full' in mods:
         if key == 'review' and not enabled:
             mods[mods.index('security:full')] = 'security:light'
-            notes.append('完整安全检查需要独立评审，已降为基础检查')
+            notes.append(say('The full security check needs an independent review, so it was lowered to basic'))
         elif 'review' not in mods:
             mods.append('review')
-            notes.append('已自动订阅完整安全检查的前置模块「独立评审把关」')
+            notes.append(say('Independent review was turned on too, because the full security check needs it'))
             if 'security' in manual:
                 manual.append('review')
         elif 'review' in manual and 'security' not in manual:
             if key == 'security' and mode == 'auto':
                 manual.remove('review')
-                notes.append('独立评审已同步改为自动')
+                notes.append(say('Independent review now runs automatically too'))
             else:
                 manual.append('security')
-                notes.append('独立评审仅手动，完整安全检查也设为仅手动')
+                notes.append(say('Independent review is manual only, so the full security check is manual only too'))
     return mods, manual, notes
 
 
@@ -807,51 +825,51 @@ def _clean_str_list(raw, max_items=12, max_len=200):
 
 def _validate_custom_tools_list(raw_tools):
     if not isinstance(raw_tools, list):
-        return None, 'tools 必须是数组。'
+        return None, say('tools must be a list.')
     if len(raw_tools) > 40:
-        return None, '自定义工具最多保存 40 项。'
+        return None, say('At most 40 custom tools can be saved.')
     cleaned = []
     seen_ids = set()
     for item in raw_tools:
         if not isinstance(item, dict):
-            return None, '每个自定义工具必须是对象。'
+            return None, say('Each custom tool must be an object.')
         bad_secret_keys = [k for k in item if str(k).lower() in SECRET_LIKE_KEYS]
         if bad_secret_keys:
-            return None, f'禁止在自定义工具配置中保存密钥或凭据字段: {", ".join(sorted(bad_secret_keys))}'
+            return None, say('Keys and credentials cannot be saved in tool settings: {x1}', x1=", ".join(sorted(bad_secret_keys)))
         tid = str(item.get('id', '')).strip()
         if not UI_TASTE.SLUG_RE.fullmatch(tid):
-            return None, f'非法的工具 ID "{tid}"（仅允许小写字母、数字和连字符）。'
+            return None, say('Tool ID "{tid}" is not valid (lowercase letters, digits and hyphens only).', tid=tid)
         if tid in seen_ids:
-            return None, f'重复的工具 ID "{tid}"。'
+            return None, say('Tool ID "{tid}" is used twice.', tid=tid)
         seen_ids.add(tid)
         tname = item.get('name')
         if not isinstance(tname, str) or not tname.strip():
-            return None, f'工具 "{tid}" 缺少名称。'
+            return None, say('Tool "{tid}" has no name.', tid=tid)
         name_clean = re.sub(r'[\r\n\t]+', ' ', tname).strip()[:80]
         cat = str(item.get('category', 'other')).strip()
         if cat not in CUSTOM_TOOL_CATEGORIES:
-            return None, f'工具 "{tid}" 分类 "{cat}" 无效。'
+            return None, say('Tool "{tid}" has an unknown category "{cat}".', tid=tid, cat=cat)
         pricing = str(item.get('pricing', 'custom')).strip()[:40] or 'custom'
         mcp_kws = _clean_str_list(item.get('probe_mcp_keywords', []), max_items=10, max_len=60)
         bins = _clean_str_list(item.get('probe_bins', []), max_items=8, max_len=60)
         caps = _clean_str_list(item.get('capabilities', []), max_items=12, max_len=80)
         prompts = _clean_str_list(item.get('quick_prompts', []), max_items=6, max_len=200)
         if any(v is None for v in (mcp_kws, bins, caps, prompts)):
-            return None, f'工具 "{tid}" 的关键词/命令行/能力/快捷指令列表必须为字符串数组。'
+            return None, say('Tool "{tid}": keywords, commands, capabilities and shortcuts must be lists of text.', tid=tid)
         hint = item.get('onboarding_hint', '')
         if not isinstance(hint, str):
-            return None, f'工具 "{tid}" 的接入说明必须是字符串。'
+            return None, say('Tool "{tid}": the connection hint must be text.', tid=tid)
         hint_clean = re.sub(r'[\r\n\t]+', ' ', hint).strip()[:240]
         usage_guide = item.get('usage_guide', '')
         if not isinstance(usage_guide, str):
-            return None, f'工具 "{tid}" 的调用说明(usage_guide)必须是字符串。'
+            return None, say('Tool "{tid}": the usage guide (usage_guide) must be text.', tid=tid)
         usage_clean = re.sub(r'[\r\n\t]+', ' ', usage_guide).strip()[:400]
         url = item.get('official_url', '')
         if not isinstance(url, str):
-            return None, f'工具 "{tid}" 的官方链接必须是字符串。'
+            return None, say('Tool "{tid}": the official link must be text.', tid=tid)
         url_clean = url.strip()[:240]
         if url_clean and not re.fullmatch(r'https://[^\s<>"\']+', url_clean, re.IGNORECASE):
-            return None, f'工具 "{tid}" 的 official_url 仅允许 https:// 链接或留空。'
+            return None, say('Tool "{tid}": official_url must be an https:// link or empty.', tid=tid)
         detected_via = [f'cli-bin:{b}' for b in bins if b and shutil.which(b)]
         tool_rec = {
             'id': tid,
@@ -894,47 +912,47 @@ def _read_custom_tools(custom_path):
 
 def _validate_design_libraries_list(raw_libs):
     if not isinstance(raw_libs, list):
-        return None, 'libraries 必须是数组。'
+        return None, say('libraries must be a list.')
     if len(raw_libs) > 40:
-        return None, '外部设计库最多保存 40 条。'
+        return None, say('At most 40 design libraries can be saved.')
     cleaned = []
     seen_ids = set()
     today = datetime.date.today().isoformat()
     for item in raw_libs:
         if not isinstance(item, dict):
-            return None, '每个外部设计库条目必须是对象。'
+            return None, say('Each design library must be an object.')
         bad_secret_keys = [k for k in item if str(k).lower() in SECRET_LIKE_KEYS]
         if bad_secret_keys:
-            return None, f'禁止在设计库配置中保存密钥或凭据字段: {", ".join(sorted(bad_secret_keys))}'
+            return None, say('Keys and credentials cannot be saved in library settings: {x1}', x1=", ".join(sorted(bad_secret_keys)))
         lid = str(item.get('id', '')).strip()
         if not UI_TASTE.SLUG_RE.fullmatch(lid):
-            return None, f'非法的设计库 ID "{lid}"（仅允许小写字母、数字和连字符）。'
+            return None, say('Library ID "{lid}" is not valid (lowercase letters, digits and hyphens only).', lid=lid)
         if lid in seen_ids:
-            return None, f'重复的设计库 ID "{lid}"。'
+            return None, say('Library ID "{lid}" is used twice.', lid=lid)
         seen_ids.add(lid)
         lname = item.get('name')
         if not isinstance(lname, str) or not lname.strip():
-            return None, f'设计库 "{lid}" 缺少名称。'
+            return None, say('Library "{lid}" has no name.', lid=lid)
         name_clean = re.sub(r'[\r\n\t]+', ' ', lname).strip()[:80]
         raw_tool_id = item.get('tool_id')
         if not isinstance(raw_tool_id, str) or not raw_tool_id.strip():
-            return None, f'设计库 "{lid}" 缺少所属工具 ID。'
+            return None, say('Library "{lid}" has no tool ID.', lid=lid)
         tool_id = raw_tool_id.strip()[:60]
         raw_tool_name = item.get('tool_name')
         tool_name = (raw_tool_name.strip()[:80] if isinstance(raw_tool_name, str) and raw_tool_name.strip() else tool_id)
         loc = item.get('location')
         if not isinstance(loc, str) or not loc.strip():
-            return None, f'设计库 "{lid}" 缺少链接或项目路径。'
+            return None, say('Library "{lid}" has no link or project path.', lid=lid)
         loc_clean = re.sub(r'[\r\n\t]+', ' ', loc).strip()[:300]
         lower_loc = loc_clean.lower()
         if lower_loc.startswith(('http://', 'javascript:', 'data:')) or '<script' in lower_loc or '</style' in lower_loc:
-            return None, f'设计库 "{lid}" 的位置仅允许 https:// 安全链接或项目键名/路径。'
+            return None, say('Library "{lid}": the location must be an https:// link or a project key or path.', lid=lid)
         tags = _clean_str_list(item.get('tags', []), max_items=10, max_len=24)
         if tags is None:
-            return None, f'设计库 "{lid}" 的 tags 必须是字符串数组。'
+            return None, say('Library "{lid}": tags must be a list of text.', lid=lid)
         note = item.get('note', '')
         if not isinstance(note, str):
-            return None, f'设计库 "{lid}" 的备注必须是字符串。'
+            return None, say('Library "{lid}": the note must be text.', lid=lid)
         note_clean = re.sub(r'[\r\n\t]+', ' ', note).strip()[:200]
         added_at = str(item.get('added_at') or today).strip()[:20]
         cleaned.append({
@@ -974,19 +992,19 @@ def _normalize_design_library_ref(raw_ref):
     if raw_ref is None:
         return None, ''
     if not isinstance(raw_ref, dict):
-        return None, 'design_library_ref 必须是对象。'
+        return None, say('design_library_ref must be an object.')
     if len(raw_ref) == 0:
         return None, ''
     bad_secret_keys = [k for k in raw_ref if str(k).lower() in SECRET_LIKE_KEYS]
     if bad_secret_keys:
-        return None, f'禁止在 design_library_ref 中保存密钥或凭据字段: {", ".join(sorted(bad_secret_keys))}'
+        return None, say('Keys and credentials cannot be saved in design_library_ref: {x1}', x1=", ".join(sorted(bad_secret_keys)))
     raw_loc = raw_ref.get('location', '')
     if not isinstance(raw_loc, str) or not raw_loc.strip():
-        return None, 'design_library_ref 缺少关联画板位置 location。'
+        return None, say('design_library_ref has no location.')
     loc_clean = re.sub(r'[\r\n\t]+', ' ', raw_loc).strip()[:400]
     lower_loc = loc_clean.lower()
     if lower_loc.startswith(('http://', 'javascript:', 'data:')) or '<script' in lower_loc or '</style' in lower_loc:
-        return None, 'design_library_ref.location 仅允许 https:// 安全链接或项目键名/文件路径。'
+        return None, say('design_library_ref.location must be an https:// link or a project key or file path.')
     raw_tid = raw_ref.get('tool_id', 'design-board')
     tool_id = re.sub(r'[\r\n\t]+', ' ', str(raw_tid or 'design-board')).strip()[:40] or 'design-board'
     raw_tname = raw_ref.get('tool_name', '')
@@ -1013,7 +1031,7 @@ def _upsert_design_library_pointer(libraries_path, ref, pack_name, pack_id, tags
     entries = list(doc.get('libraries', []))
     today = datetime.date.today().isoformat()
     clean_tags = _clean_str_list(tags or [], max_items=10, max_len=24) or []
-    note_text = '私有画板模板（已联动 MAUS 风格卡）'
+    note_text = say('Private canvas template (linked to a MAUS style)')
     updated = False
     next_entries = []
     for item in entries:
@@ -1192,7 +1210,7 @@ def _update_project(projects_path, workspace_path, name=None, note=None, pinned=
             if name is not None:
                 clean_name = re.sub(r'[\r\n\t]+', ' ', name).strip()[:80]
                 if not clean_name:
-                    return None, '项目名称不能为空。'
+                    return None, say('The project name cannot be empty.')
                 updated['name'] = clean_name
             if note is not None:
                 updated['note'] = re.sub(r'[\r\n\t]+', ' ', note).strip()[:160]
@@ -1202,7 +1220,7 @@ def _update_project(projects_path, workspace_path, name=None, note=None, pinned=
         else:
             next_entries.append(item)
     if not found:
-        return None, '未在已登记列表里找到该项目。'
+        return None, say('That project is not in your list.')
     doc['projects'] = _sort_projects(next_entries)
     _save_projects(projects_path, doc)
     return doc, None
@@ -1285,13 +1303,13 @@ def _enrich_saved_projects(entries, active=None):
             ps = _read_project_state(wp)
             enriched['exists'] = True
             enriched['profile_exists'] = bool(ps.get('profile_exists'))
-            enriched['package_label'] = ps.get('package_label') or '未开启保护'
+            enriched['package_label'] = ps.get('package_label') or say('Not protected')
             enriched['sealed'] = bool(ps.get('sealed'))
             enriched['verify_summary'] = _read_verify_summary(cand.resolve())
         else:
             enriched['exists'] = False
             enriched['profile_exists'] = False
-            enriched['package_label'] = '目录不存在'
+            enriched['package_label'] = say('Folder not found')
             enriched['sealed'] = False
             enriched['verify_summary'] = dict(VERIFY_UNKNOWN)
         out.append(enriched)
@@ -1819,11 +1837,11 @@ def _read_maus_gitignore(ws: Path) -> dict:
 def _write_maus_gitignore(ws: Path, ignore_artifacts: bool, ignore_preferences: bool, ignore_deferred: bool, custom_entries) -> None:
     gi_path = ws / '.gitignore'
     if gi_path.is_symlink():
-        raise ValueError('.gitignore 是符号链接，拒绝写入。')
+        raise ValueError(say('.gitignore is a symbolic link, so it was not changed.'))
     if custom_entries is None:
         custom_entries = []
     if not isinstance(custom_entries, list):
-        raise TypeError('custom_entries 必须是列表。')
+        raise TypeError(say('custom_entries must be a list.'))
     sanitized_custom = []
     seen = set()
     for raw in custom_entries:
@@ -1833,9 +1851,9 @@ def _write_maus_gitignore(ws: Path, ignore_artifacts: bool, ignore_preferences: 
         if not pat:
             continue
         if '\n' in pat or '\r' in pat or '# MAUS-START' in pat or _MAUS_GITIGNORE_END in pat:
-            raise ValueError(f'非法忽略条目：{pat}')
+            raise ValueError(say('Invalid ignore entry: {pat}', pat=pat))
         if len(pat) > 120:
-            raise ValueError(f'忽略条目过长（最多 120 字符）：{pat[:30]}...')
+            raise ValueError(say('Ignore entry too long (120 characters at most): {x1}...', x1=pat[:30]))
         if pat in _BUILTIN_IGNORE_ENTRIES or pat == 'artifacts' or pat in seen:
             continue
         seen.add(pat)
@@ -1858,7 +1876,7 @@ def _write_maus_gitignore(ws: Path, ignore_artifacts: bool, ignore_preferences: 
     if start_idx is not None:
         end_idx = next((i for i in range(start_idx + 1, len(existing_lines)) if existing_lines[i].strip() == _MAUS_GITIGNORE_END), None)
         if end_idx is None:
-            raise ValueError('.gitignore 中的 # MAUS-START 缺少对应的 # MAUS-END。')
+            raise ValueError(say('.gitignore has # MAUS-START without a matching # MAUS-END.'))
 
     block = [_MAUS_GITIGNORE_HEADER, *entries, _MAUS_GITIGNORE_END]
     if start_idx is not None:
@@ -1943,7 +1961,7 @@ def _read_project_state(workspace_path):
             'loaded': False,
             'workspace_path': '',
             'profile_exists': False,
-            'package_label': '未加载项目',
+            'package_label': say('No project loaded'),
             'preset': '',
             'modules': [],
             'high_risk_paths': '',
@@ -1960,9 +1978,9 @@ def _read_project_state(workspace_path):
         return {
             'loaded': False,
             'workspace_path': str(ws),
-            'error': '目录不存在，请检查工作区路径。',
+            'error': say('Folder not found. Check the workspace path.'),
             'profile_exists': False,
-            'package_label': '路径无效',
+            'package_label': say('Invalid path'),
             'preset': '',
             'modules': [],
             'high_risk_paths': '',
@@ -1988,8 +2006,8 @@ def _read_project_state(workspace_path):
     design_brief = _summarize_design_brief(ws)
     if parsed is None:
         sealed = seal_files_present or history_sealed
-        reason = '检测到安全防篡改清单' if seal_files_present else (
-            'Git 历史曾密封（仅删工作区封条不会解封，验收仍会拦截；需执行 maus-gate reseal 重新封存）' if history_sealed else ''
+        reason = say('A tamper seal was found') if seal_files_present else (
+            say('The Git history was sealed (deleting the seal does not unseal it and verification still blocks; run maus-gate reseal)') if history_sealed else ''
         )
         return {
             'loaded': True,
@@ -1997,7 +2015,7 @@ def _read_project_state(workspace_path):
             'profile_exists': False,
             'config_dir': '.maus',
             'old_layout': old_layout,
-            'package_label': '旧配置待迁移' if old_layout else '轻量或未初始化',
+            'package_label': say('Old config, needs migration') if old_layout else say('Light or not set up'),
             'preset': '',
             'modules': [],
             'high_risk_paths': '',
@@ -2016,15 +2034,15 @@ def _read_project_state(workspace_path):
     sealed = level == 'strict' or bool(high_risk_paths) or seal_files_present or history_sealed
     reasons = []
     if level == 'strict':
-        reasons.append('严格档项目')
+        reasons.append(say('Strict project'))
     if high_risk_paths:
-        reasons.append('已配置高风险路径')
+        reasons.append(say('Has high-risk paths'))
     if seal_files_present:
-        reasons.append('存在防篡改密封清单')
+        reasons.append(say('Has a tamper seal'))
     if history_sealed:
-        reasons.append('Git 历史曾密封（仅删工作区封条不会解封，验收仍会拦截；需执行 maus-gate reseal 重新封存）')
+        reasons.append(say('The Git history was sealed (deleting the seal does not unseal it and verification still blocks; run maus-gate reseal)'))
     display_tier = preset
-    pkg_label = TIER_LABELS.get(display_tier, '未识别')
+    pkg_label = TIER_LABELS.get(display_tier, say('Unknown level'))
     return {
         'loaded': True,
         'workspace_path': str(ws),
@@ -2159,7 +2177,7 @@ def _safe_canvas_dir(ws, create=False):
     cdir = cfg_dir / 'canvas'
     for p in (cfg_dir, cdir):
         if p.is_symlink():
-            raise ValueError('画板目录不能是符号链接。')
+            raise ValueError(say('The canvas folder cannot be a symbolic link.'))
     if create:
         cdir.mkdir(parents=True, exist_ok=True)
     return cdir
@@ -2236,38 +2254,38 @@ def _write_canvas(ws, drafts=None, annotations=None):
 def _validate_draft_path(ws, raw_path, kind='html', must_exist=True):
     """Preview files: regular, non-symlinked html/image files inside the workspace, no hidden segments."""
     if not isinstance(raw_path, str) or not raw_path.strip():
-        raise ValueError('草稿缺少预览文件路径。')
+        raise ValueError(say('The draft has no preview file path.'))
     p = Path(raw_path.strip()).expanduser()
     if not p.is_absolute():
         p = ws / p
     if p.is_symlink():
-        raise ValueError(f'预览文件不能是符号链接：{raw_path}')
+        raise ValueError(say('The preview file cannot be a symbolic link: {raw_path}', raw_path=raw_path))
     resolved = p.resolve()
     try:
         rel = resolved.relative_to(ws)
     except ValueError:
-        raise ValueError(f'预览文件必须在项目目录内：{raw_path}') from None
+        raise ValueError(say('The preview file must be inside the project folder: {raw_path}', raw_path=raw_path)) from None
     if any(part.startswith('.') and part not in ('.maus',) for part in rel.parts) or 'node_modules' in rel.parts:
-        raise ValueError(f'预览文件不能放在隐藏目录或隐藏文件里：{raw_path}')
+        raise ValueError(say('The preview file cannot be hidden or in a hidden folder: {raw_path}', raw_path=raw_path))
     if resolved.suffix.lower() not in CANVAS_PREVIEW_EXTS.get(kind, frozenset()):
-        raise ValueError(f'预览文件类型不对：{kind} 草稿只接受 {"、".join(sorted(CANVAS_PREVIEW_EXTS.get(kind, ())))}。')
+        raise ValueError(say('Wrong preview file type: {kind} drafts only take {x2}.', kind=kind, x2=", ".join(sorted(CANVAS_PREVIEW_EXTS.get(kind, ())))))
     if must_exist and not resolved.is_file():
-        raise ValueError(f'找不到预览文件：{raw_path}')
+        raise ValueError(say('Preview file not found: {raw_path}', raw_path=raw_path))
     return rel.as_posix()
 
 
 def _clean_draft(ws, raw, batch_title):
     if not isinstance(raw, dict):
-        raise ValueError('每个草稿都必须是对象。')
+        raise ValueError(say('Each draft must be an object.'))
     did = str(raw.get('id', '')).strip()
     if not CANVAS_ID_RE.match(did):
-        raise ValueError(f'草稿 id 无效：{did or "（空）"}')
+        raise ValueError(say('Invalid draft id: {did}', did=did or "(empty)"))
     kind = raw.get('kind', 'html')
     if kind not in CANVAS_KINDS:
-        raise ValueError(f'草稿 {did} 的类型只能是 html 或 image。')
+        raise ValueError(say('Draft {did} must be of type html or image.', did=did))
     viewport = str(raw.get('viewport', '1440x900')).strip()
     if not CANVAS_VIEWPORT_RE.match(viewport):
-        raise ValueError(f'草稿 {did} 的视口格式应为 宽x高，例如 1440x900。')
+        raise ValueError(say('Draft {did}: the viewport must be WIDTHxHEIGHT, such as 1440x900.', did=did))
     title = str(raw.get('title', '') or did).strip()[:120]
     out = {
         'id': did,
@@ -2289,26 +2307,26 @@ def _clean_draft(ws, raw, batch_title):
 
 def _clean_annotation(raw, viewport):
     if not isinstance(raw, dict):
-        raise ValueError('每条批注都必须是对象。')
+        raise ValueError(say('Each note must be an object.'))
     aid = str(raw.get('id', '')).strip()
     if not CANVAS_ID_RE.match(aid):
-        raise ValueError(f'批注 id 无效：{aid or "（空）"}')
+        raise ValueError(say('Invalid note id: {aid}', aid=aid or "(empty)"))
     atype = raw.get('type', 'pin')
     if atype not in ANNOTATION_TYPES:
-        raise ValueError('批注类型只能是 pin 或 box。')
+        raise ValueError(say('A note must be a pin or a box.'))
     out = {'id': aid, 'type': atype, 'viewport': viewport}
     fields = ('x_pct', 'y_pct', 'w_pct', 'h_pct') if atype == 'box' else ('x_pct', 'y_pct')
     for f in fields:
         v = raw.get(f)
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 <= v <= 100):
-            raise ValueError(f'批注 {aid} 的 {f} 必须是 0–100 之间的百分比。')
+            raise ValueError(say('Note {aid}: {f} must be a percentage from 0 to 100.', aid=aid, f=f))
         out[f] = round(float(v), 2)
     if atype == 'box':
         if out['w_pct'] <= 0 or out['h_pct'] <= 0 or out['x_pct'] + out['w_pct'] > 100.01 or out['y_pct'] + out['h_pct'] > 100.01:
-            raise ValueError(f'批注 {aid} 的框选超出了画面。')
+            raise ValueError(say('Note {aid}: the box goes outside the page.', aid=aid))
     comment = raw.get('comment', '')
     if not isinstance(comment, str) or not comment.strip():
-        raise ValueError(f'批注 {aid} 缺少文字。')
+        raise ValueError(say('Note {aid} has no text.', aid=aid))
     out['comment'] = re.sub(r'\s+', ' ', comment).strip()[:CANVAS_COMMENT_MAX]
     out['sent'] = False
     return out
@@ -2341,27 +2359,38 @@ def _pending_annotation_groups(drafts, annotations, draft_ids=None):
     return groups
 
 
+def _canvas_where(d):
+    return {'design': d['id'], 'viewport': d.get('viewport', ''), 'file': d.get('path', '')}
+
+
 def _annotation_message(ws, groups):
-    lines = ['[MAUS Studio 画板批注]', f'项目：{ws}', '请按以下画面坐标与批注修改，并把下一版推回画板：']
+    lines = [say('[MAUS Studio canvas notes]'), say('Project: {project}', project=ws),
+             say('Please make the changes below at the given positions and push the next version to the canvas:')]
     for g in groups:
         d = g['draft']
-        label = d.get('page') or d.get('title') or d['id']
-        lines.append('')
-        lines.append(f'## {label}（方案 {d["id"]}，视口 {d.get("viewport", "")}，文件 {d.get("path", "")}）')
+        lines += ['', say('## {label} (design {design}, viewport {viewport}, file {file})',
+                          label=d.get('page') or d.get('title') or d['id'], **_canvas_where(d))]
         for i, a in enumerate(g['annotations'], 1):
-            where = f'({a["x_pct"]:g}%, {a["y_pct"]:g}%)'
+            at = {'i': i, 'x': f'{a["x_pct"]:g}', 'y': f'{a["y_pct"]:g}', 'note': a['comment']}
             if a.get('type') == 'box':
-                where += f' 框选 {a.get("w_pct", 0):g}%×{a.get("h_pct", 0):g}%'
-            lines.append(f'{i}. 坐标 {where}：{a["comment"]}')
-    return '\n'.join(lines)
+                lines.append(say('{i}. At ({x}%, {y}%), box {w}%×{h}%: {note}', w=f'{a.get("w_pct", 0):g}', h=f'{a.get("h_pct", 0):g}', **at))
+            else:
+                lines.append(say('{i}. At ({x}%, {y}%): {note}', **at))
+    return lines
 
 
 def _approved_message(ws, drafts):
-    lines = ['[MAUS Studio 方案已通过]', f'项目：{ws}', '以下方案已确认方向，请按方案实现到正式代码：']
+    lines = [say('[MAUS Studio designs approved]'), say('Project: {project}', project=ws),
+             say('The direction of the designs below is approved. Please build them in the real code:')]
     for i, d in enumerate(drafts, 1):
-        label = d.get('page') or d.get('title') or d['id']
-        lines.append(f'{i}. {label}：方案 {d["id"]}（视口 {d.get("viewport", "")}，文件 {d.get("path", "")}）')
-    return '\n'.join(lines)
+        lines.append(say('{i}. {label}: design {design} (viewport {viewport}, file {file})', i=i,
+                         label=d.get('page') or d.get('title') or d['id'], **_canvas_where(d)))
+    return lines
+
+
+def _message_payload(lines):
+    """`message` for programs; the panel rebuilds it from `message_parts` in the user's language."""
+    return {'message': '\n'.join(lines), 'message_parts': [[getattr(x, 'key', x), getattr(x, 'params', {})] for x in lines]}
 
 
 def _read_health_json(ws, rel_dir, name):
@@ -2384,10 +2413,10 @@ def _finite(v, default=None):
 
 
 CHECK_NAMES = {
-    'prompt-check': '提示词长度',
-    'ui-check': '页面样式',
-    'ui-runtime': '页面能正常打开',
-    'maus-gate freeze --check': '判定标准没被改动',
+    'prompt-check': say('Prompt size'),
+    'ui-check': say('Page styles'),
+    'ui-runtime': say('Pages open correctly'),
+    'maus-gate freeze --check': say('Pass criteria unchanged'),
 }
 STUDIO_RECORDS = ('artifacts', '.maus/canvas', '.maus/review-history.json', '.maus/preferences.json', '.maus/requested-tier.json')
 _DIRTY_CACHE = {}
@@ -2435,24 +2464,24 @@ def _report_checks(ws, rep, brief):
     cfg_dir, _ = _resolve_project_config_dir(ws)
     sealed = rep.get('profile_level') == 'strict' or any((cfg_dir / n).is_file() for n in ('manifest.sha256', 'gate2.sha'))
     leaks = rep.get('gitleaks_exit')
-    rows = [('密钥扫描', None if leaks == 127 and not sealed else leaks == 0), ('代码注释', rep.get('comment_exit') == 0)]
+    rows = [(say('Secrets'), None if leaks == 127 and not sealed else leaks == 0), (say('Code comments'), rep.get('comment_exit') == 0)]
     checks = rep.get('checks')
     for c in checks if isinstance(checks, list) else []:
         cmd = c.get('command') if isinstance(c, dict) else None
         if isinstance(cmd, str) and cmd.strip():
             rows.append((brief['labels'].get(cmd) or CHECK_NAMES.get(cmd) or _short_text(cmd), c.get('exit') == 0))
     if rep.get('checks_declared') is False:
-        rows.append(('写好检查命令', False))
+        rows.append((say('Check commands written'), False))
     if sealed or rep.get('manifest_ok') is True or rep.get('tamper_files'):
-        rows.append(('检查规则没被改动', rep.get('manifest_ok') is True and not rep.get('tamper_files')))
-    rows.append(('改动都已提交', rep.get('worktree_clean') is True))
+        rows.append((say('Check rules unchanged'), rep.get('manifest_ok') is True and not rep.get('tamper_files')))
+    rows.append((say('All changes committed'), rep.get('worktree_clean') is True))
     if rep.get('overall_pass') is True:
         rows = [(name, ok or None) for name, ok in rows]
     elif rep.get('overall_pass') is False and all(ok is not False for _name, ok in rows):
-        rows.append(('其他检查', False))
+        rows.append((say('Other checks'), False))
     review, _found = _read_health_json(ws, 'artifacts', 'review.json')
     same = isinstance(review, dict) and rep.get('head_sha') and review.get('head_sha') == rep.get('head_sha')
-    rows.append(('另一个 AI 复查', {'PASS': True, 'BLOCK': False}.get(review.get('verdict')) if same else None))
+    rows.append((say('Review by another AI'), {'PASS': True, 'BLOCK': False}.get(review.get('verdict')) if same else None))
     return [{'name': name, 'ok': ok} for name, ok in rows]
 
 
@@ -2464,7 +2493,7 @@ def _read_verify_summary(ws):
         if not found:
             continue
         if rep is None:
-            return {**unknown, 'top_failure': '验收报告无法读取'}
+            return {**unknown, 'top_failure': say('The verification report could not be read')}
         if not isinstance(rep, dict):
             return unknown
         brief = _read_brief(ws)
@@ -2541,27 +2570,27 @@ _PLAN_CLOSED_RE = re.compile(r'(?:状态|status)\s*[:：]\s*(?:已完成|已归�
 
 def _resolve_safe_artifact_report(repo, raw_rel):
     if not isinstance(raw_rel, str):
-        raise ValueError('report_path 必须是字符串。')
+        raise ValueError(say('report_path must be text.'))
     rel = raw_rel.strip().replace('\\', '/')
     if not rel or len(rel) > 240 or rel.startswith('/'):
-        raise ValueError('report_path 必须是相对路径。')
+        raise ValueError(say('report_path must be a relative path.'))
     parts = Path(rel).parts
     if not parts or parts[0] != 'artifacts' or '..' in parts or not rel.lower().endswith('.md'):
-        raise ValueError('report_path 必须位于 artifacts/ 下且为 .md 文件。')
+        raise ValueError(say('report_path must be a .md file under artifacts/.'))
     art_root = repo / 'artifacts'
     if art_root.is_symlink():
-        raise ValueError('artifacts 目录不能是符号链接。')
+        raise ValueError(say('The artifacts folder cannot be a symbolic link.'))
     cur = repo
     for part in parts:
         cur = cur / part
         if cur.is_symlink():
-            raise ValueError('report_path 不能包含符号链接。')
+            raise ValueError(say('report_path cannot contain symbolic links.'))
     if not art_root.exists():
         return Path(*parts).as_posix(), (repo / Path(*parts))
     art_resolved = art_root.resolve()
     target = (repo / Path(*parts)).resolve()
     if art_resolved not in target.parents:
-        raise ValueError('report_path 越界，必须位于 artifacts/ 内。')
+        raise ValueError(say('report_path must stay inside artifacts/.'))
     return Path(*parts).as_posix(), target
 
 
@@ -3793,6 +3822,8 @@ class MausStudioServer:
 
     def _err(self, text, extra=None):
         payload = {'ok': False, 'error': text}
+        if isinstance(text, Msg):
+            payload.update(error_key=text.key, error_params=text.params)
         if extra:
             payload.update(extra)
         return {
@@ -3806,11 +3837,11 @@ class MausStudioServer:
             return None
         expected = args.get('expected_conversation_id')
         if expected is not None and not isinstance(expected, str):
-            return self._err('expected_conversation_id 必须是字符串。')
+            return self._err(say('expected_conversation_id must be text.'))
         expected_cid = (expected or '').strip()
         if expected_cid and active_conv_id and expected_cid != active_conv_id:
             return self._err(
-                '检测到当前对话已切换，已阻止旧面板对上一个项目的修改，请确认面板切到目标项目后再操作。',
+                say('The current chat has changed, so an old panel was stopped from editing the previous project. Switch the panel to the right project and try again.'),
                 extra={
                     'stale_conversation': True,
                     'active_conversation_id': active_conv_id,
@@ -3839,7 +3870,7 @@ class MausStudioServer:
             self.browser_workspace = state['project'].get('workspace_path', '')
             hint = '' if self.browser_request else self.host.open_hint()
             return self._ok(
-                f"已打开 {self.title}（已加载 {n_packs} 套风格包，汇报档位为 {state['prefs']['report']}）。" + (hint or ''),
+                f'Opened {self.title} ({n_packs} style packs loaded, report style {state['prefs']['report']}).' + (hint or ''),
                 state,
             )
 
@@ -3847,8 +3878,8 @@ class MausStudioServer:
             req_rev = args.get('state_rev')
             state = self.build_state(ws, persist_explicit=bool(ws))
             if isinstance(req_rev, str) and req_rev and state.get('state_rev') == req_rev:
-                return self._ok('状态未变化。', {'ok': True, 'unchanged': True, 'state_rev': req_rev})
-            return self._ok('已刷新状态。', {'ok': True, 'state': state})
+                return self._ok('No change.', {'ok': True, 'unchanged': True, 'state_rev': req_rev})
+            return self._ok('State refreshed.', {'ok': True, 'state': state})
 
         if name in CANVAS_TOOL_NAMES:
             return self._call_canvas_tool(name, args, ws)
@@ -3870,10 +3901,10 @@ class MausStudioServer:
                 or ext_mode not in UI_TASTE.EXTRACTION_MODES
                 or comp_mode not in UI_TASTE.COMPANION_SKILL_MODES
             ):
-                return self._err('无效的默认模式、留白偏好、工作室主题、模板提取方式或伴随技能协同选项。')
+                return self._err(say('Invalid default mode, whitespace, studio theme, template extraction or companion skill option.'))
             voice = args.get('copy_voice', profile.get('copy_voice', ''))
             if not isinstance(voice, str):
-                return self._err('文案语气必须是字符串。')
+                return self._err(say('The copy voice must be text.'))
             profile['default_mode'] = mode
             profile['whitespace_pref'] = whitespace
             profile['studio_skin'] = skin
@@ -3886,19 +3917,19 @@ class MausStudioServer:
                 profile['disliked_traits'] = _clean_traits(args['disliked_traits'])
             profile['updated_at'] = datetime.date.today().isoformat()
             _atomic_write_text(self.store_dir / 'profile.json', json.dumps(profile, ensure_ascii=False, indent=2) + '\n')
-            return self._ok('个人视觉品味已保存。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok('Taste saved.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_prefs':
             err_msg = self._save_prefs_fields(args)
             if err_msg:
                 return self._err(err_msg)
-            return self._ok('通用偏好已保存。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok('Preferences saved.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_habits':
             saved, err = SPOKESPERSON.write_global_doc(self.habits_path, args.get('habits'))
             if saved is None:
                 return self._err(err)
-            return self._ok(f'已保存 {len(saved["habits"])} 条全局个人偏好规则。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok(f'Saved {len(saved["habits"])} global habits.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_custom_tools':
             raw_list = args.get('tools')
@@ -3913,43 +3944,43 @@ class MausStudioServer:
                 'updated_at': datetime.date.today().isoformat(),
             }
             _atomic_write_text(self.custom_tools_path, json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
-            return self._ok(f'已保存 {len(cleaned)} 项自定义工具配置。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok(f'Saved {len(cleaned)} custom tools.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_import_pack_bundle':
             raw_json = args.get('bundle_json', '')
             if not isinstance(raw_json, str) or not raw_json.strip():
-                return self._err('请提供风格包 JSON 内容。')
+                return self._err(say('Provide the style pack JSON.'))
             try:
                 bundle = json.loads(raw_json)
             except json.JSONDecodeError as exc:
-                return self._err(f'风格包 JSON 解析失败: {exc}')
+                return self._err(say('The style pack is not valid JSON: {exc}', exc=exc))
             if not isinstance(bundle, dict) or bundle.get('schema') != 'ui-pack-bundle-1':
-                return self._err('风格包格式不匹配（需要 ui-pack-bundle-1）。')
+                return self._err(say('Wrong style pack format (ui-pack-bundle-1 is needed).'))
             manifest = bundle.get('manifest')
             theme_css = bundle.get('theme_css')
             if not isinstance(manifest, dict) or not isinstance(theme_css, str):
-                return self._err('风格包缺少 manifest 对象或 theme_css 字符串。')
+                return self._err(say('The style pack has no manifest object or theme_css text.'))
             pack_id = str(manifest.get('id', ''))
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
-                return self._err(f'风格包 ID "{pack_id}" 不合法，仅允许小写字母、数字和连字符。')
+                return self._err(say('Style ID "{pack_id}" is not valid. Use lowercase letters, digits and hyphens only.', pack_id=pack_id))
             manifest_no_ref = {k: v for k, v in manifest.items() if k != 'source_ref'}
             manifest_no_ref_str = json.dumps(manifest_no_ref, ensure_ascii=False)
             if UI_TASTE.EXTERNAL_URL_RE.search(theme_css) or UI_TASTE.EXTERNAL_URL_RE.search(manifest_no_ref_str):
-                return self._err('拒绝导入包含外部 http/https 链接的风格包。')
+                return self._err(say('Style packs with outside http/https links cannot be imported.'))
             if UI_TASTE.UNSAFE_CSS_RE.search(theme_css) or UI_TASTE.UNSAFE_SPECIMEN_RE.search(manifest_no_ref_str):
-                return self._err('拒绝导入包含 </style> 或 <script> 标签的内容。')
+                return self._err(say('Style packs with </style> or <script> tags cannot be imported.'))
             design_md = bundle.get('design_md')
             specimen_html = bundle.get('specimen_html')
             if specimen_html is not None:
                 if not isinstance(specimen_html, str):
-                    return self._err('specimen_html 必须是字符串。')
+                    return self._err(say('specimen_html must be text.'))
                 spec_errs = UI_TASTE.validate_specimen_html(specimen_html)
                 if spec_errs:
-                    return self._err(f'拒绝不安全的标本页面: {"; ".join(spec_errs)}')
+                    return self._err(say('The sample page is not safe: {x1}', x1="; ".join(spec_errs)))
             packs_root = (self.store_dir / 'packs').resolve()
             pack_dir = (packs_root / pack_id).resolve()
             if pack_dir.parent != packs_root:
-                return self._err('非法的目标路径。')
+                return self._err(say('Invalid target path.'))
             clean_manifest = dict(manifest)
             clean_manifest['id'] = pack_id
             clean_manifest['css_file'] = 'theme.css'
@@ -3966,7 +3997,7 @@ class MausStudioServer:
             light_vars, dark_vars = _extract_css_tokens(theme_css)
             contrast_issues = UI_TASTE.check_theme_contrast(light_vars, dark_vars)
             return self._ok(
-                f'已导入风格包 {pack_id}。',
+                f'Imported style pack {pack_id}.',
                 {'ok': True, 'pack_id': pack_id, 'contrast_issues': contrast_issues, 'state': self.build_state(ws)},
             )
 
@@ -3988,10 +4019,10 @@ class MausStudioServer:
                     out = target_dir / f'maus-profile-{stamp}.json'
                     out.write_text(raw_json + '\n', encoding='utf-8')
                 except OSError as exc:
-                    return self._err(f'备份写不进 {target_dir}：{exc}')
+                    return self._err(say('Could not write the backup to {target_dir}: {exc}', target_dir=target_dir, exc=exc))
                 payload['saved_path'] = str(out)
             return self._ok(
-                f'已导出便携档案（{summary["habits"]} 条全局原则、{summary["packs"]} 套风格卡）。',
+                f'Exported a portable profile ({summary["habits"]} global principles, {summary["packs"]} styles).',
                 payload,
             )
 
@@ -4003,19 +4034,19 @@ class MausStudioServer:
                 target is None or not PROFILE_BACKUP_NAME_RE.match(target.name)
                 or target.parent.resolve() != base.resolve() or not target.is_file()
             ):
-                return self._err('只能打开 MAUS 导出的便携档案。')
+                return self._err(say('Only portable profiles exported by MAUS can be opened.'))
             if not _reveal_in_file_manager(target):
-                return self._err(f'这台电脑打不开文件管理器，文件在：{target}')
-            return self._ok('已在文件管理器里显示备份。', {'ok': True, 'path': str(target)})
+                return self._err(say('This computer could not open a file manager. The file is at: {target}', target=target))
+            return self._ok('Backup shown in the file manager.', {'ok': True, 'path': str(target)})
 
         if name == 'app_import_maus_profile':
             bundle_json = args.get('bundle_json', '')
             if not isinstance(bundle_json, str) or not bundle_json.strip():
-                return self._err('请先粘贴或选择要导入的 MAUS 档案 JSON 内容。')
+                return self._err(say('Paste or choose the MAUS profile JSON first.'))
             mode_arg = str(args.get('mode') or 'merge').strip()
             dry_run = args.get('dry_run', False)
             if not isinstance(dry_run, bool):
-                return self._err('dry_run 必须是布尔值。')
+                return self._err(say('dry_run must be true or false.'))
             summary, err = PROFILE_BUNDLE.import_profile(
                 bundle_json,
                 mode=mode_arg,
@@ -4027,9 +4058,9 @@ class MausStudioServer:
             if summary is None:
                 return self._err(err)
             if dry_run:
-                return self._ok('已完成导入差异预览。', {'ok': True, 'summary': summary})
+                return self._ok('Import preview ready.', {'ok': True, 'summary': summary})
             return self._ok(
-                f'已导入便携档案：新增 {summary["habits_added"]} 条全局原则、{summary["packs_added"]} 套风格卡。',
+                f'Imported a portable profile: {summary["habits_added"]} global principles and {summary["packs_added"]} styles added.',
                 {'ok': True, 'summary': summary, 'state': self.build_state(ws)},
             )
 
@@ -4057,19 +4088,19 @@ class MausStudioServer:
                     workspace_path=ws or '',
                 )
             except ValueError as exc:
-                return self._err(str(exc))
-            return self._ok('已生成脱敏问题报告。', {'ok': True, **rep})
+                return self._err(_exc_text(exc))
+            return self._ok('Issue report ready, with private details removed.', {'ok': True, **rep})
 
         if name == 'app_export_pack_bundle':
             pack_id = str(args.get('pack_id', ''))
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
-                return self._err(f'非法的风格包 ID "{pack_id}"。')
+                return self._err(say('Invalid style ID "{pack_id}".', pack_id=pack_id))
             source = args.get('source', '')
             bundle_obj = self._find_pack_bundle(pack_id, source)
             if bundle_obj is None:
-                return self._err(f'未找到风格包 "{pack_id}"。')
+                return self._err(say('Style "{pack_id}" was not found.', pack_id=pack_id))
             return self._ok(
-                f'已导出风格包 {pack_id}。',
+                f'Exported style pack {pack_id}.',
                 {
                     'ok': True,
                     'pack_id': pack_id,
@@ -4081,11 +4112,11 @@ class MausStudioServer:
         if name == 'app_get_pack_detail':
             pack_id = str(args.get('pack_id', ''))
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
-                return self._err(f'非法的风格包 ID "{pack_id}"。')
+                return self._err(say('Invalid style ID "{pack_id}".', pack_id=pack_id))
             source = args.get('source', '')
             bundle_obj = self._find_pack_bundle(pack_id, source)
             if bundle_obj is None:
-                return self._err(f'未找到风格包 "{pack_id}"。')
+                return self._err(say('Style "{pack_id}" was not found.', pack_id=pack_id))
             raw_spec = bundle_obj.get('specimen_html', '')
             theme_css = bundle_obj.get('theme_css', '')
             spec_html = ''
@@ -4094,7 +4125,7 @@ class MausStudioServer:
                 if not UI_TASTE.validate_specimen_html(cleaned_spec):
                     spec_html = _inline_theme_css_into_specimen(cleaned_spec, theme_css)
             return self._ok(
-                f'已加载 {pack_id} 档案详情。',
+                f'Loaded details of {pack_id}.',
                 {
                     'ok': True,
                     'pack_id': pack_id,
@@ -4107,71 +4138,71 @@ class MausStudioServer:
         if name == 'app_delete_personal_pack':
             pack_id = str(args.get('pack_id', ''))
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
-                return self._err(f'非法的风格包 ID "{pack_id}"。')
+                return self._err(say('Invalid style ID "{pack_id}".', pack_id=pack_id))
             packs_root = (self.store_dir / 'packs').resolve()
             target_dir = (packs_root / pack_id).resolve()
             if target_dir.parent != packs_root or not target_dir.is_dir():
-                return self._err(f'未找到个人收藏风格包 "{pack_id}"（内置预设不可删除）。')
+                return self._err(say('Personal style "{pack_id}" was not found (built-in styles cannot be deleted).', pack_id=pack_id))
             shutil.rmtree(target_dir)
-            return self._ok(f'已删除个人风格包 {pack_id}。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok(f'Deleted personal style {pack_id}.', {'ok': True, 'state': self.build_state(ws)})
 
         if name in ('app_run_structure', 'app_get_structure'):
             if not ws or 'structure' not in _read_project_state(ws)['modules']:
-                return self._err('请先订阅模块边界检查。')
+                return self._err(say('Turn on the module boundary check first.'))
             repo = Path(ws).expanduser().resolve()
             if name == 'app_get_structure':
                 summary, files = self._structure(repo)
-                return self._ok('已读取结构快照', {'ok': True, 'summary': summary, 'files': files})
+                return self._ok('Structure snapshot read', {'ok': True, 'summary': summary, 'files': files})
             self._structure(repo, refresh=True)
-            return self._ok('结构检查已更新', {'ok': True, 'state': self.build_state(str(repo))})
+            return self._ok('Structure check updated', {'ok': True, 'state': self.build_state(str(repo))})
 
         if name == 'app_run_prompt_audit':
             if not ws or not Path(ws).expanduser().is_dir():
-                return self._err('请先选择有效的项目目录。')
+                return self._err(say('Choose a valid project folder first.'))
             repo = Path(ws).expanduser().resolve()
             proj_st = _read_project_state(str(repo))
             if 'prompt' not in proj_st.get('modules', []) or not PROMPT_AUDIT.has_prompt_files(repo):
-                return self._err('当前项目未订阅提示词检查（prompt）或不含可审计的提示词资产。')
+                return self._err(say('This project has no prompt check turned on, or no prompts to audit.'))
             audit = PROMPT_AUDIT.analyze_repo(repo)
             md = PROMPT_AUDIT.format_markdown(audit)
-            return self._ok('提示词工程公理审计（Beta）已完成。', {'ok': True, 'beta': True, 'audit': audit, 'markdown': md})
+            return self._ok('Prompt audit (Beta) finished.', {'ok': True, 'beta': True, 'audit': audit, 'markdown': md})
 
         if name in ('app_toggle_project_module', 'app_request_project_tier'):
             stale_err = self._check_expected_conversation(args, self._current_conv_id)
             if stale_err is not None:
                 return stale_err
             if not ws or not Path(ws).expanduser().is_dir():
-                return self._err('请先选择有效的项目目录。')
+                return self._err(say('Choose a valid project folder first.'))
             repo = Path(ws).expanduser().resolve()
             cfg, _ = _resolve_project_config_dir(repo)
             policy, request = cfg / 'policy.json', cfg / REQUESTED_TIER_FILE
             if cfg.is_symlink() or policy.is_symlink() or request.is_symlink():
-                return self._err('项目配置路径是符号链接，拒绝写入。')
+                return self._err(say('The project config path is a symbolic link, so it was not changed.'))
             current = _read_project_state(str(repo))
             if current.get('old_layout'):
-                return self._err('旧配置待迁移：在对话中运行 maus-gate migrate。')
+                return self._err(say('The old config needs migration: run maus-gate migrate in the chat.'))
             if current['sealed']:
                 msg = (
-                    '该项目 Git 历史曾密封但工作区封条缺失（删文件不会解封），请先在对话中处理或重新封存。'
+                    say('This project’s Git history was sealed but the seal is missing (deleting the file does not unseal it). Handle it or reseal in the chat first.')
                     if current.get('seal_missing')
-                    else '该项目已密封，请在对话中调整。'
+                    else say('This project is sealed. Change it in the chat.')
                 )
                 return self._err(msg, extra={'sealed': True, 'seal_missing': bool(current.get('seal_missing'))})
             if current['profile_exists'] and not current['editable']:
-                return self._err('无法识别当前项目配置。')
+                return self._err(say('The project config could not be recognized.'))
             cur = current['preset'] or 'light'
             notes = []
             if name == 'app_toggle_project_module':
                 module, enabled, mode = args.get('module'), args.get('enabled'), args.get('mode')
                 if module not in SUPPORTED_TOOLS or not isinstance(enabled, bool) or mode not in (None, 'auto', 'manual'):
-                    return self._err('不支持的模块或触发方式。')
+                    return self._err(say('Unknown module or trigger.'))
                 base = _read_requested_tier(repo) or current
                 mods, manual, notes = _change_subscription(base['modules'], base.get('manual', []), module, enabled, mode)
                 tier = _matching_tier(mods, manual)
             else:
                 tier = args.get('tier')
                 if tier not in TIER_PRESETS:
-                    return self._err('无法识别档位。')
+                    return self._err(say('Unknown level.'))
                 mods, manual = PRESET_MODULES.get(tier, current['modules']), []
                 if tier == 'custom':
                     manual = current.get('manual', [])
@@ -4189,34 +4220,34 @@ class MausStudioServer:
             else:
                 _write_policy(policy, mods, manual)
                 request.unlink(missing_ok=True)
-            return self._ok('已更新检查设置。', {'ok': True, 'notes': notes, 'state': self.build_state(str(repo))})
+            return self._ok('Check settings updated.', {'ok': True, 'notes': notes, 'state': self.build_state(str(repo))})
 
         if name == 'record_review_score':
             track = args.get('track')
             score = args.get('score')
             max_score = args.get('max_score', 10)
             if track not in ('fe', 'eng', 'arch'):
-                return self._err('track 只能是 fe、eng 或 arch。')
+                return self._err(say('track must be fe, eng or arch.'))
             if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (score, max_score)) \
                     or max_score <= 0 or not 0 <= score <= max_score:
-                return self._err('score 必须是 0 到 max_score 之间的数字。')
+                return self._err(say('score must be a number from 0 to max_score.'))
             if not ws:
-                return self._err('请提供项目路径 workspace_path。')
+                return self._err(say('Provide the project path in workspace_path.'))
             repo = Path(ws).expanduser().resolve()
             if not repo.is_dir():
-                return self._err('工作区路径不存在。')
+                return self._err(say('The workspace path does not exist.'))
             norm_report = ''
             if args.get('report_path'):
                 try:
                     norm_report, _ = _resolve_safe_artifact_report(repo, args.get('report_path'))
                 except ValueError as exc:
-                    return self._err(str(exc))
+                    return self._err(_exc_text(exc))
             dims = _clean_dimensions(args.get('dimensions'), float(max_score))
             counts = _clean_finding_counts(args.get('finding_counts'))
             cfg_dir, _legacy = _resolve_project_config_dir(repo)
             path = cfg_dir / 'review-history.json'
             if cfg_dir.is_symlink() or path.is_symlink():
-                return self._err('评审记录路径是符号链接，拒绝写入。')
+                return self._err(say('The review record is a symbolic link, so it was not changed.'))
             rounds = []
             if path.is_file():
                 try:
@@ -4244,40 +4275,40 @@ class MausStudioServer:
             rounds.append(entry)
             cfg_dir.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps({'schema': 'maus-review-history-1', 'rounds': rounds[-50:]}, ensure_ascii=False, indent=2) + '\n')
-            return self._ok(f'已记下第 {last + 1} 轮评审分数，MAUS Studio 总览会显示。', {'ok': True, 'round': last + 1})
+            return self._ok(f'Recorded the score of review round {last + 1}. It shows on the MAUS Studio overview.', {'ok': True, 'round': last + 1})
 
         if name == 'app_get_review_report':
             if not ws:
-                return self._err('请提供项目路径 workspace_path。')
+                return self._err(say('Provide the project path in workspace_path.'))
             repo = Path(ws).expanduser().resolve()
             if not repo.is_dir():
-                return self._err('工作区路径不存在。')
+                return self._err(say('The workspace path does not exist.'))
             try:
                 norm_rp, target = _resolve_safe_artifact_report(repo, args.get('report_path'))
             except ValueError as exc:
-                return self._err(str(exc))
+                return self._err(_exc_text(exc))
             if not target.is_file():
-                return self._err(f'找不到评审报告文件：{norm_rp}')
+                return self._err(say('Review report not found: {norm_rp}', norm_rp=norm_rp))
             try:
                 with target.open('rb') as fh:
                     raw_bytes = fh.read(REVIEW_REPORT_MAX_BYTES + 1)
             except OSError as exc:
-                return self._err(f'读取评审报告失败：{exc.strerror or exc}')
+                return self._err(say('Could not read the review report: {strerror}', strerror=exc.strerror or exc))
             truncated = len(raw_bytes) > REVIEW_REPORT_MAX_BYTES
             text = raw_bytes[:REVIEW_REPORT_MAX_BYTES].decode('utf-8', errors='replace')
-            return self._ok('已加载评审报告。', {'ok': True, 'report_path': norm_rp, 'content': text, 'truncated': truncated})
+            return self._ok('Review report loaded.', {'ok': True, 'report_path': norm_rp, 'content': text, 'truncated': truncated})
 
         if name == 'app_sync_gitignore':
             if not ws:
-                return self._err('请先填写项目工作区路径。')
+                return self._err(say('Enter the project workspace path first.'))
             repo = Path(ws).expanduser().resolve()
             if not repo.is_dir():
-                return self._err('工作区路径不存在。')
+                return self._err(say('The workspace path does not exist.'))
             ignore_artifacts = args.get('ignore_artifacts')
             ignore_preferences = args.get('ignore_preferences')
             ignore_deferred = args.get('ignore_deferred')
             if not all(isinstance(v, bool) for v in (ignore_artifacts, ignore_preferences, ignore_deferred)):
-                return self._err('忽略配置参数必须为布尔值。')
+                return self._err(say('Ignore settings must be true or false.'))
             try:
                 _write_maus_gitignore(
                     repo,
@@ -4287,45 +4318,45 @@ class MausStudioServer:
                     args.get('custom_entries', []),
                 )
             except (TypeError, ValueError, OSError) as exc:
-                return self._err(str(exc))
+                return self._err(_exc_text(exc))
             return self._ok(
-                '已同步 .gitignore 中的 MAUS 忽略规则。',
+                'MAUS ignore rules in .gitignore synced.',
                 {'ok': True, 'state': self.build_state(str(repo))},
             )
 
         if name == 'app_select_project':
             if not ws:
-                return self._err('请填写项目文件夹完整路径。')
+                return self._err(say('Enter the full path of the project folder.'))
             repo = Path(ws).expanduser().resolve()
             if not repo.is_dir():
-                return self._err('工作区路径不存在，请检查目录是否有效。')
+                return self._err(say('The workspace path does not exist. Check the folder.'))
             _upsert_project(self.projects_path, str(repo), manual_conv_id=self._current_conv_id)
-            return self._ok(f'已切换并记住项目「{repo.name or repo}」。', {'ok': True, 'state': self.build_state(str(repo))})
+            return self._ok(f'Switched to project “{repo.name or repo}” and remembered it.', {'ok': True, 'state': self.build_state(str(repo))})
 
         if name == 'app_remove_project':
             if not ws:
-                return self._err('缺少要移除的项目路径。')
+                return self._err(say('The path of the project to remove is missing.'))
             doc = _remove_project(self.projects_path, ws)
             return self._ok(
-                '已从项目列表中移除。',
+                'Removed from the project list.',
                 {'ok': True, 'state': self.build_state(doc.get('active_workspace', ''), allow_cwd_fallback=False)},
             )
 
         if name == 'app_remove_registry_tool':
             rf = str(args.get('registry_file', '')).strip()
             if not rf or not re.fullmatch(r'[a-zA-Z0-9._-]+\.json', rf) or '/' in rf or '\\' in rf or '..' in rf:
-                return self._err('非法的工具登记文件名。')
+                return self._err(say('Invalid tool registry file name.'))
             if not self.tools_registry_dir.is_dir() or self.tools_registry_dir.is_symlink():
-                return self._err('未找到 MAUS 工具登记目录。')
+                return self._err(say('The MAUS tool registry folder was not found.'))
             raw_entry = self.tools_registry_dir / rf
             if raw_entry.is_symlink():
-                return self._err('拒绝删除符号链接文件。')
+                return self._err(say('Symbolic links cannot be deleted.'))
             reg_root = self.tools_registry_dir.resolve()
             target = raw_entry.resolve()
             if target.parent != reg_root or not target.is_file():
-                return self._err(f'未找到工具登记文件 "{rf}"。')
+                return self._err(say('Tool registry file "{rf}" was not found.', rf=rf))
             target.unlink()
-            return self._ok(f'已移除工具登记 {rf}。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok(f'Removed tool registry entry {rf}.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_design_libraries':
             cleaned, err = _validate_design_libraries_list(args.get('libraries'))
@@ -4337,54 +4368,54 @@ class MausStudioServer:
                 'updated_at': datetime.date.today().isoformat(),
             }
             _atomic_write_text(self.design_libraries_path, json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
-            return self._ok(f'已保存 {len(cleaned)} 条外部设计库快捷路径。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok(f'Saved {len(cleaned)} design libraries.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_update_pack_tags':
             pack_id = str(args.get('pack_id', '')).strip()
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
-                return self._err(f'非法的风格包 ID "{pack_id}"。')
+                return self._err(say('Invalid style ID "{pack_id}".', pack_id=pack_id))
             raw_tags = args.get('custom_tags')
             if not isinstance(raw_tags, list):
-                return self._err('custom_tags 必须是字符串数组。')
+                return self._err(say('custom_tags must be a list of text.'))
             if len(raw_tags) > 12:
-                return self._err('自定义标签最多保存 12 个，请精简后再保存。')
+                return self._err(say('At most 12 custom tags can be saved.'))
             clean_tags = _clean_str_list(raw_tags, max_items=12, max_len=24)
             if clean_tags is None:
-                return self._err('custom_tags 必须是字符串数组。')
+                return self._err(say('custom_tags must be a list of text.'))
             packs_root = (self.store_dir / 'packs').resolve()
             pack_dir = (packs_root / pack_id).resolve()
             mf_path = pack_dir / 'manifest.json'
             if pack_dir.parent != packs_root or not pack_dir.is_dir() or mf_path.is_symlink() or not mf_path.is_file():
-                return self._err(f'仅支持为个人收藏的风格包编辑自定义标签（未找到个人风格包 "{pack_id}"）。')
+                return self._err(say('Only personal styles can have custom tags (personal style "{pack_id}" was not found).', pack_id=pack_id))
             try:
                 manifest = json.loads(mf_path.read_text(encoding='utf-8'))
             except (OSError, json.JSONDecodeError) as exc:
-                return self._err(f'读取风格清单失败: {exc}')
+                return self._err(say('Could not read the style manifest: {exc}', exc=exc))
             if not isinstance(manifest, dict):
-                return self._err('风格清单格式异常。')
+                return self._err(say('The style manifest is not valid.'))
             tags_obj = manifest.get('tags') if isinstance(manifest.get('tags'), dict) else {}
             tags_obj['custom'] = clean_tags
             manifest['tags'] = tags_obj
             _atomic_write_text(mf_path, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
-            return self._ok('已更新风格自定义标签。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok('Style tags updated.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_save_project_habits':
             stale_err = self._check_expected_conversation(args, self._current_conv_id)
             if stale_err is not None:
                 return stale_err
             if not ws:
-                return self._err('请先关联一个项目工作区，再保存当前项目专属偏好。')
+                return self._err(say('Choose a project workspace before saving project habits.'))
             saved, err = SPOKESPERSON.write_project_doc(ws, args.get('habits'))
             if saved is None:
                 return self._err(err)
             return self._ok(
-                f'已保存 {len(saved["habits"])} 条当前项目偏好到 .maus/preferences.json。',
+                f'Saved {len(saved["habits"])} project habits to .maus/preferences.json.',
                 {'ok': True, 'state': self.build_state(ws)},
             )
 
         if name == 'app_save_spokesperson_config':
             if 'memory_provider' not in args:
-                return self._err('请提供要更新的记忆后端配置。')
+                return self._err(say('Provide the memory settings to update.'))
             norm_prov, p_err = SPOKESPERSON.normalize_memory_provider(args.get('memory_provider'))
             if norm_prov is None:
                 return self._err(p_err)
@@ -4396,20 +4427,20 @@ class MausStudioServer:
             )
             if saved is None:
                 return self._err(g_err)
-            return self._ok('已更新记忆后端配置。', {'ok': True, 'state': self.build_state(ws)})
+            return self._ok('Memory settings updated.', {'ok': True, 'state': self.build_state(ws)})
 
         if name == 'app_launch_quick_chat':
             prompt_text = args.get('prompt', '')
             if not isinstance(prompt_text, str) or not prompt_text.strip():
-                return self._err('缺少要发送的快捷任务内容。')
+                return self._err(say('The quick task has no content.'))
             if len(prompt_text) > 4000:
-                return self._err('快捷任务内容不能超过 4000 字符。')
+                return self._err(say('A quick task can have at most 4000 characters.'))
             raw_title = args.get('title', '')
             clean_title = re.sub(r'[\r\n\t]+', ' ', raw_title).strip()[:80] if isinstance(raw_title, str) else ''
             raw_tags = args.get('tags')
             clean_tags = _clean_str_list(raw_tags, max_items=8, max_len=32) if raw_tags is not None else ['maus-quick']
             if clean_tags is None:
-                return self._err('tags 必须是字符串数组。')
+                return self._err(say('tags must be a list of text.'))
             model_arg = args.get('model', 'flash')
             model = model_arg if model_arg in ('flash', 'flash_lite', 'pro') else 'flash'
             ok, reason, cid = self.host.create_conversation(
@@ -4420,11 +4451,11 @@ class MausStudioServer:
             )
             if not ok:
                 return self._ok(
-                    '当前宿未开放后台独立对话接口，将改为前端通道或剪贴板引导。',
+                    'This client cannot start background chats, so the page or the clipboard will be used.',
                     {'ok': False, 'available': False, 'reason': reason},
                 )
             return self._ok(
-                f'已在后台新建独立小对话「{clean_title or "MAUS 快捷任务"}」。',
+                f'Started a separate chat “{clean_title or "MAUS quick task"}” in the background.',
                 {'ok': True, 'conversation_id': cid, 'title': clean_title},
             )
 
@@ -4439,30 +4470,30 @@ class MausStudioServer:
                 target_ws = live_session.get('workspace_path', '')
             if not target_ws:
                 shortcut = '$maus-studio' if self.host.profile().get('name') == 'codex' else '/maus-studio'
-                return self._err(f'还没有检测到活跃对话的项目目录，可先在对话里发一条消息或输入 {shortcut}。')
+                return self._err(say('No active chat with a project folder was found. Send a message in the chat first, or type {shortcut}.', shortcut=shortcut))
             repo = Path(target_ws).expanduser().resolve()
             if not repo.is_dir():
-                return self._err('检测到的对话项目目录已不存在。')
+                return self._err(say('The project folder of that chat no longer exists.'))
             _upsert_project(self.projects_path, str(repo))
             return self._ok(
-                f'已一键接入并记住当前对话项目「{repo.name or repo}」。',
+                f'Added the current chat’s project “{repo.name or repo}” and remembered it.',
                 {'ok': True, 'workspace_path': str(repo), 'state': self.build_state(str(repo))},
             )
 
         if name == 'app_update_project':
             if not ws:
-                return self._err('缺少要修改的项目路径。')
+                return self._err(say('The path of the project to change is missing.'))
             name_arg = args.get('name')
             note_arg = args.get('note')
             pinned_arg = args.get('pinned')
             if name_arg is not None and not isinstance(name_arg, str):
-                return self._err('项目名称必须是字符串。')
+                return self._err(say('The project name must be text.'))
             if note_arg is not None and not isinstance(note_arg, str):
-                return self._err('项目备注必须是字符串。')
+                return self._err(say('The project note must be text.'))
             if pinned_arg is not None and not isinstance(pinned_arg, bool):
-                return self._err('置顶状态必须是布尔值。')
+                return self._err(say('The pin setting must be true or false.'))
             if name_arg is None and note_arg is None and pinned_arg is None:
-                return self._err('请提供要修改的名称、备注或置顶状态。')
+                return self._err(say('Provide a name, note or pin setting to change.'))
             doc, u_err = _update_project(
                 self.projects_path,
                 ws,
@@ -4474,23 +4505,23 @@ class MausStudioServer:
                 return self._err(u_err)
             cur_active = doc.get('active_workspace', '')
             return self._ok(
-                '已更新项目列表信息。',
+                'Project list updated.',
                 {'ok': True, 'state': self.build_state(cur_active or ws, allow_cwd_fallback=False)},
             )
 
         if name == 'save_style_pack':
             pack_id = str(args.get('id', '')).strip()
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
-                return self._err('风格卡 id 仅允许小写字母、数字和连字符（1–40 位）。')
+                return self._err(say('A style id can only use lowercase letters, digits and hyphens (1–40).'))
             raw_name = args.get('name')
             if not isinstance(raw_name, str):
-                return self._err('name 必须是字符串。')
+                return self._err(say('name must be text.'))
             clean_name = re.sub(r'[\r\n\t]+', ' ', raw_name).strip()[:80]
             if not clean_name or UI_TASTE.UNSAFE_CSS_RE.search(clean_name) or UI_TASTE.UNSAFE_SPECIMEN_RE.search(clean_name):
-                return self._err('请提供合法的风格卡显示名称（不可为空或包含脚本标签）。')
+                return self._err(say('Provide a valid display name for the style (not empty, no script tags).'))
             mode = args.get('mode', 'standard')
             if mode not in ('standard', 'creative'):
-                return self._err('mode 仅支持 standard 或 creative。')
+                return self._err(say('mode must be standard or creative.'))
             raw_arch = args.get('archetype', 'compact-workbench')
             archetype = re.sub(r'[\r\n\t]+', ' ', raw_arch).strip()[:60] if isinstance(raw_arch, str) else 'compact-workbench'
             if not archetype:
@@ -4499,43 +4530,43 @@ class MausStudioServer:
             raw_voice = args.get('voice', '')
             raw_src = args.get('source_ref', '')
             if not all(isinstance(v, str) for v in (raw_summary, raw_voice, raw_src)):
-                return self._err('summary、voice 与 source_ref 必须是字符串。')
+                return self._err(say('summary, voice and source_ref must be text.'))
             src_clean = re.sub(r'[\r\n\t]+', ' ', raw_src).strip()[:400]
             if src_clean:
                 if UI_TASTE.UNSAFE_CSS_RE.search(src_clean) or UI_TASTE.UNSAFE_SPECIMEN_RE.search(src_clean):
-                    return self._err('source_ref 包含不安全内容。')
+                    return self._err(say('source_ref has unsafe content.'))
                 if src_clean.lower().startswith('http://'):
-                    return self._err('source_ref 链接仅允许 https:// 或纯文字来源说明。')
+                    return self._err(say('source_ref must be an https:// link or plain text.'))
             cats = _clean_str_list(args.get('category', []), max_items=8, max_len=32)
             surfs = _clean_str_list(args.get('surface', []), max_items=8, max_len=32)
             vibes = _clean_str_list(args.get('vibe', []), max_items=10, max_len=32)
             not_for = _clean_str_list(args.get('not_for', []), max_items=10, max_len=80)
             if any(x is None for x in (cats, surfs, vibes, not_for)):
-                return self._err('category、surface、vibe、not_for 必须是字符串数组。')
+                return self._err(say('category, surface, vibe and not_for must be lists of text.'))
             has_board_arg = 'design_library_ref' in args
             board_ref, board_err = _normalize_design_library_ref(args.get('design_library_ref')) if has_board_arg else (None, '')
             if board_err:
                 return self._err(board_err)
             link_to_libs = args.get('link_to_libraries', True)
             if not isinstance(link_to_libs, bool):
-                return self._err('link_to_libraries 必须是布尔值。')
+                return self._err(say('link_to_libraries must be true or false.'))
             design_md = args.get('design_md', '')
             theme_css = args.get('theme_css', '')
             specimen_html = args.get('specimen_html', '')
             if not all(isinstance(v, str) for v in (design_md, theme_css, specimen_html)):
-                return self._err('design_md、theme_css、specimen_html 必须是字符串。')
+                return self._err(say('design_md, theme_css and specimen_html must be text.'))
             if len(design_md) > 65536 or len(theme_css) > 65536 or len(specimen_html) > 65536:
-                return self._err('design_md / theme_css / specimen_html 单个文件不能超过 65536 字符。')
+                return self._err(say('design_md, theme_css and specimen_html can have at most 65536 characters each.'))
 
             errors = UI_TASTE.validate_design_md(design_md) + UI_TASTE.validate_specimen_html(specimen_html)
             art_svg = args.get('art_svg', '')
             art_dark_svg = args.get('art_dark_svg', '')
             raw_rationale = args.get('color_rationale', '')
             if not all(isinstance(v, str) for v in (art_svg, art_dark_svg, raw_rationale)):
-                return self._err('art_svg、art_dark_svg 与 color_rationale 必须是字符串。')
+                return self._err(say('art_svg, art_dark_svg and color_rationale must be text.'))
             anti_slop = _clean_str_list(args.get('anti_slop', []), max_items=8, max_len=120)
             if anti_slop is None:
-                return self._err('anti_slop 必须是字符串数组。')
+                return self._err(say('anti_slop must be a list of text.'))
             if art_svg.strip():
                 errors.extend(UI_TASTE.validate_art_svg(art_svg, 'art_svg'))
             if art_dark_svg.strip():
@@ -4553,20 +4584,20 @@ class MausStudioServer:
                 errors.extend(UI_TASTE.validate_theme_tokens(lv))
             errors.extend(UI_TASTE.check_theme_contrast(lv, dv))
             if errors:
-                return self._err('风格卡校验未通过：' + '; '.join(errors))
+                return self._err(say('The style did not pass its checks: {errors}', errors='; '.join(errors)))
 
             packs_root = (self.store_dir / 'packs').resolve()
             if packs_root.is_symlink():
-                return self._err('packs 目录不能是符号链接。')
+                return self._err(say('The packs folder cannot be a symbolic link.'))
             pack_dir = (packs_root / pack_id).resolve()
             if pack_dir.parent != packs_root:
-                return self._err('非法的目标目录。')
+                return self._err(say('Invalid target folder.'))
             if pack_dir.is_symlink():
-                return self._err('拒绝写入符号链接目录。')
+                return self._err(say('A symbolic link folder cannot be written to.'))
             pack_dir.mkdir(parents=True, exist_ok=True)
             for fname in ('DESIGN.md', 'theme.css', 'specimen.html', 'manifest.json', 'art.svg', 'art-dark.svg'):
                 if (pack_dir / fname).is_symlink():
-                    return self._err(f'拒绝覆盖符号链接文件: {fname}')
+                    return self._err(say('A symbolic link file cannot be overwritten: {fname}', fname=fname))
 
             prev_custom = []
             prev_board_ref = None
@@ -4632,7 +4663,7 @@ class MausStudioServer:
                     cats + vibes,
                 )
             return self._ok(
-                f'已保存个人风格卡「{clean_name}」({pack_id})，现在可以直接在 MAUS Studio 查看与选用。',
+                f'Saved personal style “{clean_name}” ({pack_id}). It is ready to view and pick in MAUS Studio.',
                 {
                     'ok': True,
                     'pack_id': pack_id,
@@ -4645,37 +4676,37 @@ class MausStudioServer:
         if name == 'app_rename_personal_pack':
             pack_id = str(args.get('pack_id', '')).strip()
             if not UI_TASTE.SLUG_RE.fullmatch(pack_id):
-                return self._err(f'非法的风格包 ID "{pack_id}"。')
+                return self._err(say('Invalid style ID "{pack_id}".', pack_id=pack_id))
             raw_name = args.get('name')
             if not isinstance(raw_name, str):
-                return self._err('风格卡名称必须是字符串。')
+                return self._err(say('The style name must be text.'))
             clean_name = re.sub(r'[\r\n\t]+', ' ', raw_name).strip()[:80]
             if not clean_name:
-                return self._err('风格卡名称不能为空。')
+                return self._err(say('The style name cannot be empty.'))
             if UI_TASTE.UNSAFE_CSS_RE.search(clean_name) or UI_TASTE.UNSAFE_SPECIMEN_RE.search(clean_name):
-                return self._err('风格卡名称包含不安全标签。')
+                return self._err(say('The style name has unsafe tags.'))
             packs_root = (self.store_dir / 'packs').resolve()
             pack_dir = (packs_root / pack_id).resolve()
             mf_path = pack_dir / 'manifest.json'
             if pack_dir.parent != packs_root or not pack_dir.is_dir() or pack_dir.is_symlink() or mf_path.is_symlink() or not mf_path.is_file():
-                return self._err(f'仅支持重命名个人收藏风格卡（未找到个人风格包 "{pack_id}"）。')
+                return self._err(say('Only personal styles can be renamed (personal style "{pack_id}" was not found).', pack_id=pack_id))
             try:
                 manifest = json.loads(mf_path.read_text(encoding='utf-8'))
             except (OSError, json.JSONDecodeError) as exc:
-                return self._err(f'读取风格清单失败: {exc}')
+                return self._err(say('Could not read the style manifest: {exc}', exc=exc))
             if not isinstance(manifest, dict):
-                return self._err('风格清单格式异常。')
+                return self._err(say('The style manifest is not valid.'))
             manifest['name'] = clean_name
             _atomic_write_text(mf_path, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
             return self._ok(
-                f'已将风格卡重命名为「{clean_name}」。',
+                f'Style renamed to “{clean_name}”.',
                 {'ok': True, 'pack_id': pack_id, 'name': clean_name, 'state': self.build_state(ws)},
             )
 
         if name == 'app_set_auto_follow':
             enabled = args.get('enabled')
             if not isinstance(enabled, bool):
-                return self._err('enabled 必须是布尔值。')
+                return self._err(say('enabled must be true or false.'))
             doc = _read_projects(self.projects_path)
             doc['auto_follow_session'] = enabled
             if enabled:
@@ -4683,24 +4714,24 @@ class MausStudioServer:
                 doc['manual_override_conv_id'] = ''
             _save_projects(self.projects_path, doc)
             return self._ok(
-                '已开启自动跟随当前活跃对话。' if enabled else '已关闭自动跟随，将固定显示当前选中项目。',
+                'Auto-follow is on: the panel follows the active chat.' if enabled else 'Auto-follow is off: the panel stays on the selected project.',
                 {'ok': True, 'state': self.build_state('' if enabled else ws)},
             )
 
         if name == 'record_engineering_habit':
             action_arg = args.get('action')
             if action_arg not in ('remember', 'forget'):
-                return self._err('action 仅支持 remember 或 forget。')
+                return self._err(say('action must be remember or forget.'))
             scope_arg = str(args.get('scope') or 'global').strip()
             if scope_arg not in ('global', 'project'):
-                return self._err('scope 仅支持 global 或 project。')
+                return self._err(say('scope must be global or project.'))
             eff_ws = ws.strip()
             if scope_arg == 'project' and not eff_ws:
                 eff_ws = str(_read_projects(self.projects_path).get('active_workspace', '')).strip()
             if action_arg == 'forget':
                 target_id = str(args.get('id') or '').strip()
                 if scope_arg == 'project' and not eff_ws:
-                    return self._err('删除项目专属习惯需要提供有效项目目录。')
+                    return self._err(say('Deleting a project habit needs a valid project folder.'))
                 res, err = SPOKESPERSON.remove_habit(
                     self.habits_path,
                     target_id,
@@ -4709,19 +4740,19 @@ class MausStudioServer:
                 )
                 if res is None:
                     return self._err(err)
-                return self._ok(f'已删除工程习惯「{target_id}」。', {'ok': True, **res})
+                return self._ok(f'Deleted habit “{target_id}”.', {'ok': True, **res})
 
             raw_tags = args.get('tags', [])
             if raw_tags is not None and not isinstance(raw_tags, list):
-                return self._err('tags 必须是字符串数组。')
+                return self._err(say('tags must be a list of text.'))
             trigger_val = str(args.get('trigger') or 'code').strip()
             scale_val = str(args.get('scale') or 'any').strip()
 
             rule_val = str(args.get('rule') or '').strip()
             if not rule_val:
-                return self._err('写入工程习惯必须提供 rule 内容。')
+                return self._err(say('Saving a habit needs a rule.'))
             if scope_arg == 'project' and SPOKESPERSON.project_prefs_path(eff_ws) is None:
-                return self._err('保存项目专属习惯需要提供有效项目工作区路径。')
+                return self._err(say('Saving a project habit needs a valid project workspace path.'))
             res, err = SPOKESPERSON._append_active_habit(
                 self.habits_path,
                 scope=scope_arg,
@@ -4737,21 +4768,21 @@ class MausStudioServer:
             if res is None:
                 return self._err(err)
             return self._ok(
-                f'已记住{("当前项目" if res["scope"] == "project" else "全局")}工程习惯「{res["id"]}」。',
+                f'Remembered the {"project" if res["scope"] == "project" else "global"} habit “{res["id"]}”.',
                 {'ok': True, 'id': res['id'], 'scope': res['scope']},
             )
 
         hosted = self.host.call_tool(name, args)
         if hosted is not None:
             return hosted
-        return self._err(f'未知工具: {name}')
+        return self._err(say('Unknown tool: {name}', name=name))
 
     def _call_canvas_tool(self, name, args, ws_raw):
         if not ws_raw.strip():
-            return self._err('缺少项目路径 workspace_path。')
+            return self._err(say('The project path workspace_path is missing.'))
         ws = Path(ws_raw.strip()).expanduser().resolve()
         if not ws.is_dir():
-            return self._err('项目目录不存在，请检查路径。')
+            return self._err(say('The project folder does not exist. Check the path.'))
         if name in CANVAS_WRITE_TOOLS:
             stale = self._check_expected_conversation(args, self._current_conv_id)
             if stale:
@@ -4760,32 +4791,32 @@ class MausStudioServer:
             if name == 'app_read_shot':
                 rel = _clean_shot_path(ws, args.get('path'))
                 if not rel or rel not in {i['shot'] for i in _read_handover(ws, _read_verify_summary(ws))['issues']}:
-                    return self._err('找不到这张截图。')
+                    return self._err(say('That screenshot was not found.'))
                 if (ws / rel).stat().st_size > CANVAS_PREVIEW_MAX_BYTES:
-                    return self._err('截图超过 2 MB。')
+                    return self._err(say('The screenshot is over 2 MB.'))
                 mime = {'.png': 'image/png', '.webp': 'image/webp'}.get(Path(rel).suffix.lower(), 'image/jpeg')
                 data = base64.b64encode((ws / rel).read_bytes()).decode('ascii')
-                return self._ok('已读取截图。', {'ok': True, 'data_url': f'data:{mime};base64,{data}'})
+                return self._ok('Screenshot read.', {'ok': True, 'data_url': f'data:{mime};base64,{data}'})
 
             drafts, anns = _read_canvas(ws)
             by_id = {d['id']: d for d in drafts}
             now = _now_iso()
 
             if name == 'app_get_canvas_state':
-                return self._ok('已读取画板。', {'ok': True, 'drafts': drafts, 'annotations': anns, 'summary': _canvas_summary(drafts, anns)})
+                return self._ok('Canvas read.', {'ok': True, 'drafts': drafts, 'annotations': anns, 'summary': _canvas_summary(drafts, anns)})
 
             if name == 'push_canvas_draft':
                 raw = args.get('drafts')
                 if not isinstance(raw, list) or not raw:
-                    return self._err('drafts 至少要有一个草稿。')
+                    return self._err(say('drafts needs at least one draft.'))
                 batch = str(args.get('batch_title', '') or '').strip()[:120]
                 cleaned = [_clean_draft(ws, d, batch) for d in raw]
                 if len({d['id'] for d in cleaned}) != len(cleaned):
-                    return self._err('同一批草稿里的 id 不能重复。')
+                    return self._err(say('Drafts in one batch cannot share an id.'))
                 for d in cleaned:
                     prev = by_id.get(d['id'])
                     if prev and prev.get('status') in ('sent', 'archived'):
-                        return self._err(f'草稿 {d["id"]} 已发去开发或已归档，新一版请换一个 id。')
+                        return self._err(say('Draft {x1} was already sent to build or archived. Use a new id for the next version.', x1=d["id"]))
                 for d in cleaned:
                     prev = by_id.get(d['id'])
                     if prev:
@@ -4799,10 +4830,10 @@ class MausStudioServer:
                         drafts.append(d)
                     by_id[d['id']] = d
                 if len(drafts) > CANVAS_MAX_DRAFTS:
-                    return self._err(f'画板最多保留 {CANVAS_MAX_DRAFTS} 个草稿，请先归档或清理。')
+                    return self._err(say('The canvas keeps at most {CANVAS_MAX_DRAFTS} drafts. Archive or clean up some first.', CANVAS_MAX_DRAFTS=CANVAS_MAX_DRAFTS))
                 _write_canvas(ws, drafts=drafts, annotations=anns)
                 return self._ok(
-                    f'已把 {len(cleaned)} 个草稿推到画板，等用户在 MAUS Studio 里查看和批注。',
+                    f'Pushed {len(cleaned)} drafts to the canvas. The user can view them and add notes in MAUS Studio.',
                     {'ok': True, 'pushed': [d['id'] for d in cleaned], 'summary': _canvas_summary(drafts, anns)},
                 )
 
@@ -4810,50 +4841,50 @@ class MausStudioServer:
                 did = str(args.get('draft_id', '')).strip()
                 draft = by_id.get(did)
                 if not draft:
-                    return self._err('找不到这个草稿。')
+                    return self._err(say('That draft was not found.'))
                 if draft.get('status', 'review') != 'review':
-                    return self._err('只有待审的草稿可以批注。')
+                    return self._err(say('Only drafts in review can have notes.'))
                 viewport = str(args.get('viewport', '') or draft.get('viewport', '')).strip()
                 if not CANVAS_VIEWPORT_RE.match(viewport):
-                    return self._err('视口格式应为 宽x高。')
+                    return self._err(say('The viewport must be WIDTHxHEIGHT.'))
                 raw = args.get('annotations')
                 if not isinstance(raw, list):
-                    return self._err('annotations 必须是数组。')
+                    return self._err(say('annotations must be a list.'))
                 if len(raw) > CANVAS_MAX_ANNOTATIONS_PER_DRAFT:
-                    return self._err(f'每个草稿最多 {CANVAS_MAX_ANNOTATIONS_PER_DRAFT} 条批注。')
+                    return self._err(say('A draft can have at most {CANVAS_MAX_ANNOTATIONS_PER_DRAFT} notes.', CANVAS_MAX_ANNOTATIONS_PER_DRAFT=CANVAS_MAX_ANNOTATIONS_PER_DRAFT))
                 cleaned = [_clean_annotation(a, viewport) for a in raw]
                 sent_keep = [a for a in anns.get(did, []) if a.get('sent')]
                 ids = [a['id'] for a in cleaned] + [a.get('id') for a in sent_keep]
                 if len(set(ids)) != len(ids):
-                    return self._err('批注 id 不能重复。')
+                    return self._err(say('Notes cannot share an id.'))
                 for a in cleaned:
                     a['updated_at'] = now
                 anns[did] = sent_keep + cleaned
                 _write_canvas(ws, annotations=anns)
-                return self._ok('批注已保存。', {'ok': True, 'draft_id': did, 'annotations': anns[did], 'summary': _canvas_summary(drafts, anns)})
+                return self._ok('Notes saved.', {'ok': True, 'draft_id': did, 'annotations': anns[did], 'summary': _canvas_summary(drafts, anns)})
 
             if name == 'app_set_draft_status':
                 status = args.get('status')
                 ids = args.get('draft_ids')
                 if status not in DRAFT_STATUSES:
-                    return self._err('状态只能是 review / ready / sent / archived。')
+                    return self._err(say('The status must be review, ready, sent or archived.'))
                 if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
-                    return self._err('draft_ids 至少要有一个草稿 id。')
+                    return self._err(say('draft_ids needs at least one draft id.'))
                 targets = []
                 for did in dict.fromkeys(ids):
                     d = by_id.get(did)
                     if not d:
-                        return self._err(f'找不到草稿 {did}。')
+                        return self._err(say('Draft {did} was not found.', did=did))
                     cur = d.get('status', 'review')
                     if status != cur and status not in DRAFT_TRANSITIONS.get(cur, frozenset()):
-                        return self._err(f'草稿 {did} 不能从「{cur}」改成「{status}」。')
+                        return self._err(say('Draft {did} cannot go from “{cur}” to “{status}”.', did=did, cur=cur, status=status))
                     targets.append(d)
                 if args.get('dry_run') is True:
                     if status != 'sent':
-                        return self._err('dry_run 只用于 sent：先取消息，送达后再正式标记。')
-                    return self._ok('消息已生成，发到对话后再正式标记为发去开发。', {
+                        return self._err(say('dry_run is only for sent: get the message first, and mark it after delivery.'))
+                    return self._ok('Message ready. Mark the drafts as sent after it reaches the chat.', {
                         'ok': True, 'status': status, 'draft_ids': [d['id'] for d in targets],
-                        'message': _approved_message(str(ws), targets), 'delivered': False, 'dry_run': True,
+                        **_message_payload(_approved_message(str(ws), targets)), 'delivered': False, 'dry_run': True,
                     })
                 for d in targets:
                     d['status'] = status
@@ -4861,35 +4892,35 @@ class MausStudioServer:
                 _write_canvas(ws, drafts=drafts)
                 payload = {'ok': True, 'status': status, 'draft_ids': [d['id'] for d in targets], 'summary': _canvas_summary(drafts, anns)}
                 if status == 'sent':
-                    payload['message'] = _approved_message(str(ws), targets)
+                    payload.update(_message_payload(_approved_message(str(ws), targets)))
                     payload['delivered'] = False
-                    return self._ok('方案已标记为发去开发，消息已生成，请发到对话里。', payload)
-                return self._ok('草稿状态已更新。', payload)
+                    return self._ok('Designs marked as sent to build. Send the message to the chat.', payload)
+                return self._ok('Draft status updated.', payload)
 
             if name == 'app_list_pending_annotations':
                 groups = _pending_annotation_groups(drafts, anns)
                 rows = [{'draft_id': g['draft']['id'], 'title': g['draft'].get('title', ''), 'page': g['draft'].get('page', ''), 'annotations': g['annotations']} for g in groups]
-                return self._ok(f'有 {sum(len(r["annotations"]) for r in rows)} 条批注待发送。', {'ok': True, 'groups': rows})
+                return self._ok(f'{sum(len(r["annotations"]) for r in rows)} notes waiting to be sent.', {'ok': True, 'groups': rows})
 
             if name == 'app_send_annotations':
                 ids = args.get('draft_ids')
                 if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)):
-                    return self._err('draft_ids 必须是字符串数组。')
+                    return self._err(say('draft_ids must be a list of text.'))
                 groups = _pending_annotation_groups(drafts, anns, set(ids) if ids is not None else None)
                 if not groups:
-                    return self._err('没有待发送的批注。')
+                    return self._err(say('There are no notes to send.'))
                 if args.get('mark_sent') is not True:
                     count = sum(len(g['annotations']) for g in groups)
                     return self._ok(
-                        '批注已打包，发到对话后再确认标记为已发送。',
+                        'Notes packed. Mark them as sent after they reach the chat.',
                         {
-                            'ok': True, 'message': _annotation_message(str(ws), groups), 'delivered': False, 'marked_sent': False, 'count': count,
+                            'ok': True, **_message_payload(_annotation_message(str(ws), groups)), 'delivered': False, 'marked_sent': False, 'count': count,
                             'annotation_ids': {g['draft']['id']: [a['id'] for a in g['annotations']] for g in groups},
                         },
                     )
                 want = args.get('annotation_ids')
                 if not isinstance(want, dict) or not want or not all(isinstance(v, list) for v in want.values()):
-                    return self._err('确认已发送时必须带上第一步返回的 annotation_ids。')
+                    return self._err(say('To confirm sending, include the annotation_ids from the first step.'))
                 count = 0
                 for g in groups:
                     keep = {str(x) for x in want.get(g['draft']['id'], [])}
@@ -4899,43 +4930,43 @@ class MausStudioServer:
                             a['sent_at'] = now
                             count += 1
                 if not count:
-                    return self._err('这些批注已经发送过，或已被修改。')
+                    return self._err(say('These notes were already sent or have changed.'))
                 _write_canvas(ws, annotations=anns)
                 return self._ok(
-                    f'{count} 条批注已标记为已发送。',
+                    f'{count} notes marked as sent.',
                     {'ok': True, 'marked_sent': True, 'count': count, 'summary': _canvas_summary(drafts, anns)},
                 )
 
             if name == 'app_read_draft_preview':
                 d = by_id.get(str(args.get('draft_id', '')).strip())
                 if not d:
-                    return self._err('找不到这个草稿。')
+                    return self._err(say('That draft was not found.'))
                 rel = _validate_draft_path(ws, d.get('path'), d.get('kind', 'html'))
                 fp = ws / rel
                 size = fp.stat().st_size
                 if size > CANVAS_PREVIEW_MAX_BYTES:
-                    return self._err('预览文件超过 2 MB，请压缩后再推送。')
+                    return self._err(say('The preview file is over 2 MB. Make it smaller and push again.'))
                 data = fp.read_bytes()
                 if d.get('kind') == 'image':
                     ext = fp.suffix.lower().lstrip('.')
                     mime = {'jpg': 'image/jpeg', 'svg': 'image/svg+xml'}.get(ext, f'image/{ext}')
-                    return self._ok('已读取预览。', {'ok': True, 'draft_id': d['id'], 'kind': 'image', 'data_url': f'data:{mime};base64,' + base64.b64encode(data).decode('ascii')})
-                return self._ok('已读取预览。', {'ok': True, 'draft_id': d['id'], 'kind': 'html', 'html': data.decode('utf-8', errors='replace')})
+                    return self._ok('Preview read.', {'ok': True, 'draft_id': d['id'], 'kind': 'image', 'data_url': f'data:{mime};base64,' + base64.b64encode(data).decode('ascii')})
+                return self._ok('Preview read.', {'ok': True, 'draft_id': d['id'], 'kind': 'html', 'html': data.decode('utf-8', errors='replace')})
         except ValueError as exc:
-            return self._err(str(exc))
+            return self._err(_exc_text(exc))
         except OSError as exc:
-            return self._err(f'画板文件读写失败：{exc.strerror or exc}')
-        return self._err('未知的画板操作。')
+            return self._err(say('Could not read or write the canvas files: {strerror}', strerror=exc.strerror or exc))
+        return self._err(say('Unknown canvas action.'))
 
     def _save_prefs_fields(self, args):
         bad_pref = [k for k in args if str(k).lower() in FORBIDDEN_PREF_KEYS]
         if bad_pref:
-            return f'禁止持久化会话中断策略字段: {", ".join(sorted(bad_pref))}'
+            return say('Session-interrupt settings cannot be saved: {x1}', x1=", ".join(sorted(bad_pref)))
         bad_sec = [k for k in args if str(k).lower() in SECRET_LIKE_KEYS]
         if bad_sec:
-            return f'禁止在偏好配置中保存密钥或凭据字段: {", ".join(sorted(bad_sec))}'
+            return say('Keys and credentials cannot be saved in preferences: {x1}', x1=", ".join(sorted(bad_sec)))
         if self.prefs_path.is_symlink():
-            return '拒绝写入符号链接 prefs.json。'
+            return say('prefs.json is a symbolic link, so it was not changed.')
         raw_existing = {}
         if self.prefs_path.is_file():
             try:
@@ -4951,33 +4982,33 @@ class MausStudioServer:
         report = args.get('report', raw_existing.get('report', 'plain'))
         ask = args.get('ask', raw_existing.get('ask', 'brief'))
         if report not in ('plain', 'balanced', 'technical') or ask not in ('brief', 'thorough'):
-            return '无效的汇报深度或提问预算设置。'
+            return say('Invalid report style or question setting.')
         raw_existing['report'] = report
         raw_existing['ask'] = ask
         if 'ambition' in args:
             amb = args.get('ambition')
             if amb not in SPOKESPERSON.AMBITION_MODES:
-                return '能力上限模式仅支持 base、boost 或 wild。'
+                return say('ambition must be base, boost or wild.')
             raw_existing['ambition'] = amb
         if 'preferred_harness' in args:
             ph = args.get('preferred_harness')
             if ph not in SPOKESPERSON.HARNESS_CHOICES:
-                return '默认目标工具仅支持 auto、claude、codex 或 antigravity。'
+                return say('preferred_harness must be auto, claude, codex or antigravity.')
             raw_existing['preferred_harness'] = ph
         if 'branch_policy' in args:
             bp = args.get('branch_policy')
             if bp not in SPOKESPERSON.BRANCH_POLICIES:
-                return '新分支倾向仅支持 off、major 或 always。'
+                return say('branch_policy must be off, major or always.')
             raw_existing['branch_policy'] = bp
         if 'auto_commit_non_main' in args:
             ac = args.get('auto_commit_non_main')
             if not isinstance(ac, bool):
-                return 'auto_commit_non_main 必须是布尔值。'
+                return say('auto_commit_non_main must be true or false.')
             raw_existing['auto_commit_non_main'] = ac
         if 'studio_theme' in args:
             st_theme = args.get('studio_theme')
             if st_theme not in ('light', 'dark'):
-                return '界面主题仅支持 light 或 dark。'
+                return say('studio_theme must be light or dark.')
             raw_existing['studio_theme'] = st_theme
         if 'reframe' in args:
             rf_val, rf_err = SPOKESPERSON.clean_reframe(args.get('reframe'))
@@ -4987,7 +5018,7 @@ class MausStudioServer:
         if 'lang' in args:
             lang_val = args.get('lang')
             if not isinstance(lang_val, str):
-                return '语言设置必须是字符串。'
+                return say('The language must be text.')
             clean_lang = lang_val.strip()
             if not clean_lang or clean_lang.lower() == 'auto':
                 raw_existing.pop('lang', None)
@@ -4996,11 +5027,11 @@ class MausStudioServer:
                 raw_existing['lang'] = clean_lang
                 raw_existing.pop('lang_auto', None)
             else:
-                return '语言代码格式无效（示例: zh, zh-CN, en）。'
+                return say('Invalid language code (examples: zh, zh-CN, en).')
         raw_existing['updated_at'] = datetime.date.today().isoformat()
         raw_text = json.dumps(raw_existing, ensure_ascii=False, indent=2) + '\n'
         if len(raw_text.encode('utf-8')) > SPOKESPERSON.MAX_PREFS_BYTES:
-            return 'prefs.json 超出 4096 字节上限，请精简字段。'
+            return say('prefs.json would exceed 4096 bytes. Shorten some fields.')
         _atomic_write_text(self.prefs_path, raw_text)
         return ''
 

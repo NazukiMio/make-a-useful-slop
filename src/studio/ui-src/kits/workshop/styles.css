@@ -354,7 +354,8 @@ svg.ic-xs { width: 12px; height: 12px; }
 @media (max-width: 760px) { .toast { bottom: calc(86px + env(safe-area-inset-bottom)); } }
 .rp-box { width: min(640px, 100%); gap: 18px; }
 .rp-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: end; }
-.rp-head .k { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: var(--ink-3); font-size: 12.5px; }
+.rp-switch { white-space: nowrap; }
+.rp-head .k { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; color: var(--ink-3); font-size: 12.5px; }
 .rp-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .rp-score { font-size: 44px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; text-align: right; }
 .rp-score small { font-size: 14px; color: var(--ink-3); font-weight: 500; letter-spacing: 0; }
@@ -408,7 +409,9 @@ svg.ic-xs { width: 12px; height: 12px; }
 .bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stat-col { min-width: 0; }
 .stat-note .count { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--ink); }
-.chart-top > .track-seg { flex: none; width: 200px; }
+.chart-top > .track-seg { flex: none; width: 290px; max-width: 100%; }
+.chart-top > .track-seg button { padding: 0 6px; }
+.rd > small:only-child, .av > .t:only-child { grid-column: 1 / -1; }
 .track-seg button { height: 30px; font-size: 13px; }
 .rp-switch { border: 0; background: transparent; padding: 0; color: var(--ink-2); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
 .track-empty { grid-column: 1 / -1; text-align: center; padding: 40px 0; }
@@ -1488,6 +1491,10 @@ button.city-file:hover code { color:var(--accent); }
   .city-legend small { order:3; flex-basis:100%; }
   .city-legend { font-size:12px; }
   .city-heading .seg button { padding:0 8px; }
+  .city-header:has(#city-tabs:not([hidden])) { height:auto; padding:10px 12px; flex-wrap:wrap; }
+  .city-header #structure-run { margin-left:auto; }
+  #city-tabs { order:1; flex-basis:100%; flex-wrap:nowrap; }
+  #city-tabs button { flex:1; white-space:nowrap; }
   .city-name text { font-size:17px; }
   .city-tag { transform:scale(1.38); }
 }

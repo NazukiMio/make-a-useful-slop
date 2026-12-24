@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 export const SAFE_COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9., %]+\))$/;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const HTTPS_URL_RE = /^https:\/\/[^\s<>"']+$/i;
@@ -14,12 +15,12 @@ export function parseHabitTags(raw) {
   const seen = new Set();
   for (const part of list) {
     if (typeof part !== 'string') {
-      return { tags: null, error: '标签必须是字符串。' };
+      return { tags: null, error: tr('Tags must be text.') };
     }
     const clean = part.trim().toLowerCase();
     if (!clean) continue;
     if (!HABIT_TAG_RE.test(clean)) {
-      return { tags: null, error: `标签 "${part.trim()}" 格式无效（仅允许小写字母、数字、- 和 _）。` };
+      return { tags: null, error: tr('Tag "{x1}" is not valid (lowercase letters, digits, - and _ only).', { x1: part.trim() }) };
     }
     if (!seen.has(clean)) {
       seen.add(clean);
@@ -68,101 +69,101 @@ export function sanitizeDraftCount(raw) {
 
 export function validateHabit(item) {
   if (!item || typeof item !== 'object') {
-    return '习惯规则必须是对象。';
+    return tr('A habit must be an object.');
   }
   for (const key of Object.keys(item)) {
     const low = key.toLowerCase();
     if (FORBIDDEN_PREF_KEYS.has(low)) {
-      return `禁止在个人偏好中持久化会话中断字段 "${key}"。`;
+      return tr('The session-interrupt field "{key}" cannot be saved in preferences.', { key });
     }
     if (FORBIDDEN_SECRET_KEYS.has(low)) {
-      return `禁止在个人偏好中保存敏感字段 "${key}"。`;
+      return tr('The sensitive field "{key}" cannot be saved in preferences.', { key });
     }
   }
   const id = String(item.id || '').trim();
   if (!SLUG_RE.test(id)) {
-    return '习惯 ID 仅允许小写字母、数字和连字符（1–40 位）。';
+    return tr('Habit IDs can only use lowercase letters, digits and hyphens (1–40).');
   }
   if (!HABIT_TRIGGERS.includes(item.trigger)) {
-    return '触发阶段仅支持 report / ui / code / scope。';
+    return tr('The trigger must be report, ui, code or scope.');
   }
   if (typeof item.rule !== 'string' || !item.rule.trim()) {
-    return '请填写具体的打回自查规则。';
+    return tr('Enter a specific rule.');
   }
   if (item.rule.trim().length > 240) {
-    return '规则说明请控制在 240 字以内。';
+    return tr('Keep the rule under 240 characters.');
   }
   if (item.user_phrase_hint !== undefined && typeof item.user_phrase_hint !== 'string') {
-    return '口癖提示必须是文本。';
+    return tr('The phrase hint must be text.');
   }
   if (item.tags !== undefined) {
-    if (!Array.isArray(item.tags)) return '适用标签必须是数组。';
+    if (!Array.isArray(item.tags)) return tr('Tags must be a list.');
     const { error: tagErr } = parseHabitTags(item.tags);
     if (tagErr) return tagErr;
   }
   if (item.scale !== undefined && item.scale !== '' && !HABIT_SCALES.includes(item.scale)) {
-    return '适用量级仅支持 any / light / standard / strict。';
+    return tr('The scale must be any, light, standard or strict.');
   }
   return '';
 }
 
 export function validateCustomTool(item) {
   if (!item || typeof item !== 'object') {
-    return '自定义工具必须是对象。';
+    return tr('A custom tool must be an object.');
   }
   for (const key of Object.keys(item)) {
     if (FORBIDDEN_SECRET_KEYS.has(key.toLowerCase())) {
-      return `禁止在自定义工具配置中保存敏感字段 "${key}"。`;
+      return tr('The sensitive field "{key}" cannot be saved in tool settings.', { key });
     }
   }
   const id = String(item.id || '').trim();
   if (!SLUG_RE.test(id)) {
-    return '工具 ID 仅允许小写字母、数字和连字符（1–40 位）。';
+    return tr('Tool IDs can only use lowercase letters, digits and hyphens (1–40).');
   }
   if (typeof item.name !== 'string' || !item.name.trim()) {
-    return '请填写工具显示名称。';
+    return tr('Enter a display name for the tool.');
   }
   if (!CUSTOM_TOOL_CATEGORIES.includes(item.category || 'other')) {
-    return '工具分类仅支持 design / memory / docs / testing / other。';
+    return tr('The tool category must be design, memory, docs, testing or other.');
   }
   if (!isSafeHttpsUrl(item.official_url || '')) {
-    return '官方链接仅允许 https:// 开头或留空。';
+    return tr('The official link must start with https:// or be empty.');
   }
   if (item.usage_guide !== undefined && typeof item.usage_guide !== 'string') {
-    return '工具调用说明(usage_guide)必须是文本。';
+    return tr('The usage guide (usage_guide) must be text.');
   }
   return '';
 }
 
 export function validateDesignLibrary(item) {
   if (!item || typeof item !== 'object') {
-    return '外部设计库配置必须是对象。';
+    return tr('A design library must be an object.');
   }
   for (const key of Object.keys(item)) {
     if (FORBIDDEN_SECRET_KEYS.has(key.toLowerCase())) {
-      return `禁止在设计库配置中保存敏感字段 "${key}"。`;
+      return tr('The sensitive field "{key}" cannot be saved in library settings.', { key });
     }
   }
   const id = String(item.id || '').trim();
   if (!SLUG_RE.test(id)) {
-    return '设计库代号仅允许小写字母、数字和连字符（1–40 位）。';
+    return tr('Library IDs can only use lowercase letters, digits and hyphens (1–40).');
   }
   if (typeof item.name !== 'string' || !item.name.trim()) {
-    return '请填写设计库名称。';
+    return tr('Enter a name for the design library.');
   }
   if (typeof item.tool_id !== 'string' || !item.tool_id.trim()) {
-    return '请选择所属设计工具。';
+    return tr('Choose the design tool it belongs to.');
   }
   const loc = typeof item.location === 'string' ? item.location.trim() : '';
   if (!loc) {
-    return '请填写外部设计库链接或项目标识。';
+    return tr('Enter the library link or project key.');
   }
   const lower = loc.toLowerCase();
   if (lower.startsWith('http://') || lower.startsWith('javascript:') || lower.startsWith('data:') || lower.includes('<script') || lower.includes('</style')) {
-    return '设计库链接仅允许 https:// 安全链接或项目标识。';
+    return tr('Library links must be https:// links or project keys.');
   }
   if (item.tags !== undefined && (!Array.isArray(item.tags) || item.tags.some((t) => typeof t !== 'string'))) {
-    return '标签列表格式有误。';
+    return tr('The tag list is not valid.');
   }
   return '';
 }
@@ -217,6 +218,7 @@ export function slugifyInput(text, fallback = 'item') {
 }
 
 export function stripProjectText(text, workspacePath = '') {
+  const here = tr('this project');
   let clean = String(text || '').replace(/[\r\n\t]+/g, ' ').trim();
   if (!clean || !workspacePath) return clean.slice(0, 240);
   const cleanWs = String(workspacePath).trim().replace(/[/\\]+$/, '');
@@ -235,16 +237,16 @@ export function stripProjectText(text, workspacePath = '') {
     for (const cand of [...candidates].sort((a, b) => b.length - a.length)) {
       clean = clean.split(`${cand}/`).join('');
       clean = clean.split(`${cand}\\`).join('');
-      clean = clean.split(cand).join('当前项目');
+      clean = clean.split(cand).join(here);
     }
     const repoName = cleanWs.split(/[/\\]/).filter(Boolean).pop() || '';
     if (repoName && repoName.length >= 3) {
       const escaped = repoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      clean = clean.replace(new RegExp(`([「『"\`']\\s*)${escaped}(\\s*[」』"\`'])`, 'gi'), '当前项目');
-      clean = clean.replace(new RegExp(`(?<![A-Za-z0-9_.-])${escaped}(?![A-Za-z0-9_.-])`, 'gi'), '当前项目');
+      clean = clean.replace(new RegExp(`([「『"\`']\\s*)${escaped}(\\s*[」』"\`'])`, 'gi'), here);
+      clean = clean.replace(new RegExp(`(?<![A-Za-z0-9_.-])${escaped}(?![A-Za-z0-9_.-])`, 'gi'), here);
     }
   }
-  return clean.replace(/(当前项目){2,}/g, '当前项目').replace(/\s{2,}/g, ' ').trim().slice(0, 240);
+  return clean.replace(new RegExp(`(?:${here}\\s*){2,}`, 'g'), here).replace(/\s{2,}/g, ' ').trim().slice(0, 240);
 }
 
 export function uniqueSlug(text, fallback = 'item', existingIds = []) {

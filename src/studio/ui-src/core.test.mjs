@@ -47,6 +47,27 @@ function collectJsFiles(dirPath) {
   return out;
 }
 
+import { joinList, setLang, tr } from './core/i18n.js';
+import { ZH } from './core/zh.js';
+
+setLang('zh-CN');
+
+test('text follows the chosen language, with values, plurals and context marks', () => {
+  assert.equal(tr('Issue {x1}: {text}', { x1: 2, text: 'a' }), '问题 2：a');
+  assert.equal(joinList(['a', 'b']), 'a、b');
+  assert.equal(setLang('fr'), true, 'any other language reads English');
+  assert.equal(tr('{n} {n|project|projects}', { n: 1 }), '1 project');
+  assert.equal(tr('{n} {n|project|projects}', { n: 0 }), '0 projects');
+  assert.equal(tr('Light@@weight'), 'Light');
+  assert.equal(tr('A check named by the project'), 'A check named by the project');
+  assert.equal(setLang('zh'), true);
+  const values = (s) => [...new Set([...s.matchAll(/\{(\w+)/g)].map((m) => m[1]))].sort().join();
+  for (const [en, zh] of Object.entries(ZH)) {
+    assert.equal(values(en), values(zh), en);
+    assert.doesNotMatch(en, /[\u4e00-\u9fff]/);
+  }
+});
+
 test('MIT Independence Axiom: strict unidirectional layer boundaries', () => {
   for (const file of collectJsFiles(resolve(here, 'core'))) {
     const src = readFileSync(file, 'utf8');
@@ -186,6 +207,19 @@ test('store handles late host hydration and deliverPrompt fallback chain', async
   assert.deepEqual(rHost, { ok: true, method: 'host' });
   assert.equal(sentMsg, 'hello figma');
   assert.equal(hostSendStore.getState().copyFallbackModal, null);
+
+  // Canvas messages come from the server in parts and are sent in the user's language
+  const parts = [['[MAUS Studio canvas notes]', {}], ['Project: {project}', { project: '/tmp/a' }]];
+  const adapterCalls = [];
+  const noteStore = createStudioStore({
+    ...baseAdapter,
+    sendMessage: async (txt) => { sentMsg = txt; return { ok: true }; },
+    sendAnnotations: async (args) => { adapterCalls.push(args); return { ok: true, message: 'plain', message_parts: parts, annotation_ids: ['n'], count: 1 }; },
+  });
+  noteStore.getState().canvas.ws = '/tmp/a';
+  await noteStore.actions.sendAnnotations();
+  assert.equal(sentMsg, '[MAUS Studio 画板批注]\n项目：/tmp/a');
+  assert.equal(adapterCalls[1].mark_sent, true);
 
   let copied = '';
   const clipStore = createStudioStore({

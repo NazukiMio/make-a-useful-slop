@@ -136,17 +136,17 @@ class Channel:
 
     def enqueue(self, text):
         if not isinstance(text, str) or not text.strip():
-            return False, '消息是空的。'
+            return False, 'The message is empty.'
         if len(text) > MESSAGE_MAX_CHARS:
-            return False, '消息太长。'
+            return False, 'The message is too long.'
         host_name = str(self.server.host.profile().get('name') or '') if self.server else ''
         with self._outbox_lock:
             if time.monotonic() - self._last_drain > DRAIN_FRESH_SECONDS:
                 if host_name == 'claude':
-                    return False, 'Claude Code 里的 MAUS 侧栏没有在运行，消息没法自动发回对话。'
-                return False, '当前通道没有连接可接收消息的对话，请在顶部选择在线通道或复制到原对话。'
+                    return False, 'The MAUS side pane in Claude Code is not running, so the message could not be sent back to the chat.'
+                return False, 'No chat is connected to receive this message. Choose an online channel at the top, or copy it to the chat.'
             if len(self._outbox) >= OUTBOX_LIMIT:
-                return False, '待发消息太多，请稍后再试。'
+                return False, 'Too many messages are waiting. Try again later.'
             self._outbox.append(text)
         return True, ''
 
@@ -267,7 +267,7 @@ class _Handler(BaseHTTPRequestHandler):
                 with self.server.mutex:
                     target_ch = next((c for c in self.server.channels.values() if c.channel_id == target_id.strip()), None)
                 if target_ch is None:
-                    self._json(404, {'ok': False, 'error': '目标对话通道已离线。'})
+                    self._json(404, {'ok': False, 'error': 'The target chat is offline.'})
                     return
                 ok, err = target_ch.enqueue(body.get('text'))
             else:
@@ -376,8 +376,8 @@ class BrowserHost:
 
     def open_hint(self):
         url = self.web_url()
-        lead = '已在浏览器打开网页版：' if _open_in_browser(url) else '网页版地址：'
-        return f' {lead}{url}（只有本机能打开，闲置后自动关闭）。'
+        lead = 'Opened the web page in your browser:' if _open_in_browser(url) else 'Web page address:'
+        return f' {lead}{url} (only this computer can open it; it closes by itself when idle).'
 
 
 def serve(state):

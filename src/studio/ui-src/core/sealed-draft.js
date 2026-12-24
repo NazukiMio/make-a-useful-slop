@@ -1,3 +1,4 @@
+import { joinList, tr } from './i18n.js';
 export const PRESET_MODULES = {
   light: [],
   medium: ['gate', 'delivery', 'critique:brief', 'review', 'security:light'],
@@ -77,20 +78,20 @@ export function applyDraftModuleChange(draft, module, enabled, mode = null) {
   if (mods.includes('security:full')) {
     if (key === 'review' && !enabled) {
       mods[mods.indexOf('security:full')] = 'security:light';
-      notes.push('完整安全检查需要独立评审，已降为基础检查');
+      notes.push(tr('The full security check needs an independent review, so it was lowered to basic'));
     } else if (!mods.includes('review')) {
       mods.push('review');
-      notes.push('已自动订阅完整安全检查的前置模块「独立评审把关」');
+      notes.push(tr('Independent review was turned on too, because the full security check needs it'));
       if (manual.includes('security')) {
         manual.push('review');
       }
     } else if (manual.includes('review') && !manual.includes('security')) {
       if (key === 'security' && mode === 'auto') {
         manual = manual.filter((m) => m !== 'review');
-        notes.push('独立评审已同步改为自动');
+        notes.push(tr('Independent review now runs automatically too'));
       } else {
         manual.push('security');
-        notes.push('独立评审仅手动，完整安全检查也设为仅手动');
+        notes.push(tr('Independent review is manual only, so the full security check is manual only too'));
       }
     }
   }
@@ -134,7 +135,7 @@ export function buildSealedChangePrompt({
   draft,
   sealMissing = false,
   moduleNames = {},
-  tierNames = { light: '轻量', medium: '标准', heavy: '严格', custom: '自定义' },
+  tierNames = { light: tr('Light'), medium: tr('Standard'), heavy: tr('Strict'), custom: tr('Custom') },
 }) {
   const cmd = `/${shortcutPrefix}-onboarding`;
   const targetTier = draft?.tier || 'custom';
@@ -144,19 +145,19 @@ export function buildSealedChangePrompt({
   const targetManual = sortModules(draft?.manual || []);
 
   const lines = [
-    `${cmd} 请调整已封存项目「${workspacePath}」的检查订阅配置：`,
-    `- 档位变更：从「${curName}」调整为「${targetName}」（写进 .maus/policy.json）`,
+    tr('{cmd} Please change the check settings of the sealed project “{workspacePath}”:', { cmd, workspacePath }),
+    tr('- Level: from “{curName}” to “{targetName}” (in .maus/policy.json)', { curName, targetName }),
   ];
 
   if (targetTier === 'light') {
-    lines.push('- 目标配置：切为轻量档（移除 .maus/policy.json 及门禁约束，记录到 docs/spec/decisions.md）');
+    lines.push(tr('- Target: Light (remove .maus/policy.json and the gate, and record it in docs/spec/decisions.md)'));
   } else {
-    lines.push(`- 目标模块 modules：${targetMods.length ? targetMods.join(',') : '无'}`);
+    lines.push(tr('- Target modules: {x1}', { x1: targetMods.length ? targetMods.join(',') : tr('none') }));
     if (targetManual.length > 0) {
-      lines.push(`- 仅手动触发 manual：${targetManual.join(',')}`);
+      lines.push(tr('- Manual only: {x1}', { x1: targetManual.join(',') }));
     }
     if (targetTier === 'custom' && (!targetMods.includes('gate') || targetManual.includes('gate'))) {
-      lines.push('- 注意：目标配置未包含自动工程门禁 gate，请向我确认是否确实要关闭自动工程检查');
+      lines.push(tr('- Note: the target leaves out the automatic gate. Ask me whether I really want to turn it off'));
     }
   }
 
@@ -175,7 +176,7 @@ export function buildSealedChangePrompt({
     const had = baseMap.has(id);
     const has = nextMap.has(id);
     if (!had && has) {
-      const modeTag = nextManualSet.has(id) ? ' [仅手动]' : '';
+      const modeTag = nextManualSet.has(id) ? (' ' + tr('[manual only]')) : '';
       added.push(`${fmtModule(id, nextMap.get(id), moduleNames)}${modeTag}`);
     } else if (had && !has) {
       removed.push(fmtModule(id, baseMap.get(id), moduleNames));
@@ -186,22 +187,22 @@ export function buildSealedChangePrompt({
       const wasManual = baseManualSet.has(id);
       const isManual = nextManualSet.has(id);
       if (wasManual !== isManual) {
-        modeChanged.push(`${moduleNames?.[id] || id} (${id}: ${wasManual ? '仅手动' : '自动'} -> ${isManual ? '仅手动' : '自动'})`);
+        modeChanged.push(`${moduleNames?.[id] || id} (${id}: ${wasManual ? tr('Manual only') : tr('Auto')} -> ${isManual ? tr('Manual only') : tr('Auto')})`);
       }
     }
   }
 
-  if (added.length) lines.push(`- 新增开启：${added.join('、')}`);
-  if (removed.length) lines.push(`- 关闭移除：${removed.join('、')}`);
-  if (levelChanged.length) lines.push(`- 强度调整：${levelChanged.join('、')}`);
-  if (modeChanged.length) lines.push(`- 触发方式调整：${modeChanged.join('、')}`);
+  if (added.length) lines.push(tr('- Turn on: {x1}', { x1: joinList(added) }));
+  if (removed.length) lines.push(tr('- Turn off: {x1}', { x1: joinList(removed) }));
+  if (levelChanged.length) lines.push(tr('- Strength: {x1}', { x1: joinList(levelChanged) }));
+  if (modeChanged.length) lines.push(tr('- Trigger: {x1}', { x1: joinList(modeChanged) }));
 
   if (sealMissing) {
-    lines.push('- 验证要求：该项目 Git 历史曾密封但当前工作区封条缺失（验收会报篡改），请先列出将修改的文件及影响等我确认，修改后执行验证并重新封存（maus-gate reseal）。');
+    lines.push(tr('- Verification: this project’s Git history was sealed but the seal is missing in the workspace (verification will report tampering). List the files you will change and the effects, wait for my confirmation, then verify and reseal (maus-gate reseal).'));
   } else if (targetTier === 'light') {
-    lines.push('- 验证要求：该项目门禁已封存，降为轻量档或解除封存需要先列出将修改的文件及影响，等我确认后再执行并完成验证。');
+    lines.push(tr('- Verification: this project’s gate is sealed. Before switching to Light or unsealing, list the files you will change and the effects, wait for my confirmation, then finish verification.'));
   } else {
-    lines.push('- 验证要求：该项目门禁已封存，请先列出将修改的文件与影响范围，等我确认后再写入配置并执行 maus-gate reseal 完成重新封存与验证。');
+    lines.push(tr('- Verification: this project’s gate is sealed. List the files you will change and the effects, wait for my confirmation, then write the config and run maus-gate reseal to reseal and verify.'));
   }
 
   return lines.join('\n');

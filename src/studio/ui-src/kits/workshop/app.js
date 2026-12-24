@@ -5,6 +5,7 @@ import {
   createBaseDraft,
   isDraftDirty,
 } from '../../core/sealed-draft.js';
+import { getLang, joinClauses, joinList, tr } from '../../core/i18n.js';
 import { createCity, citySummary } from './city-page.js';
 import { SHELL } from './shell.js';
 import { esc, fitStages, packKeyOf, packSwatches, safeSwatch, thumbNode } from './thumb.js';
@@ -26,60 +27,64 @@ const ICON = {
   send: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-3-7z"/><path d="m11 13 9-9"/></svg>',
   plus: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
-const NAV = [
-  ['home', '总览', '<path d="M5 20V11M12 20V5M19 20v-6"/>'],
-  ['canvas', '画板', '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/>'],
-  ['styles', '风格', '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>'],
-  ['tools', '工具', '<path d="M14.5 6.5a3.5 3.5 0 0 0 4.6 4.6l-7.6 7.6a2.2 2.2 0 0 1-3.1-3.1l7.6-7.6z"/><path d="M5 5l3 3"/>'],
-  ['settings', '设置', '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/>'],
-];
-const TITLES = { home: '总览', canvas: '画板与批注', styles: '风格画廊', tools: '工具台', settings: '设置' };
-export const ROUTE_TO_VIEW = { welcome: 'home', styles: 'styles', styleDetail: 'styles', interaction: 'canvas', tools: 'tools', project: 'settings' };
-const TRACK = {
-  fe: { name: '前端体验', src: '真实浏览器截图盲审' },
-  eng: { name: '工程审计', src: '代码与设计独立评审' },
-  arch: { name: '结构公理', src: '模块依赖与单向边界检查' },
-};
-const HARNESS_LABEL = { auto: '自动', claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
-const MODULES = [
-  { id: 'gate', name: '通用提交检查', note: '检查代码规范、语法和测试', group: 'core' },
-  { id: 'delivery', name: '真实运行验证', note: '交付前真跑测试', group: 'core' },
-  { id: 'critique', name: '方案与范围把关', note: '动手前核对范围', group: 'core', levels: ['brief', 'full'], levelNames: ['简版', '完整'] },
-  { id: 'review', name: '独立评审把关', note: '换个视角挑返工点', group: 'core' },
-  { id: 'structure', name: '模块边界检查', note: '防止模块缠死', group: 'core' },
-  { id: 'security', name: '敏感密钥拦截', note: '提交前拦截密钥', group: 'core', levels: ['light', 'full'], levelNames: ['基础', '完整'] },
-  { id: 'ui', name: '前端设计与视觉检查', note: '对比度、溢出、压字', group: 'addon' },
-  { id: 'prompt', name: '文档与提示词体积', note: '规则文件别太长', group: 'addon' },
-];
-const TIER_NAME = { explore: '探索', light: '探索', medium: '标准', heavy: '严格', custom: '自定义' };
-const KIND = { fe: '前端', eng: '后端' };
-const TOOL_CATS = { all: '全部', design: '设计', assets: '组件与素材', motion: '动效与视频', memory: '记忆', other: '其他' };
+let NAV, TITLES, TRACK, HARNESS_LABEL, MODULES, TIER_NAME, KIND, TOOL_CATS, PRICING, PAGE_KINDS, LAYERS, AXES, AV_BASE;
+// Built at mount, so a language switch picks up the new words.
+function loadWords() {
+  NAV = [
+    ['home', tr('Overview'), '<path d="M5 20V11M12 20V5M19 20v-6"/>'],
+    ['canvas', tr('Canvas'), '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/>'],
+    ['styles', tr('Styles'), '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>'],
+    ['tools', tr('Tools'), '<path d="M14.5 6.5a3.5 3.5 0 0 0 4.6 4.6l-7.6 7.6a2.2 2.2 0 0 1-3.1-3.1l7.6-7.6z"/><path d="M5 5l3 3"/>'],
+    ['settings', tr('Settings'), '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/>'],
+  ];
+  TITLES = { home: tr('Overview'), canvas: tr('Canvas@@title'), styles: tr('Style gallery'), tools: tr('Toolbox'), settings: tr('Settings') };
+  TRACK = {
+    fe: { name: tr('Front end@@score'), src: tr('Blind review of real browser screenshots') },
+    eng: { name: tr('Engineering'), src: tr('Independent review of code and design') },
+    arch: { name: tr('Structure'), src: tr('Module dependencies and one-way boundaries') },
+  };
+  HARNESS_LABEL = { auto: tr('Auto'), claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+  MODULES = [
+    { id: 'gate', name: tr('Commit checks'), note: tr('Code rules, syntax and tests'), group: 'core' },
+    { id: 'delivery', name: tr('Real run check'), note: tr('Runs the tests before delivery'), group: 'core' },
+    { id: 'critique', name: tr('Plan and scope check'), note: tr('Checks the scope before work starts'), group: 'core', levels: ['brief', 'full'], levelNames: [tr('Brief'), tr('Full')] },
+    { id: 'review', name: tr('Independent review'), note: tr('A second view to catch rework'), group: 'core' },
+    { id: 'structure', name: tr('Module boundaries'), note: tr('Keeps modules from tangling'), group: 'core' },
+    { id: 'security', name: tr('Secret scan'), note: tr('Stops secrets before a commit'), group: 'core', levels: ['light', 'full'], levelNames: [tr('Basic'), tr('Full')] },
+    { id: 'ui', name: tr('Design and visual check'), note: tr('Contrast, overflow, overlapping text'), group: 'addon' },
+    { id: 'prompt', name: tr('Docs and prompt size'), note: tr('Keeps rule files short'), group: 'addon' },
+  ];
+  TIER_NAME = { explore: tr('Explore'), light: tr('Light'), medium: tr('Standard'), heavy: tr('Strict'), custom: tr('Custom') };
+  KIND = { fe: tr('Front end'), eng: tr('Back end') };
+  TOOL_CATS = { all: tr('All'), design: tr('Design'), assets: tr('Components and assets'), motion: tr('Motion and video'), memory: tr('Memory'), other: tr('Other') };
+  PRICING = {
+    'open-source-free': tr('Free, open source'), 'open-source-free-optional-pro': tr('Free, open source · optional Pro'), 'host-built-in': tr('Built into the client'),
+    'free-capped': tr('Free with limits'), 'free-tier-and-open-ecosystem': tr('Has a free tier'), 'freemium-or-paid': tr('Free / paid'),
+    'freemium-or-subscription': tr('Free / subscription'), 'freemium-quota': tr('Free with limits'), 'freemium-quota-or-paid-seat': tr('Free quota / paid seats'),
+  };
+  PAGE_KINDS = { dash: tr('Dashboard'), canvas: tr('Canvas or editor'), gallery: tr('Gallery or showcase'), list: tr('List or table'), settings: tr('Settings or preferences'), landing: tr('Landing'), pricing: tr('Pricing'), form: tr('Form or flow'), article: tr('Article'), generic: tr('General') };
+  LAYERS = [['color', tr('Color')], ['type', tr('Type')], ['layout', tr('Layout')], ['motion', tr('Motion')]];
+  AXES = [
+    ['contrast', tr('Contrast'), 'Contrast', tr('Soft'), tr('Strong'), '<i class="a" style="left:14%;top:24%;width:32%;height:52%"></i><i class="b" style="left:54%;top:24%;width:32%;height:52%"></i>', 'ax-c'],
+    ['finish', tr('Finish'), 'Finish', tr('Handmade'), tr('Polished'), '<i style="left:16%;top:20%;width:68%;height:60%"></i>', 'ax-f'],
+    ['density', tr('Density'), 'Density', tr('Airy'), tr('Compact'), null, 'ax-d'],
+    ['weight', tr('Visual weight'), 'Visual weight', tr('Light@@weight'), tr('Heavy'), '<i style="left:16%;top:30%;width:68%"></i><i style="left:16%;top:62%;width:44%"></i>', 'ax-w'],
+    ['tone', tr('Tone'), 'Tone', tr('Playful'), tr('Calm'), '<i class="a" style="left:16%;top:22%;width:30%;height:48%"></i><i class="b" style="left:52%;top:36%;width:30%;height:48%"></i>', 'ax-t'],
+  ];
+  AV_BASE = [tr('Body text contrast of at least 4.5:1'), tr('No overflowing, overlapping or cut-off text'), tr('No fake data or fake buttons posing as real features'), tr('Real assets for the main visual, not CSS color blocks'), tr('No cards inside cards'), tr('Interactive elements have hover, pressed, loading and error states'), tr('No sideways scrolling on narrow screens'), tr('Only fades when the system asks for reduced motion'), tr('No empty explanatory copy')];
+}
 const ROLE_CAT = {
   design_reader: 'design', canvas_open: 'design', canvas_ai: 'design', canvas_ide: 'design', design_skill: 'design',
   assets_open: 'assets', brand_assets: 'assets', components_open: 'assets', components_blocks: 'assets', visual_assets: 'assets',
   motion_skill: 'motion', video_motion: 'motion',
 };
-const PRICING = {
-  'open-source-free': '开源免费', 'open-source-free-optional-pro': '开源免费 · 可选 Pro', 'host-built-in': '宿主自带',
-  'free-capped': '免费有限额', 'free-tier-and-open-ecosystem': '有免费档', 'freemium-or-paid': '免费版 / 付费',
-  'freemium-or-subscription': '免费版 / 订阅', 'freemium-quota': '免费有限额', 'freemium-quota-or-paid-seat': '免费额度 / 付费席位',
-};
 const TOOL_COLORS = ['#4f54e0', '#0f766e', '#b45309', '#7c3aed', '#2563eb', '#be185d', '#475569', '#15803d', '#c2410c', '#0e7490'];
-const PAGE_KINDS = { dash: '数据看板', canvas: '画布与编辑器', gallery: '相册与展示', list: '列表与表格', settings: '设置与偏好', landing: '落地页', pricing: '定价与方案', form: '表单与流程', article: '阅读与文章', generic: '通用页面' };
 const KIND_WORDS = [
   ['landing', /首页|落地|主页|landing|home/i], ['pricing', /定价|价格|套餐|pricing/i], ['settings', /设置|偏好|配置|setting/i],
   ['dash', /看板|总览|仪表|数据|统计|dashboard/i], ['canvas', /画板|画布|编辑器|editor|canvas/i], ['gallery', /画廊|相册|展示|作品|gallery/i],
   ['list', /列表|归档|表格|清单|list|table/i], ['form', /表单|注册|登录|收银|结账|支付|form|checkout|login/i], ['article', /文章|阅读|博客|文档|article|blog|doc/i],
 ];
-const LAYERS = [['color', '配色'], ['type', '字体'], ['layout', '版式骨架'], ['motion', '动效']];
-const AXES = [
-  ['contrast', '对比强度', 'Contrast', '柔和', '强烈', '<i class="a" style="left:14%;top:24%;width:32%;height:52%"></i><i class="b" style="left:54%;top:24%;width:32%;height:52%"></i>', 'ax-c'],
-  ['finish', '精修程度', 'Finish', '手作', '精修', '<i style="left:16%;top:20%;width:68%;height:60%"></i>', 'ax-f'],
-  ['density', '信息密度', 'Density', '宽松', '紧凑', null, 'ax-d'],
-  ['weight', '视觉重量', 'Visual weight', '轻盈', '厚重', '<i style="left:16%;top:30%;width:68%"></i><i style="left:16%;top:62%;width:44%"></i>', 'ax-w'],
-  ['tone', '情绪基调', 'Tone', '活泼', '沉稳', '<i class="a" style="left:16%;top:22%;width:30%;height:48%"></i><i class="b" style="left:52%;top:36%;width:30%;height:48%"></i>', 'ax-t'],
-];
-const AV_BASE = ['正文对比度至少 4.5:1', '文字不溢出、不压字、不被截断', '不拿假数据、假按钮冒充真功能', '主视觉用真实素材，不拿 CSS 色块凑数', '不在卡片里再套卡片', '交互元素有悬停、按下、加载和出错状态', '窄屏不出现横向滚动', '系统要求减弱动态效果时，只留淡入淡出', '文案不写解释性的空话'];
+export const ROUTE_TO_VIEW = { welcome: 'home', styles: 'styles', styleDetail: 'styles', interaction: 'canvas', tools: 'tools', project: 'settings' };
 const CK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 const MOTION_KEY = 'maus-studio-motion';
 
@@ -89,7 +94,7 @@ function parseViewport(vp) {
 }
 function vpLabel(vp) {
   const { w } = parseViewport(vp);
-  return w <= 600 ? `手机 ${w}` : `桌面 ${w}`;
+  return w <= 600 ? tr('Mobile {w}', { w }) : tr('Desktop {w}', { w });
 }
 function fmtDay(iso) {
   const d = new Date(iso);
@@ -100,10 +105,10 @@ function ago(iso) {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return '';
   const min = Math.round((Date.now() - t) / 60000);
-  if (min < 1) return '刚刚';
-  if (min < 60) return `${min} 分钟前`;
-  if (min < 60 * 24) return `${Math.round(min / 60)} 小时前`;
-  if (min < 60 * 24 * 7) return `${Math.round(min / 1440)} 天前`;
+  if (min < 1) return tr('Just now');
+  if (min < 60) return tr('{min} min ago', { min });
+  if (min < 60 * 24) return tr('{x1} h ago', { x1: Math.round(min / 60) });
+  if (min < 60 * 24 * 7) return tr('{x1} d ago', { x1: Math.round(min / 1440) });
   return fmtDay(iso);
 }
 function hashColor(s) {
@@ -124,8 +129,9 @@ function guessKind(name) {
 }
 const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 
-export function startWorkshop(rootEl, getState, actions) {
-  rootEl.innerHTML = SHELL;
+export function startWorkshop(rootEl, getState, actions, startView = '') {
+  loadWords();
+  rootEl.innerHTML = SHELL.replace(/\{\{(.+?)\}\}/g, (_, key) => tr(key));
   const root = document.documentElement;
   const $ = (s, r = rootEl) => r.querySelector(s);
   const $$ = (s, r = rootEl) => [...r.querySelectorAll(s)];
@@ -154,9 +160,9 @@ export function startWorkshop(rootEl, getState, actions) {
   const annsOf = (id) => (canvasReady() ? S.canvas.annotations[id] || [] : []);
   const projName = () => {
     const p = (D().saved_projects || []).find((x) => x.workspace_path === ws());
-    return (p && p.name) || baseName(ws()) || '未选项目';
+    return (p && p.name) || baseName(ws()) || tr('No project selected');
   };
-  const packs = () => D().packs || [];
+  const packs = () => (D().packs || []).map((p) => (p.en && getLang() === 'en' ? { ...p, ...p.en } : p));
   const packBy = (key) => packs().find((p) => packKeyOf(p) === key) || null;
   const packName = (key) => (packBy(key) || { name: key }).name || key;
   const prefix = () => D().shortcut_prefix || 'maus';
@@ -170,10 +176,10 @@ export function startWorkshop(rootEl, getState, actions) {
   function syncMotion() {
     root.dataset.motion = (motionPref === 'off' || mqReduce.matches) ? 'off' : 'full';
     const off = still();
-    $$('[data-motion-toggle]').forEach((b) => { b.setAttribute('aria-pressed', String(off)); b.title = off ? '恢复高级动效' : '关闭高级动效'; b.setAttribute('aria-label', b.title); });
+    $$('[data-motion-toggle]').forEach((b) => { b.setAttribute('aria-pressed', String(off)); b.title = off ? tr('Turn on full motion') : tr('Turn off full motion'); b.setAttribute('aria-label', b.title); });
     $('#set-motion').setAttribute('aria-checked', String(!off));
   }
-  function setMotion(pref) { motionPref = pref; lsSet(MOTION_KEY, pref); syncMotion(); toast(pref === 'off' ? '已自动保存：已关闭高级动效' : '已自动保存：已开启高级动效'); }
+  function setMotion(pref) { motionPref = pref; lsSet(MOTION_KEY, pref); syncMotion(); toast(pref === 'off' ? tr('Saved: full motion off') : tr('Saved: full motion on')); }
   on(mqReduce, 'change', syncMotion);
   on(rootEl, 'click', (e) => { if (e.target.closest('[data-motion-toggle]')) setMotion(still() ? 'full' : 'off'); });
   on($('#set-motion'), 'click', () => setMotion(still() ? 'full' : 'off'));
@@ -274,7 +280,7 @@ export function startWorkshop(rootEl, getState, actions) {
       return;
     }
     const horiz = mqNarrow.matches;
-    const tr = (d) => (horiz ? `translateX(${d}px)` : `translateY(${d}px)`);
+    const slide = (d) => (horiz ? `translateX(${d}px)` : `translateY(${d}px)`);
     if (prev === 'styles' && trayWrap.classList.contains('is-on')) {
       const ta = trayWrap.animate([{ transform: 'translate(-50%, 0)', opacity: 1 }, { transform: 'translate(-50%, 130%)', opacity: 0 }], { duration: 220, easing: EASE_IN_QUINT, fill: 'forwards' });
       trayWrap.hidden = false; ta.finished.then(() => { if (ui.view !== 'styles') trayWrap.hidden = true; ta.cancel(); }).catch(ignoreAbort);
@@ -284,17 +290,17 @@ export function startWorkshop(rootEl, getState, actions) {
     from.classList.add('is-leaving');
     const exits = units.map((el, i) => {
       const k = Math.min(i, 5);
-      return el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: tr(-sign * (26 + k * 6)) }], { duration: 150 + k * 14, delay: k * 12, easing: EASE_IN_QUINT, fill: 'forwards' });
+      return el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: slide(-sign * (26 + k * 6)) }], { duration: 150 + k * 14, delay: k * 12, easing: EASE_IN_QUINT, fill: 'forwards' });
     });
     exits.push(from.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: EASE_IN_QUINT, fill: 'forwards' }));
     leaving = { el: from, anims: exits };
     title.textContent = TITLES[view];
     afterSwap(view, prev);
-    navRun.push(title.animate([{ opacity: 0, transform: tr(sign * 10) }, { opacity: 1, transform: 'none' }], { duration: 380, easing: EASE_OUT_EXPO }));
+    navRun.push(title.animate([{ opacity: 0, transform: slide(sign * 10) }, { opacity: 1, transform: 'none' }], { duration: 380, easing: EASE_OUT_EXPO }));
     navRun.push(to.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 60, easing: 'ease-out', fill: 'backwards' }));
     viewUnits(to, horiz, sign).forEach((el, i) => {
       const k = Math.min(i, 8);
-      navRun.push(el.animate([{ opacity: 0, transform: tr(sign * (40 + k * 4)) }, { opacity: 1, transform: 'none' }], { duration: 420 + k * 14, delay: 70 + k * 24, easing: EASE_OUT_EXPO, fill: 'backwards' }));
+      navRun.push(el.animate([{ opacity: 0, transform: slide(sign * (40 + k * 4)) }, { opacity: 1, transform: 'none' }], { duration: 420 + k * 14, delay: 70 + k * 24, easing: EASE_OUT_EXPO, fill: 'backwards' }));
     });
     Promise.all(exits.map((a) => a.finished)).then(() => { if (seq === navSeq) dropLeaving(); }).catch(ignoreAbort);
   }
@@ -313,9 +319,9 @@ export function startWorkshop(rootEl, getState, actions) {
     stage.style.width = `${w}px`;
     stage.style.height = `${h}px`;
     box.appendChild(stage);
-    stage.innerHTML = '<span class="dv-wait">正在读取预览…</span>';
+    stage.innerHTML = ('<span class="dv-wait">' + tr('Loading preview…') + '</span>');
     actions.readDraftPreview(d.id).then((pv) => {
-      if (!pv) { stage.innerHTML = '<span class="dv-wait">没有可显示的预览</span>'; return; }
+      if (!pv) { stage.innerHTML = ('<span class="dv-wait">' + tr('No preview to show') + '</span>'); return; }
       if (pv.kind === 'error') { stage.innerHTML = `<span class="dv-wait">${esc(pv.message)}</span>`; return; }
       stage.innerHTML = '';
       if (pv.kind === 'image') {
@@ -340,7 +346,7 @@ export function startWorkshop(rootEl, getState, actions) {
   let boxTab = 'ready';
   function renderReadyLink() {
     const r = readyDrafts().length, a = archivedDrafts().length;
-    const label = r ? `草稿箱 · 待开发 ${r}` : `草稿箱 ${a}`;
+    const label = r ? tr('Drafts · {r} ready', { r }) : tr('Drafts {a}', { a });
     $$('[data-box-link]').forEach((b) => { b.hidden = r + a === 0; b.querySelector('.t').textContent = label; });
   }
   function renderDrafts() {
@@ -348,7 +354,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const n = drafts().length;
     $$('[data-draft-dot]').forEach((el) => { el.hidden = n === 0; });
     $('#draft-row').hidden = n === 0;
-    $('#draft-n').textContent = `${n} 份页面草稿等你看`;
+    $('#draft-n').textContent = tr('{n} page {n|draft|drafts} to review', { n });
   }
   async function moveDraft(status) {
     const d = curDraft(); if (!d) return;
@@ -363,26 +369,26 @@ export function startWorkshop(rootEl, getState, actions) {
     render();
     layout(true);
     const left = annsOf(d.id).filter((a) => !a.sent).length;
-    const tail = left ? `，还有 ${left} 条批注没发出，撤销后可以先发` : '';
-    toast(up ? `「${d.title}」已通过，放进待开发${tail}` : `「${d.title}」已归档${tail}`, () => actions.setDraftStatus([d.id], 'review'));
+    const tail = left ? tr('. {left} {left|note|notes} not sent yet; undo to send {left|it|them} first', { left }) : '';
+    toast(up ? tr('“{title}” approved and moved to Ready{tail}', { title: d.title, tail }) : tr('“{title}” archived{tail}', { title: d.title, tail }), () => actions.setDraftStatus([d.id], 'review'));
   }
   on(rootEl, 'click', (e) => { const b = e.target.closest('[data-draft-act]'); if (b) moveDraft(b.dataset.draftAct === 'approve' ? 'ready' : 'archived'); });
 
   /* ---------------- Ready box ---------------- */
   function renderReady() {
     const ready = readyDrafts(), arch = archivedDrafts();
-    $('#bt-ready').textContent = `待开发 ${ready.length}`; $('#bt-archived').textContent = `已归档 ${arch.length}`;
+    $('#bt-ready').textContent = tr('Ready {n}', { n: ready.length }); $('#bt-archived').textContent = tr('Archived {n}', { n: arch.length });
     $$('[data-btab]').forEach((b) => { const sel = b.dataset.btab === boxTab; b.setAttribute('aria-selected', String(sel)); b.tabIndex = sel ? 0 : -1; });
     const isReady = boxTab === 'ready'; const list = isReady ? ready : arch;
     $('#rd-acts').hidden = !isReady;
     $('#rd-list').setAttribute('aria-labelledby', isReady ? 'bt-ready' : 'bt-archived');
     $('#rd-list').innerHTML = list.length ? list.map((d) => `<li class="rd" data-rd="${esc(d.id)}"><span class="rd-thumb" data-rd-thumb="${esc(d.id)}"></span>
       <span style="min-width:0"><strong>${esc(d.title)}</strong><small>${esc([d.page, vpLabel(d.viewport), d.updated_at ? fmtDay(d.updated_at) : ''].filter(Boolean).join(' · '))}</small></span>
-      <span class="acts"><button class="chip ${isReady ? 'is-ghost' : ''}" type="button" data-rd-back="${esc(d.id)}">${isReady ? '退回待审' : '恢复到待审'}</button>${isReady ? `<button class="chip" type="button" data-rd-send="${esc(d.id)}">发去开发</button>` : ''}</span></li>`).join('')
-      : `<li class="rd"><small>${isReady ? '没有待开发的方案' : '没有归档的方案'}</small></li>`;
+      <span class="acts"><button class="chip ${isReady ? 'is-ghost' : ''}" type="button" data-rd-back="${esc(d.id)}">${isReady ? tr('Back to review') : tr('Restore to review')}</button>${isReady ? `<button class="chip" type="button" data-rd-send="${esc(d.id)}">${tr('Send to build')}</button>` : ''}</span></li>`).join('')
+      : `<li class="rd"><small>${isReady ? tr('Nothing ready to build') : tr('Nothing archived')}</small></li>`;
     list.forEach((d) => { const t = $(`[data-rd-thumb="${CSS.escape(d.id)}"]`); if (t) t.appendChild(previewNode(d)); });
     $('#rd-send-all').disabled = !list.length;
-    $('#rd-send-all').textContent = list.length > 1 ? `全部发去开发（${list.length}）` : '发去开发';
+    $('#rd-send-all').textContent = list.length > 1 ? tr('Send all to build ({n})', { n: list.length }) : tr('Send to build');
   }
   async function sendReady(list) {
     if (!list.length) return;
@@ -398,7 +404,7 @@ export function startWorkshop(rootEl, getState, actions) {
       const d = allDrafts().find((x) => x.id === back.dataset.rdBack);
       if (!d) { renderReady(); return; }
       const res = await actions.setDraftStatus([d.id], 'review');
-      if (res.ok) { renderReady(); toast(`「${d.title}」回到待审`); }
+      if (res.ok) { renderReady(); toast(tr('“{title}” is back in review', { title: d.title })); }
       return;
     }
     const bt = e.target.closest('[data-btab]'); if (bt) { boxTab = bt.dataset.btab; renderReady(); bt.focus(); return; }
@@ -410,7 +416,7 @@ export function startWorkshop(rootEl, getState, actions) {
   function reviews(t = ui.track) {
     return (project().review_history || []).filter((r) => r.track === t).map((r) => ({
       s: Math.round((r.score / (r.max_score || 10)) * 100) / 10,
-      d: fmtDay(r.updated_at) || `第 ${r.round} 轮`,
+      d: fmtDay(r.updated_at) || tr('Round {round}', { round: r.round }),
       sum: r.summary || '',
       status: r.status || '',
       round: r.round,
@@ -422,13 +428,13 @@ export function startWorkshop(rootEl, getState, actions) {
   const anyReviews = () => (project().review_history || []).length > 0;
   function miniTip(r, i, list) {
     const prev = list[i - 1]; const delta = prev ? r.s - prev.s : null;
-    return esc(`第 ${i + 1} 轮 · ${r.d} · ${r.s.toFixed(1)} 分${delta == null ? '' : `（${delta >= 0 ? '+' : ''}${delta.toFixed(1)}）`}|${r.sum || '没有摘要'}`);
+    return esc(tr('Round {x1} · {d} · {x3}{x4}|{sum}', { x1: i + 1, d: r.d, x3: r.s.toFixed(1), x4: delta == null ? '' : ` (${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`, sum: r.sum || tr('No summary') }));
   }
   function barHTML(r, i, list) {
     const isLast = i === list.length - 1;
     const minS = Math.min(...list.map((x) => x.s));
     const cls = isLast ? 'is-focus' : (r.s === minS && list.length > 2 ? 'is-low' : '');
-    return `<button type="button" role="listitem" class="bar ${cls}" data-round="${i}" data-tip="${miniTip(r, i, list)}" aria-label="第 ${i + 1} 轮 ${esc(r.d)}，${r.s} 分。打开报告" aria-haspopup="dialog" aria-controls="m-report"><div class="bar-plot"><span class="bar-val">${r.s.toFixed(1)}</span><div class="bar-fill" style="height:${r.s * 10}%"></div></div><div class="bar-lbl">${isLast ? '最新' : `第${i + 1}轮`}<span class="num">${esc(r.d)}</span></div></button>`;
+    return `<button type="button" role="listitem" class="bar ${cls}" data-round="${i}" data-tip="${miniTip(r, i, list)}" aria-label="${tr('Round {x1}, {d}, score {s}. Open report', { x1: i + 1, d: esc(r.d), s: r.s })}" aria-haspopup="dialog" aria-controls="m-report"><div class="bar-plot"><span class="bar-val">${r.s.toFixed(1)}</span><div class="bar-fill" style="height:${r.s * 10}%"></div></div><div class="bar-lbl">${isLast ? tr('Latest') : tr('Round {x1}@@axis', { x1: i + 1 })}<span class="num">${esc(r.d)}</span></div></button>`;
   }
   let barsPinned = true;
   function syncBarsFade() { const sc = $('#bars-old'); sc.classList.toggle('fade-l', sc.scrollLeft > 2); }
@@ -453,9 +459,9 @@ export function startWorkshop(rootEl, getState, actions) {
     let streak = 0;
     for (let i = list.length - 1; i > 0 && list[i].s > list[i - 1].s; i--) streak++;
     const badge = $('#trend-badge');
-    if (streak >= 2) badge.innerHTML = `<span class="sq"></span>连升 ${streak} 轮`;
+    if (streak >= 2) badge.innerHTML = `<span class="sq"></span>${tr('Up {streak} rounds in a row', { streak })}`;
     else if (list.length > 1) { const diff = last.s - list[list.length - 2].s; badge.innerHTML = `<span class="sq ${diff < 0 ? 'is-amber' : ''}"></span>${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}`; }
-    else badge.innerHTML = '<span class="sq"></span>首次';
+    else badge.innerHTML = ('<span class="sq"></span>' + tr('First'));
     const old = list.slice(0, -1); const k = Math.min(old.length, 4);
     const bars = $('#bars');
     bars.classList.toggle('is-solo', !old.length);
@@ -488,37 +494,35 @@ export function startWorkshop(rootEl, getState, actions) {
     const otherTracks = ['fe', 'eng', 'arch'].filter((k) => k !== ui.track && reviews(k).length);
     const other = otherTracks[0] || '';
     const dimsHtml = r.dimensions.length
-      ? `<div class="rp-sec"><small>分项维度</small><div class="rp-dims">${r.dimensions.map((dm) => {
+      ? `<div class="rp-sec"><small>${tr('By dimension')}</small><div class="rp-dims">${r.dimensions.map((dm) => {
         const val = Math.max(0, Math.min(10, Number(dm.score) || 0));
         return `<span>${esc(dm.name)}</span><span class="tr"><i class="${val < 7 ? 'lo' : ''}" style="--v:${val}"></i></span><span class="v num">${val.toFixed(1)}</span>`;
       }).join('')}</div></div>`
       : '';
     const countsEntries = r.finding_counts ? Object.entries(r.finding_counts) : [];
     const countsHtml = countsEntries.length
-      ? `<div class="rp-sec"><small>问题分布</small><ul class="rp-list">${countsEntries.map(([k, v]) => `<li><span class="sev ${/block|high|crit|must/i.test(k) ? 'must' : ''}">${esc(k)}</span><span>${esc(String(v))} 项</span></li>`).join('')}</ul></div>`
+      ? `<div class="rp-sec"><small>${tr('Issues by type')}</small><ul class="rp-list">${countsEntries.map(([k, v]) => `<li><span class="sev ${/block|high|crit|must/i.test(k) ? 'must' : ''}">${esc(k)}</span><span>${tr('{v} {v|item|items}', { v: esc(String(v)) })}</span></li>`).join('')}</ul></div>`
       : '';
     const rpKey = `${ws()}:${r.report_path}`;
     const loadedRep = r.report_path ? rpReportCache[rpKey] : null;
     const reportSec = r.report_path
-      ? `<div class="rp-sec"><small>完整报告 · ${esc(r.report_path)}</small>${
-        loadedRep
+      ? `<div class="rp-sec"><small>${tr('Full report · {report_path}', { report_path: esc(r.report_path) })}</small>${loadedRep
           ? (loadedRep.error
             ? `<p class="status is-err">${esc(loadedRep.error)}</p>`
-            : `<pre class="rp-pre">${esc(loadedRep.content || '')}</pre>${loadedRep.truncated ? '<small>已按 256 KiB 截断显示</small>' : ''}`)
-          : '<div><button class="chip" type="button" id="rp-full">查看完整报告</button></div>'
-      }</div>`
+            : `<pre class="rp-pre">${esc(loadedRep.content || '')}</pre>${loadedRep.truncated ? ('<small>' + tr('Shown up to 256 KiB') + '</small>') : ''}`)
+          : ('<div><button class="chip" type="button" id="rp-full">' + tr('View full report') + '</button></div>')}</div>`
       : '';
     $('#rp-box').innerHTML = `
       <div class="rp-head">
-        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${T.src}</span>${other ? `<button class="rp-switch" type="button" id="rp-switch" data-next-track="${other}" style="margin-left:auto">看${TRACK[other].name}</button>` : ''}</div>
-        <div style="min-width:0"><h2 id="rp-title">第 ${rpIdx + 1} 轮 · ${esc(r.d)}</h2><p class="lead">${esc(r.sum || '这一轮没有写摘要')}</p></div>
-        <div class="rp-score">${r.s.toFixed(1)}<small> / 10</small><em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? '首次评审' : `比上轮 ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}`}</em></div>
+        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${T.src}</span>${other ? `<button class="rp-switch" type="button" id="rp-switch" data-next-track="${other}" style="margin-left:auto">${tr('View {name}', { name: TRACK[other].name })}</button>` : ''}</div>
+        <div style="min-width:0"><h2 id="rp-title">${tr('Round {x1} · {d}', { x1: rpIdx + 1, d: esc(r.d) })}</h2><p class="lead">${esc(r.sum || tr('This round has no summary'))}</p></div>
+        <div class="rp-score">${r.s.toFixed(1)}<small> / 10</small><em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? tr('First review') : tr('{x1}{x2} from last round', { x1: delta >= 0 ? '+' : '−', x2: Math.abs(delta).toFixed(1) })}</em></div>
       </div>
       ${dimsHtml}${countsHtml}${reportSec}
       ${project().modules?.includes('structure') ? `<button class="city-score" type="button" data-city-open>${citySummary(project().structure, false)}</button>` : ''}
       <div class="rp-foot">
-        <div class="nav"><button class="chip is-ghost" type="button" data-rp-step="-1" ${rpIdx === 0 ? 'disabled' : ''}>← 上一轮</button><button class="chip is-ghost" type="button" data-rp-step="1" ${rpIdx === list.length - 1 ? 'disabled' : ''}>下一轮 →</button></div>
-        <div class="nav">${rpIdx === list.length - 1 && r.status !== 'pass' && r.sum ? '<button class="chip is-primary" type="button" id="rp-fix">让助手处理</button>' : ''}<button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="nav"><button class="chip is-ghost" type="button" data-rp-step="-1" ${rpIdx === 0 ? 'disabled' : ''}>${tr('← Previous round')}</button><button class="chip is-ghost" type="button" data-rp-step="1" ${rpIdx === list.length - 1 ? 'disabled' : ''}>${tr('Next round →')}</button></div>
+        <div class="nav">${rpIdx === list.length - 1 && r.status !== 'pass' && r.sum ? ('<button class="chip is-primary" type="button" id="rp-fix">' + tr('Have the assistant fix it') + '</button>') : ''}<button class="icon-btn x-btn" type="button" aria-label="${tr('Close')}" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       </div>`;
   }
   function openReport(i, trigger) { rpIdx = i; renderReport(); hideTip(); openModal('report', trigger); }
@@ -531,37 +535,37 @@ export function startWorkshop(rootEl, getState, actions) {
     if (sw) { ui.track = sw.dataset.nextTrack || 'eng'; renderChart(true); rpIdx = reviews().length - 1; renderReport(); $('#rp-switch')?.focus(); return; }
     if (e.target.closest('#rp-full')) {
       const r = reviews()[rpIdx]; if (!r || !r.report_path) return;
-      const btn = $('#rp-full'); if (btn) { btn.disabled = true; btn.textContent = '读取中…'; }
+      const btn = $('#rp-full'); if (btn) { btn.disabled = true; btn.textContent = tr('Loading…'); }
       const res = await actions.getReviewReport(r.report_path);
       rpReportCache[`${ws()}:${r.report_path}`] = res?.ok
         ? { content: res.content || '', truncated: Boolean(res.truncated) }
-        : { error: res?.error || '读取报告失败。' };
+        : { error: res?.error || tr('Could not read the report.') };
       renderReport();
       return;
     }
     if (e.target.closest('#rp-fix')) {
       const r = reviews()[rpIdx];
-      sendToChat(`[MAUS Studio 评审欠缺项]\n项目：${ws()}\n类型：${TRACK[ui.track].name}（第 ${rpIdx + 1} 轮，${r.d}，${r.s} 分）\n评审摘要：${r.sum}\n请先列出要改的地方给我确认，再动手。`, '评审欠缺项');
+      sendToChat(tr('[MAUS Studio review gaps]\nProject: {x1}\nType: {name} (round {x3}, {d}, score {s})\nReview summary: {sum}\nList what you would change and let me confirm before you start.', { x1: ws(), name: TRACK[ui.track].name, x3: rpIdx + 1, d: r.d, s: r.s, sum: r.sum }), tr('review gaps'));
     }
   });
 
   /* ---------------- Overview: projects ---------------- */
   function verifyText(v) {
-    if (!v || v.status === 'unknown') return ['没检查过', 'is-idle'];
-    if (v.status === 'stale') return ['要重新检查', 'is-idle'];
-    if (v.status === 'pass') return ['通过', ''];
-    return [`${v.failed} 项没通过`, 'is-amber'];
+    if (!v || v.status === 'unknown') return [tr('Never checked'), 'is-idle'];
+    if (v.status === 'stale') return [tr('Needs a re-check'), 'is-idle'];
+    if (v.status === 'pass') return [tr('Passed'), ''];
+    return [tr('{failed} failed', { failed: v.failed }), 'is-amber'];
   }
   let citySignature = '';
   function renderProjects() {
     const list = D().saved_projects || [];
-    $('#proj-count').textContent = `${list.length} 个`;
+    $('#proj-count').textContent = tr('{n} {n|project|projects}', { n: list.length });
     $('#proj-list').innerHTML = list.length ? list.map((p) => {
-      const [meta, cls] = p.exists === false ? ['目录不存在', 'is-amber'] : verifyText(p.verify_summary);
+      const [meta, cls] = p.exists === false ? [tr('Folder not found'), 'is-amber'] : verifyText(p.verify_summary);
       return `<li><button class="proj" type="button" data-proj="${esc(p.workspace_path)}" aria-current="${p.workspace_path === ws()}">
       <span class="sq ${cls}"></span>
       <span class="proj-name">${esc(p.name || baseName(p.workspace_path))}<small>${esc((p.harnesses || []).join(' · '))}</small></span><span class="proj-meta ${cls === 'is-amber' ? 'is-bad' : ''}">${esc(meta)}</span></button></li>`;
-    }).join('') : `<li class="status">还没有登记项目。在对话里运行 ${q(shortcut('-onboarding', 'maus'))} 登记当前仓库</li>`;
+    }).join('') : `<li class="status">${tr('No projects yet. Run {x1} in a chat to add the current repository', { x1: q(shortcut('-onboarding', 'maus')) })}</li>`;
     const pr = project();
     $('#upgrade').hidden = !(pr.loaded && pr.old_layout);
     if (pr.modules?.includes('structure')) {
@@ -581,7 +585,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const sel = $('#ws-select');
     const opts = list.map((x) => `<option value="${esc(x.workspace_path)}">${esc(x.name || baseName(x.workspace_path))}</option>`);
     if (ws() && !list.some((x) => x.workspace_path === ws())) opts.unshift(`<option value="${esc(ws())}">${esc(baseName(ws()))}</option>`);
-    sel.innerHTML = opts.join('') || '<option value="">未选项目</option>';
+    sel.innerHTML = opts.join('') || ('<option value="">' + tr('No project selected') + '</option>');
     sel.value = ws();
     $('#ws-ava').textContent = initials(projName());
     const rm = pr.rollback_metrics || {};
@@ -597,9 +601,9 @@ export function startWorkshop(rootEl, getState, actions) {
       if (hasAlert) {
         const parts = [];
         if (rbTotal > 0 && typeof rm.rollback_rate === 'number') {
-          parts.push(`近 ${rm.total_commits} 次提交回滚 <strong>${Math.round(rm.rollback_rate * 100)}%</strong>（${rm.revert_count || 0} 回滚 / ${rm.fixup_count || 0} 返工）`);
+          parts.push(tr('<strong>{x2}%</strong> of the last {total_commits} commits rolled back ({revert_count} reverted / {fixup_count} reworked)', { total_commits: rm.total_commits, x2: Math.round(rm.rollback_rate * 100), revert_count: rm.revert_count || 0, fixup_count: rm.fixup_count || 0 }));
         }
-        if (hasOpenImp) parts.push(`待重测 <strong>${imp.open_count} 项</strong>`);
+        if (hasOpenImp) parts.push(tr('To retest: <strong>{open_count}</strong>', { open_count: imp.open_count }));
         $('#quality-summary').innerHTML = parts.join(' · ');
       }
     }
@@ -610,23 +614,23 @@ export function startWorkshop(rootEl, getState, actions) {
     const rm = pr.rollback_metrics || {};
     const imp = pr.impossible_tasks || {};
     const rbText = rm.status && rm.status !== 'unknown'
-      ? `回滚 ${(Number(rm.rollback_rate || 0) * 100).toFixed(1)}%（回滚 ${rm.revert_count || 0} / 返工 ${rm.fixup_count || 0}，统计最近 ${rm.total_commits || 0} 次非合并提交）`
-      : '当前仓库暂无可统计的非合并提交记录';
+      ? tr('{x1}% rolled back ({revert_count} reverted / {fixup_count} reworked, last {total_commits} non-merge commits)', { x1: (Number(rm.rollback_rate || 0) * 100).toFixed(1), revert_count: rm.revert_count || 0, fixup_count: rm.fixup_count || 0, total_commits: rm.total_commits || 0 })
+      : tr('No non-merge commits to count in this repository yet');
     const evRows = (rm.recent_events || []).map((ev) => (
-      `<li><span class="sev ${ev.kind === 'revert' ? 'must' : ''}">${esc(ev.kind === 'revert' ? '回滚' : '返工')}</span><span class="mono">${esc(ev.short || '')}</span><span>${esc(ev.subject || '')}</span></li>`
+      `<li><span class="sev ${ev.kind === 'revert' ? 'must' : ''}">${esc(ev.kind === 'revert' ? tr('Reverted') : tr('Reworked'))}</span><span class="mono">${esc(ev.short || '')}</span><span>${esc(ev.subject || '')}</span></li>`
     )).join('');
     const impItems = imp.items || [];
     const impRows = impItems.length
-      ? impItems.map((it) => `<li><span class="sev ${it.status === 'open' ? 'must' : ''}">${it.status === 'open' ? '待攻克' : '已通过'}</span><span><strong>${esc(it.title)}</strong>${it.blocker ? ` — ${esc(it.blocker)}` : ''}${it.repro ? `（复现：<code>${esc(it.repro)}</code>）` : ''}</span></li>`).join('')
-      : '<li class="status">暂无待模型升级重测项（docs/spec/impossible.md 为空或未触发能力上限）</li>';
+      ? impItems.map((it) => `<li><span class="sev ${it.status === 'open' ? 'must' : ''}">${it.status === 'open' ? tr('Open') : tr('Solved')}</span><span><strong>${esc(it.title)}</strong>${it.blocker ? ` — ${esc(it.blocker)}` : ''}${it.repro ? tr(' (repro: <code>{repro}</code>)', { repro: esc(it.repro) }) : ''}</span></li>`).join('')
+      : ('<li class="status">' + tr('Nothing waiting for a stronger model (docs/spec/impossible.md is empty or no limit was hit)') + '</li>');
     box.innerHTML = `
       <div class="plane-head" style="align-items:flex-start;flex-wrap:nowrap">
-        <div><h2 id="ql-title">真质量与重测档案 · ${esc(projName())}</h2><p class="lead">${esc(rbText)}</p></div>
-        <button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <div><h2 id="ql-title">${tr('Quality and retests · {x1}', { x1: esc(projName()) })}</h2><p class="lead">${esc(rbText)}</p></div>
+        <button class="icon-btn x-btn" type="button" aria-label="${tr('Close')}" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      ${evRows ? `<div class="rp-sec"><small>近期回滚 / 返工提交</small><ul class="rp-list">${evRows}</ul></div>` : ''}
-      <div class="rp-sec"><small>待攻克档案 · ${esc(imp.path || 'docs/spec/impossible.md')}</small><ul class="rp-list">${impRows}</ul></div>
-      <div class="modal-acts">${(imp.open_count || 0) > 0 ? '<button class="chip is-primary" type="button" id="ql-retest">让助手重测待攻克项</button>' : ''}</div>`;
+      ${evRows ? `<div class="rp-sec"><small>${tr('Recent reverts and rework')}</small><ul class="rp-list">${evRows}</ul></div>` : ''}
+      <div class="rp-sec"><small>${tr('Open problems · {path}', { path: esc(imp.path || 'docs/spec/impossible.md') })}</small><ul class="rp-list">${impRows}</ul></div>
+      <div class="modal-acts">${(imp.open_count || 0) > 0 ? ('<button class="chip is-primary" type="button" id="ql-retest">' + tr('Have the assistant retest open items') + '</button>') : ''}</div>`;
   }
   on($('#open-quality'), 'click', (e) => { renderQualityModal(); openModal('quality', e.currentTarget); });
   on($('#city-tabs'), 'click', (e) => {
@@ -637,14 +641,14 @@ export function startWorkshop(rootEl, getState, actions) {
     if (!e.target.closest('#ql-retest')) return;
     const imp = project().impossible_tasks || {};
     const names = (imp.items || []).filter((x) => x.status === 'open').map((x) => `- ${x.title}`).join('\n');
-    sendToChat(`[MAUS 待攻克重测]\n项目：${ws()}\n请读取 ${imp.path || 'docs/spec/impossible.md'} 并逐项复测以下当前为 open 的任务；通过后将对应条目 status 改为 retested-pass：\n${names}`, '重测待攻克项');
+    sendToChat(tr('[MAUS retest open problems]\nProject: {x1}\nRead {path} and retest each of the open tasks below. For the ones that pass, change status to retested-pass:\n{names}', { x1: ws(), path: imp.path || 'docs/spec/impossible.md', names }), tr('retest open problems'));
   });
   on(rootEl, 'click', (e) => {
     const b = e.target.closest('[data-proj]'); if (!b) return;
     if (b.dataset.proj !== ws()) actions.selectProject(b.dataset.proj);
   });
   on($('#ws-select'), 'change', (e) => { if (e.target.value && e.target.value !== ws()) actions.selectProject(e.target.value); });
-  on($('#upgrade-go'), 'click', () => sendToChat(`${shortcut('-upgrade')} 请帮我把项目「${ws()}」把旧配置迁移到 .maus/policy.json（先运行 maus-gate migrate --dry-run 给我看，等我确认后再执行）。`, '升级请求'));
+  on($('#upgrade-go'), 'click', () => sendToChat(tr('{x1} Please move the project “{x2}” from its old config to .maus/policy.json (run maus-gate migrate --dry-run first and show me the result; go ahead only after I confirm).', { x1: shortcut('-upgrade'), x2: ws() }), tr('upgrade request')));
 
   /* ---------------- Overview: handover ---------------- */
   const handover = () => project().handover || {};
@@ -660,20 +664,20 @@ export function startWorkshop(rootEl, getState, actions) {
     const checks = v.checks || []; const stale = v.status === 'stale';
     const when = v.updated_at ? ago(v.updated_at) : '';
     const [title, sq, act, primary] = {
-      pass: ['检查都通过了', '', '重新检查', false],
-      fail: [`有 ${v.failed} 项没通过`, 'is-amber', `让助手修这 ${v.failed} 项`, true],
-      stale: ['改过了，要重新检查', 'is-idle', '重新检查', true],
-    }[v.status] || ['还没检查', 'is-idle', '开始检查', true];
-    const meta = v.status === 'unknown' ? v.top_failure
-      : stale ? [when && `上次检查：${when}`, h.commits_since && `之后又提交了 ${h.commits_since} 次`].filter(Boolean).join('，')
-        : when && `${when}检查`;
+      pass: [tr('All checks passed'), '', tr('Check again'), false],
+      fail: [tr('{failed} {failed|check|checks} failed', { failed: v.failed }), 'is-amber', tr('Have the assistant fix the {failed}', { failed: v.failed }), true],
+      stale: [tr('Changed since the last check'), 'is-idle', tr('Check again'), true],
+    }[v.status] || [tr('Not checked yet'), 'is-idle', tr('Run checks'), true];
+    const meta = v.status === 'unknown' ? tr(v.top_failure)
+      : stale ? joinList([when && tr('Last check: {when}', { when }), h.commits_since && tr('{commits_since} {commits_since|commit|commits} since', { commits_since: h.commits_since })].filter(Boolean))
+        : when && tr('Checked {when}', { when });
     const done = checks.filter((c) => c.ok !== null).sort((a, b) => a.ok - b.ok)
-      .map((c) => evRow(c.ok ? 'ok' : 'bad', c.name, `${stale ? '当时' : ''}${c.ok ? '通过' : '没通过'}`));
-    const gaps = [...checks.filter((c) => c.ok === null).map((c) => c.name), ...(h.not_tried || [])].map((x) => evRow('gap', x));
+      .map((c) => evRow(c.ok ? 'ok' : 'bad', tr(c.name), `${stale ? tr('then: ') : ''}${c.ok ? tr('Passed') : tr('Failed')}`));
+    const gaps = [...checks.filter((c) => c.ok === null).map((c) => tr(c.name)), ...(h.not_tried || [])].map((x) => evRow('gap', x));
     const cols = checks.length
-      ? evCol(stale ? '上次检查过' : '检查过', done) + evCol('还没试过', gaps)
-      : evCol('要检查', (h.done_when || []).map((x) => evRow('gap', x)));
-    $('#handover').innerHTML = `<div class="ho-top"><div>${h.goal ? `<p class="ho-goal">这次做的：${esc(h.goal)}</p>` : ''}
+      ? evCol(stale ? tr('Checked last time') : tr('Checked'), done) + evCol(tr('Not tried yet'), gaps)
+      : evCol(tr('To check'), (h.done_when || []).map((x) => evRow('gap', x)));
+    $('#handover').innerHTML = `<div class="ho-top"><div>${h.goal ? `<p class="ho-goal">${tr('This work: {goal}', { goal: esc(h.goal) })}</p>` : ''}
       <h2 class="ho-verdict" id="ho-h"><span class="sq ${sq}"></span>${title}</h2>${meta ? `<p class="ho-meta">${esc(meta)}</p>` : ''}</div>
       <button class="chip ${primary ? 'is-primary' : ''}" type="button" id="ho-act">${act}</button></div>
       ${cols ? `<div class="ho-cols ${stale ? 'is-stale' : ''}">${cols}</div>` : ''}`;
@@ -681,9 +685,9 @@ export function startWorkshop(rootEl, getState, actions) {
   on(rootEl, 'click', (e) => {
     if (!e.target.closest('#ho-act')) return;
     const v = project().verify_summary || {};
-    if (v.status !== 'fail') { sendToChat(`[MAUS 重新检查]\n项目：${ws()}\n请对当前代码运行 maus-gate verify，告诉我哪些通过、哪些没通过、哪些还没试过。`, '检查请求'); return; }
-    const names = (v.checks || []).filter((c) => c.ok === false).map((c) => `- ${c.name}`).join('\n');
-    sendToChat(`[MAUS 检查没通过]\n项目：${ws()}\n没通过的：\n${names}\n请重新跑一遍，查出原因后先告诉我打算怎么修。`, '修复请求');
+    if (v.status !== 'fail') { sendToChat(tr('[MAUS check again]\nProject: {x1}\nRun maus-gate verify on the current code and tell me what passed, what failed and what has not been tried.', { x1: ws() }), tr('check request')); return; }
+    const names = (v.checks || []).filter((c) => c.ok === false).map((c) => `- ${tr(c.name)}`).join('\n');
+    sendToChat(tr('[MAUS checks failed]\nProject: {x1}\nFailed:\n{names}\nRun them again, find the cause, and tell me how you plan to fix it first.', { x1: ws(), names }), tr('fix request'));
   });
 
   /* ---------------- Overview: issues ---------------- */
@@ -692,13 +696,13 @@ export function startWorkshop(rootEl, getState, actions) {
   let issuesFor = '';
   function renderIssues() {
     const list = issues(); const sent = ui.sent.has(sentKey('issues', list));
-    $('#iss-count').textContent = `${list.length} 条`;
+    $('#iss-count').textContent = tr('{n}@@count', { n: list.length });
     const btn = $('#iss-send'); btn.disabled = sent;
-    btn.textContent = sent ? '已发给助手' : list.length > 1 ? `${list.length} 条都发给助手` : '发给助手';
+    btn.textContent = sent ? tr('Sent to the assistant') : list.length > 1 ? tr('Send all {n} to the assistant', { n: list.length }) : tr('Send to the assistant');
     const sig = `${sentKey('issues', list)}|${project().verify_summary?.updated_at || ''}`;
     if (sig === issuesFor) return;
     issuesFor = sig;
-    $('#iss-list').innerHTML = list.map((it, i) => `<li><button type="button" data-iss="${i}"><span class="n">${i + 1}</span><span>${esc(it.text)}</span><em class="${it.must ? 'is-must' : ''}">${it.must ? '要修' : '建议'}</em></button></li>`).join('');
+    $('#iss-list').innerHTML = list.map((it, i) => `<li><button type="button" data-iss="${i}"><span class="n">${i + 1}</span><span>${esc(it.text)}</span><em class="${it.must ? 'is-must' : ''}">${it.must ? tr('Must fix') : tr('Suggestion')}</em></button></li>`).join('');
     const shots = [...new Set(list.map((it) => it.shot).filter(Boolean))];
     const box = $('#iss-shots'); box.hidden = !shots.length; box.innerHTML = '';
     const wsNow = ws();
@@ -714,7 +718,7 @@ export function startWorkshop(rootEl, getState, actions) {
           if (it.shot !== path) return;
           const pin = document.createElement('button');
           pin.type = 'button'; pin.className = 'iss-pin'; pin.dataset.iss = i; pin.textContent = i + 1;
-          pin.setAttribute('aria-label', `问题 ${i + 1}：${it.text}`);
+          pin.setAttribute('aria-label', tr('Issue {x1}: {text}', { x1: i + 1, text: it.text }));
           pin.style.left = `${it.x_pct}%`; pin.style.top = `${it.y_pct}%`;
           fig.appendChild(pin);
         });
@@ -726,8 +730,8 @@ export function startWorkshop(rootEl, getState, actions) {
     if (hit) { $$('[data-iss]').forEach((el) => el.classList.toggle('is-on', el.dataset.iss === hit.dataset.iss)); return; }
     if (!e.target.closest('#iss-send')) return;
     const list = issues(); const key = sentKey('issues', list);
-    const lines = list.map((it, i) => `${i + 1}. [${it.must ? '要修' : '建议'}] ${it.text}${it.shot ? `（${it.shot}，位置 ${it.x_pct}%, ${it.y_pct}%）` : ''}`);
-    if (await reallySent(`[MAUS 界面问题]\n项目：${ws()}\n请处理下面这些问题，改完重新截图，并更新 artifacts/handover.json：\n${lines.join('\n')}`, '问题清单')) { ui.sent.add(key); renderIssues(); }
+    const lines = list.map((it, i) => `${i + 1}. [${it.must ? tr('Must fix') : tr('Suggestion')}] ${it.text}${it.shot ? tr(' ({shot}, at {x_pct}%, {y_pct}%)', { shot: it.shot, x_pct: it.x_pct, y_pct: it.y_pct }) : ''}`);
+    if (await reallySent(tr('[MAUS interface issues]\nProject: {x1}\nPlease fix the issues below, take new screenshots afterwards, and update artifacts/handover.json:\n{x2}', { x1: ws(), x2: lines.join('\n') }), tr('issue list'))) { ui.sent.add(key); renderIssues(); }
   });
 
   /* ---------------- Overview: pending ---------------- */
@@ -735,10 +739,10 @@ export function startWorkshop(rootEl, getState, actions) {
   function todos() {
     const out = [];
     const r = readyDrafts();
-    if (r.length) out.push({ id: 'ready', icon: 'send', title: `${r.length} 份方案已通过`, sub: '等你发去开发', yes: '发去开发', no: '查看' });
+    if (r.length) out.push({ id: 'ready', icon: 'send', title: tr('{n} {n|design|designs} approved', { n: r.length }), sub: tr('Waiting for you to send to build'), yes: tr('Send to build'), no: tr('View') });
     const live = D().live_session || {};
     if (live.workspace_path && !live.is_registered && !ui.skipTodos.has(`live:${live.workspace_path}`)) {
-      out.push({ id: `live:${live.workspace_path}`, icon: 'plus', title: live.name || baseName(live.workspace_path), sub: '正在对话中，还没登记进 Studio', yes: '登记', no: '稍后' });
+      out.push({ id: `live:${live.workspace_path}`, icon: 'plus', title: live.name || baseName(live.workspace_path), sub: tr('In a chat now, not in Studio yet'), yes: tr('Add'), no: tr('Later') });
     }
     return out;
   }
@@ -748,7 +752,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const list = decisions();
     $('#dec-list').hidden = $('#dec-send').hidden = !list.length;
     $('#dec-send').disabled = list.some((d) => !pickOf(d));
-    $('#dec-list').innerHTML = list.map((d, i) => `<li><strong id="dec-${i}">${esc(d.question)}</strong><div class="opts" role="group" aria-labelledby="dec-${i}">${d.options.map((o, j) => `<button class="chip" type="button" data-dec="${i}" data-opt="${j}" aria-pressed="${pickOf(d) === o}">${esc(o)}${o === d.recommended ? '<small>推荐</small>' : ''}</button>`).join('')}</div></li>`).join('');
+    $('#dec-list').innerHTML = list.map((d, i) => `<li><strong id="dec-${i}">${esc(d.question)}</strong><div class="opts" role="group" aria-labelledby="dec-${i}">${d.options.map((o, j) => `<button class="chip" type="button" data-dec="${i}" data-opt="${j}" aria-pressed="${pickOf(d) === o}">${esc(o)}${o === d.recommended ? ('<small>' + tr('Recommended') + '</small>') : ''}</button>`).join('')}</div></li>`).join('');
   }
   const pendingCount = () => decisions().length + todos().length + (drafts().length ? 1 : 0);
   on($('#dec-list'), 'click', (e) => {
@@ -761,12 +765,12 @@ export function startWorkshop(rootEl, getState, actions) {
   on($('#dec-send'), 'click', async () => {
     const list = decisions(); const key = sentKey('dec', list);
     const lines = list.map((d, i) => `${i + 1}. ${d.question} → ${pickOf(d)}`);
-    if (await reallySent(`[MAUS 我的决定]\n项目：${ws()}\n${lines.join('\n')}\n请照此执行，记进 docs/spec/decisions.md，并从 artifacts/handover.json 里去掉已定的。`, '决定')) { ui.sent.add(key); renderTodos(); layout(true); }
+    if (await reallySent(tr('[MAUS my decisions]\nProject: {x1}\n{x2}\nPlease follow these, record them in docs/spec/decisions.md, and remove the settled ones from artifacts/handover.json.', { x1: ws(), x2: lines.join('\n') }), tr('decision'))) { ui.sent.add(key); renderTodos(); layout(true); }
   });
   function renderTodos() {
     const list = todos();
     renderDecisions();
-    $('#pend-count').textContent = `${pendingCount()} 项`;
+    $('#pend-count').textContent = tr('{v} {v|item|items}', { v: pendingCount() });
     $('#todo-list').innerHTML = list.map((t) => `<li class="todo" data-todo="${esc(t.id)}"><div class="todo-in"><div class="todo-row">
       <span class="todo-ico">${ICON[t.icon]}</span>
       <div class="todo-text"><strong>${esc(t.title)}</strong><span>${esc(t.sub)}</span>
@@ -788,10 +792,10 @@ export function startWorkshop(rootEl, getState, actions) {
     return g + (D().project_habits?.habits || []).length;
   }
   function renderBackupCard() {
-    const ml = $('#m-learn'); if (ml) ml.textContent = reframe().on ? '已开启' : '未开启';
-    const mt = $('#m-tools'); if (mt) mt.textContent = `${connectedTools().length} 个`;
-    const mh = $('#m-habit-n'); if (mh) mh.textContent = `${activeHabitCount()} 条`;
-    const mp = $('#m-packs'); if (mp) mp.textContent = `${packs().length} 套`;
+    const ml = $('#m-learn'); if (ml) ml.textContent = reframe().on ? tr('On') : tr('Off');
+    const mt = $('#m-tools'); if (mt) mt.textContent = tr('{n}@@tools', { n: connectedTools().length });
+    const mh = $('#m-habit-n'); if (mh) mh.textContent = tr('{n}@@count', { n: activeHabitCount() });
+    const mp = $('#m-packs'); if (mp) mp.textContent = tr('{n} {n|style|styles}', { n: packs().length });
   }
 
   /* ---------------- Overview: packing layout + FLIP ---------------- */
@@ -868,7 +872,7 @@ export function startWorkshop(rootEl, getState, actions) {
 
   /* ---------------- Style gallery ---------------- */
   const q = (key) => CSS.escape(key);
-  const sourceLabel = (p) => (p.source === 'personal' ? '个人' : '内置');
+  const sourceLabel = (p) => (p.source === 'personal' ? tr('Personal') : tr('Built-in'));
   function cardTag(p) {
     const cat = (p.tags?.category || [])[0];
     return [sourceLabel(p), cat].filter(Boolean).join(' · ');
@@ -880,19 +884,19 @@ export function startWorkshop(rootEl, getState, actions) {
     if (sig === galleryFor) { list.forEach((p) => refreshCard(packKeyOf(p))); return; }
     galleryFor = sig;
     const box = $('#gallery');
-    if (!list.length) { box.innerHTML = `<p class="status">风格库是空的。在对话里运行 ${q(shortcut('-new-style', 'maus'))}，从网址或截图提取一套风格</p>`; return; }
+    if (!list.length) { box.innerHTML = `<p class="status">${tr('No styles yet. Run {x1} in a chat to make one from a URL or screenshot', { x1: q(shortcut('-new-style', 'maus')) })}</p>`; return; }
     box.innerHTML = list.map((p) => {
       const key = packKeyOf(p); const sel = ui.picks.includes(key);
       const sw = packSwatches(p, root.dataset.theme);
       return `<article class="sc" data-sid="${esc(key)}">
         <div class="sc-art" aria-hidden="true"><span class="sc-tag">${esc(cardTag(p))}</span><span class="sc-name">${esc(p.name || p.id)}</span></div>
         <span class="sc-glow" style="--glow:${sw[2]}73"></span>
-        <button class="sc-open" type="button" data-detail="${esc(key)}" aria-label="查看「${esc(p.name || p.id)}」完整说明" aria-haspopup="dialog" aria-controls="m-style"></button>
+        <button class="sc-open" type="button" data-detail="${esc(key)}" aria-label="${tr('Full details of “{name}”', { name: esc(p.name || p.id) })}" aria-haspopup="dialog" aria-controls="m-style"></button>
         ${sel ? `<span class="sc-check" aria-hidden="true">${ICON.check}</span>` : ''}
         <div class="sc-detail"><strong>${esc(p.name || p.id)}</strong><p>${esc(p.plain_summary || '')}</p>
           <div class="row"><span class="sws">${sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
-          <span class="acts"><button class="chip is-ghost" type="button" data-detail="${esc(key)}" aria-haspopup="dialog" aria-controls="m-style">详情</button>
-          <button class="chip ${sel ? '' : 'is-primary'}" type="button" data-pick="${esc(key)}">${sel ? '移出' : '选入'}</button></span></div>
+          <span class="acts"><button class="chip is-ghost" type="button" data-detail="${esc(key)}" aria-haspopup="dialog" aria-controls="m-style">${tr('Details')}</button>
+          <button class="chip ${sel ? '' : 'is-primary'}" type="button" data-pick="${esc(key)}">${sel ? tr('Remove') : tr('Pick')}</button></span></div>
         </div></article>`;
     }).join('');
     list.forEach((p) => {
@@ -902,7 +906,7 @@ export function startWorkshop(rootEl, getState, actions) {
   }
   function swOf(key) { const p = packBy(key); return p ? packSwatches(p, root.dataset.theme) : ['#ccc', '#333', '#4f54e0']; }
   function chipHTML(key, waiting) {
-    return `<span class="t-chip" data-chip="${esc(key)}"><span class="sw">${swOf(key).map((c) => `<i class="${waiting ? 'is-wait' : ''}" style="background:${c}"></i>`).join('')}</span><span class="nm">${esc(packName(key))}</span><button type="button" aria-label="移出 ${esc(packName(key))}" data-unpick="${esc(key)}">${ICON.x}</button></span>`;
+    return `<span class="t-chip" data-chip="${esc(key)}"><span class="sw">${swOf(key).map((c) => `<i class="${waiting ? 'is-wait' : ''}" style="background:${c}"></i>`).join('')}</span><span class="nm">${esc(packName(key))}</span><button type="button" aria-label="${tr('Remove {key}', { key: esc(packName(key)) })}" data-unpick="${esc(key)}">${ICON.x}</button></span>`;
   }
   const flying = new Set();
   function renderTray() {
@@ -921,7 +925,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const card = $(`.sc[data-sid="${q(key)}"]`); if (!card) return;
     const sel = ui.picks.includes(key);
     const btn = card.querySelector('[data-pick]');
-    btn.textContent = sel ? '移出' : '选入'; btn.classList.toggle('is-primary', !sel);
+    btn.textContent = sel ? tr('Remove') : tr('Pick'); btn.classList.toggle('is-primary', !sel);
     let chk = card.querySelector('.sc-check');
     if (sel && !chk) { card.insertAdjacentHTML('beforeend', `<span class="sc-check" aria-hidden="true">${ICON.check}</span>`); chk = card.querySelector('.sc-check'); anim(chk, [{ transform: 'scale(0.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 300, easing: EASE_OUT }); }
     if (!sel && chk) chk.remove();
@@ -1057,14 +1061,14 @@ export function startWorkshop(rootEl, getState, actions) {
     $('#sd-pal').closest('.sd-block').hidden = !pal.length;
     $('#sd-type').textContent = p.copy_voice || ''; $('#sd-type-b').hidden = !p.copy_voice;
     const notFor = [...(p.not_for || []), ...(p.anti_slop || [])];
-    $('#sd-fit').textContent = notFor.join('；'); $('#sd-fit-b').hidden = !notFor.length;
+    $('#sd-fit').textContent = joinClauses(notFor); $('#sd-fit-b').hidden = !notFor.length;
     $('#sd-why').textContent = p.color_rationale || ''; $('#sd-why-b').hidden = !p.color_rationale;
     syncDetailBtn();
     return true;
   }
   function syncDetailBtn() {
     const sel = ui.picks.includes(detailId); const b = $('#sd-pick');
-    b.textContent = sel ? '移出抽卡候选' : '选入抽卡候选'; b.classList.toggle('is-primary', !sel);
+    b.textContent = sel ? tr('Remove from picks') : tr('Add to picks'); b.classList.toggle('is-primary', !sel);
   }
   on($('#sd-pick'), 'click', () => {
     const key = detailId; const sel = ui.picks.includes(key);
@@ -1152,15 +1156,15 @@ export function startWorkshop(rootEl, getState, actions) {
     const st = $('#pg-stage'); if (!pg) { st.innerHTML = ''; st.hidden = true; return; }
     st.hidden = false;
     stagePage = pg.id;
-    st.innerHTML = `${pvHTML(pg.kind)}<div class="cap"><b>${esc(pg.name)}</b><span>${PAGE_KINDS[pg.kind] || PAGE_KINDS.generic}类页面</span><button class="chip replay" type="button" data-replay aria-label="重放 ${esc(pg.name)} 的示意">重放</button></div>`;
+    st.innerHTML = `${pvHTML(pg.kind)}<div class="cap"><b>${esc(pg.name)}</b><span>${tr('{x1} page', { x1: PAGE_KINDS[pg.kind] || PAGE_KINDS.generic })}</span><button class="chip replay" type="button" data-replay aria-label="${tr('Replay the {name} sample', { name: esc(pg.name) })}">${tr('Replay')}</button></div>`;
     if (!play) st.querySelectorAll('.pv i').forEach((i) => { i.style.animationDelay = '-10s'; });
   }
-  const VP_NAME = { desktop: '桌面', mobile: '移动端', both: '两端' };
+  const VP_NAME = { desktop: tr('Desktop'), mobile: tr('Mobile'), both: tr('Both') };
   function renderPages() {
     const list = pagesOf();
     $('#pages').innerHTML = list.map((pg) => `<button class="pg-chip${pg.id === stagePage ? ' is-show' : ''}" type="button" data-page="${esc(pg.id)}" aria-pressed="${prep.pages.includes(pg.id)}"><span class="bx" aria-hidden="true">${CK}</span>${esc(pg.name)}<small>${PAGE_KINDS[pg.kind] || PAGE_KINDS.generic}</small></button>`).join('');
-    $('#pages-src').textContent = list.length ? '页面名取自画板上已有的草稿，也可以自己加' : '还没有页面，先加一页';
-    $('#pg1-sum').textContent = `${prep.pages.length} 页 · ${VP_NAME[prep.vp]}`;
+    $('#pages-src').textContent = list.length ? tr('Page names come from drafts on the canvas; you can add your own') : tr('No pages yet. Add one first');
+    $('#pg1-sum').textContent = tr('{n} {n|page|pages} · {x2}', { n: prep.pages.length, x2: VP_NAME[prep.vp] });
   }
   function segBtns(items, cur, attr, dis) {
     return items.map(([v, t]) => `<button type="button" ${attr}="${esc(v)}" aria-pressed="${v === cur}"${dis && dis(v) ? ' class="is-dis"' : ''}>${esc(t)}</button>`).join('');
@@ -1168,90 +1172,90 @@ export function startWorkshop(rootEl, getState, actions) {
   function renderSlots() {
     const p = ui.picks;
     $('#slots').innerHTML = prep.slots.map((sl, i) => {
-      const modeSeg = `<div class="seg slide" role="group" aria-label="第 ${i + 1} 版的组合方式" style="--n:2"><span class="seg-thumb" aria-hidden="true"></span>
-        <button type="button" data-sm="single" data-slot="${i}" aria-pressed="${sl.mode === 'single'}">单一风格</button>
-        <button type="button" data-sm="blend" data-slot="${i}" aria-pressed="${sl.mode === 'blend'}" data-tip="${p.length < 2 ? '融合|候选栏里至少要有两套风格才能融合' : '融合|几套风格合成一版：先抽出一套共享底座，再决定哪里用哪套'}">融合</button></div>`;
+      const modeSeg = `<div class="seg slide" role="group" aria-label="${tr('How version {x1} is composed', { x1: i + 1 })}" style="--n:2"><span class="seg-thumb" aria-hidden="true"></span>
+        <button type="button" data-sm="single" data-slot="${i}" aria-pressed="${sl.mode === 'single'}">${tr('One style')}</button>
+        <button type="button" data-sm="blend" data-slot="${i}" aria-pressed="${sl.mode === 'blend'}" data-tip="${p.length < 2 ? tr('Blend|Pick at least two styles to blend') : tr('Blend|Combine several styles in one version: find a shared base first, then decide where each one is used')}">${tr('Blend')}</button></div>`;
       const stys = p.map((key) => `<button class="sty" type="button" data-ss="${esc(key)}" data-slot="${i}" aria-pressed="${sl.styles.includes(key)}">${thumb(key)}${esc(packName(key))}</button>`).join('');
-      let body = `<div class="stys" role="group" aria-label="第 ${i + 1} 版用哪套风格">${stys}</div>`;
+      let body = `<div class="stys" role="group" aria-label="${tr('Styles for version {x1}', { x1: i + 1 })}">${stys}</div>`;
       if (sl.mode === 'blend') {
         const keys = sl.assign === 'layer' ? LAYERS : prep.pages.map((id) => [id, pageName(id)]);
-        const rows = keys.map(([k, t]) => `<div class="blend-row"><span>${esc(t)}</span><div class="seg" role="group" aria-label="${esc(t)}取自">${sl.styles.map((key) => `<button type="button" data-bm="${esc(k)}" data-slot="${i}" data-v="${esc(key)}" aria-pressed="${sl.map[k] === key}">${esc(packName(key))}</button>`).join('')}</div></div>`).join('');
+        const rows = keys.map(([k, t]) => `<div class="blend-row"><span>${esc(t)}</span><div class="seg" role="group" aria-label="${tr('{t} from', { t: esc(t) })}">${sl.styles.map((key) => `<button type="button" data-bm="${esc(k)}" data-slot="${i}" data-v="${esc(key)}" aria-pressed="${sl.map[k] === key}">${esc(packName(key))}</button>`).join('')}</div></div>`).join('');
         body += `<div class="blend">
-          <div class="blend-row"><span>怎么分</span><div class="seg" role="group" aria-label="风格分配方式">${segBtns([['layer', '按层面'], ['page', '按页面']], sl.assign, `data-slot="${i}" data-ba`, (v) => v === 'page' && prep.pages.length < 2)}</div></div>
+          <div class="blend-row"><span>${tr('Split')}</span><div class="seg" role="group" aria-label="${tr('How styles are assigned')}">${segBtns([['layer', tr('By layer')], ['page', tr('By page')]], sl.assign, `data-slot="${i}" data-ba`, (v) => v === 'page' && prep.pages.length < 2)}</div></div>
           ${rows}
-          <dl class="harm"><dt>先统一</dt><dd>字阶、间距、圆角分级、色彩角色、组件形状、动效曲线</dd><dt>保留差异</dt><dd>${sl.assign === 'layer' ? '只在指定的层面不同，其余跟随共享底座' : '主视觉、插图、强调色、版块气质；换页面不换产品'}</dd></dl>
+          <dl class="harm"><dt>${tr('Unify first')}</dt><dd>${tr('Type scale, spacing, corner radii, color roles, component shapes, motion curves')}</dd><dt>${tr('Keep different')}</dt><dd>${sl.assign === 'layer' ? tr('Only the chosen layers differ; the rest follows the shared base') : tr('Main visual, illustration, accent color, section mood. Pages change, the product does not')}</dd></dl>
         </div>`;
       }
-      return `<li class="slot"><div class="slot-head"><b>第 ${i + 1} 版</b>${modeSeg}</div>${body}</li>`;
+      return `<li class="slot"><div class="slot-head">${tr('<b>Version {x1}</b>{modeSeg}', { x1: i + 1, modeSeg })}</div>${body}</li>`;
     }).join('');
     fillThumbs($('#slots'));
     const singles = prep.slots.filter((x) => x.mode === 'single').length;
-    $('#pg2-sum').textContent = `${prep.slots.length} 版 · 单一风格 ${singles} · 融合 ${prep.slots.length - singles}`;
+    $('#pg2-sum').textContent = tr('{n} {n|version|versions} · one style {singles} · blend {x3}', { n: prep.slots.length, singles, x3: prep.slots.length - singles });
   }
   function mayaCopy(v) {
     const c = 100 - v;
-    if (v <= 10) return '<b>几乎照搬同类惯例</b>，只换皮。最稳，也最容易和别的产品撞脸。';
-    if (v <= 25) return '<b>骨架守惯例，一处有意破例</b>：有记忆点，用户不用重新学怎么用。大多数产品停在这里。';
-    if (v <= 45) return '<b>版式或交互有明显新意</b>，主操作仍然一眼可见。';
-    if (v === 50) return '<b>惯例和新意各一半</b>，容易两头不讨好。建议往任一边挪一挪。';
-    return `<span class="flag">倒挂</span><b>新意 ${v}% 超过惯例 ${c}%</b>：你要的是意想不到。这一档按<b>概念稿</b>出，容易脱离现有后端结构和数据形态，适合找灵感，不适合直接开发。画板上会标「概念稿」。`;
+    if (v <= 10) return tr('<b>Almost a copy of the category norm</b>, only reskinned. Safest, and the easiest to confuse with other products.');
+    if (v <= 25) return tr('<b>Familiar structure, one deliberate break</b>: memorable, with nothing new to learn. Most products stop here.');
+    if (v <= 45) return tr('<b>Clearly new layout or interaction</b>, with the main action still obvious at a glance.');
+    if (v === 50) return tr('<b>Half norm, half new</b>: often pleases neither side. Better to lean one way.');
+    return `<span class="flag">${tr('Inverted')}</span>${tr('<b>{v}% new outweighs {c}% norm</b>: you are asking for surprise. This level produces a <b>concept</b>. It may drift from your back end and data, so it suits ideas rather than direct development. The canvas labels it “Concept”.', { v, c })}`;
   }
   function renderMaya() {
     const v = prep.maya; const el = $('#maya');
     el.value = v; el.style.setProperty('--p', `${v}%`);
     el.closest('.maya').classList.toggle('is-flip', v > 50);
-    el.setAttribute('aria-valuetext', `惯例 ${100 - v}，新意 ${v}`);
-    $('#maya-val').textContent = `惯例 ${100 - v} · 新意 ${v}`;
+    el.setAttribute('aria-valuetext', tr('Norm {x1}, new {v}', { x1: 100 - v, v }));
+    $('#maya-val').textContent = tr('Norm {x1} · New {v}', { x1: 100 - v, v });
     $('#maya-desc').innerHTML = mayaCopy(v);
   }
-  const axVal = (j, v) => (v === 0 ? '居中' : `${v < 0 ? AXES[j][3] : AXES[j][4]}${Math.abs(v) === 2 ? '（强）' : ''}`);
+  const axVal = (j, v) => (v === 0 ? tr('Center') : `${v < 0 ? AXES[j][3] : AXES[j][4]}${Math.abs(v) === 2 ? tr(' (strong)') : ''}`);
   function renderAxes() {
-    $('#axes-sum').textContent = prep.axesTouched ? '已手动调整' : '全部居中';
+    $('#axes-sum').textContent = prep.axesTouched ? tr('Adjusted by hand') : tr('All centered');
     $('#axes').innerHTML = AXES.map(([, t, en, a, b], j) => `<div class="axis"><span class="nm"><strong>${t}</strong><small>${en}</small></span>
       <span class="ex">${axisPv(j, 0)}${a}</span>
-      <span class="rg"><input type="range" min="-2" max="2" step="1" value="${prep.axes[j]}" data-axis="${j}" aria-label="${t}：${a}到${b}" aria-valuetext="${axVal(j, prep.axes[j])}"><span class="vv" id="axv-${j}">${axVal(j, prep.axes[j])}</span></span>
+      <span class="rg"><input type="range" min="-2" max="2" step="1" value="${prep.axes[j]}" data-axis="${j}" aria-label="${tr('{t}: {a} to {b}', { t, a, b })}" aria-valuetext="${axVal(j, prep.axes[j])}"><span class="vv" id="axv-${j}">${axVal(j, prep.axes[j])}</span></span>
       <span class="ex">${axisPv(j, 1)}${b}</span></div>`).join('')
-      + (prep.axesTouched ? '<p class="axes-note"><button type="button" data-axes-reset>全部回到居中</button></p>' : '');
+      + (prep.axesTouched ? ('<p class="axes-note"><button type="button" data-axes-reset>' + tr('Center all') + '</button></p>') : '');
   }
   function avRow(id, t, sub, sel, kind) {
     return `<li class="av${sel ? '' : ' is-off'}"><button class="ck" type="button" role="checkbox" aria-checked="${sel}" data-av="${kind}" data-id="${esc(id)}" aria-label="${esc(t)}">${CK}</button><span class="t">${esc(t)}</span>${sub}</li>`;
   }
-  const prefList = () => feHabits().map((h) => ({ id: h.id, t: h.text, src: `前端习惯 · ${scopeLabel(h)}` }));
+  const prefList = () => feHabits().map((h) => ({ id: h.id, t: h.text, src: tr('Front-end habit · {h}', { h: scopeLabel(h) }) }));
   function renderAvoid() {
-    $('#av-base-n').textContent = `${AV_BASE.length} 项`;
+    $('#av-base-n').textContent = tr('{v} {v|item|items}', { v: AV_BASE.length });
     $('#av-base').innerHTML = AV_BASE.map((t) => `<li class="av"><span class="dot" aria-hidden="true">${CK}</span><span class="t">${t}</span></li>`).join('');
     const prefs = prefList();
     $('#av-prefs').innerHTML = prefs.length ? prefs.map((r) => avRow(r.id, r.t, `<span class="src">${esc(r.src)}</span>`, !!prep.prefs[r.id], 'prefs')).join('')
-      : '<li class="av is-off"><span class="t">还没有生效的前端习惯</span></li>';
+      : ('<li class="av is-off"><span class="t">' + tr('No active front-end habits yet') + '</span></li>');
     const pOn = prefs.filter((r) => prep.prefs[r.id]).length;
-    $('#pg6-sum').textContent = `基线 ${AV_BASE.length} · 偏好 ${pOn}/${prefs.length}`;
+    $('#pg6-sum').textContent = tr('Baseline {n} · Habits {pOn}/{n2}', { n: AV_BASE.length, pOn, n2: prefs.length });
   }
   function briefText() {
     const L = [];
-    L.push('[MAUS Studio 出稿定稿]');
-    L.push(`项目：${ws()}`);
-    L.push(`页面：${prep.pages.map(pageName).join('、') || '（未选）'} · 视口：${{ desktop: '桌面 1440', mobile: '移动端 390', both: '桌面 1440 + 移动端 390' }[prep.vp]} · 用项目真实文案`);
-    const ref = (key) => { const p = packBy(key); return p ? `${p.name}（风格包 ${p.source || 'builtin'}/${p.id}）` : key; };
-    L.push('', `## 出 ${drawN()} 版`);
+    L.push(tr('[MAUS Studio design brief]'));
+    L.push(tr('Project: {x1}', { x1: ws() }));
+    L.push(tr('Pages: {x1} · Viewport: {x2} · use the project’s real copy', { x1: joinList(prep.pages.map(pageName)) || tr('(none selected)'), x2: { desktop: tr('Desktop 1440'), mobile: tr('Mobile 390'), both: tr('Desktop 1440 + mobile 390') }[prep.vp] }));
+    const ref = (key) => { const p = packBy(key); return p ? tr('{name} (style pack {source}/{id})', { name: p.name, source: p.source || 'builtin', id: p.id }) : key; };
+    L.push('', tr('## Make {x1} {x1|version|versions}', { x1: drawN() }));
     prep.slots.forEach((sl, i) => {
-      if (sl.mode === 'single') L.push(`${i + 1}. 单一风格：${ref(sl.styles[0])}`);
+      if (sl.mode === 'single') L.push(tr('{x1}. One style: {x2}', { x1: i + 1, x2: ref(sl.styles[0]) }));
       else {
         const keys = sl.assign === 'layer' ? LAYERS : prep.pages.map((id) => [id, pageName(id)]);
-        L.push(`${i + 1}. 融合（按${sl.assign === 'layer' ? '层面' : '页面'}）：${keys.map(([k, t]) => `${t}←${packName(sl.map[k])}`).join('，')}`);
-        L.push(`   用到的风格包：${sl.styles.map(ref).join('、')}`);
-        L.push('   先调和：从这几套里抽一套共享底座（字阶、间距、圆角分级、色彩角色、组件形状、动效曲线），出稿前先给调和表，不能拼成几个产品');
+        L.push(tr('{x1}. Blend (by {x2}): {x3}', { x1: i + 1, x2: sl.assign === 'layer' ? tr('layer') : tr('page'), x3: joinList(keys.map(([k, t]) => `${t}←${packName(sl.map[k])}`)) }));
+        L.push(`   ${tr('Style packs used: {x1}', { x1: joinList(sl.styles.map(ref)) })}`);
+        L.push(('   ' + tr('Reconcile first: take one shared base from these styles (type scale, spacing, corner radii, color roles, component shapes, motion curves) and show the reconciliation table before designing. It must not look like several products stitched together')));
       }
     });
-    L.push('', `## 新鲜度（MAYA）：惯例 ${100 - prep.maya} / 新意 ${prep.maya}${prep.maya > 50 ? ' —— 倒挂，按概念稿出，push_canvas_draft 时 concept 填 true' : ''}`);
-    if (prep.axesTouched) L.push(`## 视觉调性：${AXES.map(([, t], j) => `${t}${axVal(j, prep.axes[j])}`).join(' · ')}`);
-    L.push(`## 动效：${{ low: '几乎不动，只有淡入淡出', mid: '适度，状态变化和切页有过渡', high: '丰富，入场编排、滚动叙事、拾取反馈' }[prep.motion]}`);
-    if (prep.motionNote) L.push(`   细节：${prep.motionNote}`);
-    L.push('', '## 避开这些');
-    L.push(`质量基线：${AV_BASE.join('；')}`);
+    L.push('', tr('## Novelty (MAYA): norm {x1} / new {maya}{x3}', { x1: 100 - prep.maya, maya: prep.maya, x3: prep.maya > 50 ? (' ' + tr('(inverted: treat it as a concept and set concept to true in push_canvas_draft)')) : '' }));
+    if (prep.axesTouched) L.push(tr('## Visual tone: {x1}', { x1: AXES.map(([, t], j) => `${t}${axVal(j, prep.axes[j])}`).join(' · ') }));
+    L.push(tr('## Motion: {x1}', { x1: { low: tr('almost none, fades only'), mid: tr('moderate, transitions for state and page changes'), high: tr('rich, choreographed entrances, scroll storytelling, pick-up feedback') }[prep.motion] }));
+    if (prep.motionNote) L.push(`   ${tr('Details: {motionNote}', { motionNote: prep.motionNote })}`);
+    L.push('', tr('## Avoid'));
+    L.push(tr('Quality baseline: {x1}', { x1: joinClauses(AV_BASE) }));
     prefList().filter((r) => prep.prefs[r.id]).forEach((r) => L.push(`- ${r.t}`));
-    L.push('', `## 出稿：${prep.fid === 'gray' ? '第一轮只出灰度线框，选中后再上色' : '直接出完整视觉'}；${prep.img ? '主视觉位置生成配图' : '不生成配图，用开源素材或留出图位'}`);
-    if (prep.note) L.push('', '## 补充说明', prep.note);
-    L.push('', '每版用 push_canvas_draft 作为待审草稿推到画板，page 填页面名，slot 填第几版；评审时对照本定稿打分。');
+    L.push('', tr('## Output: {x1}; {x2}', { x1: prep.fid === 'gray' ? tr('first round in gray wireframes only, color after I choose') : tr('full visuals straight away'), x2: prep.img ? tr('generate images for the main visual') : tr('no generated images; use open assets or leave image slots') }));
+    if (prep.note) L.push('', tr('## Notes'), prep.note);
+    L.push('', tr('Push each version to the canvas with push_canvas_draft as a draft for review: page takes the page name, slot the version number. Score reviews against this brief.'));
     return L.join('\n');
   }
   let lastBrief = '';
@@ -1264,10 +1268,10 @@ export function startWorkshop(rootEl, getState, actions) {
     } else box.textContent = t;
     lastBrief = t;
     const n = drawN();
-    $('#pb-cost').innerHTML = n > 5 ? `${n} 版 <span class="w">超过 5 版，边际效益递减</span>` : `${n} 版`;
-    $('#dock-cost').textContent = `${n} 版 · ${prep.pages.length} 页`;
-    $('#prep-go').textContent = '开始铸造'; $('[data-prep-go]').textContent = '开始铸造';
-    $('#pg1-sum').textContent = `${prep.pages.length} 页 · ${VP_NAME[prep.vp]}`;
+    $('#pb-cost').innerHTML = n > 5 ? `${tr('{n} {n|version|versions}', { n })} <span class="w">${tr('More than 5 brings little extra')}</span>` : tr('{n} {n|version|versions}', { n });
+    $('#dock-cost').textContent = tr('{n} {n|version|versions} · {n2} {n2|page|pages}', { n, n2: prep.pages.length });
+    $('#prep-go').textContent = tr('Start designing'); $('[data-prep-go]').textContent = tr('Start designing');
+    $('#pg1-sum').textContent = tr('{n} {n|page|pages} · {x2}', { n: prep.pages.length, x2: VP_NAME[prep.vp] });
     $('#prep-go').disabled = !prep.pages.length; $('[data-prep-go]').disabled = !prep.pages.length;
     savePrep();
   }
@@ -1280,13 +1284,13 @@ export function startWorkshop(rootEl, getState, actions) {
   }
   function renderPrep() {
     reconcilePrep(); syncPrepSegs(); renderStage(false); renderPages(); renderSlots(); renderMaya(); renderAxes(); renderBrief();
-    $('#prep-proj').textContent = `${projName()} · 候选 ${ui.picks.length} 套风格`;
-    $('#pb-sub').textContent = '开始铸造时原样发到对话';
-    $('#prep-go').dataset.tip = '开始铸造|把最终定稿发到对话，助手按定稿出稿并推到画板';
+    $('#prep-proj').textContent = tr('{x1} · {n} {n|style|styles} picked', { x1: projName(), n: ui.picks.length });
+    $('#pb-sub').textContent = tr('Sent to the chat as is when you start');
+    $('#prep-go').dataset.tip = tr('Start designing|Sends the final brief to the chat; the assistant designs from it and pushes drafts to the canvas');
     $('[data-prep-go]').dataset.tip = $('#prep-go').dataset.tip;
     syncSlides(false);
   }
-  function touch(full) { prep.touched = true; $('#tray-go-t').textContent = '回到工坊'; if (full) { reconcilePrep(); renderPages(); renderSlots(); renderAxes(); } renderBrief(); syncSlides(true); }
+  function touch(full) { prep.touched = true; $('#tray-go-t').textContent = tr('Back to workshop'); if (full) { reconcilePrep(); renderPages(); renderSlots(); renderAxes(); } renderBrief(); syncSlides(true); }
 
   const peek = $('#sty-peek'); let peekFor = null;
   function showPeek(btn) {
@@ -1308,7 +1312,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const pg = e.target.closest('[data-page]');
     if (pg) {
       const id = pg.dataset.page;
-      if (prep.pages.includes(id)) { if (prep.pages.length === 1) { toast('至少选一页'); return; } prep.pages = prep.pages.filter((x) => x !== id); } else prep.pages.push(id);
+      if (prep.pages.includes(id)) { if (prep.pages.length === 1) { toast(tr('Select at least one page')); return; } prep.pages = prep.pages.filter((x) => x !== id); } else prep.pages.push(id);
       stagePage = id; renderStage(true); $$('.pg-chip').forEach((c) => c.classList.toggle('is-show', c.dataset.page === id));
       pg.setAttribute('aria-pressed', String(prep.pages.includes(id))); touch(false); reconcilePrep(); renderSlots(); syncSlides(false); renderBrief(); return;
     }
@@ -1320,7 +1324,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const sm = e.target.closest('[data-sm]');
     if (sm) {
       const sl = prep.slots[+sm.dataset.slot];
-      if (sm.dataset.sm === 'blend') { if (ui.picks.length < 2) { toast('先回画廊再选一套风格，才能融合'); return; } if (sl.mode !== 'blend') Object.assign(sl, blendSlot(sl.styles.length >= 2 ? sl.styles : ui.picks.slice(0, 3))); }
+      if (sm.dataset.sm === 'blend') { if (ui.picks.length < 2) { toast(tr('Pick another style in the gallery first to blend')); return; } if (sl.mode !== 'blend') Object.assign(sl, blendSlot(sl.styles.length >= 2 ? sl.styles : ui.picks.slice(0, 3))); }
       else { sl.mode = 'single'; sl.styles = [sl.styles[0]]; }
       touch(true); return;
     }
@@ -1328,12 +1332,12 @@ export function startWorkshop(rootEl, getState, actions) {
     if (ss) {
       const sl = prep.slots[+ss.dataset.slot]; const id = ss.dataset.ss;
       if (sl.mode === 'single') sl.styles = [id];
-      else if (sl.styles.includes(id)) { if (sl.styles.length <= 2) { toast('融合至少要两套风格'); return; } sl.styles = sl.styles.filter((x) => x !== id); }
+      else if (sl.styles.includes(id)) { if (sl.styles.length <= 2) { toast(tr('A blend needs at least two styles')); return; } sl.styles = sl.styles.filter((x) => x !== id); }
       else sl.styles.push(id);
       touch(true); const again = $(`[data-ss="${q(id)}"][data-slot="${ss.dataset.slot}"]`); if (again) again.focus({ preventScroll: true }); return;
     }
     const ba = e.target.closest('[data-ba]');
-    if (ba) { if (ba.dataset.ba === 'page' && prep.pages.length < 2) { toast('按页面分，要先在上面选两页以上'); return; } prep.slots[+ba.dataset.slot].assign = ba.dataset.ba; touch(true); return; }
+    if (ba) { if (ba.dataset.ba === 'page' && prep.pages.length < 2) { toast(tr('Select two or more pages above to split by page')); return; } prep.slots[+ba.dataset.slot].assign = ba.dataset.ba; touch(true); return; }
     const bm = e.target.closest('[data-bm]'); if (bm) { prep.slots[+bm.dataset.slot].map[bm.dataset.bm] = bm.dataset.v; touch(true); return; }
     const av = e.target.closest('[data-av]');
     if (av) { const bag = prep[av.dataset.av]; bag[av.dataset.id] = !bag[av.dataset.id]; touch(false); const again = $(`[data-av="${av.dataset.av}"][data-id="${q(av.dataset.id)}"]`); if (again) again.focus(); return; }
@@ -1349,7 +1353,7 @@ export function startWorkshop(rootEl, getState, actions) {
   on($('#page-add'), 'click', () => { const f = $('#page-new'); f.hidden = !f.hidden; if (!f.hidden) $('#page-name').focus(); });
   on($('#page-new'), 'submit', (e) => {
     e.preventDefault(); const name = $('#page-name').value.trim(); if (!name) return;
-    if (pagesOf().some((p) => p.id === name)) { toast(`已经有「${name}」了`); return; }
+    if (pagesOf().some((p) => p.id === name)) { toast(tr('“{name}” already exists', { name })); return; }
     prep.extraPages = [...(prep.extraPages || []), name]; prep.pages.push(name); stagePage = name;
     renderStage(true); $('#page-name').value = ''; $('#page-new').hidden = true; touch(true);
   });
@@ -1365,9 +1369,9 @@ export function startWorkshop(rootEl, getState, actions) {
   on($('#prep-note'), 'input', (e) => { prep.note = e.target.value.trim(); touch(false); });
   on($('#mo-note'), 'input', (e) => { prep.motionNote = e.target.value.trim(); touch(false); });
   on($('#prep-copy'), 'click', async () => {
-    try { await navigator.clipboard.writeText(briefText()); toast('定稿已复制'); } catch { openCopy('复制定稿', briefText()); }
+    try { await navigator.clipboard.writeText(briefText()); toast(tr('Brief copied')); } catch { openCopy(tr('Copy brief'), briefText()); }
   });
-  async function startDraw() { if (await sendToChat(briefText(), `${drawN()} 版的最终定稿`)) closePrep('canvas'); }
+  async function startDraw() { if (await sendToChat(briefText(), tr('final brief for {x1} {x1|version|versions}', { x1: drawN() }))) closePrep('canvas'); }
   on($('#prep-go'), 'click', startDraw);
   on($('[data-prep-go]'), 'click', startDraw);
   on($('#prep-back'), 'click', () => closePrep('styles'));
@@ -1386,7 +1390,7 @@ export function startWorkshop(rootEl, getState, actions) {
     hideTip(); hidePeek(); renderPrep();
     const seq = ++prepSeq; prepRun.forEach((a) => a.cancel()); prepRun = [];
     const narrow = mqNarrow.matches;
-    const tr = (d) => (narrow ? `translateX(${d}px)` : `translateY(${d}px)`);
+    const slide = (d) => (narrow ? `translateX(${d}px)` : `translateY(${d}px)`);
     root.dataset.prep = 'in';
     prepEl.hidden = false; prepEl.inert = false; prepEl.scrollTop = 0;
     $('.app').inert = true;
@@ -1396,19 +1400,19 @@ export function startWorkshop(rootEl, getState, actions) {
       prepRun.push(prepEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 }));
       prepRun[0].finished.then(done).catch(ignoreAbort); return;
     }
-    const outs = appUnits().map((el, i) => { const k = Math.min(i, 6); return el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: tr(-(28 + k * 6)) }], { duration: 140 + k * 12, delay: k * 10, easing: EASE_IN_QUINT, fill: 'forwards' }); });
+    const outs = appUnits().map((el, i) => { const k = Math.min(i, 6); return el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: slide(-(28 + k * 6)) }], { duration: 140 + k * 12, delay: k * 10, easing: EASE_IN_QUINT, fill: 'forwards' }); });
     outs.push(trayWrap.animate([{ transform: 'translate(-50%, 0)', opacity: 1 }, { transform: 'translate(-50%, 130%)', opacity: 0 }], { duration: 220, easing: EASE_IN_QUINT, fill: 'forwards' }));
     outs.push($('.app').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: EASE_IN_QUINT, fill: 'forwards' }));
     prepRun.push(...outs);
     prepRun.push($('.prep-bg').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: 40, easing: 'ease-out', fill: 'backwards' }));
-    prepUnits().forEach((el, i) => { const k = Math.min(i, 8); prepRun.push(el.animate([{ opacity: 0, transform: tr(44 + k * 5) }, { opacity: 1, transform: 'none' }], { duration: 440 + k * 16, delay: 50 + k * 24, easing: EASE_OUT_EXPO, fill: 'backwards' })); });
+    prepUnits().forEach((el, i) => { const k = Math.min(i, 8); prepRun.push(el.animate([{ opacity: 0, transform: slide(44 + k * 5) }, { opacity: 1, transform: 'none' }], { duration: 440 + k * 16, delay: 50 + k * 24, easing: EASE_OUT_EXPO, fill: 'backwards' })); });
     Promise.all(prepRun.map((a) => a.finished)).then(done).catch(ignoreAbort);
   }
   function closePrep(to) {
     if (!root.dataset.prep) return;
     const seq = ++prepSeq; prepRun.forEach((a) => a.cancel()); prepRun = [];
     const narrow = mqNarrow.matches;
-    const tr = (d) => (narrow ? `translateX(${d}px)` : `translateY(${d}px)`);
+    const slide = (d) => (narrow ? `translateX(${d}px)` : `translateY(${d}px)`);
     const app = $('.app');
     const units = prepUnits(); hidePeek();
     if (to && to !== ui.view) go(to, true);
@@ -1420,10 +1424,10 @@ export function startWorkshop(rootEl, getState, actions) {
       prepRun.push(app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 }));
       prepRun[0].finished.then(done).catch(ignoreAbort); return;
     }
-    units.forEach((el, i) => { const k = Math.min(i, 6); prepRun.push(el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: tr(28 + k * 6) }], { duration: 140 + k * 12, delay: k * 10, easing: EASE_IN_QUINT, fill: 'forwards' })); });
+    units.forEach((el, i) => { const k = Math.min(i, 6); prepRun.push(el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: slide(28 + k * 6) }], { duration: 140 + k * 12, delay: k * 10, easing: EASE_IN_QUINT, fill: 'forwards' })); });
     prepRun.push(prepEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: EASE_IN_QUINT, fill: 'forwards' }));
     prepRun.push(app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 40, easing: 'ease-out', fill: 'backwards' }));
-    appUnits().forEach((el, i) => { const k = Math.min(i, 8); prepRun.push(el.animate([{ opacity: 0, transform: tr(-(40 + k * 4)) }, { opacity: 1, transform: 'none' }], { duration: 420 + k * 14, delay: 50 + k * 24, easing: EASE_OUT_EXPO, fill: 'backwards' })); });
+    appUnits().forEach((el, i) => { const k = Math.min(i, 8); prepRun.push(el.animate([{ opacity: 0, transform: slide(-(40 + k * 4)) }, { opacity: 1, transform: 'none' }], { duration: 420 + k * 14, delay: 50 + k * 24, easing: EASE_OUT_EXPO, fill: 'backwards' })); });
     if (ui.view === 'styles') prepRun.push(trayWrap.animate([{ transform: 'translate(-50%, 130%)' }, { transform: 'translate(-50%, -6px)', offset: 0.7 }, { transform: 'translate(-50%, 0)' }], { duration: 480, delay: 160, easing: EASE_OUT, fill: 'backwards' }));
     Promise.all(prepRun.map((a) => a.finished)).then(done).catch(ignoreAbort);
   }
@@ -1455,8 +1459,8 @@ export function startWorkshop(rootEl, getState, actions) {
     layer.innerHTML = work.map((a, i) => {
       const open = a.id === openId ? ' is-open' : '';
       const box = a.type === 'box' ? `<span class="ann-box${open}" style="left:${a.x}%;top:${a.y}%;width:${a.w}%;height:${a.h}%"></span>` : '';
-      const label = a.note || '还没写意见';
-      return `${box}<button class="ann-mark${a.type === 'box' ? ' is-box' : ''}${open}" type="button" data-ann="${esc(a.id)}" style="left:${a.x}%;top:${a.y}%" aria-label="批注 ${i + 1}：${esc(label)}" title="${esc(label)}">${i + 1}</button>`;
+      const label = a.note || tr('No comment yet');
+      return `${box}<button class="ann-mark${a.type === 'box' ? ' is-box' : ''}${open}" type="button" data-ann="${esc(a.id)}" style="left:${a.x}%;top:${a.y}%" aria-label="${tr('Note {x1}: {label}', { x1: i + 1, label: esc(label) })}" title="${esc(label)}">${i + 1}</button>`;
     }).join('');
   }
   function pendingGroups() {
@@ -1464,18 +1468,18 @@ export function startWorkshop(rootEl, getState, actions) {
   }
   function renderBasket() {
     const b = pendingGroups(); const n = b.reduce((a, x) => a + x.list.length, 0);
-    $('#basket-sum').textContent = b.length > 1 ? `${n} 条 · ${b.length} 个页面` : `${n} 条`;
+    $('#basket-sum').textContent = b.length > 1 ? tr('{n} {n|note|notes} · {n2} pages', { n, n2: b.length }) : tr('{n}@@count', { n });
     $('#basket-pages').innerHTML = b.length > 1 ? b.map((x) => `<li><span>${esc(x.d.title)}</span><span class="num">${x.list.length}</span></li>`).join('') : '';
     $('#send-notes').disabled = n === 0;
-    $('#send-notes').textContent = n ? `全部发到对话（${n}）` : '全部发到对话';
+    $('#send-notes').textContent = n ? tr('Send all to chat ({n})', { n }) : tr('Send all to chat');
     $('#basket-note').textContent = '';
-    if (!notesSeen) $('#jump-text').textContent = n ? `批注 ${n}` : '批注';
+    if (!notesSeen) $('#jump-text').textContent = n ? tr('Notes {n}', { n }) : tr('Notes');
   }
   function renderIdx() {
     const d = curDraft();
-    $('#note-count').textContent = `${work.length} 条`;
-    $('#idx').innerHTML = work.length ? work.map((a, i) => `<li><button type="button" class="${a.type === 'box' ? 'is-box' : ''} ${a.id === openId ? 'is-open' : ''}" data-ann="${esc(a.id)}"><b>${i + 1}</b><span>${esc(a.note || '（还没写）')}<small>${a.type === 'box' ? '框选' : '落针'}</small></span></button></li>`).join('')
-      : `<li class="empty-note">${d ? '还没有批注' : '没有待审草稿'}</li>`;
+    $('#note-count').textContent = tr('{n}@@count', { n: work.length });
+    $('#idx').innerHTML = work.length ? work.map((a, i) => `<li><button type="button" class="${a.type === 'box' ? 'is-box' : ''} ${a.id === openId ? 'is-open' : ''}" data-ann="${esc(a.id)}"><b>${i + 1}</b><span>${esc(a.note || tr('(empty)'))}<small>${a.type === 'box' ? tr('Box') : tr('Pin')}</small></span></button></li>`).join('')
+      : `<li class="empty-note">${d ? tr('No notes yet') : tr('No drafts to review')}</li>`;
     renderBasket();
   }
   function renderCompareGrid() {
@@ -1484,9 +1488,9 @@ export function startWorkshop(rootEl, getState, actions) {
     grid.innerHTML = list.map((d, idx) => {
       const cnt = annsOf(d.id).filter((a) => !a.sent).length;
       return `<article class="cmp-card">
-        <div class="cmp-head"><strong>${esc(d.title)}</strong><small class="num">${esc(vpLabel(d.viewport))}${cnt ? ` · ${cnt} 条批注` : ''}</small></div>
+        <div class="cmp-head"><strong>${esc(d.title)}</strong><small class="num">${esc(vpLabel(d.viewport))}${cnt ? ` ${tr('· {cnt} {cnt|note|notes}', { cnt })}` : ''}</small></div>
         <div class="cmp-thumb" data-cmp-thumb="${esc(d.id)}"></div>
-        <div class="todo-acts"><button class="chip is-ghost" type="button" data-cmp-focus="${idx}">切去精标</button><button class="chip" type="button" data-cmp-approve="${esc(d.id)}">通过</button></div>
+        <div class="todo-acts"><button class="chip is-ghost" type="button" data-cmp-focus="${idx}">${tr('Open alone')}</button><button class="chip" type="button" data-cmp-approve="${esc(d.id)}">${tr('Approve')}</button></div>
       </article>`;
     }).join('');
     list.forEach((d) => { const t = grid.querySelector(`[data-cmp-thumb="${CSS.escape(d.id)}"]`); if (t) t.appendChild(previewNode(d)); });
@@ -1498,12 +1502,12 @@ export function startWorkshop(rootEl, getState, actions) {
     const d = curDraft();
     const sig = d ? `${d.id}|${d.updated_at}` : '';
     const cmpBtn = $('#board-compare');
-    if (cmpBtn) { cmpBtn.hidden = list.length < 2; cmpBtn.setAttribute('aria-pressed', String(ui.boardCompare)); cmpBtn.textContent = ui.boardCompare ? '返回单页' : `同框对比 (${list.length})`; }
+    if (cmpBtn) { cmpBtn.hidden = list.length < 2; cmpBtn.setAttribute('aria-pressed', String(ui.boardCompare)); cmpBtn.textContent = ui.boardCompare ? tr('Back to one page') : tr('Compare ({n})', { n: list.length }); }
     const zoomBtn = $('#board-zoom');
     if (zoomBtn) {
       zoomBtn.hidden = !d || ui.boardCompare;
       zoomBtn.setAttribute('aria-pressed', String(ui.boardZoom === 2));
-      zoomBtn.textContent = ui.boardZoom === 2 ? '100% 还原' : '200% 放大';
+      zoomBtn.textContent = ui.boardZoom === 2 ? tr('Back to 100%') : tr('Zoom to 200%');
     }
     const isZoomed = Boolean(d && !ui.boardCompare && ui.boardZoom === 2);
     frame.classList.toggle('is-zoom', isZoomed);
@@ -1512,7 +1516,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (cmpGrid) cmpGrid.hidden = !ui.boardCompare || list.length < 2;
     frame.hidden = !d || ui.boardCompare; $('#board-empty').hidden = !!d;
     const pickSel = $('#page-pick');
-    pickSel.innerHTML = list.map((x, i) => `<option value="${i}">${esc(x.title)}${x.concept ? '（概念稿）' : ''}</option>`).join('') || '<option>没有待审草稿</option>';
+    pickSel.innerHTML = list.map((x, i) => `<option value="${i}">${esc(x.title)}${x.concept ? tr(' (concept)') : ''}</option>`).join('') || ('<option>' + tr('No drafts to review') + '</option>');
     pickSel.value = String(ui.boardIdx); pickSel.disabled = !d;
     $('#board-vp').textContent = d ? vpLabel(d.viewport) : '';
     $('#board-acts').hidden = !d || ui.boardCompare;
@@ -1545,7 +1549,7 @@ export function startWorkshop(rootEl, getState, actions) {
     openId = id; renderMarks(); renderIdx();
     pop.hidden = false;
     $('#pop-no').textContent = annNo(a);
-    $('#pop-meta').textContent = a.type === 'box' ? '框选区域' : '落针';
+    $('#pop-meta').textContent = a.type === 'box' ? tr('Boxed area') : tr('Pin');
     $('#pop-pos').textContent = a.type === 'box' ? `${a.x}%,${a.y}% · ${a.w}×${a.h}%` : `${a.x}%, ${a.y}%`;
     $('#pop-ta').value = a.note;
     const pt = markPoint(a);
@@ -1664,7 +1668,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (ca) {
       const did = ca.dataset.cmpApprove;
       const res = await actions.setDraftStatus([did], 'ready');
-      if (res.ok) toast('已通过，放进待开发');
+      if (res.ok) toast(tr('Approved and moved to Ready'));
       renderBoard();
     }
   });
@@ -1673,7 +1677,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const btn = $('#send-notes'); btn.disabled = true;
     await saving;
     const res = await actions.sendAnnotations();
-    if (res.ok) toast(`${res.count} 条批注已发到对话`);
+    if (res.ok) toast(tr('{count} {count|note|notes} sent to the chat', { count: res.count }));
     renderBoard();
   });
   const jump = $('#jump'); const notesEl = $('.notes');
@@ -1686,8 +1690,8 @@ export function startWorkshop(rootEl, getState, actions) {
     const stacked = mqMid.matches; const showJump = ui.view === 'canvas' && stacked && !!curDraft();
     jump.classList.toggle('is-on', showJump);
     jump.classList.toggle('is-up', notesSeen);
-    jump.setAttribute('aria-label', notesSeen ? '回到画面' : '跳到批注');
-    if (notesSeen) $('#jump-text').textContent = '回到画面'; else renderBasket();
+    jump.setAttribute('aria-label', notesSeen ? tr('Back to the page') : tr('Jump to notes'));
+    if (notesSeen) $('#jump-text').textContent = tr('Back to the page'); else renderBasket();
   }
   on(mqMid, 'change', syncJump);
   on(jump, 'click', () => {
@@ -1702,7 +1706,7 @@ export function startWorkshop(rootEl, getState, actions) {
       id: t.id, name: t.name || t.id, short: (t.name || t.id).replace(/\s*(Official\s*)?MCP$/i, ''),
       cat, custom, registry: !!t.registry_file, raw: t,
       connected: custom || (Array.isArray(t.detected_via) && t.detected_via.length > 0),
-      price: custom ? (t.pricing || '自己登记') : (PRICING[t.pricing] || ''),
+      price: custom ? (t.pricing || tr('Added by you')) : (PRICING[t.pricing] || ''),
       desc: t.best_for || t.usage_guide || t.description || '',
       mark: initials(t.name || t.id), color: hashColor(t.id), icon: pluginIcon(t),
     };
@@ -1735,19 +1739,19 @@ export function startWorkshop(rootEl, getState, actions) {
   }
   const connectedTools = () => allTools().filter((t) => t.connected);
   function tileHTML(t) {
-    const sub = t.connected ? (t.custom ? '自己登记' : '已检测到') : t.price;
+    const sub = t.connected ? (t.custom ? tr('Added by you') : tr('Detected')) : t.price;
     return `<button class="tile" type="button" data-app="${esc(t.id)}" aria-label="${esc(t.name)}" aria-haspopup="dialog" aria-controls="m-app">${icoHTML(t)}<strong>${esc(t.short)}</strong><small>${esc(sub)}</small></button>`;
   }
   function renderTools() {
     const conn = connectedTools();
     $('#conn-count').textContent = conn.length;
-    $('#dock').innerHTML = conn.map(tileHTML).join('') + '<button class="tile is-add" id="reg-tile" type="button" data-open="tool" aria-haspopup="dialog" aria-controls="m-tool"><span class="app-ico">+</span><strong>登记</strong><small>自用工具</small></button>';
+    $('#dock').innerHTML = conn.map(tileHTML).join('') + ('<button class="tile is-add" id="reg-tile" type="button" data-open="tool" aria-haspopup="dialog" aria-controls="m-tool"><span class="app-ico">+</span><strong>' + tr('Add') + '</strong><small>' + tr('Your own tool') + '</small></button>');
     const rest = allTools().filter((t) => !t.connected);
     const cats = Object.keys(TOOL_CATS).filter((k) => k === 'all' || rest.some((t) => t.cat === k));
     if (!cats.includes(ui.cat)) ui.cat = 'all';
     $('#cat-filter').innerHTML = cats.length > 2 ? cats.map((k) => `<button type="button" data-cat="${k}" aria-pressed="${ui.cat === k}">${TOOL_CATS[k]}</button>`).join('') : '';
     const list = rest.filter((t) => ui.cat === 'all' || t.cat === ui.cat);
-    $('#cat-grid').innerHTML = list.map(tileHTML).join('') || '<p class="status">都已接入</p>';
+    $('#cat-grid').innerHTML = list.map(tileHTML).join('') || ('<p class="status">' + tr('Everything is connected') + '</p>');
     $('.cat-sec').hidden = !rest.length;
     layoutDock();
   }
@@ -1780,7 +1784,7 @@ export function startWorkshop(rootEl, getState, actions) {
     ro.observe($('#dock-scroll')); cleanups.push(() => ro.disconnect());
   }
   let drawerId = null;
-  const X_BTN = '<button class="icon-btn x-btn" type="button" aria-label="关闭" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
+  const X_BTN = ('<button class="icon-btn x-btn" type="button" aria-label="' + tr('Close') + '" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>');
   function renderDrawer() {
     const t = allTools().find((x) => x.id === drawerId); if (!t) return;
     const r = t.raw;
@@ -1790,13 +1794,13 @@ export function startWorkshop(rootEl, getState, actions) {
       <div class="dr-head">${icoHTML(t)}
         <div style="min-width:0"><h2 id="dr-title">${esc(t.name)}</h2><p class="lead">${esc([TOOL_CATS[t.cat], t.price].filter(Boolean).join(' · '))}</p></div>${X_BTN}</div>
       ${t.desc ? `<div class="dr-sec"><p>${esc(t.desc)}</p></div>` : ''}
-      ${caps.length ? `<div class="dr-sec"><small>能接的活</small><ul class="dr-list">${caps.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
-      ${r.pitfall ? `<div class="dr-sec"><small>注意</small><p>${esc(r.pitfall)}</p></div>` : ''}
-      ${!t.connected && r.install_hint ? `<div class="dr-sec"><small>怎么接</small><p>${esc(r.install_hint)}</p></div>` : ''}
+      ${caps.length ? `<div class="dr-sec"><small>${tr('Good for')}</small><ul class="dr-list">${caps.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+      ${r.pitfall ? `<div class="dr-sec"><small>${tr('Watch out')}</small><p>${esc(r.pitfall)}</p></div>` : ''}
+      ${!t.connected && r.install_hint ? `<div class="dr-sec"><small>${tr('How to connect')}</small><p>${esc(r.install_hint)}</p></div>` : ''}
       <div class="modal-acts" style="margin-top:auto">
-        ${url ? `<button class="chip is-ghost" type="button" data-url="${esc(url)}">官网</button>` : ''}
-        ${t.custom && !t.registry ? `<button class="chip is-ghost" type="button" data-unreg="${esc(t.id)}">移除登记</button>` : ''}
-        ${t.connected ? `<button class="chip is-primary" type="button" data-use="${esc(t.id)}">现在用</button>` : `<button class="chip is-primary" type="button" data-connect="${esc(t.id)}">让助手接入</button>`}
+        ${url ? `<button class="chip is-ghost" type="button" data-url="${esc(url)}">${tr('Website')}</button>` : ''}
+        ${t.custom && !t.registry ? `<button class="chip is-ghost" type="button" data-unreg="${esc(t.id)}">${tr('Remove entry')}</button>` : ''}
+        ${t.connected ? `<button class="chip is-primary" type="button" data-use="${esc(t.id)}">${tr('Use now')}</button>` : `<button class="chip is-primary" type="button" data-connect="${esc(t.id)}">${tr('Have the assistant connect it')}</button>`}
       </div>`;
   }
   on(rootEl, 'click', async (e) => {
@@ -1804,17 +1808,17 @@ export function startWorkshop(rootEl, getState, actions) {
     if (a) { drawerId = a.dataset.app; renderDrawer(); openModal('app', a); return; }
     const c = e.target.closest('[data-cat]');
     if (c) { ui.cat = c.dataset.cat; renderTools(); return; }
-    const t = (attr) => { const b = e.target.closest(`[data-${attr}]`); return b ? allTools().find((x) => x.id === b.dataset[attr.replace(/-./g, (m) => m[1].toUpperCase())]) : null; };
-    const k = t('connect');
-    if (k) { closeModal(true); sendToChat(`${shortcut('-tools')} 请帮我接入 ${k.name}（${k.id}）。需要登录或密钥时，带我在本机完成授权，密钥不要写进仓库，也不要发到对话里。`, '接入请求'); return; }
-    const u = t('use');
-    if (u) { closeModal(true); sendToChat(`请用 ${u.name} 处理当前任务`, '指令'); return; }
-    const un = t('unreg');
+    const hit = (attr) => { const b = e.target.closest(`[data-${attr}]`); return b ? allTools().find((x) => x.id === b.dataset[attr.replace(/-./g, (m) => m[1].toUpperCase())]) : null; };
+    const k = hit('connect');
+    if (k) { closeModal(true); sendToChat(tr('{x1} Please connect {name} ({id}) for me. If it needs a login or key, walk me through authorizing it on this computer. Do not put keys in the repository or the chat.', { x1: shortcut('-tools'), name: k.name, id: k.id }), tr('connection request')); return; }
+    const u = hit('use');
+    if (u) { closeModal(true); sendToChat(tr('Please use {name} for the current task', { name: u.name }), tr('command')); return; }
+    const un = hit('unreg');
     if (un) {
       closeModal(true);
       const rest = (D().custom_tools?.tools || []).filter((x) => x.id !== un.id && !x.registry_file);
       const res = await actions.saveCustomTools(rest);
-      if (res.ok) toast(`已移除「${un.name}」的登记`);
+      if (res.ok) toast(tr('Removed “{name}”', { name: un.name }));
       return;
     }
     const link = e.target.closest('[data-url]');
@@ -1824,31 +1828,31 @@ export function startWorkshop(rootEl, getState, actions) {
     const before = connectedTools().length;
     await actions.syncStudioState({ silent: true });
     const n = connectedTools().length - before;
-    toast(n > 0 ? `新检测到 ${n} 个工具` : '没有发现新工具');
+    toast(n > 0 ? tr('{n} new {n|tool|tools} detected', { n }) : tr('No new tools found'));
   });
   const reg = { via: 'mcp', jobs: [], auth: false };
-  const VIA = { mcp: 'MCP 连接器', cli: '命令行程序', skill: 'Skill', api: '网页 API', unknown: '不确定，请你查一下' };
+  const VIA = { mcp: tr('MCP connector'), cli: tr('Command-line program'), skill: 'Skill', api: tr('Web API'), unknown: tr('Not sure, please find out') };
   function regPrompt() {
     const f = new FormData($('#tool-form'));
     const v = (k) => String(f.get(k) || '').trim();
-    const lines = [`[MAUS 接入工具] 请用 ${shortcut('-tools')} 帮我接入一个工具：`, `- 显示名称：${v('name') || '（未填）'}`, `- 调用名：${v('id') || '（未填）'}`, `- 调用方式：${VIA[reg.via]}`];
-    if (v('src')) lines.push(`- 官网或仓库：${v('src')}`);
+    const lines = [tr('[MAUS connect a tool] Please use {x1} to connect a tool:', { x1: shortcut('-tools') }), tr('- Display name: {x1}', { x1: v('name') || tr('(not filled in)') }), tr('- Call name: {x1}', { x1: v('id') || tr('(not filled in)') }), tr('- Called through: {x1}', { x1: VIA[reg.via] })];
+    if (v('src')) lines.push(tr('- Website or repository: {x1}', { x1: v('src') }));
     if ($('#tool-form .reg-more').open || v('price') || reg.jobs.length) {
-      lines.push(`- 类别：${$('#tool-form [name=cat]').selectedOptions[0].text}`);
-      if (v('price')) lines.push(`- 收费：${v('price')}`);
-      if (reg.jobs.length) lines.push(`- 能接的活：${reg.jobs.join('、')}`);
-      if (v('cmd')) lines.push(`- 快捷指令：${v('cmd')}`);
-      if (v('note')) lines.push(`- 补充：${v('note')}`);
+      lines.push(tr('- Category: {text}', { text: $('#tool-form [name=cat]').selectedOptions[0].text }));
+      if (v('price')) lines.push(tr('- Pricing: {x1}', { x1: v('price') }));
+      if (reg.jobs.length) lines.push(tr('- Good for: {x1}', { x1: joinList(reg.jobs) }));
+      if (v('cmd')) lines.push(tr('- Shortcut: {x1}', { x1: v('cmd') }));
+      if (v('note')) lines.push(tr('- Notes: {x1}', { x1: v('note') }));
     }
-    if (reg.auth) lines.push('- 需要登录或密钥：请带我在本机完成授权，密钥不要写进仓库，也不要发到对话里');
-    if (v('json')) lines.push('', '我已写好配置，请先校验再写入：', '```json', v('json'), '```');
-    lines.push('', '接好后请登记进 MAUS Studio 工具台。');
+    if (reg.auth) lines.push(tr('- Needs a login or key: walk me through authorizing it on this computer. Do not put keys in the repository or the chat'));
+    if (v('json')) lines.push('', tr('I have written the config. Validate it before saving:'), '```json', v('json'), '```');
+    lines.push('', tr('When it works, add it to the MAUS Studio toolbox.'));
     return lines.join('\n');
   }
   function renderRegJobs() {
     const box = $('#reg-jobs'); const inp = $('#reg-job-in');
     box.querySelectorAll('.tag').forEach((t) => t.remove());
-    reg.jobs.forEach((j, i) => inp.insertAdjacentHTML('beforebegin', `<span class="tag"><span>${esc(j)}</span><button type="button" data-job-x="${i}" aria-label="删除 ${esc(j)}">${ICON.x}</button></span>`));
+    reg.jobs.forEach((j, i) => inp.insertAdjacentHTML('beforebegin', `<span class="tag"><span>${esc(j)}</span><button type="button" data-job-x="${i}" aria-label="${tr('Delete {j}', { j: esc(j) })}">${ICON.x}</button></span>`));
     syncRegPrompt();
   }
   function syncRegPrompt() { $('#reg-prompt').textContent = regPrompt(); }
@@ -1869,23 +1873,23 @@ export function startWorkshop(rootEl, getState, actions) {
     const name = f.elements.name, id = f.elements.id;
     let msg = '';
     const idv = id.value.trim();
-    if (!name.value.trim()) msg = '填一下显示名称';
-    else if (!idv) msg = '填一下调用名';
-    else if (!/^[a-z0-9-]+$/.test(idv)) msg = '调用名只能用小写字母、数字和 -';
-    else if (allTools().some((t) => t.id === idv)) msg = `调用名 ${idv} 已被占用`;
-    else if (f.elements.json.value.trim()) { try { JSON.parse(f.elements.json.value); } catch { msg = '配置 JSON 格式不对'; } }
+    if (!name.value.trim()) msg = tr('Enter a display name');
+    else if (!idv) msg = tr('Enter a call name');
+    else if (!/^[a-z0-9-]+$/.test(idv)) msg = tr('Call names can only use lowercase letters, digits and -');
+    else if (allTools().some((t) => t.id === idv)) msg = tr('Call name {idv} is already taken', { idv });
+    else if (f.elements.json.value.trim()) { try { JSON.parse(f.elements.json.value); } catch { msg = tr('The config is not valid JSON'); } }
     st.textContent = msg; st.classList.toggle('is-err', !!msg);
-    if (msg) (msg.includes('名称') ? name : msg.includes('JSON') ? f.elements.json : id).focus();
+    if (msg) (!name.value.trim() ? name : msg === tr('The config is not valid JSON') ? f.elements.json : id).focus();
     return !msg;
   }
   on($('#reg-copy'), 'click', async () => {
     if (!regCheck()) return;
-    try { await navigator.clipboard.writeText(regPrompt()); toast('已复制'); } catch { openCopy('复制接入请求', regPrompt()); }
+    try { await navigator.clipboard.writeText(regPrompt()); toast(tr('Copied')); } catch { openCopy(tr('Copy connection request'), regPrompt()); }
   });
   on($('#tool-form'), 'submit', async (e) => {
     e.preventDefault();
     if (!regCheck()) return;
-    const sent = await sendToChat(regPrompt(), '接入请求');
+    const sent = await sendToChat(regPrompt(), tr('connection request'));
     if (!sent) return;
     e.currentTarget.reset(); reg.jobs = []; reg.auth = false; reg.via = 'mcp';
     $('#reg-auth').setAttribute('aria-checked', 'false'); $$('#reg-via [data-via]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.via === 'mcp')));
@@ -1922,18 +1926,18 @@ export function startWorkshop(rootEl, getState, actions) {
     const req = pr.loaded && !pr.sealed && pr.requested_tier;
     $('#tier-pend').hidden = !req;
     if (req) {
-      $('#tier-pend-t').textContent = `待应用：${TIER_NAME[req.tier]}`;
-      $('#tier-pend-s').textContent = `（现在是${TIER_NAME[curTier()]}）。已写进项目的 .maus/requested-tier.json，助手下次接手这个项目时会按它装好或拆掉对应的门禁。`;
+      $('#tier-pend-t').textContent = tr('To apply: {x1}', { x1: TIER_NAME[req.tier] });
+      $('#tier-pend-s').textContent = tr('(now {x1}). Saved in the project’s .maus/requested-tier.json. The assistant will add or remove the matching gates next time it works on this project.', { x1: TIER_NAME[curTier()] });
     }
     const showSealDraft = !!(pr.loaded && pr.sealed && dirty);
     $('#seal-draft').hidden = !showSealDraft;
     if (showSealDraft) {
       $('#seal-draft-t').textContent = pr.seal_missing
-        ? '门禁历史曾封存且封条缺失，修改需要通过验证'
-        : '门禁已封存，修改需要通过验证';
+        ? tr('This gate was sealed before and its seal is missing. Changes need verification')
+        : tr('The gate is sealed. Changes need verification');
       $('#seal-draft-s').textContent = pr.seal_missing
-        ? '当前工作区封条缺失，以下提示词已包含补全封存与验证要求；确认后点击发送，取消则还原。'
-        : '以下提示词会根据你当前选择的档位与模块实时生成；确认无误再发送，取消则还原当前设置。';
+        ? tr('The seal is missing in this workspace, so the prompt below also asks to reseal and verify. Send it to go ahead, or cancel to restore.')
+        : tr('The prompt below follows your current level and modules. Send it once it looks right, or cancel to restore.');
       $('#seal-prompt').value = buildSealedChangePrompt({
         workspacePath: ws(),
         shortcutPrefix: D().shortcut_prefix || 'maus',
@@ -1950,44 +1954,44 @@ export function startWorkshop(rootEl, getState, actions) {
     }
     syncSlides(ui.view === 'settings');
     const sec = $('#s-check').closest('section');
-    if (!pr.loaded) { $('#tier-desc').textContent = '先在顶部选一个项目'; $('#check-fold').hidden = true; $('#tier-seg').hidden = true; return; }
+    if (!pr.loaded) { $('#tier-desc').textContent = tr('Select a project at the top first'); $('#check-fold').hidden = true; $('#tier-seg').hidden = true; return; }
     $('#check-fold').hidden = false; $('#tier-seg').hidden = false;
     const mods = activeSel.modules || [];
     const editable = pr.sealed || (!pr.profile_exists || pr.editable !== false);
     const hasAutoGate = mods.includes('gate') && !(activeSel.manual || []).includes('gate');
     const customNoGate = tier === 'custom' && !hasAutoGate;
     $('#tier-desc').textContent = pr.seal_missing
-      ? `${TIER_NAME[tier] || pr.package_label} · 门禁历史曾封存且封条缺失，修改需通过验证${dirty ? '（预览中 · 未发送）' : ''}`
+      ? tr('{x1} · sealed before, seal missing; changes need verification{x2}', { x1: TIER_NAME[tier] || tr(pr.package_label), x2: dirty ? tr(' (preview · not sent)') : '' })
       : pr.sealed
-        ? `${TIER_NAME[tier] || pr.package_label} · 门禁已封存，修改需通过验证${dirty ? '（预览中 · 未发送）' : ''}`
-        : `${TIER_NAME[tier] || pr.package_label} · ${mods.length} 项开启${customNoGate ? ' · 未开自动工程门禁' : ''}`;
+        ? tr('{x1} · gate sealed; changes need verification{x2}', { x1: TIER_NAME[tier] || tr(pr.package_label), x2: dirty ? tr(' (preview · not sent)') : '' })
+        : tr('{x1} · {n} on{x3}', { x1: TIER_NAME[tier] || tr(pr.package_label), n: mods.length, x3: customNoGate ? (' ' + tr('· automatic gate off')) : '' });
     const row = (m) => {
       const key = modKey(m);
       const isOn = !!key;
       const lvl = key && key.includes(':') ? key.split(':')[1] : (m.levels ? m.levels[0] : null);
       const canEdit = editable;
       const levels = m.levels && isOn && canEdit
-        ? `<span class="seg" role="group" aria-label="${m.name}强度">${m.levels.map((l, i) => `<button type="button" data-level="${m.id}:${l}" aria-pressed="${l === lvl}">${m.levelNames[i]}</button>`).join('')}</span>`
+        ? `<span class="seg" role="group" aria-label="${tr('{name} level', { name: m.name })}">${m.levels.map((l, i) => `<button type="button" data-level="${m.id}:${l}" aria-pressed="${l === lvl}">${m.levelNames[i]}</button>`).join('')}</span>`
         : (m.levels && isOn ? `<span class="mod-st">${m.levelNames[m.levels.indexOf(lvl)] || ''}</span>` : '');
       const manual = activeSel.manual?.includes(m.id);
-      const trigger = isOn && canEdit ? `<span class="seg" role="group" aria-label="${m.name}触发方式">
-        <button type="button" data-mode="auto" data-id="${m.id}" aria-pressed="${!manual}">自动</button>
-        <button type="button" data-mode="manual" data-id="${m.id}" aria-pressed="${!!manual}">仅手动</button></span>` : '';
-      const run = manual && isOn && !req && !dirty ? `<button class="chip" type="button" data-run="${m.id}">运行</button>` : '';
+      const trigger = isOn && canEdit ? `<span class="seg" role="group" aria-label="${tr('{name} trigger', { name: m.name })}">
+        <button type="button" data-mode="auto" data-id="${m.id}" aria-pressed="${!manual}">${tr('Auto')}</button>
+        <button type="button" data-mode="manual" data-id="${m.id}" aria-pressed="${!!manual}">${tr('Manual only')}</button></span>` : '';
+      const run = manual && isOn && !req && !dirty ? `<button class="chip" type="button" data-run="${m.id}">${tr('Run')}</button>` : '';
       const ctl = canEdit
         ? `<button class="switch" type="button" role="switch" aria-checked="${isOn}" data-mod-toggle="${m.id}" aria-label="${m.name}"></button>`
-        : `<span class="mod-st${isOn ? ' is-on' : ''}">${isOn ? '开启' : '未开'}</span>`;
+        : `<span class="mod-st${isOn ? ' is-on' : ''}">${isOn ? tr('On@@module') : tr('Off@@module')}</span>`;
       return `<div class="mod-row"><div><strong>${m.name}</strong><p>${m.note}</p></div><div class="ctl">${levels}${trigger}${run}${ctl}</div></div>`;
     };
-    $('#check-list').innerHTML = `<div class="grp-title">核心</div>${MODULES.filter((m) => m.group === 'core').map(row).join('')}
-      <div class="grp-title">附加</div>${MODULES.filter((m) => m.group === 'addon').map(row).join('')}`;
+    $('#check-list').innerHTML = `<div class="grp-title">${tr('Core')}</div>${MODULES.filter((m) => m.group === 'core').map(row).join('')}
+      <div class="grp-title">${tr('Extra')}</div>${MODULES.filter((m) => m.group === 'addon').map(row).join('')}`;
     sec.dataset.sealed = String(!!pr.sealed);
   }
   function tierAsk(tier) {
     const sealNote = project().seal_missing
-      ? '该项目 Git 历史曾密封但当前工作区封条缺失（删文件不会解封，验收会报篡改），请先确认重新封存（maus-gate reseal）后再调整。'
-      : (project().sealed ? '项目已密封，请保留密封保护。' : '请按项目里的 requested-tier.json 应用全部模块及触发方式。');
-    return `${shortcut('-onboarding')} 请把项目「${ws()}」的自动检查档位从「${TIER_NAME[curTier()]}」改成「${TIER_NAME[tier]}」。${sealNote}先告诉我会改哪些文件，等我确认再改，改完删掉这个记录。`;
+      ? tr('This project’s Git history was sealed but the seal is missing in the workspace (deleting the file does not unseal it, and verification will report tampering). Confirm resealing (maus-gate reseal) before changing anything.')
+      : (project().sealed ? tr('The project is sealed; keep the seal in place.') : tr('Apply all modules and triggers from the project’s requested-tier.json.'));
+    return tr('{x1} Please change the check level of project “{x2}” from “{x3}” to “{x4}”. {sealNote}Tell me which files will change first, wait for my confirmation, and delete this record when done.', { x1: shortcut('-onboarding'), x2: ws(), x3: TIER_NAME[curTier()], x4: TIER_NAME[tier], sealNote });
   }
   on($('#tier-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-tier]'); if (!b) return;
@@ -2010,19 +2014,19 @@ export function startWorkshop(rootEl, getState, actions) {
     }
     const res = await actions.requestProjectTier(want);
     renderChecks();
-    if (res.ok) toast(project().requested_tier ? '已保存，待应用' : '已自动保存检查设置');
+    if (res.ok) toast(project().requested_tier ? tr('Saved, waiting to be applied') : tr('Check settings saved'));
   });
   on($('#tier-undo'), 'click', () => actions.requestProjectTier(curTier(), true));
-  on($('#tier-apply'), 'click', () => { const t = project().requested_tier?.tier; if (t) sendToChat(tierAsk(t), '改档位请求'); });
+  on($('#tier-apply'), 'click', () => { const t = project().requested_tier?.tier; if (t) sendToChat(tierAsk(t), tr('level change request')); });
   on($('#seal-cancel'), 'click', () => {
     sealedDraft = null;
     renderChecks();
-    toast('已取消草稿修改');
+    toast(tr('Draft changes discarded'));
   });
   on($('#seal-send'), 'click', async () => {
     const prompt = ($('#seal-prompt').value || '').trim();
     if (!prompt) return;
-    await sendToChat(prompt, '修改密封订阅');
+    await sendToChat(prompt, tr('sealed project change'));
   });
   const city = createCity({ $, on, actions, project, projName, hideTip, toast, openCopy });
   let returnToReport = null;
@@ -2041,8 +2045,8 @@ export function startWorkshop(rootEl, getState, actions) {
     if (run) {
       if (run.dataset.run === 'structure') { showCity(run); await city.run(); return; }
       const m = MODULES.find((x) => x.id === run.dataset.run);
-      const command = ['ui', 'gate', 'security', 'prompt'].includes(m.id) ? `请使用 maus-gate verify --include-manual ${m.id}。` : '';
-      return sendToChat(`请只为项目「${ws()}」运行一次「${m.name}」(${modKey(m)}) 及其必要前置检查，按 MAUS 对应流程报告结果，保留仅手动设置。${command}`, '手动检查');
+      const command = ['ui', 'gate', 'security', 'prompt'].includes(m.id) ? tr('Use maus-gate verify --include-manual {id}.', { id: m.id }) : '';
+      return sendToChat(tr('For project “{x1}” only, run “{name}” ({m}) once with the checks it needs, report the result the MAUS way, and keep it manual-only. {command}', { x1: ws(), name: m.name, m: modKey(m), command }), tr('manual check'));
     }
     const mode = e.target.closest('[data-mode]');
     const tg = e.target.closest('[data-mod-toggle]');
@@ -2066,7 +2070,7 @@ export function startWorkshop(rootEl, getState, actions) {
       if (next) {
         sealedDraft = isDraftDirty(pr, next) ? { tier: next.tier, modules: next.modules, manual: next.manual } : null;
         renderChecks();
-        if (next.notes?.length) toast(next.notes.join('，'));
+        if (next.notes?.length) toast(joinList(next.notes.map((x) => tr(x))));
       }
       return;
     }
@@ -2083,7 +2087,7 @@ export function startWorkshop(rootEl, getState, actions) {
       res = await actions.toggleProjectModule(lv.dataset.level, true);
     }
     if (res) renderChecks();
-    if (res?.ok) toast(res.result?.notes?.join('，') || (project().requested_tier ? '已保存，待应用' : '已自动保存检查设置'));
+    if (res?.ok) toast(joinList((res.result?.notes || []).map((x) => tr(x))) || (project().requested_tier ? tr('Saved, waiting to be applied') : tr('Check settings saved')));
   });
 
   function renderRoutePill() {
@@ -2116,19 +2120,19 @@ export function startWorkshop(rootEl, getState, actions) {
     pill.classList.toggle('is-direct', direct);
     pill.classList.toggle('is-copy', !direct);
     const label = rt.direct_ready
-      ? `直连${hostLabel ? ` · ${hostLabel}` : ''}`
+      ? tr('Connected{x1}', { x1: hostLabel ? ` · ${hostLabel}` : '' })
       : crossReady
-        ? `可投递 · ${chHostLabel}`
-        : `独立 · ${prefH !== 'auto' ? `目标 ${targetLabel}` : (active.length ? `在线 ${active.join('/')}` : '复制发送')}`;
+        ? tr('Can deliver · {chHostLabel}', { chHostLabel })
+        : tr('Standalone · {x1}', { x1: prefH !== 'auto' ? tr('for {targetLabel}', { targetLabel }) : (active.length ? tr('online: {x1}', { x1: active.join('/') }) : tr('copy to send')) });
     pill.innerHTML = `<span class="sq" aria-hidden="true"></span><span>${esc(label)}</span>`;
-    const tipTitle = direct ? '已连接可投递对话' : '未直连对话（将复制发送）';
-    const tipBody = active.length ? `当前项目在线工具：${active.join('、')}` : '点此前往设置页调整默认目标工具';
+    const tipTitle = direct ? tr('Connected to a chat') : tr('Not connected to a chat (messages are copied)');
+    const tipBody = active.length ? tr('Active on this project: {x1}', { x1: joinList(active) }) : tr('Click to choose the default tool in Settings');
     pill.dataset.tip = `${tipTitle}|${tipBody}`;
     const det = $('#route-detail');
     if (det) {
       det.textContent = active.length
-        ? `当前项目在线：${active.join('、')} · ${direct ? '支持直连或跨端投递' : '当前页面以复制发给目标助手'}`
-        : (direct ? '当前可向目标对话投递消息' : '独立打开面板时标明复制或发送给哪个助手');
+        ? tr('Active on this project: {x1} · {x2}', { x1: joinList(active), x2: direct ? tr('sends directly or across clients') : tr('messages are copied for the target assistant') })
+        : (direct ? tr('Messages can be sent to the target chat') : tr('When opened on its own, shows which assistant to send to'));
     }
   }
   on($('#route-pill'), 'click', () => go('settings'));
@@ -2139,6 +2143,7 @@ export function startWorkshop(rootEl, getState, actions) {
   /* ---------------- Settings: prefs ---------------- */
   function renderLearn() {
     const p = D().prefs || {};
+    $$('#lang-seg [data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === getLang())));
     $$('#report-seg [data-report]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.report === (p.report || 'plain'))));
     $$('#ask-seg [data-ask]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ask === (p.ask || 'brief'))));
     $$('#ambition-seg [data-ambition]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ambition === (p.ambition || 'base'))));
@@ -2159,42 +2164,46 @@ export function startWorkshop(rootEl, getState, actions) {
   }
   const saveReframe = async (patch) => {
     const res = await actions.savePrefs({ reframe: { ...reframe(), ...patch } });
-    if (res && res.ok) toast('已自动保存：意图转译');
+    if (res && res.ok) toast(tr('Saved: reframing'));
   };
   on($('#set-reframe'), 'click', () => saveReframe({ on: !reframe().on }));
   on($('#rf-show'), 'click', (e) => {
     const b = e.target.closest('[data-rf-show]'); if (!b || b.dataset.rfShow === reframe().show) return;
     saveReframe({ show: b.dataset.rfShow });
   });
+  on($('#lang-seg'), 'click', (e) => {
+    const b = e.target.closest('[data-lang]');
+    if (b && b.dataset.lang !== getLang()) actions.savePrefs({ lang: b.dataset.lang });
+  });
   on($('#report-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-report]'); if (!b) return;
     const res = await actions.savePrefs({ report: b.dataset.report });
-    if (res && res.ok) toast('已自动保存：汇报口吻');
+    if (res && res.ok) toast(tr('Saved: report style'));
   });
   on($('#ask-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-ask]'); if (!b) return;
     const res = await actions.savePrefs({ ask: b.dataset.ask });
-    if (res && res.ok) toast('已自动保存：开工前提问');
+    if (res && res.ok) toast(tr('Saved: questions before work'));
   });
   on($('#ambition-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-ambition]'); if (!b) return;
     const res = await actions.savePrefs({ ambition: b.dataset.ambition });
-    if (res && res.ok) toast('已自动保存：能力上限');
+    if (res && res.ok) toast(tr('Saved: ambition'));
   });
   on($('#harness-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-harness]'); if (!b) return;
     const res = await actions.savePrefs({ preferred_harness: b.dataset.harness });
-    if (res && res.ok) toast('已自动保存：默认目标工具');
+    if (res && res.ok) toast(tr('Saved: default tool'));
   });
   on($('#branch-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-branch]'); if (!b) return;
     const res = await actions.savePrefs({ branch_policy: b.dataset.branch });
-    if (res && res.ok) toast('已自动保存：新分支倾向');
+    if (res && res.ok) toast(tr('Saved: branching'));
   });
   on($('#set-autocommit'), 'click', async () => {
     const cur = D().prefs?.auto_commit_non_main === true;
     const res = await actions.savePrefs({ auto_commit_non_main: !cur });
-    if (res && res.ok) toast(!cur ? '已开启：main 以外自动提交' : '已关闭：main 以外自动提交');
+    if (res && res.ok) toast(!cur ? tr('On: auto-commit outside main') : tr('Off: auto-commit outside main'));
   });
 
   /* ---------------- Global principles (habits) ---------------- */
@@ -2205,21 +2214,21 @@ export function startWorkshop(rootEl, getState, actions) {
       .map((h) => ({ id: h.id, kind: habitKind(h.trigger), scope: 'project', text: h.rule, from: h.updated_at ? fmtDay(h.updated_at) : '', raw: h }));
     return [...g, ...p];
   }
-  const scopeLabel = (h) => (h.scope === 'global' ? '全局' : '本项目');
+  const scopeLabel = (h) => (h.scope === 'global' ? tr('Global') : tr('This project'));
   function habRow(h) {
-    const acts = `<button class="chip is-ghost" type="button" data-hab-off="${esc(h.id)}" data-scope="${h.scope}">${h.scope === 'project' ? '移除' : '停用'}</button>`;
+    const acts = `<button class="chip is-ghost" type="button" data-hab-off="${esc(h.id)}" data-scope="${h.scope}">${h.scope === 'project' ? tr('Remove@@habit') : tr('Turn off')}</button>`;
     const from = h.from ? ` · ${esc(h.from)}` : '';
     return `<li class="hab" data-hab="${esc(h.id)}"><strong class="hab-t"><span class="kind">${KIND[h.kind]}</span><span class="tx">${esc(h.text)}</span></strong><small>${scopeLabel(h)}${from}</small><span class="acts">${acts}</span></li>`;
   }
   function renderHabits() {
     const mine = myHabits();
     const g = mine.filter((h) => h.scope === 'global').length;
-    $('#hab-sum').textContent = `全局 ${g} · 本项目 ${mine.length - g}`;
+    $('#hab-sum').textContent = tr('Global {g} · This project {x2}', { g, x2: mine.length - g });
     $$('#hab-filter [data-hk]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hk === ui.habKind)));
     $$('#hab-scope [data-hs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hs === ui.habScope)));
     const list = mine.filter((h) => (ui.habKind === 'all' || h.kind === ui.habKind) && (ui.habScope === 'all' || h.scope === ui.habScope));
     $('#hab-list').innerHTML = list.length ? list.map((h) => habRow(h)).join('')
-      : `<li class="hab"><small>${ui.habKind !== 'all' || ui.habScope !== 'all' ? '无匹配' : '暂无原则'}</small></li>`;
+      : `<li class="hab"><small>${ui.habKind !== 'all' || ui.habScope !== 'all' ? tr('No matches') : tr('No principles yet')}</small></li>`;
   }
   function newHabitId(text, used) {
     const base = (String(text).toLowerCase().match(/[a-z0-9]+/g) || []).join('-').slice(0, 30).replace(/-+$/, '') || 'rule';
@@ -2236,7 +2245,7 @@ export function startWorkshop(rootEl, getState, actions) {
     const cur = scope === 'project' ? (D().project_habits?.habits || []) : (D().habits?.habits || []);
     const entry = { id: newHabitId(text, new Set(cur.map((x) => x.id))), trigger, rule: text.slice(0, 240), user_phrase_hint: '', action: 'auto_precheck_rework', enabled: true, source: 'manual', tags: [], scale: 'any' };
     const res = scope === 'project' ? await actions.saveProjectHabits([...cur, entry]) : await actions.saveHabits([...cur, entry]);
-    if (res && res.ok !== false) { $('#hab-add-text').value = ''; toast('已添加'); }
+    if (res && res.ok !== false) { $('#hab-add-text').value = ''; toast(tr('Added')); }
   });
   on(rootEl, 'click', async (e) => {
     const hk = e.target.closest('[data-hk]'); if (hk) { ui.habKind = hk.dataset.hk; renderHabits(); return; }
@@ -2352,8 +2361,8 @@ export function startWorkshop(rootEl, getState, actions) {
   });
   // Manual-copy dialog: used when neither the host nor the clipboard accepted the text.
   function openCopy(label, text, reason) {
-    $('#cp-title').textContent = label || '手动发送';
-    $('#cp-lead').textContent = reason || '自动发送没成功，全选下面的内容，复制后粘贴到对话里';
+    $('#cp-title').textContent = label || tr('Send by hand');
+    $('#cp-lead').textContent = reason || tr('Automatic sending failed. Select all the text below, copy it and paste it into the chat');
     $('#cp-text').value = text;
     openModal('copy');
     requestAnimationFrame(() => $('#cp-text').select());
@@ -2376,39 +2385,39 @@ export function startWorkshop(rootEl, getState, actions) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   let savedPath = '';
-  const revealLabel = () => (/mac/i.test(navigator.platform || navigator.userAgent) ? '在访达中显示' : '在文件夹中显示');
+  const revealLabel = () => (/mac/i.test(navigator.platform || navigator.userAgent) ? tr('Show in Finder') : tr('Show in folder'));
   on($('#do-export'), 'click', async () => {
     const btn = $('#do-export'); btn.disabled = true;
-    setStatus('正在保存…');
+    setStatus(tr('Saving…'));
     const res = await actions.exportMausProfile({ save: true });
     btn.disabled = false;
-    if (!res.ok) { setStatus(res.error || '保存失败', true); return; }
+    if (!res.ok) { setStatus(res.error || tr('Could not save'), true); return; }
     exportJson = res.bundle_json; savedPath = res.saved_path || '';
     const s = res.summary || {};
     const fileName = savedPath ? baseName(savedPath) : `maus-profile-${todayStr()}.json`;
     $('#pkg-name').textContent = fileName;
-    $('#pkg-size').textContent = `约 ${(new Blob([exportJson]).size / 1024).toFixed(1)} KB`;
-    $('#pkg-list').innerHTML = [`偏好设置 ${(s.prefs || []).length} 项`, `全局原则 ${s.habits || 0} 条`, `个人风格卡 ${s.packs || 0} 套`].map((t) => `<li>${esc(t)}</li>`).join('');
+    $('#pkg-size').textContent = tr('About {x1} KB', { x1: (new Blob([exportJson]).size / 1024).toFixed(1) });
+    $('#pkg-list').innerHTML = [tr('{n} {n|preference|preferences}', { n: (s.prefs || []).length }), tr('{habits} global {habits|principle|principles}', { habits: s.habits || 0 }), tr('{packs} personal {packs|style|styles}', { packs: s.packs || 0 })].map((t) => `<li>${esc(t)}</li>`).join('');
     $('#pkg').hidden = false; $('#do-copy').hidden = false;
     $('#pkg-where').hidden = !savedPath; $('#pkg-path').textContent = savedPath;
     const canReveal = !!savedPath && actions.canRevealProfileBackup && actions.canRevealProfileBackup();
     $('#do-reveal').hidden = !canReveal; $('#do-reveal').textContent = revealLabel();
-    $('#dl-label').textContent = '再存一份';
-    if (savedPath) { setStatus(`已保存：${fileName}`); return; }
+    $('#dl-label').textContent = tr('Save another copy');
+    if (savedPath) { setStatus(tr('Saved: {fileName}', { fileName })); return; }
     // No host file access (opened as a plain web page): fall back to a browser download.
-    try { download(fileName, exportJson); setStatus(`已下载：${fileName}`); }
-    catch { openCopy('复制备份内容', exportJson, '无法下载'); }
+    try { download(fileName, exportJson); setStatus(tr('Downloaded: {fileName}', { fileName })); }
+    catch { openCopy(tr('Copy backup'), exportJson, tr('Could not download')); }
   });
   on($('#do-reveal'), 'click', async () => { if (savedPath) await actions.revealProfileBackup(savedPath); });
   on($('#do-copy'), 'click', async () => {
-    try { await navigator.clipboard.writeText(exportJson); setStatus('已复制'); }
-    catch { openCopy('复制备份内容', exportJson, '剪贴板不可用'); }
+    try { await navigator.clipboard.writeText(exportJson); setStatus(tr('Copied')); }
+    catch { openCopy(tr('Copy backup'), exportJson, tr('Clipboard unavailable')); }
   });
   let importReady = '';
   async function readFile(f) {
     if (!f) return;
-    try { $('#imp-text').value = await f.text(); setStatus(`已读取 ${f.name}`); previewImport(); }
-    catch { setStatus('无法读取文件', true); }
+    try { $('#imp-text').value = await f.text(); setStatus(tr('Read {name}', { name: f.name })); previewImport(); }
+    catch { setStatus(tr('Could not read the file'), true); }
   }
   on($('#imp-file'), 'change', (e) => readFile(e.target.files?.[0]));
   const drop = $('#drop');
@@ -2419,17 +2428,17 @@ export function startWorkshop(rootEl, getState, actions) {
   async function previewImport() {
     const raw = $('#imp-text').value.trim();
     const pv = $('#imp-preview'); importReady = ''; $('#do-merge').disabled = true; pv.hidden = true;
-    if (!raw) { setStatus('未选择文件', true); return; }
-    try { JSON.parse(raw); } catch { setStatus('JSON 无效', true); return; }
-    setStatus('正在比对…');
+    if (!raw) { setStatus(tr('No file selected'), true); return; }
+    try { JSON.parse(raw); } catch { setStatus(tr('Not valid JSON'), true); return; }
+    setStatus(tr('Comparing…'));
     const res = await actions.importMausProfile(raw, 'merge', true);
-    if (!res.ok) { setStatus(res.error || '不是便携档案', true); return; }
+    if (!res.ok) { setStatus(res.error || tr('Not a portable profile'), true); return; }
     const s = res.summary || {};
     const pu = s.prefs_updated || [];
     const items = [
-      [pu.length ? `偏好设置 ${pu.length} 项` : '偏好设置 不变', !pu.length],
-      [`全局原则 +${s.habits_added || 0} · 改 ${s.habits_updated || 0}`, !(s.habits_added || s.habits_updated)],
-      [`风格卡 +${s.packs_added || 0} · 改 ${s.packs_updated || 0}`, !(s.packs_added || s.packs_updated)],
+      [pu.length ? tr('{n} {n|preference|preferences}', { n: pu.length }) : tr('Preferences unchanged'), !pu.length],
+      [tr('Global principles +{habits_added} · {habits_updated} changed', { habits_added: s.habits_added || 0, habits_updated: s.habits_updated || 0 }), !(s.habits_added || s.habits_updated)],
+      [tr('Styles +{packs_added} · {packs_updated} changed', { packs_added: s.packs_added || 0, packs_updated: s.packs_updated || 0 }), !(s.packs_added || s.packs_updated)],
     ];
     pv.innerHTML = items.map(([t, skip]) => `<li class="${skip ? 'is-skip' : ''}">${esc(t)}</li>`).join('');
     pv.hidden = false;
@@ -2437,15 +2446,15 @@ export function startWorkshop(rootEl, getState, actions) {
     const any = items.some(([, skip]) => !skip);
     importReady = any ? raw : '';
     $('#do-merge').disabled = !any;
-    setStatus(any ? '' : '无变动');
+    setStatus(any ? '' : tr('No changes'));
   }
   on($('#do-parse'), 'click', previewImport);
   on($('#do-merge'), 'click', async () => {
     if (!importReady) return;
     $('#do-merge').disabled = true;
     const res = await actions.importMausProfile(importReady, 'merge', false);
-    if (!res.ok) { setStatus(res.error || '合并失败', true); $('#do-merge').disabled = false; return; }
-    importReady = ''; setStatus('已合并');
+    if (!res.ok) { setStatus(res.error || tr('Could not merge'), true); $('#do-merge').disabled = false; return; }
+    importReady = ''; setStatus(tr('Merged'));
   });
 
   /* ---------------- Redacted issue report ---------------- */
@@ -2454,10 +2463,10 @@ export function startWorkshop(rootEl, getState, actions) {
   on($('#is-text'), 'input', () => { issueRep = null; $('#is-out').hidden = true; setIssueStatus(''); });
   on($('#is-build'), 'click', async () => {
     const btn = $('#is-build'); btn.disabled = true;
-    setIssueStatus('正在生成…');
+    setIssueStatus(tr('Generating…'));
     const res = await actions.buildIssueReport($('#is-text').value, $('#is-cat').value);
     btn.disabled = false;
-    if (!res.ok) { issueRep = null; $('#is-out').hidden = true; setIssueStatus(res.error || '生成失败', true); return; }
+    if (!res.ok) { issueRep = null; $('#is-out').hidden = true; setIssueStatus(res.error || tr('Could not generate'), true); return; }
     issueRep = res;
     $('#is-preview').textContent = `${res.title}\n\n${res.body}`;
     $('#is-out').hidden = false;
@@ -2466,15 +2475,15 @@ export function startWorkshop(rootEl, getState, actions) {
   on($('#is-copy'), 'click', async () => {
     if (!issueRep) return;
     const text = `${issueRep.title}\n\n${issueRep.body}`;
-    try { await navigator.clipboard.writeText(text); setIssueStatus('已复制'); }
-    catch { openCopy('复制问题报告', text, '剪贴板不可用'); }
+    try { await navigator.clipboard.writeText(text); setIssueStatus(tr('Copied')); }
+    catch { openCopy(tr('Copy issue report'), text, tr('Clipboard unavailable')); }
   });
   on($('#is-open'), 'click', async () => {
     if (!issueRep?.url) return;
     if (!issueRep.body_in_url) {
       // Body too long for a prefilled link: put it on the clipboard so the user can paste it.
-      try { await navigator.clipboard.writeText(issueRep.body); setIssueStatus('正文已复制，请粘贴'); }
-      catch { setIssueStatus('请先复制正文', true); }
+      try { await navigator.clipboard.writeText(issueRep.body); setIssueStatus(tr('Text copied. Paste it in')); }
+      catch { setIssueStatus(tr('Copy the text first'), true); }
     }
     actions.openExternalUrl(issueRep.url);
   });
@@ -2485,9 +2494,9 @@ export function startWorkshop(rootEl, getState, actions) {
   const norm = (s) => String(s || '').toLowerCase();
   function searchIndex() {
     const out = [];
-    (D().saved_projects || []).forEach((p) => out.push({ type: '项目', label: p.name || baseName(p.workspace_path), sub: p.workspace_path, hay: [p.name, p.workspace_path, p.package_label], go: () => { go('home'); if (p.workspace_path !== ws()) actions.selectProject(p.workspace_path); } }));
-    packs().forEach((p) => out.push({ type: '风格', label: p.name || p.id, sub: p.plain_summary || '', hay: [p.name, p.id, p.plain_summary, ...(p.tags?.category || []), ...(p.tags?.vibe || []), ...(p.tags?.custom || [])], go: () => { go('styles'); if (fillDetail(packKeyOf(p))) openModal('style', sIn); } }));
-    myHabits().forEach((h) => out.push({ type: '原则', label: h.text, sub: `${KIND[h.kind]} · ${scopeLabel(h)}`, hay: [h.text], go: () => { ui.habKind = 'all'; ui.habScope = 'all'; renderHabits(); openModal('habits', sIn); } }));
+    (D().saved_projects || []).forEach((p) => out.push({ type: tr('Project'), label: p.name || baseName(p.workspace_path), sub: p.workspace_path, hay: [p.name, p.workspace_path, p.package_label], go: () => { go('home'); if (p.workspace_path !== ws()) actions.selectProject(p.workspace_path); } }));
+    packs().forEach((p) => out.push({ type: tr('Styles'), label: p.name || p.id, sub: p.plain_summary || '', hay: [p.name, p.id, p.plain_summary, ...(p.tags?.category || []), ...(p.tags?.vibe || []), ...(p.tags?.custom || [])], go: () => { go('styles'); if (fillDetail(packKeyOf(p))) openModal('style', sIn); } }));
+    myHabits().forEach((h) => out.push({ type: tr('Principle'), label: h.text, sub: `${KIND[h.kind]} · ${scopeLabel(h)}`, hay: [h.text], go: () => { ui.habKind = 'all'; ui.habScope = 'all'; renderHabits(); openModal('habits', sIn); } }));
     return out;
   }
   function renderSearch() {
@@ -2498,7 +2507,7 @@ export function startWorkshop(rootEl, getState, actions) {
     sIdx = sHits.length ? 0 : -1;
     sPop.innerHTML = sHits.length
       ? sHits.map((it, i) => `<button type="button" role="option" id="sr-${i}" class="sr" data-sr="${i}" aria-selected="${i === sIdx}"><span class="sr-type">${it.type}</span><span class="sr-main"><strong>${esc(it.label)}</strong>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('')
-      : '<p class="sr-empty">没找到。可以搜项目名、风格名、标签或习惯里的字</p>';
+      : ('<p class="sr-empty">' + tr('Nothing found. Try a project, a style, a tag or words from a habit') + '</p>');
     sPop.hidden = false; sIn.setAttribute('aria-expanded', 'true');
     syncSearchSel();
   }
@@ -2575,7 +2584,7 @@ export function startWorkshop(rootEl, getState, actions) {
     if (S.errorMessage && S.errorMessage !== lastErr) toast(S.errorMessage, null, true);
     lastErr = S.errorMessage;
     const cf = S.copyFallbackModal;
-    if (cf && cf !== lastCopy) openCopy(cf.label ? `手动发送：${cf.label}` : '手动发送', cf.text, cf.reason);
+    if (cf && cf !== lastCopy) openCopy(cf.label ? tr('Send by hand: {label}', { label: cf.label }) : tr('Send by hand'), cf.text, cf.reason);
     else if (!cf && lastCopy && openModalEl === MODALS.copy) closeModal(true);
     lastCopy = cf;
     const routeView = ROUTE_TO_VIEW[S.route];
@@ -2589,7 +2598,7 @@ export function startWorkshop(rootEl, getState, actions) {
   ui.picks = Array.isArray(savedPicks) ? savedPicks.filter((k) => typeof k === 'string') : [];
   syncMotion();
   render(true);
-  go(lastRouteView, true);
+  go(startView || lastRouteView, true);
   if (ui.picks.length && ui.view === 'styles') { trayWrap.hidden = false; trayWrap.classList.add('is-on'); }
 
   return () => {

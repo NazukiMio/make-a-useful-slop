@@ -63,7 +63,24 @@
       "design_file": "designs/maus-soft-plane.md",
       "specimen_file": "specimens/maus-soft-plane.html",
       "art_file": "art/maus-soft-plane.svg",
-      "art_dark_file": "art/maus-soft-plane-dark.svg"
+      "art_dark_file": "art/maus-soft-plane-dark.svg",
+      "en": {
+        "name": "MAUS Soft Plane",
+        "plain_summary": "Large 20px-radius panels float on a cool gray-blue gradient. Indigo marks only selection and progress, amber only what waits for you, and primary buttons are ink black. Color fields drift slowly behind the glass panels on the overview.",
+        "color_rationale": "A mostly cool gray-blue canvas stays easy on the eyes in a tool you look at all day. With one indigo accent and one amber signal, a glance shows what is selected and what is waiting. Ink black primary buttons keep “next step” apart from “selected”.",
+        "copy_voice": "System type (PingFang / SF Pro), headings at weight 600, body at 14px. Short, specific labels with numbers first; explanations go into hover tips; no slogans.",
+        "anti_slop": [
+          "No second accent color and no purple-blue gradient buttons",
+          "No outlines on inputs; use a sunken background and a 2px focus ring",
+          "No explanatory paragraphs next to obvious controls",
+          "No looping edge decoration"
+        ],
+        "not_for": [
+          "Marketing landing pages and brand home pages",
+          "Dense tables with more than 8 columns",
+          "Long reading"
+        ]
+      }
     }
   ]
 }

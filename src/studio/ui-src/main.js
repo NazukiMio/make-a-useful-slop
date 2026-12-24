@@ -1,6 +1,7 @@
 import { createMcpAdapter } from './adapters/mcp-app.js';
 import { createStandaloneAdapter } from './adapters/standalone.js';
 import { createKitRegistry } from './core/kit-contract.js';
+import { tr } from './core/i18n.js';
 import { createStudioStore } from './core/store.js';
 import { workshopKit } from './kits/workshop/index.js';
 
@@ -19,6 +20,7 @@ async function bootstrap() {
 
   if (hasHostBridge) {
     adapter = createMcpAdapter({
+      translate: tr,
       onHostTheme: (theme) => {
         if (theme === 'light' || theme === 'dark') {
           document.documentElement.setAttribute('data-theme', theme);

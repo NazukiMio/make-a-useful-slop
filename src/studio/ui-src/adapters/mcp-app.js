@@ -1,6 +1,6 @@
 const PROTOCOL_VERSION = '2026-01-26';
 
-export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTargetChannels, hostWindow } = {}) {
+export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTargetChannels, hostWindow, translate = (text) => text } = {}) {
   const win = hostWindow || (typeof window !== 'undefined' ? window : null);
   const parentWin = win && win.parent ? win.parent : null;
   let initialStructured = null;
@@ -85,7 +85,7 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
     const res = await request('tools/call', { name, arguments: args });
     const sc = res?.structuredContent;
     if (res?.isError) {
-      throw new Error(sc?.error || res?.content?.[0]?.text || `工具调用失败: ${name}`);
+      throw new Error((sc?.error_key && translate(sc.error_key, sc.error_params)) || sc?.error || res?.content?.[0]?.text || translate('Tool call failed: {name}', { name }));
     }
     rememberHost(sc);
     return sc || {};

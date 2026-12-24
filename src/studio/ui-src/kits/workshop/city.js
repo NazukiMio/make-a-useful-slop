@@ -1,3 +1,4 @@
+import { locale, tr } from '../../core/i18n.js';
 import { esc } from './thumb.js';
 
 // Seven top-level functional modules at most. Each slot is a diamond on the same isometric grid.
@@ -106,7 +107,7 @@ export function blocks(files, limit = 16) {
     first.pop();
     for (const f of group) while (first.length && !f.path.startsWith(first.join('/') + '/')) first.pop();
     return {
-      path: first.length ? first.join('/') + '/' : '项目根目录',
+      path: first.length ? first.join('/') + '/' : tr('Project root'),
       count: group.length,
       lines: group.reduce((n, f) => n + (f.lines || 0), 0),
       files: group.sort((a, b) => b.lines - a.lines),
@@ -278,16 +279,16 @@ export function citySVG(
       const w = Math.min(48, step * (0.58 + (key % 24) / 100));
       const d = Math.min(48, step * (0.58 + ((key >>> 8) % 24) / 100));
       const label = file.files
-        ? file.path + ' · ' + file.count + ' 个文件 · 最大文件 ' + file.files[0].path
+        ? file.path + ' · ' + file.count + (' ' + tr('files · largest') + ' ') + file.files[0].path
         : file.path;
-      const unit = summary.unit || '行';
+      const unit = summary.unit || tr('lines');
       const size =
         file.tip ||
-        (file.lines === null ? '读取失败' : (file.files ? '合计 ' : '') + file.lines.toLocaleString('zh-CN') + ' ' + unit);
+        (file.lines === null ? tr('Could not read') : (file.files ? (tr('Total') + ' ') : '') + file.lines.toLocaleString(locale()) + ' ' + unit);
       const target = targets.push(file) - 1;
       const attrs = mini
         ? ''
-        : `data-lot="${target}" data-tip="${esc(size)}" data-filename="${esc(label)}" tabindex="0" role="button" aria-label="${esc(label)}，${size}"`;
+        : `data-lot="${target}" data-tip="${esc(size)}" data-filename="${esc(label)}" tabindex="0" role="button" aria-label="${esc(label)}, ${size}"`;
       const animate = !mini && (!changed || changed.has(file.path) || file.files?.some((f) => changed.has(f.path)));
       const lotHot = typeof file.hot === 'boolean' ? file.hot : hot && rank < 5;
       out += `<g class="city-lot${animate ? ' rise' : ''}" ${attrs} style="--delay:${(u + v) * 35}ms">`;
@@ -369,7 +370,7 @@ export function citySVG(
           Array.from(title).reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 16 : 9), hot ? 36 : 24),
         ),
       );
-      out += `<g class="city-name${onlyCycle && !hot ? ' is-dim' : ''}" transform="translate(${lx} ${ly}) scale(${scale})" data-district="${i}" role="button" tabindex="0" aria-label="${esc(name)}" data-tip="${count} 个文件" data-filename="${esc(name)}"><g class="city-tag">`;
+      out += `<g class="city-name${onlyCycle && !hot ? ' is-dim' : ''}" transform="translate(${lx} ${ly}) scale(${scale})" data-district="${i}" role="button" tabindex="0" aria-label="${esc(name)}" data-tip="${tr('{count} {count|file|files}', { count })}" data-filename="${esc(name)}"><g class="city-tag">`;
       path('M0 ' + (bottom ? -17 : 17) + 'v' + (bottom ? -24 : 24), hot ? accent : wire, 1.3);
       out += `<circle cy="${bottom ? -41 : 41}" r="3" fill="${hot ? accent : wire}"/><rect class="city-label" x="${-w / 2}" y="-17" width="${w}" height="34" rx="8"/>`;
       if (hot) out += `<rect x="${-w / 2 + 10}" y="-4" width="8" height="8" rx="2" fill="${accent}"/>`;
@@ -377,7 +378,7 @@ export function citySVG(
     });
   const markup = out.replace(/(id="|url\(#)([a-z]+)(?=[")])/g, (_, start, id) => start + prefix + id);
   return {
-    html: `<svg class="city-svg" viewBox="${area}" ${mini ? 'aria-hidden="true"' : 'aria-label="模块建筑模型"'} xmlns="http://www.w3.org/2000/svg"><g class="city-view">${markup}</g></svg>`,
+    html: `<svg class="city-svg" viewBox="${area}" ${mini ? 'aria-hidden="true"' : tr('aria-label="Building model of the modules"')} xmlns="http://www.w3.org/2000/svg"><g class="city-view">${markup}</g></svg>`,
     targets,
     districts,
   };

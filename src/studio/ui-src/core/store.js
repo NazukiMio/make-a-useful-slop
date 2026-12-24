@@ -6,6 +6,7 @@ import {
   validateDesignLibrary,
   validateHabit,
 } from './validators.js';
+import { mark, tr } from './i18n.js';
 import { REQUIRED_VIEWS } from './kit-contract.js';
 
 const PACK_ZH_SEARCH = {
@@ -13,14 +14,18 @@ const PACK_ZH_SEARCH = {
 };
 
 export const CATEGORY_LABELS = Object.freeze({
-  all: '全部',
-  landing: 'Landing Page / 展示',
-  workbench: '工作台 / 后台',
-  ledger: '工具 / 账本',
-  reading: '阅读 / 文档',
-  portfolio: '作品集',
-  experimental: '实验性',
+  all: mark('All'),
+  landing: mark('Landing page / showcase'),
+  workbench: mark('Workbench / admin'),
+  ledger: mark('Tool / ledger'),
+  reading: mark('Reading / docs'),
+  portfolio: mark('Portfolio'),
+  experimental: mark('Experimental'),
 });
+
+// The server sends canvas messages in parts, so they can be shown in the user's language.
+const messageOf = (res) => (Array.isArray(res?.message_parts)
+  ? res.message_parts.map(([key, params]) => tr(key, params)).join('\n') : String(res?.message || ''));
 
 function computeSyncFingerprint(data = {}) {
   try {
@@ -79,7 +84,7 @@ export function createStudioStore(adapter) {
     activeKitId: 'workshop',
     spokespersonScope: 'global',
     habitFilters: { query: '', trigger: 'all', status: 'all', tag: '', page: 1 },
-    statusText: '就绪',
+    statusText: tr('Ready'),
     errorMessage: '',
     toastText: '',
     copyFallbackModal: null,
@@ -97,7 +102,7 @@ export function createStudioStore(adapter) {
         preferred_harness: 'auto',
         branch_policy: 'major',
         auto_commit_non_main: false,
-        lang: 'zh',
+        lang: '',
         lang_auto: false,
         updated_at: '',
       },
@@ -146,7 +151,7 @@ export function createStudioStore(adapter) {
         loaded: false,
         workspace_path: '',
         profile_exists: false,
-        package_label: '未加载项目',
+        package_label: mark('No project loaded'),
         preset: '',
         modules: [],
         high_risk_paths: '',
@@ -215,7 +220,7 @@ export function createStudioStore(adapter) {
         id: '',
         name: '',
         category: 'memory',
-        pricing: '自定义',
+        pricing: tr('Custom'),
         mcpKeywords: '',
         officialUrl: '',
         quickPrompt: '',
@@ -240,7 +245,7 @@ export function createStudioStore(adapter) {
       id: '',
       name: '',
       category: 'memory',
-      pricing: '自定义',
+      pricing: tr('Custom'),
       mcpKeywords: '',
       officialUrl: '',
       quickPrompt: '',
@@ -319,7 +324,7 @@ export function createStudioStore(adapter) {
       } else {
         dynMap.set(key, {
           tag: clean,
-          label: CATEGORY_LABELS[clean] || clean,
+          label: tr(CATEGORY_LABELS[clean] || clean),
           count: 1,
           isCustom,
         });
@@ -343,7 +348,7 @@ export function createStudioStore(adapter) {
       selectedPackKey: sel ? packKeyOf(sel) : '',
       diminishingReturnsNote:
         state.draftCount > 10
-          ? `当前选择了 ${state.draftCount} 份初稿，通常超过 10 份后边际收益会明显下降。`
+          ? tr('You chose {draftCount} drafts. Beyond 10, each extra one usually adds little.', { draftCount: state.draftCount })
           : '',
     };
   }
@@ -383,12 +388,12 @@ export function createStudioStore(adapter) {
           ...(pack.tags?.category || []),
           ...(pack.tags?.vibe || []),
           ...(pack.tags?.custom || []),
-          ...(pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c),
+          ...(pack.tags?.category || []).map((c) => tr(CATEGORY_LABELS[c] || c)),
         ].map((t) => String(t).toLowerCase());
         if (!allTags.some((t) => t === tf || t.includes(tf))) return false;
       }
       if (q) {
-        const catsZh = (pack.tags?.category || []).map((c) => CATEGORY_LABELS[c] || c).join(' ');
+        const catsZh = (pack.tags?.category || []).map((c) => tr(CATEGORY_LABELS[c] || c)).join(' ');
         const hay = [
           pack.id,
           pack.name,
@@ -513,7 +518,7 @@ export function createStudioStore(adapter) {
     mutationEpoch += 1;
     const prev = cloneData();
     state.errorMessage = '';
-    state.statusText = '保存中…';
+    state.statusText = tr('Saving…@@status');
     state.busy = true;
     if (optimisticFn) optimisticFn();
     emit();
@@ -522,14 +527,14 @@ export function createStudioStore(adapter) {
       if (res && res.state) {
         applyServerState(res.state);
       }
-      state.statusText = successText || '已同步';
+      state.statusText = successText || tr('Synced');
       state.busy = false;
       emit();
       return { ok: true, result: res };
     } catch (err) {
       state.data = prev;
-      state.statusText = '保存失败';
-      state.errorMessage = err?.message || '操作失败，已回滚到上一次状态。';
+      state.statusText = tr('Could not save');
+      state.errorMessage = err?.message || tr('That did not work. Restored the previous state.');
       state.busy = false;
       emit();
       return { ok: false, error: state.errorMessage };
@@ -555,18 +560,18 @@ export function createStudioStore(adapter) {
       if (initialState) {
         applyServerState(initialState);
       }
-      state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+      state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Synced');
       emit();
       if (!initialState && typeof adapter.getState === 'function') {
         try {
           const fresh = await adapter.getState(state.data.project.workspace_path || '');
           if (fresh && fresh.state) {
             applyServerState(fresh.state);
-            state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+            state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Synced');
             emit();
           }
         } catch (err) {
-          state.errorMessage = err?.message || '初始化刷新失败';
+          state.errorMessage = err?.message || tr('Could not refresh on start');
           emit();
         }
       }
@@ -665,7 +670,7 @@ export function createStudioStore(adapter) {
     },
 
     reportValidationError(msg) {
-      state.errorMessage = String(msg || '请检查输入内容。');
+      state.errorMessage = String(msg || tr('Check what you entered.'));
       emit();
     },
 
@@ -806,7 +811,7 @@ export function createStudioStore(adapter) {
           }).catch(() => {
             if (mutationEpoch !== myEpoch) return;
             localSkinOverride = skin;
-            setAutoToast('皮肤已在当前窗口切换；如重启后未记住，请重载窗口或重启插件服务以完成持久化。');
+            setAutoToast(tr('Theme changed for now. If it is not remembered after a restart, reload the panel or restart the plugin service.'));
             emit();
           });
         }
@@ -909,7 +914,7 @@ export function createStudioStore(adapter) {
       const next = payload.state && typeof payload.state === 'object' ? payload.state : payload;
       if (!next || typeof next !== 'object') return;
       applyServerState(next);
-      state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+      state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Synced');
       emit();
     },
 
@@ -918,7 +923,7 @@ export function createStudioStore(adapter) {
       emit();
     },
 
-    async deliverPrompt(text, label = '指令', opts = {}) {
+    async deliverPrompt(text, label = tr('command'), opts = {}) {
       const content = String(text || '').trim();
       if (!content) return { ok: false, method: 'empty' };
       const mySeq = ++deliverSeq;
@@ -927,7 +932,7 @@ export function createStudioStore(adapter) {
 
       if (isQuick && state.data.quick_chat_backend === 'conversation_service' && typeof adapter.launchQuickChat === 'function') {
         try {
-          const title = String(opts.title || label || 'MAUS 快捷任务').slice(0, 80);
+          const title = String(opts.title || label || tr('MAUS quick task')).slice(0, 80);
           const extraTags = Array.isArray(opts.tags) ? opts.tags.filter((t) => typeof t === 'string' && t.trim()) : [];
           const quickRes = await adapter.launchQuickChat({
             prompt: content,
@@ -948,7 +953,7 @@ export function createStudioStore(adapter) {
               },
               ...state.recentQuickChats,
             ].slice(0, 5);
-            setAutoToast(`已在后台新建无项目小对话「${title}」，确认入库后可随时关闭。`);
+            setAutoToast(tr('Started a separate chat “{title}” in the background. Close it once the result is saved.', { title }));
             emit();
             return {
               ok: true,
@@ -971,7 +976,7 @@ export function createStudioStore(adapter) {
             if (hostRes && hostRes.ok) {
               state.copyFallbackModal = null;
               if (target === 'new') {
-                const title = String(opts.title || label || '独立小对话').slice(0, 80);
+                const title = String(opts.title || label || tr('Separate chat')).slice(0, 80);
                 state.recentQuickChats = [
                   {
                     title,
@@ -983,11 +988,11 @@ export function createStudioStore(adapter) {
                   ...state.recentQuickChats,
                 ].slice(0, 5);
               }
-              const chHint = chosenCh && !chosenCh.is_self ? `（已跨端投递到 ${chosenCh.host}）` : '';
+              const chHint = chosenCh && !chosenCh.is_self ? tr(' (delivered to {host})', { host: chosenCh.host }) : '';
               setAutoToast(
                 target === 'new'
-                  ? `已另开独立小对话并启动「${label}」，不打扰当前对话。`
-                  : `已直接发送「${label}」到当前对话${chHint}。`,
+                  ? tr('Started “{label}” in a separate chat, without touching this one.', { label })
+                  : tr('Sent “{label}” to the current chat{chHint}.', { label, chHint }),
               );
               emit();
               return {
@@ -1012,8 +1017,8 @@ export function createStudioStore(adapter) {
             const targetHint = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[prefH] || '';
             setAutoToast(
               isQuick
-                ? `已复制「${label}」— 点左上角「新建对话」（无需选项目）粘贴发送即可，拆完自动入库 Studio。`
-                : `已复制「${label}」${targetHint ? `（目标：${targetHint}）` : ''}，可直接在对话中粘贴发送。`,
+                ? tr('Copied “{label}”. Start a new chat (no project needed), paste and send; the result is saved to Studio.', { label })
+                : tr('Copied “{label}”{x2}. Paste it into the chat to send.', { label, x2: targetHint ? tr(' (for {targetHint})', { targetHint }) : '' }),
             );
             emit();
             return { ok: true, method: 'clipboard' };
@@ -1024,13 +1029,13 @@ export function createStudioStore(adapter) {
       }
       if (mySeq !== deliverSeq) return { ok: false, method: 'cancelled' };
       const prefH = state.data.prefs?.preferred_harness || 'auto';
-      const targetHint = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[prefH] || '助手';
+      const targetHint = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[prefH] || tr('the assistant');
       state.copyFallbackModal = {
-        label: String(label || '指令'),
+        label: String(label || tr('command')),
         text: content,
         reason: isQuick
-          ? '当前为侧边栏全局视图（宿主限制不能直接发消息），请复制下方指令后点左上角「新建对话」（无需选项目）粘贴发送：'
-          : `当前未直连对话，请复制下方内容发给 ${targetHint}：`,
+          ? tr('This side view cannot send messages. Copy the text below, start a new chat (no project needed), paste and send:')
+          : tr('Not connected to a chat. Copy the text below and send it to {targetHint}:', { targetHint }),
       };
       emit();
       return { ok: false, method: 'modal' };
@@ -1038,7 +1043,7 @@ export function createStudioStore(adapter) {
 
     async openExternalUrl(url) {
       if (typeof url !== 'string' || !url.trim() || !isSafeHttpsUrl(url)) {
-        state.errorMessage = '仅支持打开安全的 https:// 链接。';
+        state.errorMessage = tr('Only safe https:// links can be opened.');
         emit();
         return { ok: false, method: 'invalid' };
       }
@@ -1051,9 +1056,9 @@ export function createStudioStore(adapter) {
         }
       }
       state.copyFallbackModal = {
-        label: '官方链接',
+        label: tr('Official link'),
         text: url.trim(),
-        reason: '当前窗口无法直接拉起外部浏览器，请复制下方链接打开：',
+        reason: tr('A browser cannot be opened from here. Copy the link below:'),
       };
       emit();
       return { ok: false, method: 'modal' };
@@ -1061,7 +1066,7 @@ export function createStudioStore(adapter) {
 
     async refreshWorkspace(workspacePath) {
       const targetWs = String(workspacePath ?? state.data.project.workspace_path ?? '').trim();
-      state.statusText = '读取中…';
+      state.statusText = tr('Loading…');
       state.errorMessage = '';
       emit();
       try {
@@ -1069,11 +1074,11 @@ export function createStudioStore(adapter) {
           ? await adapter.selectProject(targetWs)
           : await adapter.getState(targetWs);
         if (res && res.state) applyServerState(res.state);
-        state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+        state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Synced');
         emit();
       } catch (err) {
-        state.statusText = '读取失败';
-        state.errorMessage = err?.message || '无法读取工作区。';
+        state.statusText = tr('Could not read');
+        state.errorMessage = err?.message || tr('Could not read the workspace.');
         emit();
       }
     },
@@ -1081,11 +1086,11 @@ export function createStudioStore(adapter) {
     async selectProject(workspacePath) {
       const targetWs = String(workspacePath || '').trim();
       if (!targetWs) {
-        state.errorMessage = '请先选择或填写项目目录。';
+        state.errorMessage = tr('Select or enter a project folder first.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
-      state.statusText = '切换中…';
+      state.statusText = tr('Switching…');
       state.errorMessage = '';
       emit();
       try {
@@ -1097,13 +1102,13 @@ export function createStudioStore(adapter) {
         state.uiDrafts.habitForm = emptyHabitForm();
         state.uiDrafts.habitsJson = '';
         state.uiDrafts.gitignoreDraft = null;
-        state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
-        setAutoToast(`已切换到项目「${state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || targetWs}」`);
+        state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Synced');
+        setAutoToast(tr('Switched to project “{x1}”', { x1: state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || targetWs }));
         emit();
         return { ok: true };
       } catch (err) {
-        state.statusText = '切换失败';
-        state.errorMessage = err?.message || '切换项目失败。';
+        state.statusText = tr('Could not switch');
+        state.errorMessage = err?.message || tr('Could not switch projects.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1112,7 +1117,7 @@ export function createStudioStore(adapter) {
     async removeProject(workspacePath) {
       const targetWs = String(workspacePath || '').trim();
       if (!targetWs || typeof adapter.removeProject !== 'function') return { ok: false };
-      state.statusText = '移除中…';
+      state.statusText = tr('Removing…');
       state.errorMessage = '';
       emit();
       try {
@@ -1122,13 +1127,13 @@ export function createStudioStore(adapter) {
         state.uiDrafts.habitForm = emptyHabitForm();
         state.uiDrafts.habitsJson = '';
         state.uiDrafts.gitignoreDraft = null;
-        state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
-        setAutoToast('已从已登记项目列表中移除。');
+        state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Synced');
+        setAutoToast(tr('Removed from your projects.'));
         emit();
         return { ok: true };
       } catch (err) {
-        state.statusText = '移除失败';
-        state.errorMessage = err?.message || '移除项目失败。';
+        state.statusText = tr('Could not remove');
+        state.errorMessage = err?.message || tr('Could not remove the project.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1136,7 +1141,7 @@ export function createStudioStore(adapter) {
 
     async bindLiveSession(workspacePath = '') {
       if (typeof adapter.bindLiveSession !== 'function') return { ok: false };
-      state.statusText = '接入中…';
+      state.statusText = tr('Adding…');
       state.errorMessage = '';
       emit();
       try {
@@ -1144,14 +1149,14 @@ export function createStudioStore(adapter) {
         if (res && res.state) applyServerState(res.state);
         state.uiDrafts.editingProjectPath = '';
         state.uiDrafts.workspacePath = state.data.project?.workspace_path || workspacePath || '';
-        const name = state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || '当前项目';
-        state.statusText = adapter.isStandalone ? '独立预览' : '已接入';
-        setAutoToast(`已把当前对话项目「${name}」接入并记住。`);
+        const name = state.data.project?.workspace_path?.split('/').filter(Boolean).pop() || tr('Current project');
+        state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Added@@project');
+        setAutoToast(tr('Added the current chat’s project “{name}”.', { name }));
         emit();
         return { ok: true };
       } catch (err) {
-        state.statusText = '接入失败';
-        state.errorMessage = err?.message || '接入当前对话项目失败。';
+        state.statusText = tr('Could not add');
+        state.errorMessage = err?.message || tr('Could not add the current chat’s project.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1172,7 +1177,7 @@ export function createStudioStore(adapter) {
       const prevWs = state.data.project?.workspace_path || '';
       const prevFp = computeSyncFingerprint(state.data);
       if (!silent) {
-        state.statusText = '同步中…';
+        state.statusText = tr('Syncing…');
         state.errorMessage = '';
         emit();
       }
@@ -1193,33 +1198,33 @@ export function createStudioStore(adapter) {
             }
             applyServerState(res.state);
           }
-          state.statusText = adapter.isStandalone ? '独立预览' : '已同步';
+          state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Synced');
           const nextWs = state.data.project?.workspace_path || '';
           const focused = state.data.focused_conversation || {};
           if (nextWs && nextWs !== prevWs) {
             state.uiDrafts.workspacePath = nextWs;
             const shortName = nextWs.split('/').filter(Boolean).pop() || nextWs;
-            setAutoToast(`已自动切换到当前活跃对话项目「${shortName}」。`);
+            setAutoToast(tr('Switched to the active chat’s project “{shortName}”.', { shortName }));
           } else if (!nextWs && prevWs && focused.in_index && !focused.has_project) {
             state.uiDrafts.workspacePath = '';
-            const titleHint = focused.title ? `「${focused.title}」` : '';
-            setAutoToast(`已切换到无项目临时对话${titleHint}。`);
+            const titleHint = focused.title ? ` “${focused.title}”` : '';
+            setAutoToast(tr('Switched to a chat without a project{titleHint}.', { titleHint }));
           } else if (!silent) {
             setAutoToast(
               state.data.live_session?.workspace_path
-                ? `已检测到活跃对话项目「${state.data.live_session.name || state.data.live_session.workspace_path}」。`
-                : '已完成状态同步。',
+                ? tr('Found the active chat’s project “{name}”.', { name: state.data.live_session.name || state.data.live_session.workspace_path })
+                : tr('State synced.'),
             );
           }
           emit();
           return { ok: true };
         } catch (err) {
           if (!silent) {
-            state.statusText = '同步失败';
-            state.errorMessage = err?.message || '刷新对话状态失败。';
+            state.statusText = tr('Could not sync');
+            state.errorMessage = err?.message || tr('Could not refresh the chat state.');
             emit();
           }
-          return { ok: false, error: err?.message || '刷新对话状态失败。' };
+          return { ok: false, error: err?.message || tr('Could not refresh the chat state.') };
         }
       })();
       syncInFlight = task;
@@ -1238,10 +1243,10 @@ export function createStudioStore(adapter) {
           state.data.auto_follow_session = flag;
         },
         () => adapter.setAutoFollow(flag, state.data.project?.workspace_path || ''),
-        flag ? '已开启自动跟随' : '已固定当前项目',
+        flag ? tr('Auto-follow on') : tr('Pinned to this project'),
       ).then((res) => {
         if (res.ok) {
-          setAutoToast(flag ? '已开启：切回面板时会自动跟随最新活跃对话。' : '已关闭自动跟随：面板将固定在当前选中项目。');
+          setAutoToast(flag ? tr('On: the panel follows your latest active chat.') : tr('Off: the panel stays on the selected project.'));
           emit();
         }
         return res;
@@ -1264,7 +1269,7 @@ export function createStudioStore(adapter) {
     async renamePersonalPack(packId, newName) {
       const cleanName = String(newName || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
       if (!cleanName) {
-        state.errorMessage = '请先填写新的风格名称。';
+        state.errorMessage = tr('Enter a new style name first.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1276,12 +1281,12 @@ export function createStudioStore(adapter) {
           ));
         },
         () => adapter.renamePersonalPack(packId, cleanName, state.data.project?.workspace_path || ''),
-        '已更新风格名称',
+        tr('Style renamed'),
       );
       if (res.ok) {
         state.uiDrafts.renamingPackId = '';
         state.uiDrafts.renamePackValue = '';
-        setAutoToast(`风格卡已重命名为「${cleanName}」。`);
+        setAutoToast(tr('Style renamed to “{cleanName}”.', { cleanName }));
         emit();
       }
       return res;
@@ -1308,12 +1313,12 @@ export function createStudioStore(adapter) {
       return runOptimistic(
         null,
         () => adapter.updateProject(payload),
-        '项目列表已更新',
+        tr('Projects updated'),
       ).then((res) => {
         if (res.ok) {
           state.uiDrafts.editingProjectPath = '';
           state.uiDrafts.projectEditForm = { name: '', note: '' };
-          setAutoToast('已保存项目名称或置顶状态。');
+          setAutoToast(tr('Project name or pin saved.'));
           emit();
         }
         return res;
@@ -1338,7 +1343,7 @@ export function createStudioStore(adapter) {
         emit();
         return state.packDetails[k];
       } catch (err) {
-        state.errorMessage = err?.message || '读取风格详情失败。';
+        state.errorMessage = err?.message || tr('Could not read the style details.');
         emit();
         return null;
       }
@@ -1354,7 +1359,7 @@ export function createStudioStore(adapter) {
           state.data.prefs = { ...state.data.prefs, ...nextPrefs };
         },
         () => adapter.savePrefs(payload),
-        '沟通偏好已保存',
+        tr('Communication preferences saved'),
       );
       if (res.ok) {
         const p = state.data.prefs;
@@ -1368,7 +1373,7 @@ export function createStudioStore(adapter) {
       return res;
     },
 
-    async saveTasteProfile(nextTaste, { clearTraitField = '', statusText = '视觉品味已保存' } = {}) {
+    async saveTasteProfile(nextTaste, { clearTraitField = '', statusText = tr('Taste saved') } = {}) {
       const payload = {
         ...nextTaste,
         workspace_path: state.data.project.workspace_path || '',
@@ -1413,7 +1418,7 @@ export function createStudioStore(adapter) {
           state.data.habits = { ...state.data.habits, habits: nextHabitsList };
         },
         () => adapter.saveHabits(nextHabitsList, state.data.project.workspace_path || ''),
-        '个人习惯已保存',
+        tr('Habits saved'),
       );
       if (res.ok) {
         state.uiDrafts.habitsJson = JSON.stringify(state.data.habits, null, 2);
@@ -1429,7 +1434,7 @@ export function createStudioStore(adapter) {
     async saveProjectHabits(nextHabitsList, { resetForm = false } = {}) {
       const ws = state.data.project?.workspace_path || '';
       if (!ws) {
-        state.errorMessage = '请先去「当前项目」关联一个工作区，再保存项目专属偏好。';
+        state.errorMessage = tr('Choose a workspace under “Current project” before saving project habits.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1447,7 +1452,7 @@ export function createStudioStore(adapter) {
           state.data.project_habits = { ...state.data.project_habits, habits: nextHabitsList };
         },
         () => adapter.saveProjectHabits(ws, nextHabitsList, expectedConvId),
-        '项目专属偏好已保存',
+        tr('Project habits saved'),
       );
       if (res.ok) {
         state.uiDrafts.habitsJson = JSON.stringify(state.data.project_habits, null, 2);
@@ -1474,10 +1479,10 @@ export function createStudioStore(adapter) {
           }
         },
         () => adapter.saveSpokespersonConfig(payload),
-        '记忆后端配置已更新',
+        tr('Memory settings updated'),
       );
       if (res.ok) {
-        setAutoToast('配置已保存。');
+        setAutoToast(tr('Settings saved.'));
         emit();
       }
       return res;
@@ -1497,10 +1502,10 @@ export function createStudioStore(adapter) {
           state.data.custom_tools = { ...state.data.custom_tools, tools: nextToolsList };
         },
         () => adapter.saveCustomTools(nextToolsList, state.data.project.workspace_path || ''),
-        '工具已保存到你的清单',
+        tr('Tool saved to your list'),
       );
       if (res.ok) {
-        setAutoToast('工具已保存到你的清单，在上方「已安装并可调用的工具」里可直接点击使用。');
+        setAutoToast(tr('Tool saved to your list. You can use it from the installed tools above.'));
         if (resetForm) state.uiDrafts.customToolForm = emptyCustomToolForm();
         emit();
       }
@@ -1509,7 +1514,7 @@ export function createStudioStore(adapter) {
 
     async quickRegisterHostPlugin(plugin) {
       if (!plugin || typeof plugin !== 'object' || !plugin.id) {
-        return { ok: false, error: '无效的插件信息。' };
+        return { ok: false, error: tr('Invalid plugin information.') };
       }
       const rawId = String(plugin.id).trim();
       const id = slugifyInput(rawId, 'host-plugin');
@@ -1523,7 +1528,7 @@ export function createStudioStore(adapter) {
 
       const currentTools = (state.data.custom_tools?.tools || []).filter((t) => !t.registry_file);
       if ((state.data.custom_tools?.tools || []).some((t) => t.id === id)) {
-        setAutoToast(`「${name}」已在工具列表里了。`);
+        setAutoToast(tr('“{name}” is already in your tools.', { name }));
         emit();
         return { ok: true, alreadyRegistered: true };
       }
@@ -1532,12 +1537,12 @@ export function createStudioStore(adapter) {
         id,
         name,
         category,
-        pricing: '软件已装扩展',
+        pricing: tr('Installed extension'),
         probe_mcp_keywords: [rawId.toLowerCase()],
         probe_bins: [],
         capabilities: [category],
-        quick_prompts: [`请结合已安装的「${name}」插件来辅助处理当前项目`],
-        onboarding_hint: hintText || '已从软件里自动识别，可随时让助手配合调用',
+        quick_prompts: [tr('Please use the installed “{name}” plugin to help with the current project', { name })],
+        onboarding_hint: hintText || tr('Detected automatically; the assistant can use it any time'),
         official_url: '',
       };
       return actions.saveCustomTools([...currentTools, entry]);
@@ -1553,7 +1558,7 @@ export function createStudioStore(adapter) {
           };
         },
         () => adapter.removeRegistryTool(registryFile, state.data.project.workspace_path || ''),
-        '已移除该工具登记',
+        tr('Tool entry removed'),
       );
     },
 
@@ -1571,14 +1576,14 @@ export function createStudioStore(adapter) {
           state.data.design_libraries = { ...state.data.design_libraries, libraries: nextLibs };
         },
         () => adapter.saveDesignLibraries(nextLibs, state.data.project.workspace_path || ''),
-        '已保存外部设计库路径',
+        tr('Design libraries saved'),
       );
       if (res.ok) {
         if (resetForm) {
           state.uiDrafts.libraryForm = { toolId: '', name: '', location: '', tags: '', note: '' };
           state.openDrawers.linkLibraryDrawer = false;
         }
-        setAutoToast('已登记外部设计库快捷路径，助手出稿时可直接读取，不搬运你的原文件。');
+        setAutoToast(tr('Design library saved. The assistant reads it directly when designing; your files are not copied.'));
         emit();
       }
       return res;
@@ -1605,11 +1610,11 @@ export function createStudioStore(adapter) {
           });
         },
         () => adapter.updatePackTags(packId, cleanTags, state.data.project.workspace_path || ''),
-        '已更新自定义标签',
+        tr('Tags updated'),
       );
       if (res.ok) {
         state.uiDrafts.newPackTag = '';
-        setAutoToast('已更新风格标签，并自动同步到「前端风格」筛选列表。');
+        setAutoToast(tr('Style tags updated, along with the style filters.'));
         emit();
       }
       return res;
@@ -1618,13 +1623,13 @@ export function createStudioStore(adapter) {
     async cloneBuiltinToPersonal(pack) {
       if (!pack || !pack.id) return { ok: false };
       state.errorMessage = '';
-      state.statusText = '收藏中…';
+      state.statusText = tr('Saving to your styles…');
       emit();
       try {
         const prevKey = packKeyOf(pack);
         const prevDetail = state.packDetails[prevKey] || state.packDetails[pack.id] || null;
         const exp = await adapter.exportPackBundle(pack.id, pack.source || 'builtin');
-        if (!exp?.bundle_json) throw new Error('未能读取预设内容。');
+        if (!exp?.bundle_json) throw new Error(tr('Could not read the preset.'));
         let exportedBundle = {};
         try {
           exportedBundle = JSON.parse(exp.bundle_json) || {};
@@ -1648,13 +1653,13 @@ export function createStudioStore(adapter) {
         if (!state.packDetails[personalKey]) {
           await actions.loadPackDetail(personalKey);
         }
-        state.statusText = adapter.isStandalone ? '独立预览' : '已收藏';
-        setAutoToast('已另存为你的「个人收藏」，现在可以在下方自由添加标签。');
+        state.statusText = adapter.isStandalone ? tr('Standalone preview') : tr('Saved to your styles');
+        setAutoToast(tr('Saved to your personal styles. You can now add tags below.'));
         emit();
         return { ok: true };
       } catch (err) {
-        state.statusText = '操作失败';
-        state.errorMessage = err?.message || '另存为个人收藏失败。';
+        state.statusText = tr('That did not work');
+        state.errorMessage = err?.message || tr('Could not save to your styles.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1667,20 +1672,20 @@ export function createStudioStore(adapter) {
     },
 
     async runStructure() {
-      if (!adapter.runStructure) return { ok: false, error: '请在连接项目的 Studio 中运行检查' };
-      return runOptimistic(null, () => adapter.runStructure(state.data.project.workspace_path), '结构检查已更新');
+      if (!adapter.runStructure) return { ok: false, error: tr('Run checks from a Studio connected to a project') };
+      return runOptimistic(null, () => adapter.runStructure(state.data.project.workspace_path), tr('Structure check updated'));
     },
 
     async toggleProjectModule(moduleName, enabled, mode) {
       if (state.data.project.sealed) {
-        state.errorMessage = '当前项目已启用严格防篡改锁定（只读），不可直接修改。';
+        state.errorMessage = tr('This project is sealed (read-only) and cannot be changed directly.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
       const expectedConvId = state.data.focused_conversation?.conversation_id || '';
       return runOptimistic(null,
         () => adapter.toggleProjectModule(state.data.project.workspace_path, moduleName, enabled, expectedConvId, mode),
-        '项目规则已更新');
+        tr('Project rules updated'));
     },
 
     async requestProjectTier(tier, cancel = false) {
@@ -1692,7 +1697,7 @@ export function createStudioStore(adapter) {
         emit();
         return { ok: true };
       } catch (err) {
-        state.errorMessage = err?.message || '档位保存失败。';
+        state.errorMessage = err?.message || tr('Could not save the level.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1701,12 +1706,12 @@ export function createStudioStore(adapter) {
     async syncGitignore({ ignore_artifacts, ignore_preferences, ignore_deferred, custom_entries = [] } = {}) {
       const ws = state.data.project?.workspace_path || '';
       if (!ws) {
-        state.errorMessage = '请先选择或打开一个项目目录。';
+        state.errorMessage = tr('Select or open a project folder first.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
       if (typeof adapter.syncGitignore !== 'function') {
-        state.errorMessage = '当前连接模式不支持直接同步 .gitignore。';
+        state.errorMessage = tr('This connection cannot sync .gitignore directly.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1719,7 +1724,7 @@ export function createStudioStore(adapter) {
           ignore_deferred: Boolean(ignore_deferred),
           custom_entries: Array.isArray(custom_entries) ? custom_entries : [],
         }),
-        '已同步 .gitignore 中的 MAUS 忽略规则',
+        tr('MAUS ignore rules in .gitignore synced'),
       );
       if (res?.ok) {
         state.uiDrafts.gitignoreDraft = null;
@@ -1732,25 +1737,25 @@ export function createStudioStore(adapter) {
       const res = await runOptimistic(
         null,
         () => adapter.importPackBundle(bundleJson, state.data.project.workspace_path || ''),
-        '已存入个人风格库',
+        tr('Saved to personal styles'),
       );
       if (res.ok) {
         if (res.pack_id) delete state.packDetails[`personal:${res.pack_id}`];
         state.uiDrafts.bundleImport = '';
-        setAutoToast('已成功存入个人风格库，点上面「个人收藏」即可看到。');
+        setAutoToast(tr('Saved to your personal styles. Find it under Personal.'));
         emit();
       }
       return res;
     },
 
     async exportMausProfile({ save = false } = {}) {
-      if (typeof adapter.exportMausProfile !== 'function') return { ok: false, error: '当前运行环境不支持导出便携档案。' };
+      if (typeof adapter.exportMausProfile !== 'function') return { ok: false, error: tr('Portable profiles cannot be exported here.') };
       try {
         const res = await adapter.exportMausProfile(save ? { save: true } : {});
-        if (!res?.bundle_json) return { ok: false, error: '导出便携档案失败。' };
+        if (!res?.bundle_json) return { ok: false, error: tr('Could not export the portable profile.') };
         return { ok: true, bundle_json: res.bundle_json, summary: res.summary || {}, saved_path: typeof res.saved_path === 'string' ? res.saved_path : '' };
       } catch (err) {
-        return { ok: false, error: err?.message || '导出便携档案失败。' };
+        return { ok: false, error: err?.message || tr('Could not export the portable profile.') };
       }
     },
 
@@ -1764,14 +1769,14 @@ export function createStudioStore(adapter) {
         await adapter.revealProfileBackup(path);
         return { ok: true };
       } catch (err) {
-        return { ok: false, error: err?.message || '打不开文件管理器。' };
+        return { ok: false, error: err?.message || tr('Could not open the file manager.') };
       }
     },
 
     async importMausProfile(bundleJson, mode = 'merge', dryRun = false) {
-      if (typeof adapter.importMausProfile !== 'function') return { ok: false, error: '当前运行环境不支持导入便携档案。' };
+      if (typeof adapter.importMausProfile !== 'function') return { ok: false, error: tr('Portable profiles cannot be imported here.') };
       const text = String(bundleJson ?? '').trim();
-      if (!text) return { ok: false, error: '请先选择或粘贴要导入的便携档案。' };
+      if (!text) return { ok: false, error: tr('Choose or paste a portable profile first.') };
       try {
         const res = await adapter.importMausProfile({
           bundle_json: text,
@@ -1785,30 +1790,30 @@ export function createStudioStore(adapter) {
         }
         return { ok: true, summary: res?.summary || null };
       } catch (err) {
-        return { ok: false, error: err?.message || '导入便携档案失败。' };
+        return { ok: false, error: err?.message || tr('Could not import the portable profile.') };
       }
     },
 
     async buildIssueReport(description, category = 'other') {
-      if (typeof adapter.buildIssueReport !== 'function') return { ok: false, error: '当前运行环境不支持生成问题报告。' };
+      if (typeof adapter.buildIssueReport !== 'function') return { ok: false, error: tr('Issue reports cannot be generated here.') };
       const text = String(description ?? '').trim();
-      if (!text) return { ok: false, error: '先写一句遇到了什么问题。' };
+      if (!text) return { ok: false, error: tr('Describe the problem in a sentence first.') };
       try {
         const res = await adapter.buildIssueReport({
           description: text,
           category,
           workspace_path: state.data.project?.workspace_path || '',
         });
-        if (!res?.body) return { ok: false, error: '生成问题报告失败。' };
+        if (!res?.body) return { ok: false, error: tr('Could not generate the issue report.') };
         return { ok: true, title: res.title, body: res.body, url: res.url, body_in_url: res.body_in_url !== false };
       } catch (err) {
-        return { ok: false, error: err?.message || '生成问题报告失败。' };
+        return { ok: false, error: err?.message || tr('Could not generate the issue report.') };
       }
     },
 
     async exportPackBundle(packId, source) {
       state.errorMessage = '';
-      state.statusText = '导出中…';
+      state.statusText = tr('Exporting…');
       emit();
       try {
         const res = await adapter.exportPackBundle(packId, source);
@@ -1817,13 +1822,13 @@ export function createStudioStore(adapter) {
         state.uiDrafts.bundleImport = state.lastExportBundleJson;
         state.openDrawers.bundleDrawer = true;
         state.pendingScrollTarget = 'bundle-drawer';
-        state.statusText = '已导出';
-        setAutoToast('已导出风格档案到下方输入框，你可以直接复制或微调后存成个人风格。');
+        state.statusText = tr('Exported');
+        setAutoToast(tr('Style exported to the box below. Copy it, or adjust it and save it as your own.'));
         emit();
         return state.lastExportBundleJson;
       } catch (err) {
-        state.statusText = '导出失败';
-        state.errorMessage = err?.message || '导出风格档案失败。';
+        state.statusText = tr('Could not export');
+        state.errorMessage = err?.message || tr('Could not export the style.');
         emit();
         return '';
       }
@@ -1843,11 +1848,11 @@ export function createStudioStore(adapter) {
           }
         },
         () => adapter.deletePersonalPack(packId, state.data.project.workspace_path || ''),
-        '已删除个人风格包',
+        tr('Personal style deleted'),
       );
       if (res.ok) {
         delete state.packDetails[delKey];
-        setAutoToast('已从个人风格库永久移除。');
+        setAutoToast(tr('Permanently removed from your personal styles.'));
         emit();
       }
       return res;
@@ -1875,7 +1880,7 @@ export function createStudioStore(adapter) {
       } catch (err) {
         if (seq !== canvasSeq) return { ok: false, method: 'cancelled' };
         state.canvas = { ...state.canvas, ws, loaded: true };
-        state.errorMessage = err?.message || '读取画板失败。';
+        state.errorMessage = err?.message || tr('Could not read the canvas.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1895,7 +1900,7 @@ export function createStudioStore(adapter) {
         if (out) previewCache.set(key, out);
         return out;
       } catch (err) {
-        return { kind: 'error', message: err?.message || '预览读取失败。' };
+        return { kind: 'error', message: err?.message || tr('Could not read the preview.') };
       }
     },
 
@@ -1920,7 +1925,7 @@ export function createStudioStore(adapter) {
           await adapter.saveCanvasAnnotations({ workspace_path: ws, draft_id: draftId, viewport: target.viewport, annotations });
           return { ok: true };
         } catch (err) {
-          state.errorMessage = err?.message || '批注保存失败。';
+          state.errorMessage = err?.message || tr('Could not save the notes.');
           emit();
           return { ok: false, error: state.errorMessage };
         }
@@ -1947,7 +1952,7 @@ export function createStudioStore(adapter) {
         return { ok: true };
       } catch (err) {
         state.canvas.annotations = { ...state.canvas.annotations, [draftId]: prev };
-        state.errorMessage = err?.message || '批注保存失败。';
+        state.errorMessage = err?.message || tr('Could not save the notes.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1960,9 +1965,9 @@ export function createStudioStore(adapter) {
         // Sending is two-step, like annotations: get the message, deliver it, and only then mark the drafts sent.
         if (status === 'sent') {
           const pre = await adapter.setDraftStatus({ workspace_path: ws, draft_ids: draftIds, status, dry_run: true, ...expectedConv() });
-          const msg = typeof pre?.message === 'string' ? pre.message.trim() : '';
+          const msg = messageOf(pre).trim();
           if (!msg) return { ok: false };
-          const sent = await actions.deliverPrompt(msg, draftIds.length > 1 ? `${draftIds.length} 份方案` : '方案');
+          const sent = await actions.deliverPrompt(msg, draftIds.length > 1 ? tr('{n} {n|design|designs}', { n: draftIds.length }) : tr('design'));
           if (!sent || !sent.ok) return { ok: false, delivered: false };
         }
         const res = await adapter.setDraftStatus({ workspace_path: ws, draft_ids: draftIds, status, ...expectedConv() });
@@ -1972,7 +1977,7 @@ export function createStudioStore(adapter) {
         emit();
         return { ok: true };
       } catch (err) {
-        state.errorMessage = err?.message || '草稿状态更新失败。';
+        state.errorMessage = err?.message || tr('Could not update the draft.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -1984,15 +1989,15 @@ export function createStudioStore(adapter) {
       const base = { workspace_path: ws, ...(draftIds ? { draft_ids: draftIds } : {}), ...expectedConv() };
       try {
         const pack = await adapter.sendAnnotations(base);
-        if (!pack?.message) return { ok: false };
-        const sent = await actions.deliverPrompt(pack.message, `${pack.count || ''} 条批注`);
+        if (!messageOf(pack)) return { ok: false };
+        const sent = await actions.deliverPrompt(messageOf(pack), tr('{count} {count|note|notes}', { count: pack.count || '' }));
         if (!sent?.ok) return { ok: false, delivered: false };
         const res = await adapter.sendAnnotations({ ...base, mark_sent: true, annotation_ids: pack.annotation_ids });
         if (res?.summary && state.data.project) state.data.project = { ...state.data.project, canvas_summary: res.summary };
         await actions.loadCanvas();
         return { ok: true, count: res?.count || 0 };
       } catch (err) {
-        state.errorMessage = err?.message || '批注发送失败。';
+        state.errorMessage = err?.message || tr('Could not send the notes.');
         emit();
         return { ok: false, error: state.errorMessage };
       }
@@ -2036,24 +2041,24 @@ export function createStudioStore(adapter) {
     async getReviewReport(reportPath) {
       const ws = state.data.project?.workspace_path || '';
       if (!ws || !reportPath || typeof adapter.getReviewReport !== 'function') {
-        return { ok: false, error: '当前项目未加载或缺少报告路径。' };
+        return { ok: false, error: tr('No project loaded, or the report path is missing.') };
       }
       try {
         return await adapter.getReviewReport(ws, reportPath);
       } catch (err) {
-        return { ok: false, error: err?.message || '读取评审报告失败。' };
+        return { ok: false, error: err?.message || tr('Could not read the review report.') };
       }
     },
 
     async runPromptAudit() {
       const ws = state.data.project?.workspace_path || '';
       if (!ws || typeof adapter.runPromptAudit !== 'function') {
-        return { ok: false, error: '当前项目未加载或不支持提示词公理审计。' };
+        return { ok: false, error: tr('No project loaded, or prompt audits are not supported.') };
       }
       try {
         return await adapter.runPromptAudit(ws);
       } catch (err) {
-        return { ok: false, error: err?.message || '提示词工程公理审计失败。' };
+        return { ok: false, error: err?.message || tr('Prompt audit failed.') };
       }
     },
   };

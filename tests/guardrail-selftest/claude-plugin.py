@@ -114,7 +114,7 @@ def web_studio_checks():
         opened = tool_call('open_maus_studio')
         text = opened['content'][0]['text']
         match = re.search(r'(http://127\.0\.0\.1:(\d+))/studio\?t=([\w-]+)', text)
-        assert match and '只有本机能打开' in text, text
+        assert match and 'only this computer can open it' in text, text
         base, token = match.group(1), match.group(3)
         assert opened['structuredContent']['host']['name'] == 'claude'
         assert pane('web')['structuredContent']['url'] == f'{base}/studio?t={token}'
@@ -141,7 +141,7 @@ def web_studio_checks():
         assert http(f'{base}/rpc', {'method': 'tools/call', 'params': {'name': 'no_such_tool'}}, token=token)[0] == 400
         # Nothing drains the outbox yet (no side pane running): the page is told so instead of losing the message.
         status, body = http(f'{base}/outbox', {'text': '发去开发'}, token=token)
-        assert status == 409 and '侧栏' in json.loads(body)['error']
+        assert status == 409 and 'side pane' in json.loads(body)['error']
         assert pane('take_outbox')['structuredContent']['messages'] == []
         assert http(f'{base}/outbox', {'text': '发去开发：draft-1'}, token=token)[0] == 200
         assert http(f'{base}/outbox', {'text': '  '}, token=token)[0] == 409

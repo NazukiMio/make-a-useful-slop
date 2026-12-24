@@ -45,7 +45,7 @@ def sentences(*parts):
 MESSAGES = {
     # Shared terms
     'tier.explore': ('探索', 'Explore'),
-    'tier.light': ('探索', 'Explore'),
+    'tier.light': ('轻量', 'Light'),
     'tier.medium': ('标准', 'Standard'),
     'tier.heavy': ('严格', 'Strict'),
     'tier.custom': ('自定义', 'Custom'),

@@ -70,6 +70,50 @@ assert set(re.findall(r"\bw\('(\w+)'\)", rest)) == {key for key, _, _ in rows}
 code = re.sub(r'^\s*//.*$', '', rest, flags=re.MULTILINE).replace('未知工具|', '')
 assert not CJK.search(code), CJK.search(code)
 
+# Studio: the English text in the code is the key, and zh.js holds the Chinese.
+UI = REPO / 'src/studio/ui-src'
+JS_TEXT = r"'((?:[^'\\]|\\.)*)'"
+unquote = lambda s: re.sub(r'\\(.)', lambda m: {'n': '\n'}.get(m[1], m[1]), s)
+zh_rows = re.findall(rf'^  {JS_TEXT}: {JS_TEXT},$', (UI / 'core/zh.js').read_text(encoding='utf-8'), re.MULTILINE)
+zh_table = {unquote(k): unquote(v) for k, v in zh_rows}
+assert len(zh_table) == len(zh_rows) > 1000
+names = lambda text: set(re.findall(r'\{(\w+)', text))
+for en, zh in zh_table.items():
+    assert zh.strip() and not CJK.search(en) and names(en) == names(zh), (en, zh)
+STUDIO_READS_CHINESE = {'app.js': ("e.key === '，'",), 'i18n.js': ('const join',), 'validators.js': ('split(/[,，', '[「『')}
+asked = set()
+for path in sorted(UI.rglob('*.js')):
+    if 'node_modules' in path.parts or path.name in ('zh.js', 'standalone.js'):
+        continue
+    source = path.read_text(encoding='utf-8')
+    asked |= {unquote(k) for k in re.findall(rf"\b(?:tr|mark)\({JS_TEXT}", source)}
+    asked |= {k for k in re.findall(r"translate\('([A-Z][^']*)'", source)}
+    if path.name == 'shell.js':
+        asked |= set(re.findall(r'\{\{(.+?)\}\}', source))
+        source = source.replace('>中文<', '', 1)  # the language switch names each language in itself
+    source = re.sub(r'const (?:KIND_WORDS|PACK_ZH_SEARCH) = .*?\n[\]}];', '', source, flags=re.DOTALL)  # words to search by
+    for n, line in enumerate(re.sub(r'/\*.*?\*/', lambda m: '\n' * m[0].count('\n'), source, flags=re.DOTALL).splitlines(), 1):
+        if CJK.search(re.sub(r'(^|\s)//.*$', '', line)):
+            assert any(part in line for part in STUDIO_READS_CHINESE.get(path.name, ())), (path.name, n, line.strip()[:120])
+for path in (REPO / 'src/studio/maus_mcp_server.py', REPO / 'src/studio/web_server.py'):
+    patterns = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'say' and isinstance(node.args[0], ast.Constant):
+            asked.add(node.args[0].value)
+            assert names(node.args[0].value) <= {k.arg for k in node.keywords} or any(k.arg is None for k in node.keywords), node.lineno
+        if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'compile' or isinstance(node, ast.Compare):
+            patterns |= {id(n) for n in ast.walk(node)}
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and CJK.search(node.value):
+            assert id(node) in patterns, (path.name, node.lineno, node.value[:80])
+assert not asked - set(zh_table), sorted(asked - set(zh_table))
+studio_tiers = [(zh_table[k], k) for k in ('Explore', 'Light', 'Standard', 'Strict', 'Custom')]
+gate_tiers = [messages.MESSAGES[f'tier.{k}'] for k in ('explore', 'light', 'medium', 'heavy', 'custom')]
+assert studio_tiers == [tuple(p) for p in gate_tiers], (studio_tiers, gate_tiers)
+for preset in json.loads((REPO / 'templates/ui-presets/manifest.json').read_text(encoding='utf-8'))['presets']:
+    shown = {k: v for k, v in preset.items() if k != 'en'} | preset.get('en', {})
+    text = json.dumps({k: shown.get(k) for k in ('name', 'plain_summary', 'color_rationale', 'copy_voice', 'anti_slop', 'not_for')}, ensure_ascii=False)
+    assert not re.search('[\u4e00-\u9fff]', text), (preset['id'], text)
+
 with tempfile.TemporaryDirectory() as tmp:
     prefs = Path(tmp) / 'prefs.json'
     os.environ['MAUS_CONFIG_DIR'] = tmp
