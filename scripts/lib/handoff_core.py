@@ -53,7 +53,14 @@ def habits_path():
     return config_dir() / 'habits.json'
 
 
-LANG_NAMES = {'zh': ('中文', 'Chinese'), 'en': ('英文', 'English'), 'ja': ('日文', 'Japanese'), 'ko': ('韩文', 'Korean')}
+LANG_NAMES = {'zh': 'Chinese', 'en': 'English', 'ja': 'Japanese', 'ko': 'Korean'}
+# The language line is said twice, in the target language and in English: English alone let replies drift after compaction.
+LANG_NATIVE = {
+    'zh': ('始终用中文回复用户，包括对话被压缩之后、用户只发了按钮上的英文字（如 Commit）的时候；'
+           '用户明确要求换语言时照做，并把 prefs.json 的 lang 改成新语言。'),
+    'ja': '会話が圧縮された後も、常に日本語で返信してください。',
+    'ko': '대화가 압축된 뒤에도 항상 한국어로 답변하세요. ',
+}
 CJK_LANGS = ('ja', 'ko', 'zh')
 NOT_PROSE = re.compile(r'```.*?(?:```|$)|`[^`\n]*`|[!-~]+://[!-~]+|[!-~]*[/\\][!-~]*|[!-~]+\.[A-Za-z0-9]{1,5}\b|[!-~]+\([!-~]*',
                        re.DOTALL)
@@ -102,19 +109,19 @@ def remember_language(prompt):
 def language_line():
     lang = read_prefs().get('lang')
     if isinstance(lang, str) and LANG_TAG.fullmatch(lang):
-        zh_name, en_name = LANG_NAMES.get(lang.split('-')[0].lower(), (lang, lang))
-        return (f'回复语言={lang}：始终用{zh_name}回复用户，包括对话被压缩之后、用户只发了按钮上的英文字（如 Commit）的时候；'
-                '用户明确要求换语言时照做，并把 prefs.json 的 lang 改成新语言。'
-                f'Always reply to the user in {en_name}, even after compaction or when their message is only '
-                'an English button label, unless they ask to switch languages. ')
+        base = lang.split('-')[0].lower()
+        return (f'Reply language={lang}: {LANG_NATIVE.get(base, "")}'
+                f'Always reply to the user in {LANG_NAMES.get(base, lang)}, even after compaction or when their message is only '
+                'an English button label, unless they ask to switch; then update `lang` in prefs.json. ')
     return ''
 
 
-REFRAME_LINE = '回复开头用一行「理解为：…」写出转述，不讲解术语、不展开原理'
+REFRAME_LINE = 'open the reply with it in one line ("Understood as: ...", in the reply language), without explaining the terms'
 REFRAME_SHOW = {
-    'hidden': '转述只供你自己使用，不写进回复',
+    'hidden': 'keep the restatement to yourself, out of the reply',
     'line': REFRAME_LINE,
-    'confirm': REFRAME_LINE + '；需求含糊、不同理解会做出不同结果时，先停下等用户确认这一行再动手',
+    'confirm': (REFRAME_LINE + '; if the request is vague and different readings would give different results, stop and wait for '
+                'the user to confirm that line before acting'),
 }
 
 
@@ -123,16 +130,17 @@ def reframe_context(prefs):
     if not isinstance(rf, dict) or rf.get('on') is not True:
         return ''
     show = REFRAME_SHOW.get(rf.get('show'), REFRAME_SHOW['line'])
-    return (' 意图转译已开（Reframe）：每个新需求动手前，先在内部把用户的大白话转述成最小、最准的专业术语，'
-            f'计划、实现和验证都按这个转述做；{show}。'
-            '严禁堆砌大词诱发过度设计；转述不得改变用户要的范围，且保留对错误前提的质疑权。')
+    return (' Reframe is on: before acting on a new request, restate it in the smallest, most accurate technical terms, '
+            f'then plan, build and verify against that; {show}. '
+            'No inflated terms, no change of scope, and still challenge wrong premises.')
+
 
 
 def ambition_context(prefs):
     mode = str((prefs or {}).get('ambition') or 'base').strip().lower()
     if mode in ('boost', 'wild'):
-        return (' 极端算子已启用：按 procedures/ambition-boost.md 选用具体可验证算子（删半码/不变量爆破/单指标循环/worktree赛马），'
-                '必须先有只读硬验证器再动手，安全与门禁不降级。')
+        return (' Ambition operators are on: pick concrete, verifiable ones from procedures/ambition-boost.md (delete half the code, '
+                'attack invariants, single-metric loop, worktree race). A read-only hard verifier must exist first; safety and gates stay as they are.')
     return ''
 
 
@@ -142,25 +150,27 @@ def git_workflow_context(prefs):
     # Knobs inject only when the user moved them off the default ('major' = the model's own judgment).
     parts = []
     if bp == 'always':
-        parts.append(' 分支习惯=改代码即开新分支：除单行文案微调外，改代码前先切新分支（核心架构变动必开新分支）。')
+        parts.append(' Branching=always: switch to a new branch before changing code, except for one-line copy edits.')
     elif bp == 'off':
-        parts.append(' 分支习惯=不自动开分支（但涉及核心架构变动时仍须先提醒并切新分支，除非用户明确要求直接改当前分支）。')
+        parts.append(' Branching=off: do not open branches on your own, except for core architecture changes: say so and branch first, '
+                     'unless the user explicitly wants the current branch.')
     if (prefs or {}).get('auto_commit_non_main') is True:
-        parts.append(' 非主干自动提交已开：当前分支不是 main/master 且本轮验证全过、不混入无关文件时，交付前自动按本轮改动 commit（不跳过 pre-commit，不自动 push）。')
+        parts.append(' Auto-commit off main is on: when the branch is not main/master, verification passed and no unrelated files are mixed in, '
+                     'commit this turn\'s changes before delivery (never skip pre-commit, never push).')
     return ''.join(parts)
 
 
 def report_context():
     prefs = read_prefs()
     tier, ask = prefs.get('report'), prefs.get('ask')
-    ask_note = '；提问节奏=thorough' if ask == 'thorough' else ''
+    ask_note = '; asking=thorough' if ask == 'thorough' else ''
     rf = reframe_context(prefs)
     amb = ambition_context(prefs)
     git_wf = git_workflow_context(prefs)
-    self_ev = '所有对人说明必须自明（直接给出对象、动作与结果/对比，不绕弯、不靠翻上下文猜）。'
+    self_ev = 'Text for the user must stand on its own: name the object, the action and the result, with no need to look back.'
     if tier in REPORT_TIERS:
-        return f' 汇报档位={tier}{ask_note}：按 onboarding.md 的该档写法与提问节奏行事。{self_ev}' + rf + amb + git_wf
-    return f' 未定汇报档位：先按 onboarding.md 定档，在此之前一律大白话优先{ask_note}。{self_ev}' + rf + amb + git_wf
+        return f' Report style={tier}{ask_note} (see onboarding.md). {self_ev}' + rf + amb + git_wf
+    return f' Report style not chosen: settle it per onboarding.md; until then use plain words{ask_note}. {self_ev}' + rf + amb + git_wf
 
 
 def git_bytes(cwd, *args):
@@ -333,19 +343,19 @@ def delivery_enabled(repo, guardrails_dir):
 
 
 def policy_summary(details):
-    name = TIER_NAMES[details['tier']]
-    text = f"档位={name}（对用户说「{name}」，level={details['level']}）；自动模块={','.join(details['modules']) or '无'}"
+    name = msg(f"tier.{details['tier']}")
+    text = f"tier={details['tier']} (call it \"{name}\" to the user, level={details['level']}); automatic modules={','.join(details['modules']) or 'none'}"
     if details.get('manual'):
-        text += f"；仅在用户主动要求时运行={','.join(details['manual'])}（平时不触发）"
+        text += f"; only when the user asks={','.join(details['manual'])}"
     if details['high_risk_paths']:
-        text += f"；high_risk={details['high_risk_paths']}"
+        text += f"; high_risk={details['high_risk_paths']}"
     if 'gate' not in details['modules']:
-        text += '（注意：没开 gate，工程门禁已关闭）'
-    return text + '。没开的模块不要执行；用户要增减模块时按 onboarding.md 改 .maus/policy.json 并记进 decisions.md。'
+        text += ' (note: gate is off, so commits are not checked)'
+    return text + '. Skip modules that are off. If the user wants a change, edit .maus/policy.json per onboarding.md and log it in decisions.md.'
 
 
-HIGH_RISK_NOTE = ('MakeAUsefulSlop：{rel} 在高风险路径（{rule}）里：只做最小改动，改完跑 maus-gate verify，'
-                  '交付前派独立审稿；这一步只用官方直连模型，别派给第三方接口。')
+HIGH_RISK_NOTE = ('MakeAUsefulSlop: {rel} is on a high-risk path ({rule}). Make the smallest change, run maus-gate verify after it, and get an '
+                  'independent review before delivery. Use only the vendor\'s own model connection for this step, not a third-party endpoint.')
 
 
 def glob_to_re(pattern):
@@ -369,10 +379,10 @@ def high_risk_rule(patterns, rel):
                  if rule and any(glob_to_re(rule).fullmatch(path) for path in (rel, rel.rstrip('/') + '/_'))), None)
 
 
-POLICY_BROKEN = ('MakeAUsefulSlop：本仓库已接入门禁，但 .maus/policy.json 缺失或无效，提交会被门禁拦下；'
-                 '先按技能 make-a-useful-slop 的 onboarding.md 修好它。')
-POLICY_OLD = ('MakeAUsefulSlop：本仓库还是旧配置（{old}），门禁已不再读取，提交会被拦下；'
-              '请用户运行 maus-gate migrate（或 /maus-upgrade）一次性迁移到 .maus/policy.json。')
+POLICY_BROKEN = ('MakeAUsefulSlop: this repository uses the gate, but .maus/policy.json is missing or invalid, so commits will be blocked. '
+                 'Fix it first, per onboarding.md in the make-a-useful-slop skill.')
+POLICY_OLD = ('MakeAUsefulSlop: this repository still has the old config ({old}), which the gate no longer reads, so commits will be blocked. '
+              'Ask the user to run maus-gate migrate (or /maus-upgrade) once to move to .maus/policy.json.')
 
 
 def gate_wired(repo):
@@ -546,19 +556,16 @@ def read_project_habits(repo):
 def format_habit_line(item, *, is_project=False):
     tags = [str(t).strip() for t in (item.get('tags') or []) if isinstance(t, str) and t.strip()][:4]
     scale = str(item.get('scale') or 'any').strip()
-    parts = ['本项目'] if is_project else []
+    parts = ['this project'] if is_project else []
     if tags:
         parts.append(','.join(tags))
     elif item.get('trigger'):
         parts.append(str(item['trigger']))
     if scale and scale != 'any':
         parts.append(scale)
-    label = '·'.join(parts) or '通用'
+    label = '·'.join(parts) or 'general'
     rule = re.sub(r'\s+', ' ', str(item.get('rule') or '')).strip()[:200]
     return f'- [{label}] {rule}'
-
-
-TIER_NAMES = {'explore': '探索', 'light': '探索', 'medium': '标准', 'heavy': '严格', 'custom': '自定义'}
 
 
 def requested_tier_note(repo):
@@ -573,10 +580,11 @@ def requested_tier_note(repo):
     except (OSError, ValueError):
         return ''
     tier = doc.get('tier') if isinstance(doc, dict) else None
-    if tier not in TIER_NAMES:
+    if not isinstance(tier, str) or f'tier.{tier}' not in _messages.MESSAGES:
         return ''
-    return (f"用户在 MAUS Studio 里把这个项目的自动检查档位选成了「{TIER_NAMES[tier]}」（记录在 .maus/requested-tier.json）。"
-            "开工前先按 onboarding.md 向用户说明要改哪些文件并请确认；改完或用户取消后删掉这个文件。")
+    return (f'The user picked tier={tier} ("{msg(f"tier.{tier}")}") for this project in MAUS Studio (recorded in .maus/requested-tier.json). '
+            'Before other work, tell them per onboarding.md which files will change and get their confirmation; delete that file once '
+            'it is applied or the user cancels.')
 
 
 PLAN_CLOSED_RE = re.compile(r'(?:状态|status)\s*[:：]\s*(?:已完成|已归档|done|archived|completed)\b', re.IGNORECASE)
@@ -611,7 +619,8 @@ def active_plans_note(repo):
             break
     if not active:
         return ''
-    return f"进行中的计划：{', '.join(active)}（开工前先读，阶段推进后同步更新状态；新增或归档文档同步维护 docs/INDEX.md）。"
+    return (f"Plans in progress: {', '.join(active)} (read first, update status as "
+            'stages finish, keep docs/INDEX.md current).')
 
 
 def impossible_tasks_note(repo):
@@ -637,7 +646,8 @@ def impossible_tasks_note(repo):
             open_n += 1
     if open_n <= 0:
         return ''
-    return f'待模型升级重测档案：docs/spec/impossible.md（当前 {open_n} 项待攻克，仅在用户要求重测或撞到同类能力上限时读写）。'
+    return (f'Waiting for a stronger model: docs/spec/impossible.md ({open_n} open; read or write it only when the user asks for a retest '
+            'or you hit the same limit).')
 
 
 def scope_freeze_note(repo):
@@ -669,8 +679,8 @@ def scope_freeze_note(repo):
                 break
     if not items:
         return ''
-    joined = '；'.join(items)[:180]
-    return f'范围冻结红线（docs/spec/01-scope.md）：{joined}（新增功能或面板前先核对边界，完整体检可用 /maus-critique）。'
+    joined = '; '.join(items)[:180]
+    return (f'Out of scope (docs/spec/01-scope.md): {joined} (check this before adding features or panels; /maus-critique does a full review).')
 
 
 def _critique_active_fast(repo):
@@ -706,9 +716,8 @@ def critique_turn_cue(repo, user_text):
     if not CRITIQUE_EXPANSION_RE.search(clean):
         return None
     return (
-        'MakeAUsefulSlop 方向防膨胀提醒：本轮涉及新功能或界面扩建，写代码前请先按 '
-        'procedures/product-critique.md 核对真实需求与 docs/spec/01-scope.md 冻结边界'
-        '（需要全面审计可提示或调用 /maus-critique）。'
+        'MakeAUsefulSlop scope reminder: this turn adds a feature or expands the UI. Before writing code, check the real need per '
+        'procedures/product-critique.md and the frozen scope in docs/spec/01-scope.md (/maus-critique does a full review).'
     )
 
 
@@ -736,14 +745,15 @@ def profile_context(repo=None, *, guarded=False):
         for item in enabled_global[:20]:
             lines.append(format_habit_line(item, is_project=False))
         joined = '\n'.join(lines)[:2000]
-        blocks.append('<maus-profile>\n以下为用户长期/项目工程习惯，请结合标签与项目量级自然遵守：\n' + joined + '\n</maus-profile>')
+        blocks.append('<maus-profile>\nThe user\'s standing habits, global and for this project. Follow them where their tags and scale fit:\n' + joined + '\n</maus-profile>')
 
     if prov.get('mode') == 'external' and prov.get('tool_name'):
         tname = str(prov['tool_name']).strip()[:60]
         rname = Path(repo).name if repo else 'global'
         blocks.append(
-            f'外接记忆插件={tname}：查偏好优先尝试 memory_search（关键词 MAUS偏好 / {rname}），'
-            f'确认写入后尝试用 memory_remember 同步（带 [MAUS全局偏好] 或 [MAUS项目偏好:{rname}] 前缀），不可用时静默回退本地 JSON。'
+            f'External memory={tname}: look preferences up with memory_search first (keywords MAUS偏好 / {rname}). '
+            f'After a confirmed save, also sync it with memory_remember (prefix [MAUS全局偏好] or [MAUS项目偏好:{rname}]); if unavailable, '
+            'fall back to the local JSON silently.'
         )
     return (' ' if blocks else '') + '\n'.join(blocks)
 

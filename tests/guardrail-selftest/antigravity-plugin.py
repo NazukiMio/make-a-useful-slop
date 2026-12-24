@@ -96,13 +96,13 @@ assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_
 (plain_repo / '.guardrails').mkdir()
 assert run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)}) == {}, 'gate not wired, no profile: stay quiet'
 subprocess.run(['git', 'config', 'core.hooksPath', '.guardrails'], cwd=plain_repo, check=True)
-assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert 'missing or invalid' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 subprocess.run(['git', 'config', '--unset', 'core.hooksPath'], cwd=plain_repo, check=True)
 (plain_repo / '.guardrails').rmdir()
 (plain_repo / '.git/hooks').mkdir(parents=True, exist_ok=True)
 (plain_repo / '.git/hooks/pre-commit').write_text('#!/usr/bin/env bash\n# MAUS-MANAGED-PRE-COMMIT\n', encoding='utf-8')
 (plain_repo / '.git/hooks/pre-commit').chmod(0o755)
-assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert 'missing or invalid' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(plain_repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 (plain_repo / '.git/hooks/pre-commit').unlink()
 assert run_hook_raw(CMD_PRE_TOOL, {
     'hookEventName': 'PreToolUse',
@@ -147,19 +147,19 @@ git('commit', '-qm', 'Initialize fixture')
 
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
-assert '档位=标准' in session_msg and 'high_risk=internal/auth/**' in session_msg
+assert 'tier=medium' in session_msg and 'high_risk=internal/auth/**' in session_msg
 assert f"Load skill '{expected_name}' (alias: '{expected_alias}')" in session_msg, session_msg
-assert '未定汇报档位' in session_msg
+assert 'Report style not chosen' in session_msg
 agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
 agy_prefs.parent.mkdir(parents=True, exist_ok=True)
 agy_prefs.write_text('{"report": "plain", "ask": "thorough"}')
 plain_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
-assert '汇报档位=plain' in plain_msg and '提问节奏=thorough' in plain_msg and '回复语言' not in plain_msg, plain_msg
+assert 'Report style=plain' in plain_msg and 'asking=thorough' in plain_msg and '回复语言' not in plain_msg, plain_msg
 agy_prefs.write_text('{"report": "plain", "lang": "zh-CN"}')
 lang_msg = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
-assert '回复语言=zh-CN' in lang_msg and '按钮' in lang_msg, lang_msg
+assert 'Reply language=zh-CN' in lang_msg and '按钮' in lang_msg, lang_msg
 agy_prefs.write_text('{"report": 1}')
-assert '未定汇报档位' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert 'Report style not chosen' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 agy_prefs.unlink()
 
 assert run_hook_raw(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
@@ -211,7 +211,7 @@ assert run_hook_raw(CMD_PRE_TOOL, {
 (repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["bogus"]}\n', encoding='utf-8')
 assert run_hook(CMD_PRE_TOOL, {'hookEventName': 'PreToolUse', 'cwd': str(repo),
                                'toolCall': {'name': 'read_file', 'args': {'Path': 'docs/spec/deferred.md'}}}).get('decision') == 'force_ask'
-assert '缺失或无效' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
+assert 'missing or invalid' in run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})['injectSteps'][0]['systemMessage']['systemMessage']
 (repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "delivery", "critique:brief", "review", "security:light"], "high_risk": ["internal/auth/**"]}\n', encoding='utf-8')
 
 for bad_cmd in (

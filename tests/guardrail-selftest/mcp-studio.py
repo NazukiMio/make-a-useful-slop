@@ -1641,12 +1641,12 @@ sys.path.insert(0, str(repo_root / 'scripts' / 'lib'))
 import handoff_core as _hc  # noqa: E402
 assert _hc.reframe_context({}) == '' and _hc.reframe_context({'reframe': {'on': False, 'show': 'line'}}) == ''
 rf_ctx = {s: _hc.reframe_context({'reframe': {'on': True, 'show': s}}) for s in ('hidden', 'line', 'confirm', 'tail')}
-assert all('在内部' in c for c in rf_ctx.values()), rf_ctx
-assert '理解为' not in rf_ctx['hidden'] and '不写进回复' in rf_ctx['hidden'], rf_ctx
-assert '理解为' in rf_ctx['line'] and '等用户确认' not in rf_ctx['line'], rf_ctx
-assert '理解为' in rf_ctx['confirm'] and '等用户确认' in rf_ctx['confirm'], rf_ctx
+assert all('restate it in' in c for c in rf_ctx.values()), rf_ctx
+assert 'Understood as' not in rf_ctx['hidden'] and 'out of the reply' in rf_ctx['hidden'], rf_ctx
+assert 'Understood as' in rf_ctx['line'] and 'wait for the user' not in rf_ctx['line'], rf_ctx
+assert 'Understood as' in rf_ctx['confirm'] and 'wait for the user' in rf_ctx['confirm'], rf_ctx
 assert rf_ctx['tail'] == rf_ctx['line'], 'prefs saved before the change must keep working'
-assert '轻量' not in _hc.requested_tier_note(ws_lite) and '标准' in _hc.requested_tier_note(ws_lite)
+assert 'tier=medium' in _hc.requested_tier_note(ws_lite)
 assert _hc.requested_tier_note(ws_tier) == ''
 
 # Review scores written by the assistant reach the overview

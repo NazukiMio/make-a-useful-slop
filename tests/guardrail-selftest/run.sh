@@ -1829,7 +1829,7 @@ if c.ambition_context({'ambition': 'base'}) != '' or c.ambition_context({}) != '
     bad.append('ambition:base')
 if 'ambition-boost.md' not in c.ambition_context({'ambition': 'boost'}) or 'ambition-boost.md' not in c.ambition_context({'ambition': 'wild'}):
     bad.append('ambition:boost-wild')
-if '必须自明' not in c.report_context():
+if 'must stand on its own' not in c.report_context():
     bad.append('self-evidence')
 plan_repo = Path(sys.argv[2]) / 'plan-probe'
 plans_dir = plan_repo / 'docs' / 'spec' / 'plans'
@@ -1841,11 +1841,11 @@ if 'active-one.md' not in note or 'done-one.md' in note:
     bad.append(f'plans:{note}')
 for bp in ('off', 'major', 'always'):
     gw = c.git_workflow_context({'branch_policy': bp, 'auto_commit_non_main': True})
-    if ('核心架构' in gw) != (bp != 'major') or '非主干自动提交已开' not in gw:
+    if (f'Branching={bp}' in gw) != (bp != 'major') or 'Auto-commit off main is on' not in gw:
         bad.append(f'git_wf:{bp}')
 if c.git_workflow_context({}) != '':
     bad.append('git_wf:default_injects')
-if '非主干自动提交已开' in c.git_workflow_context({'branch_policy': 'major', 'auto_commit_non_main': False}):
+if 'Auto-commit off main' in c.git_workflow_context({'branch_policy': 'major', 'auto_commit_non_main': False}):
     bad.append('git_wf:autocommit_off')
 scope_repo = Path(sys.argv[2]) / 'scope-probe'
 (scope_repo / 'docs' / 'spec').mkdir(parents=True, exist_ok=True)
@@ -2003,7 +2003,7 @@ assert h.impossible_tasks_note(tmp) == ''
     '# Imp\n\n## Task A\n- **status**: open\n\n## Task B\n- **status**: retested-pass\n', encoding='utf-8'
 )
 note = h.impossible_tasks_note(tmp)
-assert 'docs/spec/impossible.md' in note and '1 项待攻克' in note, note
+assert 'docs/spec/impossible.md' in note and '(1 open;' in note, note
 print('ok')
 PYEOF
 )
