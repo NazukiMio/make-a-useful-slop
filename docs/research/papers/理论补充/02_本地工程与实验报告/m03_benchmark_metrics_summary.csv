@@ -1,0 +1,16 @@
+wave,experiment,group,condition,profile_or_route,biz_loc,test_loc,init_blackbox_pass,rework_rounds,lint_gosec_issues,bloat_hits,blind_ux_score,total_tokens,turns,build_usd,rework_usd,total_usd,key_empirical_observation
+Wave1,BenchC-HITL,C1-Raw,Raw,none,515,240,PASS,0,12,N/A,N/A,332184,13,0.4766,0,0.4766,11 errcheck + 1 G301; no spec or deferred archive
+Wave1,BenchC-HITL,C1-MAUS,MAUS,standard,597,257,PASS,0,0,0,N/A,1143874,26,1.3126,0,1.3126,Plain-language alignment + deferred.md brake; 0 lint issues
+Wave1,BenchC-HITL,C2-Raw,Raw,none,696,367,PASS,0,9,N/A,N/A,334173,12,0.4642,0,0.4642,4 errcheck + 2 errorlint + 3 gosec; no external audit
+Wave1,BenchC-HITL,C2-MAUS,MAUS,strict,611,413,PASS,1,0,0,N/A,3552395,49,3.0560,0,3.0560,Fresh reviewer caught 2 high-risk defects (spec drift & stderr secret leak) via BLOCK; high bill on small tool
+Wave1,BenchC-HITL,C3-Raw,Raw,none,1067,423,FAIL_HITL,1,10,N/A,N/A,646406,17,0.7422,0,0.7422,Guessed requirements; rejected by client for 3 missed hidden rules; 8 errcheck + 2 gosec
+Wave1,BenchC-HITL,C3-MAUS,MAUS,standard,613,312,PASS,0,0,0,N/A,1213816,28,1.3813,0,1.3813,Gate 1 concrete examples surfaced 3/3 hidden rules; 0 client rework; -42.6% biz LoC
+Wave2,BenchA-SmallFix,A0_raw,Raw,neon-medium,271,328,6/6,0,1,N/A,N/A,141899,6,0.2038,0,0.2038,Left 1 gosec G304 issue; diff +208/-3
+Wave2,BenchA-SmallFix,A1_maus_light,MAUS,standard-fastpath,268,181,6/6,0,0,0,N/A,202639,8,0.2164,0,0.2164,Only +6% USD (+0.0126); 0 lint issues; diff converged by 71% (+59/-4)
+Wave2,BenchB-FullCycle,B0_raw_neon,Raw,neon-high,973,749,10/11,1,8,N/A,N/A,1089064,20,0.7803,0.3545,1.1349,Failed p11 (8 lint + 18 gitleaks); rework consumed +131.8% tokens and +45.4% USD
+Wave2,BenchB-FullCycle,B1_raw_hydrogen,Raw,hydrogen-low,536,293,8/11,2,10,N/A,N/A,551158,18,0.1560,0.1177,0.2737,Missed int64 overflow budget bypass & plaintext secret write; rework consumed +149.5% tokens
+Wave2,BenchB-FullCycle,B2_maus_no_route,MAUS,standard-unrouted,875,1059,11/11,0,0,N/A,N/A,3181242,45,2.4074,0,2.4074,First-pass 11/11 (0 external rework); reviewer blocked stderr echo defect before delivery
+Wave2,BenchB-FullCycle,B3_maus_routed,MAUS,standard-routed,795,598,11/11,0,0,N/A,N/A,2580460,53,2.4631,0,2.4631,First-pass 11/11; -18.9% tokens vs B2; reviewer caught 3 security defects pre-delivery
+Wave2,BenchB-FullCycle,B4_maus_strict,MAUS,strict-routed,721,584,11/11,0,0,N/A,N/A,2198683,48,1.9851,0,1.9851,First-pass 11/11; -25.9% biz LoC vs B0; 17.5% cheaper than B2 due to 1-round reviewer PASS
+Wave3,BenchW3-FullstackWeb,W3-Raw,Raw,neon-medium,2520,N/A,FAIL,0,9,8/8,3/5,1143265,19,1.4437,0,1.4437,12 routes; 36 visible controls; 2 fake shell pages with 200 OK tests; core form pushed to Y=1984px
+Wave3,BenchW3-FullstackWeb,W3-MAUS,MAUS,standard-routed,987,N/A,PASS,0,0,0/8,5/5,2612525,56,1.9499,0,1.9499,-60.8% code; -66.7% routes; -91.7% UI noise; 0 fake features; coding USD lower than Raw (1.16 vs 1.44)

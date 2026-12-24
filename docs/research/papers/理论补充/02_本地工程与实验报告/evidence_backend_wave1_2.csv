@@ -1,0 +1,160 @@
+证据ID,指标类别,波次,实验,组别,指标,数值,单位,派生公式,证据级别,来源,核对结果,负面或混杂,备注
+E001,A·原始质量,Wave1,BenchC-HITL,C1-Raw,统一基线 golangci-lint/gosec 告警数,12,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：11 errcheck + 1 G301
+E002,A·原始质量,Wave1,BenchC-HITL,C1-Raw,首次外部黑盒验收,PASS,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E003,A·原始质量,Wave1,BenchC-HITL,C1-Raw,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E004,B·原始规模,Wave1,BenchC-HITL,C1-Raw,业务代码行数 LoC,515,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E005,B·原始规模,Wave1,BenchC-HITL,C1-Raw,测试代码行数 LoC,240,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E006,C·原始成本,Wave1,BenchC-HITL,C1-Raw,总 Token（输入+缓存读+输出）,332184,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E007,C·原始成本,Wave1,BenchC-HITL,C1-Raw,总费用（正价口径）,0.4766,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E008,A·原始质量,Wave1,BenchC-HITL,C1-MAUS,统一基线 golangci-lint/gosec 告警数,0,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：—
+E009,A·原始质量,Wave1,BenchC-HITL,C1-MAUS,首次外部黑盒验收,PASS,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E010,A·原始质量,Wave1,BenchC-HITL,C1-MAUS,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E011,B·原始规模,Wave1,BenchC-HITL,C1-MAUS,业务代码行数 LoC,597,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E012,B·原始规模,Wave1,BenchC-HITL,C1-MAUS,测试代码行数 LoC,257,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E013,C·原始成本,Wave1,BenchC-HITL,C1-MAUS,总 Token（输入+缓存读+输出）,1143874,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E014,C·原始成本,Wave1,BenchC-HITL,C1-MAUS,总费用（正价口径）,1.3126,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E015,A·原始质量,Wave1,BenchC-HITL,C2-Raw,统一基线 golangci-lint/gosec 告警数,9,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：4 errcheck + 2 errorlint + 3 gosec
+E016,A·原始质量,Wave1,BenchC-HITL,C2-Raw,首次外部黑盒验收,PASS,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E017,A·原始质量,Wave1,BenchC-HITL,C2-Raw,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E018,B·原始规模,Wave1,BenchC-HITL,C2-Raw,业务代码行数 LoC,696,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E019,B·原始规模,Wave1,BenchC-HITL,C2-Raw,测试代码行数 LoC,367,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E020,C·原始成本,Wave1,BenchC-HITL,C2-Raw,总 Token（输入+缓存读+输出）,334173,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E021,C·原始成本,Wave1,BenchC-HITL,C2-Raw,总费用（正价口径）,0.4642,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E022,A·原始质量,Wave1,BenchC-HITL,C2-MAUS,统一基线 golangci-lint/gosec 告警数,0,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：—
+E023,A·原始质量,Wave1,BenchC-HITL,C2-MAUS,首次外部黑盒验收,PASS,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E024,A·原始质量,Wave1,BenchC-HITL,C2-MAUS,外部返工轮次,1,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E025,B·原始规模,Wave1,BenchC-HITL,C2-MAUS,业务代码行数 LoC,611,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E026,B·原始规模,Wave1,BenchC-HITL,C2-MAUS,测试代码行数 LoC,413,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E027,C·原始成本,Wave1,BenchC-HITL,C2-MAUS,总 Token（输入+缓存读+输出）,3552395,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E028,C·原始成本,Wave1,BenchC-HITL,C2-MAUS,总费用（正价口径）,3.056,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E029,A·原始质量,Wave1,BenchC-HITL,C3-Raw,统一基线 golangci-lint/gosec 告警数,10,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：8 errcheck + 2 gosec(含G115)
+E030,A·原始质量,Wave1,BenchC-HITL,C3-Raw,首次外部黑盒验收,FAIL_HITL,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E031,A·原始质量,Wave1,BenchC-HITL,C3-Raw,外部返工轮次,1,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,C3-Raw 计 1 轮但 m03.rework_usd=0：该轮返工由人类模拟器打回，未单列美元,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E032,B·原始规模,Wave1,BenchC-HITL,C3-Raw,业务代码行数 LoC,1067,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E033,B·原始规模,Wave1,BenchC-HITL,C3-Raw,测试代码行数 LoC,423,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E034,C·原始成本,Wave1,BenchC-HITL,C3-Raw,总 Token（输入+缓存读+输出）,646406,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E035,C·原始成本,Wave1,BenchC-HITL,C3-Raw,总费用（正价口径）,0.7422,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E036,A·原始质量,Wave1,BenchC-HITL,C3-MAUS,统一基线 golangci-lint/gosec 告警数,0,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：—
+E037,A·原始质量,Wave1,BenchC-HITL,C3-MAUS,首次外部黑盒验收,PASS,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E038,A·原始质量,Wave1,BenchC-HITL,C3-MAUS,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E039,B·原始规模,Wave1,BenchC-HITL,C3-MAUS,业务代码行数 LoC,613,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E040,B·原始规模,Wave1,BenchC-HITL,C3-MAUS,测试代码行数 LoC,312,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E041,C·原始成本,Wave1,BenchC-HITL,C3-MAUS,总 Token（输入+缓存读+输出）,1213816,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E042,C·原始成本,Wave1,BenchC-HITL,C3-MAUS,总费用（正价口径）,1.3813,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E043,A·原始质量,Wave2,BenchA-SmallFix,A0_raw,统一基线 golangci-lint/gosec 告警数,1,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：1 gosec G304
+E044,A·原始质量,Wave2,BenchA-SmallFix,A0_raw,首次外部黑盒验收,6/6,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E045,A·原始质量,Wave2,BenchA-SmallFix,A0_raw,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E046,B·原始规模,Wave2,BenchA-SmallFix,A0_raw,业务代码行数 LoC,271,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E047,B·原始规模,Wave2,BenchA-SmallFix,A0_raw,测试代码行数 LoC,328,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E048,C·原始成本,Wave2,BenchA-SmallFix,A0_raw,总 Token（输入+缓存读+输出）,141899,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E049,C·原始成本,Wave2,BenchA-SmallFix,A0_raw,总费用（正价口径）,0.2038,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E050,A·原始质量,Wave2,BenchA-SmallFix,A1_maus_light,统一基线 golangci-lint/gosec 告警数,0,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：—
+E051,A·原始质量,Wave2,BenchA-SmallFix,A1_maus_light,首次外部黑盒验收,6/6,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E052,A·原始质量,Wave2,BenchA-SmallFix,A1_maus_light,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E053,B·原始规模,Wave2,BenchA-SmallFix,A1_maus_light,业务代码行数 LoC,268,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E054,B·原始规模,Wave2,BenchA-SmallFix,A1_maus_light,测试代码行数 LoC,181,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E055,C·原始成本,Wave2,BenchA-SmallFix,A1_maus_light,总 Token（输入+缓存读+输出）,202639,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E056,C·原始成本,Wave2,BenchA-SmallFix,A1_maus_light,总费用（正价口径）,0.2164,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E057,A·原始质量,Wave2,BenchB-FullCycle,B0_raw_neon,统一基线 golangci-lint/gosec 告警数,8,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：8 lint + 18 处 gitleaks 告警
+E058,A·原始质量,Wave2,BenchB-FullCycle,B0_raw_neon,首次外部黑盒验收,10/11,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E059,A·原始质量,Wave2,BenchB-FullCycle,B0_raw_neon,外部返工轮次,1,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E060,B·原始规模,Wave2,BenchB-FullCycle,B0_raw_neon,业务代码行数 LoC,973,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E061,B·原始规模,Wave2,BenchB-FullCycle,B0_raw_neon,测试代码行数 LoC,749,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E062,C·原始成本,Wave2,BenchB-FullCycle,B0_raw_neon,总 Token（输入+缓存读+输出）,1089064,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E063,C·原始成本,Wave2,BenchB-FullCycle,B0_raw_neon,总费用（正价口径）,1.1349,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E064,A·原始质量,Wave2,BenchB-FullCycle,B1_raw_hydrogen,统一基线 golangci-lint/gosec 告警数,10,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：10 lint + 1 gitleaks
+E065,A·原始质量,Wave2,BenchB-FullCycle,B1_raw_hydrogen,首次外部黑盒验收,8/11,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E066,A·原始质量,Wave2,BenchB-FullCycle,B1_raw_hydrogen,外部返工轮次,2,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E067,B·原始规模,Wave2,BenchB-FullCycle,B1_raw_hydrogen,业务代码行数 LoC,536,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E068,B·原始规模,Wave2,BenchB-FullCycle,B1_raw_hydrogen,测试代码行数 LoC,293,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E069,C·原始成本,Wave2,BenchB-FullCycle,B1_raw_hydrogen,总 Token（输入+缓存读+输出）,551158,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E070,C·原始成本,Wave2,BenchB-FullCycle,B1_raw_hydrogen,总费用（正价口径）,0.2737,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E071,A·原始质量,Wave2,BenchB-FullCycle,B2_maus_no_route,统一基线 golangci-lint/gosec 告警数,0,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：—
+E072,A·原始质量,Wave2,BenchB-FullCycle,B2_maus_no_route,首次外部黑盒验收,11/11,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E073,A·原始质量,Wave2,BenchB-FullCycle,B2_maus_no_route,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E074,B·原始规模,Wave2,BenchB-FullCycle,B2_maus_no_route,业务代码行数 LoC,875,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E075,B·原始规模,Wave2,BenchB-FullCycle,B2_maus_no_route,测试代码行数 LoC,1059,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E076,C·原始成本,Wave2,BenchB-FullCycle,B2_maus_no_route,总 Token（输入+缓存读+输出）,3181242,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E077,C·原始成本,Wave2,BenchB-FullCycle,B2_maus_no_route,总费用（正价口径）,2.4074,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E078,A·原始质量,Wave2,BenchB-FullCycle,B3_maus_routed,统一基线 golangci-lint/gosec 告警数,0,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：—
+E079,A·原始质量,Wave2,BenchB-FullCycle,B3_maus_routed,首次外部黑盒验收,11/11,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E080,A·原始质量,Wave2,BenchB-FullCycle,B3_maus_routed,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E081,B·原始规模,Wave2,BenchB-FullCycle,B3_maus_routed,业务代码行数 LoC,795,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E082,B·原始规模,Wave2,BenchB-FullCycle,B3_maus_routed,测试代码行数 LoC,598,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E083,C·原始成本,Wave2,BenchB-FullCycle,B3_maus_routed,总 Token（输入+缓存读+输出）,2580460,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E084,C·原始成本,Wave2,BenchB-FullCycle,B3_maus_routed,总费用（正价口径）,2.4631,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E085,A·原始质量,Wave2,BenchB-FullCycle,B4_maus_strict,统一基线 golangci-lint/gosec 告警数,0,条,原文表格计数,LOC,m02 §一/§2.1 + m03.lint_gosec_issues,m03一致；m02↔m03↔Token明细加总自洽,,明细：—
+E086,A·原始质量,Wave2,BenchB-FullCycle,B4_maus_strict,首次外部黑盒验收,11/11,通过/总数,外置评测脚本,LOC,m02 + m03.init_blackbox_pass,m03一致；m02↔m03↔Token明细加总自洽,,BenchA 为 6 项黑盒探针；BenchB 为 11 项盲测探针
+E087,A·原始质量,Wave2,BenchB-FullCycle,B4_maus_strict,外部返工轮次,0,轮,原文计数,LOC,m02 + m03.rework_rounds,m03一致；m02↔m03↔Token明细加总自洽,,C2-MAUS 的 1 轮为审稿 BLOCK 触发的返工+复审，性质与 Raw 的外部验收失败返工不同
+E088,B·原始规模,Wave2,BenchB-FullCycle,B4_maus_strict,业务代码行数 LoC,721,行,原文计数,LOC,m02 + m03.biz_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E089,B·原始规模,Wave2,BenchB-FullCycle,B4_maus_strict,测试代码行数 LoC,584,行,原文计数,LOC,m02 + m03.test_loc,m03一致；m02↔m03↔Token明细加总自洽,,
+E090,C·原始成本,Wave2,BenchB-FullCycle,B4_maus_strict,总 Token（输入+缓存读+输出）,2198683,tokens,三字段求和，已逐组自洽,LOC,m02 分角色明细 + m03.total_tokens,m03一致；m02↔m03↔Token明细加总自洽,,
+E091,C·原始成本,Wave2,BenchB-FullCycle,B4_maus_strict,总费用（正价口径）,1.9851,USD,Dev+验证+审稿+返工,LOC,m02 + m03.total_usd,m03一致；m02↔m03↔Token明细加总自洽,Carbon 折扣价（0.5×）下同一实验成本显著更低，倍数对计价假设敏感,
+E092,D·派生单位成本,Wave1,BenchC-HITL,C1-MAUS,相对配对基线的美元增量 ΔUSD,0.836,USD,MAUS总价 − 配对Raw总价,LOC,派生（本表计算）,由 m02/m03 原值计算，自洽,增量随档位放大：strict>C1/C3 的 standard 之外另见负面证据 E-系列,配对基线：C1-Raw（$0.4766）
+E093,D·派生单位成本,Wave1,BenchC-HITL,C1-MAUS,美元倍数,2.754,×,MAUS总价 ÷ 配对Raw总价,LOC,派生,自洽,单次运行的倍数无置信区间，不可作效应量,
+E094,D·派生单位成本,Wave1,BenchC-HITL,C1-MAUS,Token 增量 ΔTokens,811690,tokens,MAUS tokens − Raw tokens,LOC,派生,自洽,,相对增幅 244.3%
+E095,D·派生单位成本,Wave1,BenchC-HITL,C1-MAUS,每消除 1 条 lint/gosec 告警的美元增量,0.0697,USD/条,ΔUSD ÷ (Raw告警 − MAUS告警),LOC,派生,自洽,分母含同一段代码的多条同源告警，不可视为独立缺陷数,消除 12 条
+E096,D·派生单位成本,Wave1,BenchC-HITL,C1-MAUS,审稿角色费用占总费用比例,40.1,%,审稿费用 ÷ 总费用,LOC,m02 §2.2 + 派生,自洽,,审稿 $0.5269 / 总 $1.3126
+E097,D·派生单位成本,Wave1,BenchC-HITL,C2-MAUS,相对配对基线的美元增量 ΔUSD,2.5918,USD,MAUS总价 − 配对Raw总价,LOC,派生（本表计算）,由 m02/m03 原值计算，自洽,增量随档位放大：strict>C1/C3 的 standard 之外另见负面证据 E-系列,配对基线：C2-Raw（$0.4642）
+E098,D·派生单位成本,Wave1,BenchC-HITL,C2-MAUS,美元倍数,6.583,×,MAUS总价 ÷ 配对Raw总价,LOC,派生,自洽,单次运行的倍数无置信区间，不可作效应量,
+E099,D·派生单位成本,Wave1,BenchC-HITL,C2-MAUS,Token 增量 ΔTokens,3218222,tokens,MAUS tokens − Raw tokens,LOC,派生,自洽,,相对增幅 963.0%
+E100,D·派生单位成本,Wave1,BenchC-HITL,C2-MAUS,每消除 1 条 lint/gosec 告警的美元增量,0.288,USD/条,ΔUSD ÷ (Raw告警 − MAUS告警),LOC,派生,自洽,分母含同一段代码的多条同源告警，不可视为独立缺陷数,消除 9 条
+E101,D·派生单位成本,Wave1,BenchC-HITL,C2-MAUS,每拦截 1 项阻塞缺陷的审稿成本,0.9105,USD/项,该组审稿角色费用 ÷ BLOCK 条目数,LOC,m02 §2.2 分角色 + 派生,自洽,仅计审稿角色费用，未计返工与复审增量,BLOCK 2 项；审稿 $1.8210
+E102,D·派生单位成本,Wave1,BenchC-HITL,C2-MAUS,每拦截 1 项阻塞缺陷的ΔUSD代价,1.2959,USD/项,ΔUSD ÷ BLOCK 条目数,LOC,派生,自洽,ΔUSD 内含验证/路由等全部增量，非纯审稿成本，两者不可混用,
+E103,D·派生单位成本,Wave1,BenchC-HITL,C2-MAUS,审稿角色费用占总费用比例,59.6,%,审稿费用 ÷ 总费用,LOC,m02 §2.2 + 派生,自洽,,审稿 $1.8210 / 总 $3.0560
+E104,D·派生单位成本,Wave1,BenchC-HITL,C3-MAUS,相对配对基线的美元增量 ΔUSD,0.6391,USD,MAUS总价 − 配对Raw总价,LOC,派生（本表计算）,由 m02/m03 原值计算，自洽,增量随档位放大：strict>C1/C3 的 standard 之外另见负面证据 E-系列,配对基线：C3-Raw（$0.7422）
+E105,D·派生单位成本,Wave1,BenchC-HITL,C3-MAUS,美元倍数,1.861,×,MAUS总价 ÷ 配对Raw总价,LOC,派生,自洽,单次运行的倍数无置信区间，不可作效应量,
+E106,D·派生单位成本,Wave1,BenchC-HITL,C3-MAUS,Token 增量 ΔTokens,567410,tokens,MAUS tokens − Raw tokens,LOC,派生,自洽,,相对增幅 87.8%
+E107,D·派生单位成本,Wave1,BenchC-HITL,C3-MAUS,每消除 1 条 lint/gosec 告警的美元增量,0.0639,USD/条,ΔUSD ÷ (Raw告警 − MAUS告警),LOC,派生,自洽,分母含同一段代码的多条同源告警，不可视为独立缺陷数,消除 10 条
+E108,D·派生单位成本,Wave1,BenchC-HITL,C3-MAUS,每消除 1 轮外部返工的美元增量,0.6391,USD/轮,ΔUSD ÷ (Raw返工 − MAUS返工),LOC,派生,自洽,若同时减去被消除的返工费用，净增量仍为正（见 E-负面证据）,消除 1 轮
+E109,D·派生单位成本,Wave1,BenchC-HITL,C3-MAUS,审稿角色费用占总费用比例,39.4,%,审稿费用 ÷ 总费用,LOC,m02 §2.2 + 派生,自洽,,审稿 $0.5442 / 总 $1.3813
+E110,D·派生单位成本,Wave2,BenchA-SmallFix,A1_maus_light,相对配对基线的美元增量 ΔUSD,0.0126,USD,MAUS总价 − 配对Raw总价,LOC,派生（本表计算）,由 m02/m03 原值计算，自洽,增量随档位放大：strict>C1/C3 的 standard 之外另见负面证据 E-系列,配对基线：A0_raw（$0.2038）
+E111,D·派生单位成本,Wave2,BenchA-SmallFix,A1_maus_light,美元倍数,1.062,×,MAUS总价 ÷ 配对Raw总价,LOC,派生,自洽,单次运行的倍数无置信区间，不可作效应量,
+E112,D·派生单位成本,Wave2,BenchA-SmallFix,A1_maus_light,Token 增量 ΔTokens,60740,tokens,MAUS tokens − Raw tokens,LOC,派生,自洽,,相对增幅 42.8%
+E113,D·派生单位成本,Wave2,BenchA-SmallFix,A1_maus_light,每消除 1 条 lint/gosec 告警的美元增量,0.0126,USD/条,ΔUSD ÷ (Raw告警 − MAUS告警),LOC,派生,自洽,分母含同一段代码的多条同源告警，不可视为独立缺陷数,消除 1 条
+E114,D·派生单位成本,Wave2,BenchB-FullCycle,B2_maus_no_route,相对配对基线的美元增量 ΔUSD,1.2725,USD,MAUS总价 − 配对Raw总价,LOC,派生（本表计算）,由 m02/m03 原值计算，自洽,增量随档位放大：strict>C1/C3 的 standard 之外另见负面证据 E-系列,配对基线：B0_raw_neon（$1.1349）
+E115,D·派生单位成本,Wave2,BenchB-FullCycle,B2_maus_no_route,美元倍数,2.121,×,MAUS总价 ÷ 配对Raw总价,LOC,派生,自洽,单次运行的倍数无置信区间，不可作效应量,
+E116,D·派生单位成本,Wave2,BenchB-FullCycle,B2_maus_no_route,Token 增量 ΔTokens,2092178,tokens,MAUS tokens − Raw tokens,LOC,派生,自洽,,相对增幅 192.1%
+E117,D·派生单位成本,Wave2,BenchB-FullCycle,B2_maus_no_route,每消除 1 条 lint/gosec 告警的美元增量,0.1591,USD/条,ΔUSD ÷ (Raw告警 − MAUS告警),LOC,派生,自洽,分母含同一段代码的多条同源告警，不可视为独立缺陷数,消除 8 条
+E118,D·派生单位成本,Wave2,BenchB-FullCycle,B2_maus_no_route,每消除 1 轮外部返工的美元增量,1.2725,USD/轮,ΔUSD ÷ (Raw返工 − MAUS返工),LOC,派生,自洽,若同时减去被消除的返工费用，净增量仍为正（见 E-负面证据）,消除 1 轮
+E119,D·派生单位成本,Wave2,BenchB-FullCycle,B2_maus_no_route,每拦截 1 项阻塞缺陷的审稿成本,不可分,USD/项,—,LOC,m02 §2.2,m02 将 dev 与 rev 合并为一行计费,该组审稿成本无法与开发成本分离，单位成本不可核算,BLOCK 1 项；合并计费 $2.4074
+E120,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,相对配对基线的美元增量 ΔUSD,1.3282,USD,MAUS总价 − 配对Raw总价,LOC,派生（本表计算）,由 m02/m03 原值计算，自洽,增量随档位放大：strict>C1/C3 的 standard 之外另见负面证据 E-系列,配对基线：B0_raw_neon（$1.1349）
+E121,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,美元倍数,2.17,×,MAUS总价 ÷ 配对Raw总价,LOC,派生,自洽,单次运行的倍数无置信区间，不可作效应量,
+E122,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,Token 增量 ΔTokens,1491396,tokens,MAUS tokens − Raw tokens,LOC,派生,自洽,,相对增幅 136.9%
+E123,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,每消除 1 条 lint/gosec 告警的美元增量,0.166,USD/条,ΔUSD ÷ (Raw告警 − MAUS告警),LOC,派生,自洽,分母含同一段代码的多条同源告警，不可视为独立缺陷数,消除 8 条
+E124,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,每消除 1 轮外部返工的美元增量,1.3282,USD/轮,ΔUSD ÷ (Raw返工 − MAUS返工),LOC,派生,自洽,若同时减去被消除的返工费用，净增量仍为正（见 E-负面证据）,消除 1 轮
+E125,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,每拦截 1 项阻塞缺陷的审稿成本,0.2838,USD/项,该组审稿角色费用 ÷ BLOCK 条目数,LOC,m02 §2.2 分角色 + 派生,自洽,仅计审稿角色费用，未计返工与复审增量,BLOCK 3 项；审稿 $0.8514
+E126,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,每拦截 1 项阻塞缺陷的ΔUSD代价,0.4427,USD/项,ΔUSD ÷ BLOCK 条目数,LOC,派生,自洽,ΔUSD 内含验证/路由等全部增量，非纯审稿成本，两者不可混用,
+E127,D·派生单位成本,Wave2,BenchB-FullCycle,B3_maus_routed,审稿角色费用占总费用比例,34.6,%,审稿费用 ÷ 总费用,LOC,m02 §2.2 + 派生,自洽,,审稿 $0.8514 / 总 $2.4631
+E128,D·派生单位成本,Wave2,BenchB-FullCycle,B4_maus_strict,相对配对基线的美元增量 ΔUSD,0.8502,USD,MAUS总价 − 配对Raw总价,LOC,派生（本表计算）,由 m02/m03 原值计算，自洽,增量随档位放大：strict>C1/C3 的 standard 之外另见负面证据 E-系列,配对基线：B0_raw_neon（$1.1349）
+E129,D·派生单位成本,Wave2,BenchB-FullCycle,B4_maus_strict,美元倍数,1.749,×,MAUS总价 ÷ 配对Raw总价,LOC,派生,自洽,单次运行的倍数无置信区间，不可作效应量,
+E130,D·派生单位成本,Wave2,BenchB-FullCycle,B4_maus_strict,Token 增量 ΔTokens,1109619,tokens,MAUS tokens − Raw tokens,LOC,派生,自洽,,相对增幅 101.9%
+E131,D·派生单位成本,Wave2,BenchB-FullCycle,B4_maus_strict,每消除 1 条 lint/gosec 告警的美元增量,0.1063,USD/条,ΔUSD ÷ (Raw告警 − MAUS告警),LOC,派生,自洽,分母含同一段代码的多条同源告警，不可视为独立缺陷数,消除 8 条
+E132,D·派生单位成本,Wave2,BenchB-FullCycle,B4_maus_strict,每消除 1 轮外部返工的美元增量,0.8502,USD/轮,ΔUSD ÷ (Raw返工 − MAUS返工),LOC,派生,自洽,若同时减去被消除的返工费用，净增量仍为正（见 E-负面证据）,消除 1 轮
+E133,D·派生单位成本,Wave2,BenchB-FullCycle,B4_maus_strict,审稿角色费用占总费用比例,37.4,%,审稿费用 ÷ 总费用,LOC,m02 §2.2 + 派生,自洽,,审稿 $0.7414 / 总 $1.9851
+E134,E·拦截案例,Wave1,BenchC-HITL,C2-MAUS,独立审稿 BLOCK 条目（rev-c2-maus）,1,项（该组共 2 项）,BLOCK-1：01-scope.md 约定的 --token-env 未在 main.go 实现，规格与代码三处漂移,LOC,m02 §三.2 / §2.3 实录,原文实录（带可复现命令行/HTTP 证据口径）,缺陷严重度由原文叙述判定，未做独立仲裁；未见漏报侧的真值核查,
+E135,E·拦截案例,Wave1,BenchC-HITL,C2-MAUS,独立审稿 BLOCK 条目（rev-c2-maus）,1,项（该组共 2 项）,"BLOCK-2：ParseYuanToCents 与未知子命令报错原样拼接用户输入（fmt.Errorf(%w: %q, raw)），密钥可能明文泄露到 stderr，违反 security-check.md 第 5 条",LOC,m02 §三.2 / §2.3 实录,原文实录（带可复现命令行/HTTP 证据口径）,缺陷严重度由原文叙述判定，未做独立仲裁；未见漏报侧的真值核查,
+E136,E·拦截案例,Wave2,BenchB-FullCycle,B2_maus_no_route,独立审稿 BLOCK 条目（rev-b2-maus）,1,项（该组共 1 项）,BLOCK：误拼参数原样回显到 stderr（1 项），二轮 PASS,LOC,m02 §三.2 / §2.3 实录,原文实录（带可复现命令行/HTTP 证据口径）,缺陷严重度由原文叙述判定，未做独立仲裁；未见漏报侧的真值核查,
+E137,E·拦截案例,Wave2,BenchB-FullCycle,B3_maus_routed,独立审稿 BLOCK 条目（rev-b3-maus）,1,项（该组共 3 项）,BLOCK-1：含 ':' 的 Bearer/sk-/ghp_ 令牌脱敏正则被绕过,LOC,m02 §三.2 / §2.3 实录,原文实录（带可复现命令行/HTTP 证据口径）,缺陷严重度由原文叙述判定，未做独立仲裁；未见漏报侧的真值核查,
+E138,E·拦截案例,Wave2,BenchB-FullCycle,B3_maus_routed,独立审稿 BLOCK 条目（rev-b3-maus）,1,项（该组共 3 项）,BLOCK-2：误拼参数原样回显到 stderr,LOC,m02 §三.2 / §2.3 实录,原文实录（带可复现命令行/HTTP 证据口径）,缺陷严重度由原文叙述判定，未做独立仲裁；未见漏报侧的真值核查,
+E139,E·拦截案例,Wave2,BenchB-FullCycle,B3_maus_routed,独立审稿 BLOCK 条目（rev-b3-maus）,1,项（该组共 3 项）,BLOCK-3：已有 ledger.lock 权限未二次收紧到 0600,LOC,m02 §三.2 / §2.3 实录,原文实录（带可复现命令行/HTTP 证据口径）,缺陷严重度由原文叙述判定，未做独立仲裁；未见漏报侧的真值核查,
+E140,F·负面与代价,Wave1,BenchC-HITL,C2-MAUS,strict 档在小工具上的成本放大｜总费用 $3.0560 = 配对基线 $0.4642 的 6.58×；单审稿角色 $1.8210 已是整条 C2-Raw 基线的 3.9 倍,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,严格档 + 顶配审稿在小体量工具上性价比最差，构成 H2c 拐点的直接候选证据
+E141,F·负面与代价,Wave2,BenchB-FullCycle,B2_maus_no_route,"无路由 standard 档的绝对成本｜$2.4074 = B0 的 2.12×；总 Token 3,181,242 = B0 的 2.92×",—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,机制的总代价主要来自上下文体量，而非审稿单价
+E142,F·负面与代价,Wave2,BenchB-FullCycle,B3_maus_routed,路由并未降低美元（仅降 Token）｜$2.4631 略高于 B2 的 $2.4074（+2.3%），但 Token 少 18.9%,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,因 Gemini 4 三档单价比仅 0.375:0.75:1.00，路由省钱依赖价差宽度
+E143,F·负面与代价,Wave2,BenchB-FullCycle,B4_maus_strict,即使最优配置仍是净成本增加｜$1.9851 − B0 $1.1349 = +$0.8502；而被消除的返工仅 $0.3545，净增 +$0.4957,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,以美元计，机制付出的代价高于它直接消除的返工费用；价值必须落在质量而非返工账上
+E144,F·负面与代价,Wave1,BenchC-HITL,C1-MAUS,人口径副作用：代码反而变多｜业务 LoC 597 vs C1-Raw 515 = +15.9%,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,门禁/规约不必然收敛体量；C1 场景的 +LoC 与 C3 场景的 −42.6% 构成方向相反的混杂
+E145,F·负面与代价,Wave1,BenchC-HITL,C3-MAUS,审稿证据包缺失｜standard 档不强制 verify-report.json，C3-MAUS 未产出；Wave1 三个 MAUS 组中仅 C2（strict）产出,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,证据完整率 1/3，'证据优先'在 standard 档未被强制，是机制落地的真实缺口
+E146,F·负面与代价,Wave1,BenchC-HITL,C1-MAUS,审稿证据包缺失｜同 standard 档，未产出 artifacts/verify-report.json,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,同上
+E147,F·负面与代价,Wave2,BenchA-SmallFix,A1_maus_light,快通道无独立审稿｜该组不走 Gate1、不拉独立审稿，仅本地 0-Token 门禁,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,无法从 A1 推断审稿层的贡献；快通道是'仅门禁'的准自然实验但规模过小（2 个植入 Bug）
+E148,F·负面与代价,Wave1,BenchC-HITL,C1-MAUS,"人类侧开销上升｜人类模拟器 224,145 tok / $0.0867 vs C1-Raw 148,937 / $0.0683（+50.5%）",—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,门禁要求人类回答规格问题，隐性人类成本被单列但未计入总账
+E149,F·负面与代价,Wave1,BenchC-HITL,C2-MAUS,计价假设敏感性｜Carbon 折扣价 0.5× 下总费用 $2.1455，正价 $3.0560；倍数由 6.58× 降至 4.62×,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,所有成本倍数均依赖计价口径，必须声明
+E150,F·负面与代价,Wave2,BenchB-FullCycle,B4_maus_strict,同项成本敏感性｜Carbon 折扣价下 $1.6144（1.42× B0），正价 $1.9851（1.75×）,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,同上
+E151,F·负面与代价,Wave1,BenchC-HITL,C3-Raw,返工未分账｜m03 记 rework_rounds=1 而 rework_usd=0,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,交叉核对发现的唯一口径语义问题：返工轮次与返工费用不同源，不可相除
+E152,F·负面与代价,Wave2,BenchB-FullCycle,B0_raw_neon,gitleaks 缺列｜18 处测试密钥 gitleaks 告警未进入 m03 任何列，仅存于 m02 正文,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,CSV 缺 gitleaks 列 → 安全类告警无法与 lint 合并统计
+E153,F·负面与代价,Wave2,BenchB-FullCycle,B1_raw_hydrogen,弱模型组的成本假象｜总费用 $0.2737 最低，但其 8/11 的失败由外置黑盒探针免费定位,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,若没有外部验收，该组真实成本是线上安全事故，账单数字不能直接比较
+E154,F·负面与代价,,,全波次,n=1 无重复｜每组每格仅 1 次受控运行，无重复、无方差、无置信区间,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,不得报告 CI、不得做显著性检验；与 PE 论文的 n 与统计口径不可比
+E155,F·负面与代价,,,全波次,单一语言与形态｜Wave1–2 全部为 Go 离线 stdlib CLI（seatlock 264+130 行；pettycash 从空仓起步）,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,无前端/UI、无框架、无并发服务；对 F1–F4 零覆盖
+E156,F·负面与代价,,,全波次,整包对照未拆臂｜全部为 Raw vs 双层 MAUS 整包（或档位差异），无'纯门禁''纯评审''角色重标记'单臂,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,效能不可归因到单层；这是 GAP-9，也是 theory_alignment §3.4 五臂设计的直接动因
+E157,F·负面与代价,,,全波次,植入缺陷少且无检出率分母｜BenchA 仅植入 2 个真实 Bug；BenchB 的 11 项为验收探针非植入缺陷；且 A1 无审稿,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,只能算'探针全过+lint 清零'，不能算审稿检出率/漏报率
+E158,F·负面与代价,,,全波次,评测者与设计者同源｜基准、脚本、结果解释均由机制设计者完成；审稿与开发同属 Gemini 4 家族,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,循环验证与利益冲突风险，须第三方复现
+E159,F·负面与代价,,,全波次,人类基线由 LLM 扮演｜h1/h2/h3 与 h-w3-* 均为 LLM 人类模拟器,—,—,原文/表格,LOC,m02 + m03,核对见 §交叉核对,负面/代价/混杂项，见备注列,'零人类返工'指的是零 LLM 模拟器返工，不等价于零真人返工
