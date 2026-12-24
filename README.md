@@ -27,7 +27,7 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 1. **Clear idea? It starts right away**: it only stops to ask one or two questions when your words could mean two different products, or when a choice is hard to undo. For serious work it first writes down what "done" looks like and the command that proves it.
    ~~*Ask what needs asking, rather than dirtying the input and burning out fixing it later.*~~
 2. **Mid-task drop-in ideas?**: the agent questions the new idea instead of saying yes, and parks it for later when it derails the main goal.
-3. **Comments doing the talking?**: the commit gate blocks chatty comments and leaked keys; tests run from the proof commands the agent writes down before coding.
+3. **Comments doing the talking?**: the commit gate blocks `TODO`s, a short list of chatty phrases ("as requested", "temporary fix") and leaked keys; tests run from the proof commands the agent writes down before coding.
    *~~You aren't even reading the code line by line anymore — who exactly are those flirty little comments written for?~~*
 4. **Checkpoint reviews**: at real milestones, a second agent with no shared context tries the result and asks: is this a fake need, where is the friction, where is the AI hallucinating — and where is the human hallucinating? Every finding needs real evidence.
    *~~Yes, you read that right: humans hallucinate way worse than AI, mostly on architecture decisions that matter ten times more.~~*
@@ -39,7 +39,7 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 1. **You inspect proof, not boilerplate**: grounded review reports and things you can try yourself.
    ~~*Even if I didn't say so, you wouldn't read every line anyway — might as well look at proof that is actually informative.*~~
 2. **Your attention is respected**: at most three decisions at a time, each with a recommended answer, in the language and style you chose.
-3. **Far fewer fake requirements**: no features clicked once on install day and never again over the next 365 days.
+3. **A push against fake requirements**: the goal is no more features clicked once on install day and never again. Our own small trials have not measured this effect yet.
 4. **Someone who pushes back**: most people using coding agents get an echo chamber instead of a team; a less obedient agent surfaces your blind spots.
 
 ## Get started in three steps
@@ -51,7 +51,8 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 ## Honest boundaries
 
 - **Local gates catch slips, not deliberate bypasses**: the agent runs in your terminal with your permissions. For high-risk projects, real tamper resistance comes from CI on a protected branch plus `CODEOWNERS`.
-- **Some steps are instructions, not code**: the requirements check and the review depend on the agent following the skill and on what your tool supports. When something could not be tested for real, the agent has to say so.
-- **It spends predictable extra tokens up front** to catch high-risk defects and structural rework before shipping; small fixes stay cheap. See [Cost and time](docs/guide/cost.md).
+- **Some steps are instructions, not code**: the requirements check, the review and everything in Light mode depend on the agent following the skill and on what your tool supports. When something could not be tested for real, the agent has to say so.
+- **It spends extra tokens up front** on clarifying, real tests and review, to find problems before shipping; small fixes stay cheap. See [Cost and time](docs/guide/cost.md).
 - **Review amplifies your judgment; it does not replace your direction**: deciding what is worth building is still yours.
 - **Open-source acknowledgements**: MAUS's frontend critique, visual veto checks, and reference pixel-sampling ideas draw inspiration from [oil-ui](https://github.com/oil-oil/oil-ui) and [oil-motion-effect](https://github.com/oil-oil/dsh-oil-ui) (MIT).
+- **License**: [MIT](LICENSE).

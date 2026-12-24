@@ -2,7 +2,7 @@
 
 [中文](plugins.zh-CN.md) · [Back to START](../../START.md)
 
-The plugin is the same skill plus a few automatic checks. To install or upgrade it, hand this repository to your AI and say "install MakeAUsefulSlop for yourself by following INSTALL.md". In a folder without MakeAUsefulSlop's gate (no `.maus/policy.json`), the plugin does nothing at all.
+The plugin is the same skill plus a few automatic checks. To install or upgrade it, hand this repository to your AI and say "install MakeAUsefulSlop for yourself by following INSTALL.md". In a folder without MakeAUsefulSlop's gate (no `.maus/policy.json`), the plugin never blocks, asks or checks a delivery. It only passes on habits and plans you saved, and notes which folder the chat is in so Studio can open the right project.
 
 | What it does | Claude Code | Codex | Antigravity |
 | :--- | :---: | :---: | :---: |
@@ -11,7 +11,7 @@ The plugin is the same skill plus a few automatic checks. To install or upgrade 
 | Refuses commits that skip the gate (`--no-verify`) | ✓ | ✓ | ✓ |
 | One-line reminder before the agent edits a high-risk path | ✓ | — | — |
 | Delivery check at the end of a turn that changed code | ✓ | ✓ | ✓ |
-| Built-in read-only reviewer agent | ✓ | — | ✓ |
+| Built-in reviewer agent (told not to edit; it can still run commands) | ✓ | — | ✓ |
 
 ## Asking before risky reads and edits
 

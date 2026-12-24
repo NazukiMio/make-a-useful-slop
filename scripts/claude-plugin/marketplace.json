@@ -6,7 +6,7 @@
     {
       "name": "make-a-useful-slop",
       "source": "./make-a-useful-slop",
-      "description": "MakeAUsefulSlop skill, maus-* hooks, and the read-only maus-reviewer agent."
+      "description": "MakeAUsefulSlop skill, maus-* hooks, and the maus-reviewer agent."
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 [中文](cost.zh-CN.md) · [Back to START](../../START.md)
 
-MakeAUsefulSlop trades a predictable up-front token increment (clarifying, real tests, a second reviewer) for catching high-risk defects and structural rework before delivery. Roughly:
+MakeAUsefulSlop spends extra tokens up front (clarifying, real tests, a second reviewer) to look for problems before delivery. Roughly:
 
 | Package | What costs extra | Rough bill vs. no workflow |
 | :--- | :--- | :--- |
@@ -11,8 +11,8 @@ MakeAUsefulSlop trades a predictable up-front token increment (clarifying, real 
 | Standard, new feature | Requirements check, real tests, an independent reviewer | about 2–3× |
 | Strict | Everything above plus a full security review; each extra review round adds more | about 2× when the first review passes, up to 6× when review sends it back twice |
 
-**What you get in return**: it does not make a single run cheaper on API bills—it uses a bounded review increment to catch defects that slip past green unit tests (like a numeric overflow bypassing a budget cap or broken cold-start flows). The workflow pays off most on long-lived projects; for a one-off script, pick Light.
+**What you get in return**: checks you can look at instead of the agent's word, and a second opinion before you ship. It does not make a run cheaper. In our latest small comparison, on easy tasks, the planning and review text made no measurable difference to the result. We expect it to matter more on long-lived projects, but have not proved it; for a one-off script, pick Light.
 
-**Saving money**: the most expensive part is the review, so it pays to give routine work (running tests, reading logs) to a cheaper model and keep the strongest model for review.
+**Saving money**: the most expensive part is the review, so skip it for small changes ("no independent review").
 
 **Honest limits**: these numbers come from test runs on an earlier version with one model family. Your bill depends on the project, the models and their prices; treat them as an order of magnitude, not a quote.

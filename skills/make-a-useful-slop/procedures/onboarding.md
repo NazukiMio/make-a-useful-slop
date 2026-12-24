@@ -12,7 +12,7 @@ Set the repository mode once when starting on a new repo. Never ask what is alre
 Do a 10-second risk screen (auth, money, privacy, public writes), recommend the right mode in one sentence, and let the user confirm or customize:
 
 1. **Explore (`light` / exploration)** — *Best for prototypes, wish-first building, and single-file scripts*
-   - Zero-friction coding via `procedures/lite.md`: no `.maus/policy.json`, no pre-coding questionnaire, no delivery check. Only secret protection stays active.
+   - Zero-friction coding via `procedures/lite.md`: no `.maus/policy.json`, no pre-coding questionnaire, no delivery check. Secret protection is an instruction to you, not an enforced check.
    - Upgrade to Ship anytime when the prototype is ready to maintain.
 
 2. **Ship (`standard` / `strict` / `custom`)** — *Best for daily tools, iterative products, and high-risk repos*

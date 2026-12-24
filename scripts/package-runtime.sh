@@ -14,7 +14,7 @@ trap 'rm -rf "$stage" "$scratch"' EXIT
 export HOME="$scratch" XDG_CONFIG_HOME="$scratch/config" MAUS_RUNTIME_HOME="$scratch/runtime" MAUS_BIN_DIR="$scratch/bin" MAUS_CONFIG_DIR="$scratch/config/maus"
 python3 -IB scripts/lib/runtime.py pack "$stage"
 mkdir -p "$stage/scripts/lib" "$stage/src/guardrails" "$stage/skills/make-a-useful-slop"
-cp INSTALL.md "$stage/"
+cp INSTALL.md LICENSE "$stage/"
 cp src/guardrails/VERSION "$stage/src/guardrails/"
 cp scripts/install-skill.sh "$stage/scripts/"
 cp scripts/lib/{runtime,atomic_dir,launcher,runtime_bridge}.py "$stage/scripts/lib/"
