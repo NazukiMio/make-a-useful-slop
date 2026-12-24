@@ -3064,9 +3064,7 @@ class MausStudioServer:
                             'type': 'object',
                             'properties': {
                                 'on': {'type': 'boolean'},
-                                'when': {'type': 'string', 'enum': ['asked', 'repeat', 'vague', 'always']},
-                                'depth': {'type': 'string', 'enum': ['term', 'why', 'near']},
-                                'show': {'type': 'string', 'enum': ['tail', 'confirm']},
+                                'show': {'type': 'string', 'enum': ['hidden', 'line', 'confirm']},
                             },
                             'additionalProperties': False,
                         },

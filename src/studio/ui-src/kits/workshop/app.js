@@ -2115,26 +2115,22 @@ export function startWorkshop(rootEl, getState, actions) {
     const rf = reframe();
     $('#set-reframe').setAttribute('aria-checked', String(rf.on));
     $('#rf-cfg').hidden = !rf.on;
-    $$('#rf-when [data-rf-when]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rfWhen === rf.when)));
-    $$('#rf-depth [data-rf-depth]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rfDepth === rf.depth)));
     $$('#rf-show [data-rf-show]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rfShow === rf.show)));
     renderRoutePill();
     syncSlides(false);
   }
   function reframe() {
     const r = D().prefs?.reframe || {};
-    return { on: r.on === true, when: r.when || 'repeat', depth: r.depth || 'why', show: r.show || 'tail' };
+    return { on: r.on === true, show: r.show || 'line' };
   }
   const saveReframe = async (patch) => {
     const res = await actions.savePrefs({ reframe: { ...reframe(), ...patch } });
     if (res && res.ok) toast('已自动保存：意图转译');
   };
   on($('#set-reframe'), 'click', () => saveReframe({ on: !reframe().on }));
-  [['rf-when', 'when', 'rfWhen'], ['rf-depth', 'depth', 'rfDepth'], ['rf-show', 'show', 'rfShow']].forEach(([id, key, ds]) => {
-    on($(`#${id}`), 'click', (e) => {
-      const b = e.target.closest('button'); if (!b || b.dataset[ds] === reframe()[key]) return;
-      saveReframe({ [key]: b.dataset[ds] });
-    });
+  on($('#rf-show'), 'click', (e) => {
+    const b = e.target.closest('[data-rf-show]'); if (!b || b.dataset.rfShow === reframe().show) return;
+    saveReframe({ show: b.dataset.rfShow });
   });
   on($('#report-seg'), 'click', async (e) => {
     const b = e.target.closest('[data-report]'); if (!b) return;

@@ -1,6 +1,6 @@
-# spokesperson (Reframe — The User's Domain-Terminology Spokesperson)
+# spokesperson (Reframe — Restate the Request in Precise Terms, for Yourself)
 
-Turn intuitive plain-language requests into **minimal, precise engineering terminology** so the model activates its highest-precision technical latent space instead of drifting into vague conversational defaults.
+Turn intuitive plain-language requests into **minimal, precise engineering terminology** so you work from your highest-precision technical latent space instead of drifting into vague conversational defaults.
 
 ## 1. Why Reframe Exists
 
@@ -8,10 +8,15 @@ Models respond at the precision level of the vocabulary they receive ("vocabular
 
 ## 2. How Reframe Works
 
-When the user describes a requirement in intuitive, everyday words:
-1. **Map to the minimal exact term**: Translate the core mechanism into the standard industry term (e.g., `idempotency key`, `optimistic UI`, `property-based test`, `cursor pagination`, `backpressure`, `coyote time`) plus a 1-sentence plain explanation when first introduced.
-2. **Do not interrupt clear work**: Attach the concise term mapping inline or at the tail of the reply (matching `prefs.json` `reframe` settings when configured). Once a term is introduced or used correctly by the user, just use the term without repeating the explanation.
-3. **Never write secrets or PII** into any preference or config file.
+Reframe is an internal working step, not a vocabulary lesson. For each new request in everyday words:
+1. **Restate it before acting**: Put the core mechanism into the smallest exact industry term (e.g., `idempotency key`, `optimistic UI`, `property-based test`, `cursor pagination`, `backpressure`, `coyote time`).
+2. **Work from the restatement**: Let it drive the plan, the implementation, and the checks. Keep the user's scope unchanged.
+3. **Show at most one line**, following `reframe.show` in `prefs.json`:
+   - `hidden`: keep it out of the reply.
+   - `line` (default): open the reply with one line ("Understood as: …") so the user can spot a misreading.
+   - `confirm`: same line; when the request is vague and different readings lead to different results, wait for the user's confirmation before acting.
+4. **Do not teach**: No term explanations, principles, or neighbouring concepts unless the user asks.
+5. **Never write secrets or PII** into any preference or config file.
 
 ## 3. Two Hard Guardrails (Preventing the Expert-Mirroring Trap)
 

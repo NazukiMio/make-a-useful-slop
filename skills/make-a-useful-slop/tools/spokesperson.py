@@ -54,28 +54,26 @@ ALLOWED_PREFS_KEYS = frozenset({
 AMBITION_MODES = frozenset({'base', 'boost', 'wild'})
 HARNESS_CHOICES = frozenset({'auto', 'claude', 'codex', 'antigravity'})
 BRANCH_POLICIES = frozenset({'off', 'major', 'always'})
-REFRAME_CHOICES = {
-    'when': ('asked', 'repeat', 'vague', 'always'),
-    'depth': ('term', 'why', 'near'),
-    'show': ('tail', 'confirm'),
-}
+REFRAME_SHOWS = ('hidden', 'line', 'confirm')
 
 
 def clean_reframe(raw):
     """Validate the intent-translation setting; return (value, error)."""
     if not isinstance(raw, dict):
         return None, '意图转译设置必须是对象。'
-    if set(raw) - {'on', 'when', 'depth', 'show'}:
+    # Saved prefs and exported profiles may still hold the retired when/depth knobs and show=tail.
+    if set(raw) - {'on', 'show', 'when', 'depth'}:
         return None, '意图转译设置含未知字段。'
-    out = {'on': raw.get('on', False)}
-    if not isinstance(out['on'], bool):
+    on, show = raw.get('on', False), raw.get('show', 'line')
+    if not isinstance(on, bool):
         return None, '意图转译开关必须是布尔值。'
-    for key, choices in REFRAME_CHOICES.items():
-        val = raw.get(key, choices[1] if key != 'show' else 'tail')
-        if val not in choices:
-            return None, f'意图转译的 {key} 只能是 ' + ' / '.join(choices) + '。'
-        out[key] = val
-    return out, ''
+    if show == 'tail':
+        show = 'line'
+    if show not in REFRAME_SHOWS:
+        return None, '意图转译的 show 只能是 ' + ' / '.join(REFRAME_SHOWS) + '。'
+    return {'on': on, 'show': show}, ''
+
+
 MAX_PREFS_BYTES = 4096
 
 

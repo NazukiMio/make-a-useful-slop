@@ -368,7 +368,9 @@ def import_profile(raw_bundle, *, mode='merge', dry_run=False, **path_kwargs):
 
     p_add = sum(1 for pk in parsed['packs'] if pk['id'] not in existing_pack_ids)
     p_upd = len(parsed['packs']) - p_add
-    prefs_updated = [k for k in parsed['prefs'] if parsed['prefs'][k] != cur_prefs.get(k)]
+    # Compare in the cleaned form, so a setting saved in an older shape is not reported as changed.
+    cur_clean, _ = _clean_prefs_dict(cur_prefs)
+    prefs_updated = [k for k in parsed['prefs'] if parsed['prefs'][k] != (cur_clean or cur_prefs).get(k)]
 
     summary = {
         'mode': mode,

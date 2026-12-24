@@ -124,22 +124,22 @@ def language_line():
     return ''
 
 
-REFRAME_WHEN = {'asked': '只在用户问「这个怎么说」时', 'repeat': '同一个直觉说法在本次对话里第二次出现时',
-                'vague': '用户描述含糊、需要先确认意图时', 'always': '每个新需求开头'}
-REFRAME_DEPTH = {'term': '只给「用户的说法 → 标准术语」一行', 'why': '术语加一句原理',
-                 'near': '术语、原理，再带 2–3 个相邻领域的说法'}
-REFRAME_SHOW = {'tail': '放在回复末尾，不打断工作', 'confirm': '先给转译并停下等用户确认理解，再动手'}
+REFRAME_LINE = '回复开头用一行「理解为：…」写出转述，不讲解术语、不展开原理'
+REFRAME_SHOW = {
+    'hidden': '转述只供你自己使用，不写进回复',
+    'line': REFRAME_LINE,
+    'confirm': REFRAME_LINE + '；需求含糊、不同理解会做出不同结果时，先停下等用户确认这一行再动手',
+}
 
 
 def reframe_context(prefs):
     rf = prefs.get('reframe')
     if not isinstance(rf, dict) or rf.get('on') is not True:
         return ''
-    when = REFRAME_WHEN.get(rf.get('when'), REFRAME_WHEN['repeat'])
-    depth = REFRAME_DEPTH.get(rf.get('depth'), REFRAME_DEPTH['why'])
-    show = REFRAME_SHOW.get(rf.get('show'), REFRAME_SHOW['tail'])
-    return (f' 意图转译已开（Reframe）：用户用直觉大白话描述需求时，{when}把它映射为最小精准专业术语（{depth}），{show}；'
-            '严禁堆砌大词诱发过度设计，且保留对错误前提的质疑权；讲过或用户已用对的术语不再重复展开。')
+    show = REFRAME_SHOW.get(rf.get('show'), REFRAME_SHOW['line'])
+    return (' 意图转译已开（Reframe）：每个新需求动手前，先在内部把用户的大白话转述成最小、最准的专业术语，'
+            f'计划、实现和验证都按这个转述做；{show}。'
+            '严禁堆砌大词诱发过度设计；转述不得改变用户要的范围，且保留对错误前提的质疑权。')
 
 
 def ambition_context(prefs):

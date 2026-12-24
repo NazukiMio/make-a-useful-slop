@@ -1534,7 +1534,7 @@ tier_reqs = [
     {'jsonrpc': '2.0', 'id': 409, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_tier), 'module': 'review', 'enabled': False}}},
     {'jsonrpc': '2.0', 'id': 410, 'method': 'tools/call', 'params': {'name': 'app_toggle_project_module', 'arguments': {'workspace_path': str(ws_tier), 'module': 'critique:brief', 'enabled': False}}},
     {'jsonrpc': '2.0', 'id': 411, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'reframe': {'on': True, 'when': 'vague', 'depth': 'near', 'show': 'confirm'}}}},
-    {'jsonrpc': '2.0', 'id': 412, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'reframe': {'on': True, 'when': 'sometimes'}}}},
+    {'jsonrpc': '2.0', 'id': 412, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'reframe': {'on': True, 'show': 'sometimes'}}}},
     {'jsonrpc': '2.0', 'id': 413, 'method': 'tools/call', 'params': {'name': 'app_save_prefs', 'arguments': {'reframe': {'on': True, 'api_key': 'x'}}}},
 ]
 proc_tier = subprocess.run(
@@ -1567,12 +1567,18 @@ chk = subprocess.run(['bash', '-c', 'cd "$1" && source "$2" && parse_policy && e
 assert chk.returncode == 0, ('panel-written policy must parse in the gate', chk.stdout, chk.stderr, (ws_tier / '.maus' / 'policy.json').read_text())
 assert tr[411].get('isError') is not True
 saved_prefs = json.loads(prefs_file.read_text(encoding='utf-8'))
-assert saved_prefs['reframe'] == {'on': True, 'when': 'vague', 'depth': 'near', 'show': 'confirm'}, saved_prefs
+assert saved_prefs['reframe'] == {'on': True, 'show': 'confirm'}, ('retired knobs must be dropped', saved_prefs)
 assert tr[412].get('isError') is True and tr[413].get('isError') is True
-assert tr[411]['structuredContent']['state']['prefs']['reframe']['when'] == 'vague', 'saved intent translation must come back in state'
+assert tr[411]['structuredContent']['state']['prefs']['reframe']['show'] == 'confirm', 'saved intent translation must come back in state'
 sys.path.insert(0, str(repo_root / 'scripts' / 'lib'))
 import handoff_core as _hc  # noqa: E402
-assert '意图转译已开' in _hc.reframe_context(saved_prefs) and _hc.reframe_context({}) == ''
+assert _hc.reframe_context({}) == '' and _hc.reframe_context({'reframe': {'on': False, 'show': 'line'}}) == ''
+rf_ctx = {s: _hc.reframe_context({'reframe': {'on': True, 'show': s}}) for s in ('hidden', 'line', 'confirm', 'tail')}
+assert all('在内部' in c for c in rf_ctx.values()), rf_ctx
+assert '理解为' not in rf_ctx['hidden'] and '不写进回复' in rf_ctx['hidden'], rf_ctx
+assert '理解为' in rf_ctx['line'] and '等用户确认' not in rf_ctx['line'], rf_ctx
+assert '理解为' in rf_ctx['confirm'] and '等用户确认' in rf_ctx['confirm'], rf_ctx
+assert rf_ctx['tail'] == rf_ctx['line'], 'prefs saved before the change must keep working'
 assert '轻量' not in _hc.requested_tier_note(ws_lite) and '标准' in _hc.requested_tier_note(ws_lite)
 assert _hc.requested_tier_note(ws_tier) == ''
 
@@ -1812,7 +1818,7 @@ exp660 = pbr[660]['structuredContent']
 assert pbr[660].get('isError') is not True and exp660['saved_path'].startswith(str(pb_dl)), exp660
 bundle660 = json.loads(exp660['bundle_json'])
 assert set(bundle660) == {'schema', 'exported_at', 'prefs', 'habits', 'taste_profile', 'personal_packs'}, bundle660.keys()
-assert bundle660['prefs']['reframe']['on'] is True and 'preference_learning' not in bundle660['prefs'], bundle660['prefs']
+assert bundle660['prefs']['reframe'] == {'on': True, 'show': 'line'} and 'preference_learning' not in bundle660['prefs'], bundle660['prefs']
 assert set(bundle660['habits']) == {'habits'}, bundle660['habits']
 bundle660['prefs']['lang'] = 'en'
 # Older bundles carried learning candidates, libraries and tools: they import, those parts are ignored.
