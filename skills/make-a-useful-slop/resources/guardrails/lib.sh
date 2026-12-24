@@ -203,6 +203,37 @@ engineering_enabled() {
   has_module gate "$POLICY_AUTO"
 }
 
+# Same names as SAFE_ENV in scripts/lib/policy.py.
+is_env_file() {
+  case "$(printf '%s' "${1##*/}" | tr '[:upper:]' '[:lower:]')" in
+    *.example | *.sample | *.template | *.dist) return 1 ;;
+    .env | .env.*) return 0 ;;
+  esac
+  return 1
+}
+
+# A grant is written only by `maus-gate grant`, which needs a human terminal.
+granted() {
+  python3 -I -B -c '
+import json, sys, time
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        until = json.load(handle).get(sys.argv[2], 0)
+    sys.exit(0 if float(until) > time.time() else 1)
+except (OSError, ValueError, TypeError, AttributeError):
+    sys.exit(1)
+' "$(git rev-parse --git-common-dir)/maus-grants.json" "$1"
+}
+
+# The commit before MAUS was adopted here. Empty when it cannot be known: shallow clone, uncommitted
+# config, or MAUS present since the first commit.
+adoption_base() {
+  local first
+  [ "$(git rev-parse --is-shallow-repository)" = false ] || return 0
+  first=$(git log --diff-filter=A --format=%H HEAD -- "$POLICY_FILE" .maus/profile .guardrails/profile | tail -n 1)
+  [ -z "$first" ] || git rev-parse --verify -q "$first^" || true
+}
+
 scan_enabled() {
   has_module security "$POLICY_AUTO"
 }

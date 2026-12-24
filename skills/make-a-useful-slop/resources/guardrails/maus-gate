@@ -62,7 +62,7 @@ Usage:
   maus-gate commit [args...]
   maus-gate verify [--since <ref>]
   maus-gate reseal [--dry-run]
-  maus-gate grant <deferred|config|secret|reseal|uninstall> | --revoke
+  maus-gate grant <deferred|config|secret|uninstall> | --revoke
   maus-gate freeze [--add] <verifier-or-test-paths...> | --status [--json] | --check
   maus-gate thaw
   maus-gate uninstall [--dry-run] [--force]
@@ -116,8 +116,8 @@ case "$cmd" in
   grant)
     scope=${1:-}
     case "$scope" in
-      deferred | config | secret | reseal | uninstall | --revoke) ;;
-      *) die "Usage: maus-gate grant <deferred|config|secret|reseal|uninstall> | --revoke" ;;
+      deferred | config | secret | uninstall | --revoke) ;;
+      *) die "Usage: maus-gate grant <deferred|config|secret|uninstall> | --revoke" ;;
     esac
     { [ -t 0 ] && [ -t 1 ]; } || die "Run this yourself in a terminal; an agent cannot grant on your behalf."
     common=$(git rev-parse --git-common-dir 2>/dev/null) || die "Not inside a Git repository."

@@ -12,12 +12,12 @@ Present one short checklist in the user's `prefs.json` tier and language (skippi
 - Convert the old profile into `.maus/policy.json` (keeps any `verify` list), move legacy `.guardrails/` config -> `.maus/`, remove copied judge scripts (preserving `.maus/preferences.json`), and sync `# MAUS-START..# MAUS-END` in `.gitignore`.
 - Unset `core.hooksPath=.guardrails` and install thin `.git/hooks/pre-commit` (preserving foreign custom hooks and noting where to call `maus-gate commit` if one exists).
 - Optional: update `.github/workflows/verify.yml` from `$SRC/templates/github/workflows/verify.yml`, or refresh `.maus/vendored/` via `maus-gate vendor` if used.
-- Sealed repos only: run `maus-gate reseal` to lock `.maus/` and record `.maus/gate-version`.
+- Sealed repos only: the user runs `maus-gate reseal` in their own terminal to lock `.maus/` and record `.maus/gate-version`.
 Note explicitly that any unrelated uncommitted changes in the repo will NOT be committed automatically. Wait for 1 confirmation before proceeding.
 
 ## 3. Execute & Verify
 1. If `.guardrails/` or `.maus/profile` exists, run `maus-gate migrate` (stages the change and syncs `.gitignore`; unsealed repos then commit it).
 2. If already `.maus/`, copy `$SRC/guardrails/pre-commit` to `.git/hooks/pre-commit` (`chmod +x`) when missing (with `core.hooksPath` unset and no foreign hook) and run `maus-gate sync-ignore` if `# MAUS-START` is missing.
 3. Apply user-approved `.github/workflows/verify.yml` updates (preserving custom triggers/steps) or `maus-gate vendor` refresh.
-4. For sealed repos, run `maus-gate reseal` (commits only the guardrail & seal boundary after human approval).
+4. For sealed repos, ask the user to run `maus-gate reseal` in their own terminal (it refuses agents; commits only the guardrail & seal boundary), then continue.
 5. Run `maus-gate doctor` and `maus-gate verify`. Report what upgraded, confirm `.maus/preferences.json` stayed untouched, and share the verification status (noting cleanly if prior uncommitted edits leave `worktree_clean: false`).

@@ -39,7 +39,8 @@ Codex 的钩子只能放行或拒绝，不能弹窗确认。所以下面这些�
 | 读 `docs/spec/deferred.md`（搁置的计划外想法；往里追加不受影响） | `maus-gate grant deferred` |
 | 读密钥文件的内容：`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件（`cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts` 都不受影响；`source .env` 仍要问） | `maus-gate grant secret` |
 | 改门禁与检查配置：`.maus/`（含 `policy.json` 里的档位与模块）、旧的 `.guardrails/`、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/` | `maus-gate grant config` |
-| 运行 `.guardrails/reseal.sh` / `uninstall.sh`（`--dry-run` 不受影响） | `maus-gate grant reseal` / `maus-gate grant uninstall` |
+| 运行 `uninstall.sh`（`--dry-run` 不受影响） | `maus-gate grant uninstall` |
+| 运行 `maus-gate reseal`（`--dry-run` 不受影响） | 不能授权给 AI，由你在自己的终端里运行 |
 
 `git commit --no-verify`、`-n` 和 `-c core.hooksPath=…` 一律拒绝。`maus-gate grant` 只在真正的终端里运行（AI 的命令工具没有终端，钩子也会拒绝 AI 运行它），对话里的任何说法都不算授权。授权只对当前仓库有效。改门禁配置的保护在 profile 有效之后才生效，所以第一次接入时不会被拦。shell 写入与读取只识别常见写法（`cat`、`sed -i`、重定向、`cp`/`mv`/`rm` 等），不追绕法，换个写法（如 `python -c "open('.env')"`）就拦不住；官方也说明钩子是防护栏，不是完整的安全边界，真正的硬关卡是提交门禁。
 

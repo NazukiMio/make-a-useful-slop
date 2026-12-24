@@ -155,6 +155,11 @@ if [ "$DRY_RUN" = true ]; then
   exit 0
 fi
 
+{ [ -t 0 ] && [ -t 1 ]; } || {
+  echo "[reseal] Nothing written. Resealing accepts the settings above as trusted, so run 'maus-gate reseal' yourself in your own terminal; an agent cannot do it for you." >&2
+  exit 1
+}
+
 BACKUP=$(mktemp -d)
 trap 'rm -rf "$BACKUP"' EXIT
 for f in "${SEAL_FILES[@]}"; do [ -f "$f" ] && cp -p "$f" "$BACKUP/${f##*/}"; done

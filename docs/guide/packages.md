@@ -8,7 +8,7 @@ In your first conversation the agent asks at most one setup question: which pack
 
 | Part | What it does | Light | Standard | Strict |
 | :--- | :--- | :---: | :---: | :---: |
-| Commit gate | Before each commit, blocks `TODO`s and a short list of chatty phrases in newly added comments, and leaked keys (key scanning belongs to the Security part and needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
+| Commit gate | Before each commit, blocks new `.env` files, `TODO`s with no issue link and a short list of chatty phrases in newly added comments, and leaked keys (key scanning belongs to the Security part and needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
 | Delivery check | After a turn that changed code, checks that the work is committed and that the proof commands the agent declared passed | — | ✓ | ✓ |
 | Requirements check | Asks when your idea is ambiguous, cuts features you do not need, stops scope creep | only if stuck | short | full |
 | Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
@@ -16,14 +16,14 @@ In your first conversation the agent asks at most one setup question: which pack
 | Prompt check | For projects whose product is text for AI (skills, prompts): length limits per file that the commit gate enforces, raised only with your OK, plus an extra review and a quick scenario test when those files change. Suggested when the agent finds such files | — | can add | can add |
 | Frontend check | Picks a visual style and layout boundaries before coding, on commit blocks unapproved colors, low contrast between the `--ui-*` color variables, and basic accessibility gaps, and checks screens on delivery. Suggested when web files appear | — | can add | can add |
 | Security check | Light: a 5-point self-check when login, permissions, money or personal data is touched. Full: a separate security review | — | light | full |
-| Tamper protection | Locks the gate settings: after a change, commits are blocked until they are re-locked. The plugin asks you before re-locking; with the skill alone, nothing stops the agent from doing it | — | — | ✓ |
+| Tamper protection | Locks the gate settings: after a change, commits are blocked until you re-lock them in your own terminal | — | — | ✓ |
 
 Any name works when you talk to the agent: Standard is also called Medium, Strict is also called Heavy.
 
 - **Light**: toy web pages and single-file scripts. No gate; protecting secret files is only an instruction to the agent.
 - **Standard** (recommended): everyday tools and long-lived products.
 - **Strict**: accounts, money, private data, core libraries. Starting it takes one or two extra approvals.
-- **Changing parts**: just say "no independent review" or "add the full security check". Parts that depend on each other are added or dropped together, and the agent tells you. Dropping the Security part also turns off key scanning. The plugin asks before the package changes; in Strict the gate settings must also be re-locked.
+- **Changing parts**: just say "no independent review" or "add the full security check". Parts that depend on each other are added or dropped together, and the agent tells you. Dropping the Security part also turns off key scanning; each commit then says so. The plugin asks before the package changes; in Strict you then re-lock the gate settings with `maus-gate reseal` in your own terminal.
 - **Known gap**: the requirements check and the review are instructions to the agent; if it skips one, no code catches it.
 
 The package is stored in the project (`.maus/policy.json`, plus a line in `docs/spec/decisions.md`), so different projects can use different packages. A project set up before this version keeps an old `.maus/profile`: ask the agent to run `maus-gate migrate` once.

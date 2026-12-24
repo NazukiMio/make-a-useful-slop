@@ -13,7 +13,7 @@ DEFERRED = 'docs/spec/deferred.md'
 CONFIG_FILES = {'.gitleaks.toml', '.gitattributes', 'ruff.toml', '.ruff.toml', 'mypy.ini'}
 CONFIG_DIRS = ('.guardrails', '.github/workflows')
 CONFIG_PATTERN = re.compile(r'^(?:\.golangci\.[^/]+|eslint\.config\.[^/]+|\.eslintrc(?:\.[^/]+)?)$')
-GRANT_SCOPES = ('deferred', 'config', 'reseal', 'uninstall', 'secret')
+GRANT_SCOPES = ('deferred', 'config', 'uninstall', 'secret')
 GRANT_FILE = 'maus-grants.json'
 FROZEN_FILE = 'maus-frozen.json'
 EDIT_FROZEN = ('MakeAUsefulSlop：{rel} 已为长跑冻结（验证器或测试），不能改。确需修改，请用户在自己的终端运行 '
@@ -325,8 +325,9 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
         return 'deny', FREEZE_BY_HUMAN, None
     reason = commit_guard.confirm_request(command)
     if reason:
-        scope = 'uninstall' if reason == commit_guard.UNINSTALL else 'reseal'
-        return None if scope in grants else ('ask', reason, scope)
+        if reason == commit_guard.RESEAL:
+            return 'deny', reason, None
+        return None if 'uninstall' in grants else ('ask', reason, 'uninstall')
 
     def rels(token):
         if repo is not None:

@@ -368,8 +368,8 @@ assert 'maus-gate grant deferred' in pre('Bash', {'command': 'cat docs/spec/defe
 secret_denied = pre('Bash', {'command': 'cat .env.local'})
 assert secret_denied['permissionDecision'] == 'deny' and 'maus-gate grant secret' in secret_denied['permissionDecisionReason'], secret_denied
 assert pre('Bash', {'command': 'cut -s -d= -f1 .env.local'}) is None
-assert 'maus-gate grant reseal' in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
-assert 'maus-gate grant reseal' in pre('Bash', {'command': 'maus-gate reseal'})['permissionDecisionReason']
+assert 'maus-gate grant' not in pre('Bash', {'command': '.guardrails/reseal.sh'})['permissionDecisionReason']
+assert 'maus-gate grant' not in pre('Bash', {'command': 'maus-gate reseal'})['permissionDecisionReason']
 assert pre('Bash', {'command': 'maus-gate reseal --dry-run'}) is None
 assert not hook('UserPromptSubmit', 40, prompt='这次允许你改门禁配置')
 assert not hook('Stop', 40)

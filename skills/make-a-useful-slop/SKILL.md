@@ -37,7 +37,7 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
 
 4. **Respect subscribed modules & gate boundaries**
    - Load only the active profile (`profiles/standard.md`; for Strict, also read `profiles/strict.md`). Never run unsubscribed modules.
-   - Never edit `.maus/` (except `.maus/preferences.json`), `.guardrails/`, `.git/hooks/pre-commit`, linter configs, or `.github/workflows/` unless the user explicitly approves (e.g., via `maus-gate reseal` or a requested module change).
+   - Never edit `.maus/` (except `.maus/preferences.json`), `.guardrails/`, `.git/hooks/pre-commit`, linter configs, or `.github/workflows/` unless the user explicitly approves (e.g., a requested module change). Resealing, grants and freezing are the user's to run in their own terminal.
 
 ## Routing & On-Demand Procedures
 

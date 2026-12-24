@@ -21,7 +21,7 @@ Antigravity 提供两个可共存的本地插件版本，按审稿代理偏好�
 - **`PreToolUse`**：
   - `read_file` / `view_file` 读取 `docs/spec/deferred.md`（搁置的计划外想法）时触发 `force_ask`；项目里的其他文档照常可读，往 `deferred.md` 追加不受限制。
   - 读密钥文件的内容（`.env`、`.env.*`（示例/模板文件除外）、`*.pem`/`*.key`/`id_rsa` 等私钥、`.ssh/` 下的文件），不论用读文件工具还是 `run_command` 里的 `cat` 等，都触发 `force_ask`；用 `cut -s -d= -f1 .env`、`grep -q`、`ls`/`test` 只看名字，程序用 `--env-file` 加载，`ssh -i`/`ssh-add` 使用私钥，以及 `.ssh/` 下的 `.pub`、`config`、`known_hosts`，不受影响；`source .env` 仍要问。它只防常见写法，换个写法（如 `python -c "open('.env')"`）就拦不住；这是护栏，不是沙箱。
-  - `write_to_file`、`replace_file_content`、`multi_replace_file_content` 等改文件工具，或 `run_command` 里明显的写入（`sed -i`、重定向、`cp`/`mv`/`rm`），改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）时触发 `force_ask`；`reseal.sh` / `uninstall.sh` 同样先问。
+  - `write_to_file`、`replace_file_content`、`multi_replace_file_content` 等改文件工具，或 `run_command` 里明显的写入（`sed -i`、重定向、`cp`/`mv`/`rm`），改门禁与检查配置（`.guardrails/` 含 `profile` 里的套餐、`.gitleaks.toml`、`.golangci.*`、`eslint.config.*`、`ruff.toml`、`mypy.ini`、`.github/workflows/`）时触发 `force_ask`；`uninstall.sh` 同样先问；`maus-gate reseal` 直接拒绝，只能由你在终端里运行。
   - 每次询问都是 Antigravity 自己的确认框；你在终端里亲自运行过 `maus-gate grant <类别>` 的话，1 小时内不再问。
   - `run_command` 调用 `git commit --no-verify`、`git commit -n` 或 `git -c core.hooksPath=... commit` 时直接 `deny`。
 

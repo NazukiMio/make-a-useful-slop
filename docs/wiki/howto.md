@@ -53,7 +53,7 @@ A repo set up before Batch 9b still has `.maus/profile` (or a `.guardrails/` dir
 maus-gate migrate --dry-run   # shows the converted policy.json
 maus-gate migrate             # converts, stages; nothing is committed
 git commit                    # unsealed repos
-maus-gate reseal              # sealed / strict / high_risk repos instead of a plain commit
+maus-gate reseal              # sealed / strict / high_risk repos instead of a plain commit; a human runs it in a real terminal
 ```
 
 ## 6. Commit Only Your Part When the Tree Has Someone Else's Staged Work

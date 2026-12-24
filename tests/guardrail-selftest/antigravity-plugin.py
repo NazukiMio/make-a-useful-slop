@@ -184,7 +184,7 @@ assert guard('view_file', {'AbsolutePath': str(repo / '.env.sample')}) == {}
 assert guard('run_command', {'CommandLine': 'head -3 .env'}).get('decision') == 'force_ask'
 assert guard('run_command', {'CommandLine': 'cut -s -d= -f1 .env'}) == {}
 assert guard('run_command', {'CommandLine': 'sed -i "" s/a/b/ .maus/policy.json'}).get('decision') == 'force_ask'
-assert guard('run_command', {'CommandLine': 'maus-gate reseal'}).get('decision') == 'force_ask'
+assert guard('run_command', {'CommandLine': 'maus-gate reseal'}).get('decision') == 'deny'
 assert guard('run_command', {'CommandLine': 'maus-gate reseal --dry-run'}) == {}
 assert run_hook(CMD_PRE_INV, {'hookEventName': 'PreInvocation', 'cwd': str(repo), 'conversationId': 'conv-guard',
                               'lastUserInput': '<USER_REQUEST>这次允许你改门禁配置</USER_REQUEST>'}) == {}

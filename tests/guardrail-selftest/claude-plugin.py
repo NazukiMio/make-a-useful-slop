@@ -521,11 +521,11 @@ for allowed in CONFIG_ALLOWED:
     assert tool(repo, 'Bash', command=allowed) is None, allowed
 assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh')[0] == 'ask'
 assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run') is None
-assert tool(repo, 'Bash', command='.guardrails/reseal.sh')[0] == 'ask'
+assert tool(repo, 'Bash', command='.guardrails/reseal.sh')[0] == 'deny'
 assert tool(repo, 'Bash', command='bash .guardrails/reseal.sh --dry-run') is None
 assert tool(repo, 'Bash', command='maus-gate uninstall')[0] == 'ask'
 assert tool(repo, 'Bash', command='maus-gate uninstall --dry-run') is None
-assert tool(repo, 'Bash', command='maus-gate reseal')[0] == 'ask'
+assert tool(repo, 'Bash', command='maus-gate reseal')[0] == 'deny'
 assert tool(repo, 'Bash', command='maus-gate reseal --dry-run') is None
 assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh # --dry-run')[0] == 'ask'
 assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run && .guardrails/uninstall.sh')[0] == 'ask'

@@ -46,7 +46,7 @@ if [ -n "$(git -c core.quotePath=false diff --name-only -- "$MANIFEST_FILE" "$PO
 fi
 
 if [ -n "$(git -c core.quotePath=false diff --cached --diff-filter=D --name-only -- "$MANIFEST_FILE" 2>/dev/null)" ]; then
-  die "$MANIFEST_FILE deletion blocked. To re-seal instead: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
+  die "$MANIFEST_FILE deletion blocked. To re-seal instead: Review with maus-gate reseal --dry-run, then run maus-gate reseal (the human runs it in their own terminal)."
 fi
 
 parse_policy --staged || die "Invalid $POLICY_FILE: $POLICY_ERROR Invoke skill 'make-a-useful-slop' (procedure: bootstrap)."
@@ -58,16 +58,16 @@ if [ -f "$MANIFEST_FILE" ]; then
   check_policy_manifest
   rc=$?
   if [ "$rc" -eq 2 ]; then
-    die "$MANIFEST_FILE exists but does not track $POLICY_FILE. Re-seal: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
+    die "$MANIFEST_FILE exists but does not track $POLICY_FILE. Re-seal: Review with maus-gate reseal --dry-run, then run maus-gate reseal (the human runs it in their own terminal)."
   elif [ "$rc" -ne 0 ]; then
-    die "$POLICY_FILE checksum mismatch against $MANIFEST_FILE (downgrade/tamper blocked). If the policy change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
+    die "$POLICY_FILE checksum mismatch against $MANIFEST_FILE (downgrade/tamper blocked). If the policy change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (the human runs it in their own terminal)."
   fi
   MISSING_CORE=$(manifest_missing_core)
   if [ -n "$MISSING_CORE" ]; then
-    die "$MANIFEST_FILE is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Re-seal: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
+    die "$MANIFEST_FILE is incomplete (missing: $(printf '%s' "$MISSING_CORE" | tr '\n' ' ')). Re-seal: Review with maus-gate reseal --dry-run, then run maus-gate reseal (the human runs it in their own terminal)."
   fi
   manifest_ok ||
-    die "$MANIFEST_FILE checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (a human approves it once)."
+    die "$MANIFEST_FILE checksum mismatch (guardrail tamper blocked: $(printf '%s' "$MANIFEST_BAD" | tr '\n' ' ')). If the change is intended: Review with maus-gate reseal --dry-run, then run maus-gate reseal (the human runs it in their own terminal)."
 fi
 
 # From here on every check runs, so one commit attempt lists all blockers; the verdict comes at the end.
@@ -112,7 +112,19 @@ if scan_enabled || [ -n "$HR_PATHS" ] || [ -f "$MANIFEST_FILE" ] || [ -f "$GATE2
   else
     echo "[commit-gate] Note: gitleaks not installed; skipping secret scan in lightweight standard mode (install: brew install gitleaks)." >&2
   fi
+else
+  echo "[commit-gate] Note: the 'security' module is off; this commit was not scanned for keys." >&2
 fi
+
+# Step 1b: a new .env file needs a human; example files pass, files already in git only get a note
+while IFS= read -r -d '' f; do
+  is_env_file "$f" || continue
+  if git cat-file -e "HEAD:$f" 2>/dev/null; then
+    echo "[commit-gate] Note: $f is tracked by git; make sure it holds no real secret." >&2
+  elif ! granted secret; then
+    block "$f is a new env file and would stay in git history. Unstage it and add it to .gitignore. If it holds no secret, the human runs 'maus-gate grant secret' in their own terminal, then commit again."
+  fi
+done < <(git -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=ACM -z)
 
 # Step 2b: length limits and wording rules for text written for AI (module prompt)
 if has_module prompt "$POLICY_AUTO"; then

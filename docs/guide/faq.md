@@ -13,8 +13,9 @@ You can handle all of these by saying the sentence in the chat; the agent does t
 | You want to see the parked ideas | "Show me the ideas we parked." |
 | You changed your mind about an earlier decision | Just say so. Decisions live in `docs/spec/decisions.md`; a new line overrides the old one. |
 | The delivery check says "no checks declared" | The agent did not write down how to prove the work. Ask it to put the proof commands in `artifacts/brief.json`; for checks every task should run, approve its edit to `.maus/policy.json`. |
+| The gate blocks a new `.env` | Usually right: ask the agent to add it to `.gitignore`. If it holds no secret, run `maus-gate grant secret` in your own terminal, then commit again. |
 | The same mistake keeps coming back | "Turn this into a rule." The agent adds a check so it is caught automatically. |
-| The gate says its settings need re-locking | The agent shows which files changed first; you approve once. |
+| The gate says its settings need re-locking | The agent shows which files changed. If you agree, run `maus-gate reseal` in your own terminal; the agent cannot do it for you. |
 | Upgrading | Download the new version and ask your AI to install it again (see INSTALL.md). |
 | Removing it from your computer | Ask your AI: "uninstall MakeAUsefulSlop following INSTALL.md". |
 | Removing it from a project | Ask the agent to run `maus-gate uninstall --dry-run`, check the list, then run it without `--dry-run`. Nothing is committed and it keeps your personal preferences. |

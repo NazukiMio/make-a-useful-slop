@@ -19,10 +19,12 @@ SH_EXTS = {".sh", ".bash"}
 RB_EXTS = {".rb"}
 SQL_EXTS = {".sql"}
 
-TAGS = re.compile(r"(?i:\b(?:TODO|FIXME|HACK)\b)|\bXXX\b(?!-)")
+TRACKED = r"(?!\s*\((?:[\w./-]*#\d+|(?-i:[A-Z][A-Z0-9]*)-\d+)\)|:?\s*#\d+\b(?!\w)|.*https?://)"
+TAGS = re.compile(rf"(?i:\b(?:TODO|FIXME|HACK)\b{TRACKED})|\bXXX\b(?!-)")
 NARRATION_CJK = re.compile("修复了|更新了|解决了|新增了|修改了|改好了|临时方案|按要求|根据反馈|暂时先这样|临时先这样")
 NARRATION_EN = re.compile(
-    r"\b(here we|fixed the|as requested|temporary fix|quick hack)\b",
+    r"\b(here we|fixed the (?:[\w-]+ ){0,3}(?:bug|issue|problem|crash|error|typo|regression|leak|race)"
+    r"|as requested|temporary fix|quick hack)\b",
     re.IGNORECASE,
 )
 RUST_CHAR = re.compile(r"'(?:\\[^'\n]*|[^\\'\n])'")

@@ -58,6 +58,8 @@ expect_block() {
   if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q -- "$2"; then pass "$1"; else fail "$1 (rc=$RC, want /$2/)" "$OUT"; fi
 }
 
+as_human() { python3 -I -B "$REPO/tests/guardrail-selftest/as-human.py" "$@"; }
+
 export MAUS_GATE_HOME="$REPO/src/guardrails"
 export XDG_CONFIG_HOME="$SANDBOX/xdg"
 MAUS_RUNTIME_HOME="$(cd "$SANDBOX" && pwd -P)/runtime"
@@ -482,7 +484,7 @@ EOF
     if [ "$RC" -eq 0 ] && [ ! -e "$R/.maus/gate2.sha" ] && printf '%s' "$OUT" | grep -q 'First seal'; then
       pass "reseal --dry-run lists the baseline and writes nothing"
     else fail "reseal --dry-run (rc=$RC)" "$OUT"; fi
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     JSON="$R/artifacts/verify-report.json"
     if [ "$RC" -eq 0 ] && [ -z "$(git -C "$R" status --porcelain)" ] && [ "$(jq -r .manifest_ok "$JSON")" = true ] \
@@ -507,31 +509,31 @@ EOF
     else fail "sealed dry-run (rc=$RC)" "$OUT"; fi
     printf 'x = 1\n' >"$R/app.py"
     git -C "$R" add app.py
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'app.py'; then
       pass "reseal refuses to sweep unrelated staged files into the seal commit"
     else fail "reseal with unrelated staged file (rc=$RC)" "$OUT"; fi
     git -C "$R" reset -q && rm -f "$R/app.py"
     BEFORE=$(git -C "$R" rev-list --count HEAD)
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && [ "$(git -C "$R" rev-list --count HEAD)" -eq $((BEFORE + 2)) ] \
       && [ -z "$(git -C "$R" status --porcelain)" ] && [ "$(jq -r .profile_level "$JSON")" = standard ] \
       && [ "$(jq -r '.tamper_files | length' "$JSON")" = 0 ]; then
       pass "sealed repo: one reseal run lands the gate edit and the new seal, verify passes"
     else fail "sealed reseal (rc=$RC verify rc=$VRC)" "$OUT $VOUT"; fi
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'Already sealed'; then pass "reseal is a no-op when nothing changed"; else fail "reseal no-op (rc=$RC)" "$OUT"; fi
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal "" --dry-run 2>&1); RC=$?
     if [ "$RC" -eq 2 ] && [ -z "$(git -C "$R" status --porcelain)" ] \
       && python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import commit_guard as c; sys.exit(c.confirm_request(sys.argv[2]) is None or c.confirm_request(sys.argv[3]) is None)" \
         "$REPO/scripts/lib" '.guardrails/reseal.sh "" --dry-run' 'maus-gate reseal "" --dry-run'; then
-      pass "reseal rejects extra arguments and the hook still asks for them"
+      pass "reseal rejects extra arguments and the hook still stops them"
     else fail "reseal argument smuggling (rc=$RC)" "$OUT"; fi
     printf '[lint]\n' >"$R/ruff.toml"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     git -C "$R" rm -q ruff.toml
-    OUT2=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC2=$?
+    OUT2=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC2=$?
     VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$VRC" -eq 0 ] && ! grep -q ruff.toml "$R/.maus/manifest.sha256"; then
       pass "reseal handles a linter config added, then removed with git rm"
@@ -543,7 +545,7 @@ EOF
     git -C "$R" checkout -q -- .maus/gate2-init.sha
     printf 'token = "ghp_%s"\n' "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5" >>"$R/.maus/approved-suppressions.txt"
     SEAL_BEFORE=$(cat "$R/.maus/manifest.sha256")
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -ne 0 ] && [ "$(cat "$R/.maus/manifest.sha256")" = "$SEAL_BEFORE" ] \
       && [ -z "$(git -C "$R" diff --cached --name-only)" ] && printf '%s' "$OUT" | grep -q 'seal files are restored'; then
       pass "a gate-rejected reseal restores the seal files and leaves nothing staged"
@@ -551,7 +553,7 @@ EOF
     git -C "$R" checkout -q -- .maus/approved-suppressions.txt 2>/dev/null || rm -f "$R/.maus/approved-suppressions.txt"
     printf '{"name":"app","dependencies":{"chart.js":"4"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
     printf '[project]\nname = "app"\ndependencies = ["requests"]\n\n[tool.ruff]\nline-length = 100\n' >"$R/pyproject.toml"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && grep -q 'package.json#fields' "$R/.maus/manifest.sha256" \
       && grep -q 'pyproject.toml#fields' "$R/.maus/manifest.sha256" && grep -q 'pyproject.toml#raw' "$R/.maus/manifest.sha256" \
       && ! grep -Eq '[[:space:]]\*?pyproject.toml$' "$R/.maus/manifest.sha256"; then
@@ -561,7 +563,7 @@ EOF
     expect_ok "Python without tomllib: an untouched pyproject.toml still matches the seal"
     grep -v '#fields$' "$R/.maus/manifest.sha256" >"$R/manifest.tmp" && mv "$R/manifest.tmp" "$R/.maus/manifest.sha256"
     git -C "$R" commit -q --no-verify -am "seal written by an old Python"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && grep -q 'pyproject.toml#fields' "$R/.maus/manifest.sha256" \
       && grep -q 'package.json#fields' "$R/.maus/manifest.sha256"; then
       pass "reseal on a newer Python restores field-only sealing after an old-Python seal"
@@ -577,7 +579,7 @@ EOF
     else fail "ordinary dependency after seal (rc=$RC verify rc=$VRC)" "$OUT $VOUT $ROUT"; fi
     printf '{"extends":"./node_modules/@acme/tsbase/tsconfig.json"}\n' >"$R/tsconfig.json"
     printf '{"name":"app","dependencies":{"chart.js":"4","dayjs":"1","@acme/tsbase":"1.0.0"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     printf '{"name":"app","dependencies":{"chart.js":"4","dayjs":"1","@acme/tsbase":"2.0.0"},"devDependencies":{"typescript":"5.4.0"}}\n' >"$R/package.json"
     gcommit "bump the tsconfig base"
     expect_block "sealed repo: bumping the package tsconfig extends (via node_modules path) is blocked" "checksum mismatch.*package.json"
@@ -618,11 +620,11 @@ EOF
     gcommit base
     printf 'a\n' >"$R/f.txt" && gcommit feature
     git -C "$R" branch -q upstream HEAD~1
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1)
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1)
     git -C "$R" checkout -q upstream && printf 'b\n' >"$R/g.txt" && gcommit upstream-work && git -C "$R" checkout -q -
     git -C "$R" rebase -q upstream >/dev/null 2>&1
     VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC1=$?
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
     if [ "$VRC1" -ne 0 ] && [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'no longer in this branch'; then
       pass "after a rebase, reseal explains the moved baseline and verify passes again"
@@ -637,7 +639,7 @@ EOF
     printf '{"name":"root","private":true,"scripts":{"test":"node -e 0"}}\n' >"$R/package.json"
     printf '{"name":"core","scripts":{"typecheck":"node -e 0"}}\n' >"$R/packages/core/package.json"
     gcommit base
-    OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+    OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && grep -q 'package.json#checks' "$R/.maus/manifest.sha256"; then
       pass "reseal seals the check scripts of every package.json"
     else fail "reseal seals check scripts (rc=$RC)" "$OUT"; fi
@@ -1067,6 +1069,89 @@ printf 'Y = 2  # 临时方案\n' >"$R/broken.py"
 gate
 expect_block "the gate module opts into engineering checks" "COMMENT-SLOP"
 
+echo "== 7i2 what the gate promises: env files, scan notice, comment rules, old projects, human-only reseal"
+ENV_KEY=DB_PASSWORD
+new_repo env-file standard
+printf '%s=correcthorse\n' "$ENV_KEY" >"$R/.env"
+gate
+expect_block "a new .env is blocked" "maus-gate grant secret"
+mv "$R/.env" "$R/.env.production"
+gate
+expect_block "a new .env.production is blocked" ".env.production"
+mv "$R/.env.production" "$R/.env.example"
+gate
+expect_ok ".env.example passes"
+printf '%s=correcthorse\n' "$ENV_KEY" >"$R/.env"
+(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" grant secret >/dev/null)
+gate
+expect_ok "a human grant lets a harmless .env through"
+gcommit "add .env on purpose"
+(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" grant --revoke >/dev/null)
+printf 'MODE=dev\n' >>"$R/.env"
+gate
+if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'Note: .env'; then pass "an already tracked .env only gets a note"
+else fail "tracked .env (rc=$RC)" "$OUT"; fi
+
+new_repo no-scan standard
+policy_json standard gate,delivery >"$R/.maus/policy.json"
+gate
+if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'not scanned for keys'; then pass "a commit without the security module says keys are not scanned"
+else fail "missing scan notice (rc=$RC)" "$OUT"; fi
+
+new_repo comment-rules standard
+{
+  printf 'a = 1  # %s(#123): drop when py3.9 support ends\n' TODO
+  printf 'b = 1  # %s(CORE-42): remove the shim\n' FIXME
+  printf 'c = 1  # %s: https://example.com/issues/9\n' TODO
+  printf 'd = 80  # fixed the width at 80\n'
+} >"$R/ok.py"
+gate
+expect_ok "linked TODOs and ordinary 'fixed the width' comments pass"
+for bad in "TODO: support UTF-8 later" "TODO use #333 here" "fixed the login bug" "Fixed the issue"; do
+  printf 'x = 1  # %s\n' "$bad" >"$R/bad.py"
+  gate
+  expect_block "still blocked: $bad" "COMMENT-SLOP"
+done
+rm -f "$R/bad.py"
+
+if have jq; then
+  R="$SANDBOX/old-project"
+  mkdir -p "$R"
+  git -C "$R" init -q
+  git -C "$R" config user.email selftest@example.com
+  git -C "$R" config user.name selftest
+  printf 'x = 1  # %s old\n' TODO >"$R/old.py"
+  git -C "$R" add -A && git -C "$R" commit -qm "before MAUS"
+  mkdir -p "$R/.maus"
+  printf '{"level":"standard","modules":["gate","delivery"],"verify":["true"]}\n' >"$R/.maus/policy.json"
+  git -C "$R" add -A && git -C "$R" commit -qm "adopt MAUS"
+  printf 'y = 2\n' >"$R/new.py"
+  git -C "$R" add -A && git -C "$R" commit -qm "new work"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+  expect_ok "verify ignores comments written before MAUS was adopted"
+  OUT=$(git clone -q --depth 1 "file://$R" "$SANDBOX/old-shallow" 2>&1 && cd "$SANDBOX/old-shallow" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+  expect_block "a shallow clone cannot see the adoption point, so everything is checked" "old.py"
+  printf 'z = 3  # %s new\n' TODO >"$R/late.py"
+  git -C "$R" add -A && git -C "$R" commit -qm "slip"
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
+  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'late.py' && ! printf '%s' "$OUT" | grep -q 'old.py'; then
+    pass "verify still reports comments added after adoption"
+  else fail "comments after adoption (rc=$RC)" "$OUT"; fi
+fi
+
+if have gitleaks && have jq; then
+  new_repo human-seal strict
+  gcommit base
+  BEFORE=$(git -C "$R" rev-parse HEAD)
+  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal </dev/null 2>&1); RC=$?
+  if [ "$RC" -ne 0 ] && [ "$(git -C "$R" rev-parse HEAD)" = "$BEFORE" ] && [ ! -e "$R/.maus/gate2.sha" ] \
+    && printf '%s' "$OUT" | grep -q 'your own terminal'; then
+    pass "reseal without a human terminal writes nothing"
+  else fail "unattended reseal (rc=$RC)" "$OUT"; fi
+  OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+  expect_ok "reseal in a human terminal seals"
+fi
+
 echo "== 7j prompt module (length limits and wording rules for text written for AI)"
 new_repo prompt-unit standard
 PC="$REPO/src/guardrails/prompt-check.py"
@@ -1187,7 +1272,7 @@ if have gitleaks && have jq; then
     printf '# app\n' >"$R/README.md"
     gcommit base
     if [ "$RC" -eq 0 ] && { [ "$lvl" = strict ] || [ -n "$hr" ]; }; then
-      OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+      OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     fi
     local vout
     vout=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
@@ -1215,7 +1300,7 @@ if have gitleaks && have jq; then
   new_repo gv-check strict
   printf '# app\n' >"$R/README.md"
   gcommit "base"
-  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+  OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
   expect_ok "gv-check sealed with gate-version"
   FAKE_OLD_GATE="$SANDBOX/fake-old-gate"
   cp -R "$REPO/src/guardrails" "$FAKE_OLD_GATE"
@@ -1281,7 +1366,7 @@ EXC
     pass "maus-gate migrate converts the profile, removes judge scripts, preserves preferences.json, wires pre-commit, stages the change"
   else fail "maus-gate migrate (rc=$RC)" "$OUT $(git -C "$R" status --short)"; fi
   git -C "$R" add .gitignore && git -C "$R" -c core.hooksPath=/dev/null commit -qm "migrate to policy.json"
-  OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
+  OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
   VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
   if [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && ! grep -q '\.guardrails/' "$R/.maus/manifest.sha256"; then
     pass "migrated strict repo reseals cleanly to the .maus/ boundary and passes verify"
@@ -1870,7 +1955,7 @@ if have gitleaks; then
   printf 'x = 1\n' >"$R/app.py"
   printf '[project]\nname = "subpkg-tamper"\nversion = "0.1.0"\n' >"$R/pyproject.toml"
   git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
-  OUT=$(cd "$R" && "$REPO/src/guardrails/reseal.sh" 2>&1); RC=$?
+  OUT=$(cd "$R" && as_human "$REPO/src/guardrails/reseal.sh" 2>&1); RC=$?
   if [ "$RC" -eq 0 ]; then
     printf '{"compilerOptions":{"strict":false}}\n' >"$R/packages/a/tsconfig.json"
     git -C "$R" add packages/a/tsconfig.json && git -C "$R" -c core.hooksPath=/dev/null commit -qm tamper

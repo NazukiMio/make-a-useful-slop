@@ -27,7 +27,7 @@ MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that comb
 1. **Clear idea? It starts right away**: it only stops to ask one or two questions when your words could mean two different products, or when a choice is hard to undo. For serious work it first writes down what "done" looks like and the command that proves it.
    ~~*Ask what needs asking, rather than dirtying the input and burning out fixing it later.*~~
 2. **Mid-task drop-in ideas?**: the agent questions the new idea instead of saying yes, and parks it for later when it derails the main goal.
-3. **Comments doing the talking?**: the commit gate blocks `TODO`s, a short list of chatty phrases ("as requested", "temporary fix") and leaked keys; tests run from the proof commands the agent writes down before coding.
+3. **Comments doing the talking?**: the commit gate blocks `TODO`s with no issue link, a short list of chatty phrases ("as requested", "temporary fix"), new `.env` files and leaked keys; tests run from the proof commands the agent writes down before coding.
    *~~You aren't even reading the code line by line anymore — who exactly are those flirty little comments written for?~~*
 4. **Checkpoint reviews**: at real milestones, a second agent with no shared context tries the result and asks: is this a fake need, where is the friction, where is the AI hallucinating — and where is the human hallucinating? Every finding needs real evidence.
    *~~Yes, you read that right: humans hallucinate way worse than AI, mostly on architecture decisions that matter ten times more.~~*

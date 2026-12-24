@@ -317,9 +317,10 @@ else
 fi
 
 COMMENT_EXIT=0
+COMMENT_BASE=${DIFF_BASE:-$(adoption_base)}
 if [ "${#ALL_CODE[@]}" -gt 0 ]; then
-  if [ -n "$DIFF_BASE" ]; then
-    python3 "$GATE_HOME/comment-guard.py" --since "$DIFF_BASE" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+  if [ -n "$COMMENT_BASE" ]; then
+    python3 "$GATE_HOME/comment-guard.py" --since "$COMMENT_BASE" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
   else
     python3 "$GATE_HOME/comment-guard.py" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
   fi
