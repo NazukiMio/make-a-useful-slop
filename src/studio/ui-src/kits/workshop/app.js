@@ -140,7 +140,7 @@ export function startWorkshop(rootEl, getState, actions) {
 
   let S = getState();
   const ui = {
-    view: 'home', draftIdx: 0, boardIdx: 0, boardZoom: 1, boardCompare: false, track: 'fe', cat: 'all', picks: [], skipTodos: new Set(),
+    view: 'home', boardIdx: 0, boardZoom: 1, boardCompare: false, track: 'fe', cat: 'all', picks: [], skipTodos: new Set(), picked: {}, sent: new Set(),
     habKind: 'all', habScope: 'all',
   };
   const D = () => S.data || {};
@@ -212,6 +212,8 @@ export function startWorkshop(rootEl, getState, actions) {
     const res = await actions.deliverPrompt(text, what);
     return !!(res && res.ok);
   }
+  // Copied text has not reached the conversation yet, so only a real send clears a card.
+  const reallySent = async (text, what) => { const res = await actions.deliverPrompt(text, what); return Boolean(res?.ok && res.method !== 'clipboard'); };
 
   /* ---------------- Navigation ---------------- */
   function navHTML(withLabel) {
@@ -334,93 +336,30 @@ export function startWorkshop(rootEl, getState, actions) {
     return box;
   }
 
-  /* ---------------- Overview: drafts ---------------- */
-  const slots = [$('#slot-a'), $('#slot-b')];
-  let liveSlot = 0; let slotAnims = [];
-  function coverInto(slot, d) {
-    slot.innerHTML = `<button class="cover" type="button" data-cover aria-label="进画板批注：${esc(d.title)}"></button>`;
-    slot.firstChild.appendChild(previewNode(d));
-  }
-  function syncDraftText() {
-    const list = drafts(); const d = list[ui.draftIdx]; if (!d) return;
-    $('#d-count').textContent = `${ui.draftIdx + 1} / ${list.length}`;
-    $('#d-when').textContent = d.updated_at ? `${ago(d.updated_at)}推送` : '';
-    $('#d-title').textContent = d.title;
-    $('#d-sub').textContent = [d.batch_title, `方案 ${ui.draftIdx + 1} / ${list.length}`, d.concept ? '概念稿' : ''].filter(Boolean).join(' · ');
-    const pins = annsOf(d.id).filter((a) => !a.sent).length; $('#d-pins').textContent = pins ? `${pins} 条` : '还没有';
-    $('#d-vp').textContent = vpLabel(d.viewport);
-    $('#d-change-row').hidden = !d.page; $('#d-change').textContent = d.page || '';
-    $('#pager-dots').innerHTML = list.map((_, i) => `<i class="${i === ui.draftIdx ? 'is-on' : ''}"></i>`).join('');
-    $('.pager').hidden = list.length < 2;
-  }
+  /* ---------------- Drafts ---------------- */
   let boxTab = 'ready';
   function renderReadyLink() {
     const r = readyDrafts().length, a = archivedDrafts().length;
     const label = r ? `草稿箱 · 待开发 ${r}` : `草稿箱 ${a}`;
     $$('[data-box-link]').forEach((b) => { b.hidden = r + a === 0; b.querySelector('.t').textContent = label; });
   }
-  let coverFor = '';
   function renderDrafts() {
     renderReadyLink();
-    const list = drafts();
-    $$('[data-draft-dot]').forEach((n) => { n.hidden = list.length === 0; });
-    if (!list.length) { coverFor = ''; return; }
-    ui.draftIdx = Math.min(ui.draftIdx, list.length - 1);
-    const d = list[ui.draftIdx];
-    const sig = `${d.id}|${d.updated_at}`;
-    if (sig !== coverFor) {
-      coverFor = sig;
-      slotAnims.forEach((a) => a.cancel()); slotAnims = [];
-      coverInto(slots[liveSlot], d);
-      slots[liveSlot].removeAttribute('data-idle');
-      slots[1 - liveSlot].setAttribute('data-idle', ''); slots[1 - liveSlot].innerHTML = '';
-    }
-    syncDraftText();
+    const n = drafts().length;
+    $$('[data-draft-dot]').forEach((el) => { el.hidden = n === 0; });
+    $('#draft-row').hidden = n === 0;
+    $('#draft-n').textContent = `${n} 份页面草稿等你看`;
   }
-  function stepDraft(dir) {
-    const list = drafts(); if (list.length < 2) return;
-    slotAnims.forEach((a) => a.finish());
-    ui.draftIdx = (ui.draftIdx + dir + list.length) % list.length;
-    const d = list[ui.draftIdx];
-    const out = slots[liveSlot]; const inn = slots[1 - liveSlot];
-    coverInto(inn, d); inn.removeAttribute('data-idle'); coverFor = `${d.id}|${d.updated_at}`;
-    liveSlot = 1 - liveSlot; syncDraftText();
-    const dx = 48 * dir;
-    const aIn = anim(inn, [{ opacity: 0, transform: `translateX(${dx}px) scale(0.985)` }, { opacity: 1, transform: 'none' }], { duration: 460, easing: EASE_OUT, fill: 'both' });
-    const aOut = anim(out, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-dx}px) scale(0.985)` }], { duration: 290, easing: EASE_IN, fill: 'both' }, [{ opacity: 1 }, { opacity: 0 }]);
-    const aTxt = anim($('#d-text'), [{ opacity: 0, transform: `translateX(${dir * 10}px)` }, { opacity: 1, transform: 'none' }], { duration: 380, easing: EASE_OUT });
-    slotAnims = [aIn, aOut, aTxt];
-    Promise.all([aIn.finished, aOut.finished]).then(() => { out.setAttribute('data-idle', ''); out.innerHTML = ''; aIn.cancel(); aOut.cancel(); }).catch(ignoreAbort);
-  }
-  on($('#draft-prev'), 'click', () => stepDraft(-1));
-  on($('#draft-next'), 'click', () => stepDraft(1));
-  let swipe = null;
-  const track = $('#cover-track');
-  on(track, 'pointerdown', (e) => { swipe = { x: e.clientX, y: e.clientY, used: false }; });
-  on(track, 'pointerup', (e) => {
-    if (!swipe) return;
-    const dx = e.clientX - swipe.x;
-    if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(e.clientY - swipe.y)) { stepDraft(dx < 0 ? 1 : -1); swipe.used = true; }
-  });
-  on(track, 'click', (e) => {
-    const used = swipe && swipe.used; swipe = null;
-    if (used) { e.preventDefault(); return; }
-    if (e.target.closest('[data-cover]')) openBoard();
-  });
-  on($('#go-board'), 'click', openBoard);
-  function openBoard() { ui.boardIdx = ui.draftIdx; go('canvas'); }
-
   async function moveDraft(status) {
-    const d = drafts()[ui.draftIdx]; if (!d) return;
-    if (ui.view === 'canvas' && openId) await closePop(false);
-    const slot = slots[liveSlot];
+    const d = curDraft(); if (!d) return;
+    if (openId) await closePop(false);
+    const slot = ui.boardCompare ? $('#compare-grid') : frame;
     const up = status === 'ready';
     const out = anim(slot, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${up ? -14 : 14}px) scale(0.98)` }], { duration: 240, easing: EASE_IN, fill: 'forwards' }, [{ opacity: 1 }, { opacity: 0 }]);
     const res = await actions.setDraftStatus([d.id], status);
     await out.finished.catch(ignoreAbort);
     out.cancel();
     if (!res.ok) return;
-    coverFor = '';
     render();
     layout(true);
     const left = annsOf(d.id).filter((a) => !a.sent).length;
@@ -504,7 +443,6 @@ export function startWorkshop(rootEl, getState, actions) {
       b.setAttribute('aria-pressed', String(k === ui.track));
     });
     syncSlides(animate);
-    $('#chart-desc').textContent = `${TRACK[ui.track].src} · 满分 10`;
     const list = reviews();
     const has = list.length > 0;
     $('#bars').hidden = !has; $('#track-empty').hidden = has; $('#open-report').hidden = !has;
@@ -609,9 +547,10 @@ export function startWorkshop(rootEl, getState, actions) {
 
   /* ---------------- Overview: projects ---------------- */
   function verifyText(v) {
-    if (!v || v.status === 'unknown') return ['还没有验收记录', 'is-idle'];
-    if (v.status === 'pass') return [`验收通过 ${v.passed}/${v.passed + v.failed}`, ''];
-    return [`验收未过：${v.top_failure || `${v.failed} 项`}`, 'is-amber'];
+    if (!v || v.status === 'unknown') return ['没检查过', 'is-idle'];
+    if (v.status === 'stale') return ['要重新检查', 'is-idle'];
+    if (v.status === 'pass') return ['通过', ''];
+    return [`${v.failed} 项没通过`, 'is-amber'];
   }
   let citySignature = '';
   function renderProjects() {
@@ -621,7 +560,7 @@ export function startWorkshop(rootEl, getState, actions) {
       const [meta, cls] = p.exists === false ? ['目录不存在', 'is-amber'] : verifyText(p.verify_summary);
       return `<li><button class="proj" type="button" data-proj="${esc(p.workspace_path)}" aria-current="${p.workspace_path === ws()}">
       <span class="sq ${cls}"></span>
-      <span class="proj-name">${esc(p.name || baseName(p.workspace_path))}<small>${esc([p.package_label, ...(p.harnesses || [])].filter(Boolean).join(' · '))}</small></span><span class="proj-meta">${esc(meta)}</span></button></li>`;
+      <span class="proj-name">${esc(p.name || baseName(p.workspace_path))}<small>${esc((p.harnesses || []).join(' · '))}</small></span><span class="proj-meta ${cls === 'is-amber' ? 'is-bad' : ''}">${esc(meta)}</span></button></li>`;
     }).join('') : `<li class="status">还没有登记项目。在对话里运行 ${q(shortcut('-onboarding', 'maus'))} 登记当前仓库</li>`;
     const pr = project();
     $('#upgrade').hidden = !(pr.loaded && pr.old_layout);
@@ -638,14 +577,6 @@ export function startWorkshop(rootEl, getState, actions) {
         city.syncTabs();
         city.update(pr.structure);
       }
-    }
-    const v = pr.verify_summary;
-    const vr = $('#verify-row');
-    vr.hidden = !pr.loaded || !v || v.status === 'unknown';
-    if (!vr.hidden) {
-      $('#verify-num').textContent = v.status === 'pass' ? `${v.passed} 项全过` : `${v.failed} 项没过`;
-      $('#verify-when').textContent = v.updated_at ? ` · ${fmtDay(v.updated_at)}` : '';
-      $('#verify-fix').hidden = v.status === 'pass';
     }
     const sel = $('#ws-select');
     const opts = list.map((x) => `<option value="${esc(x.workspace_path)}">${esc(x.name || baseName(x.workspace_path))}</option>`);
@@ -714,9 +645,89 @@ export function startWorkshop(rootEl, getState, actions) {
   });
   on($('#ws-select'), 'change', (e) => { if (e.target.value && e.target.value !== ws()) actions.selectProject(e.target.value); });
   on($('#upgrade-go'), 'click', () => sendToChat(`${shortcut('-upgrade')} 请帮我把项目「${ws()}」把旧配置迁移到 .maus/policy.json（先运行 maus-gate migrate --dry-run 给我看，等我确认后再执行）。`, '升级请求'));
-  on($('#verify-fix'), 'click', () => {
+
+  /* ---------------- Overview: handover ---------------- */
+  const handover = () => project().handover || {};
+  const MARK = {
+    ok: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    bad: '<path d="M7 7l10 10M17 7 7 17"/>',
+    gap: '<path d="M6 12h12"/>',
+  };
+  const evRow = (kind, text, meta = '') => `<li class="is-${kind}"><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true">${MARK[kind]}</svg><span>${esc(text)}</span><em>${meta}</em></li>`;
+  const evCol = (title, rows) => (rows.length ? `<div><h3>${title}</h3><ul class="ev">${rows.join('')}</ul></div>` : '');
+  function renderHandover() {
+    const v = project().verify_summary || {}; const h = handover();
+    const checks = v.checks || []; const stale = v.status === 'stale';
+    const when = v.updated_at ? ago(v.updated_at) : '';
+    const [title, sq, act, primary] = {
+      pass: ['检查都通过了', '', '重新检查', false],
+      fail: [`有 ${v.failed} 项没通过`, 'is-amber', `让助手修这 ${v.failed} 项`, true],
+      stale: ['改过了，要重新检查', 'is-idle', '重新检查', true],
+    }[v.status] || ['还没检查', 'is-idle', '开始检查', true];
+    const meta = v.status === 'unknown' ? v.top_failure
+      : stale ? [when && `上次检查：${when}`, h.commits_since && `之后又提交了 ${h.commits_since} 次`].filter(Boolean).join('，')
+        : when && `${when}检查`;
+    const done = checks.filter((c) => c.ok !== null).sort((a, b) => a.ok - b.ok)
+      .map((c) => evRow(c.ok ? 'ok' : 'bad', c.name, `${stale ? '当时' : ''}${c.ok ? '通过' : '没通过'}`));
+    const gaps = [...checks.filter((c) => c.ok === null).map((c) => c.name), ...(h.not_tried || [])].map((x) => evRow('gap', x));
+    const cols = checks.length
+      ? evCol(stale ? '上次检查过' : '检查过', done) + evCol('还没试过', gaps)
+      : evCol('要检查', (h.done_when || []).map((x) => evRow('gap', x)));
+    $('#handover').innerHTML = `<div class="ho-top"><div>${h.goal ? `<p class="ho-goal">这次做的：${esc(h.goal)}</p>` : ''}
+      <h2 class="ho-verdict" id="ho-h"><span class="sq ${sq}"></span>${title}</h2>${meta ? `<p class="ho-meta">${esc(meta)}</p>` : ''}</div>
+      <button class="chip ${primary ? 'is-primary' : ''}" type="button" id="ho-act">${act}</button></div>
+      ${cols ? `<div class="ho-cols ${stale ? 'is-stale' : ''}">${cols}</div>` : ''}`;
+  }
+  on(rootEl, 'click', (e) => {
+    if (!e.target.closest('#ho-act')) return;
     const v = project().verify_summary || {};
-    sendToChat(`[MAUS 验收未过]\n项目：${ws()}\n最近一次验收有 ${v.failed} 项没过，第一项是「${v.top_failure}」。请重新跑验收，查出原因后先告诉我打算怎么修。`, '验收修复请求');
+    if (v.status !== 'fail') { sendToChat(`[MAUS 重新检查]\n项目：${ws()}\n请对当前代码运行 maus-gate verify，告诉我哪些通过、哪些没通过、哪些还没试过。`, '检查请求'); return; }
+    const names = (v.checks || []).filter((c) => c.ok === false).map((c) => `- ${c.name}`).join('\n');
+    sendToChat(`[MAUS 检查没通过]\n项目：${ws()}\n没通过的：\n${names}\n请重新跑一遍，查出原因后先告诉我打算怎么修。`, '修复请求');
+  });
+
+  /* ---------------- Overview: issues ---------------- */
+  const sentKey = (kind, list) => `${kind}|${ws()}|${JSON.stringify(list)}`;
+  const issues = () => handover().issues || [];
+  let issuesFor = '';
+  function renderIssues() {
+    const list = issues(); const sent = ui.sent.has(sentKey('issues', list));
+    $('#iss-count').textContent = `${list.length} 条`;
+    const btn = $('#iss-send'); btn.disabled = sent;
+    btn.textContent = sent ? '已发给助手' : list.length > 1 ? `${list.length} 条都发给助手` : '发给助手';
+    const sig = `${sentKey('issues', list)}|${project().verify_summary?.updated_at || ''}`;
+    if (sig === issuesFor) return;
+    issuesFor = sig;
+    $('#iss-list').innerHTML = list.map((it, i) => `<li><button type="button" data-iss="${i}"><span class="n">${i + 1}</span><span>${esc(it.text)}</span><em class="${it.must ? 'is-must' : ''}">${it.must ? '要修' : '建议'}</em></button></li>`).join('');
+    const shots = [...new Set(list.map((it) => it.shot).filter(Boolean))];
+    const box = $('#iss-shots'); box.hidden = !shots.length; box.innerHTML = '';
+    const wsNow = ws();
+    shots.forEach((path) => {
+      const fig = document.createElement('div'); fig.className = 'shot'; box.appendChild(fig);
+      actions.readShot(path).then((url) => {
+        if (ws() !== wsNow || !fig.isConnected) return;
+        if (!url) { fig.remove(); box.hidden = !box.children.length; return; }
+        const im = document.createElement('img'); im.alt = '';
+        im.onload = () => fig.style.setProperty('--ar', im.naturalWidth / im.naturalHeight);
+        im.src = url; fig.appendChild(im);
+        list.forEach((it, i) => {
+          if (it.shot !== path) return;
+          const pin = document.createElement('button');
+          pin.type = 'button'; pin.className = 'iss-pin'; pin.dataset.iss = i; pin.textContent = i + 1;
+          pin.setAttribute('aria-label', `问题 ${i + 1}：${it.text}`);
+          pin.style.left = `${it.x_pct}%`; pin.style.top = `${it.y_pct}%`;
+          fig.appendChild(pin);
+        });
+      });
+    });
+  }
+  on(rootEl, 'click', async (e) => {
+    const hit = e.target.closest('[data-iss]');
+    if (hit) { $$('[data-iss]').forEach((el) => el.classList.toggle('is-on', el.dataset.iss === hit.dataset.iss)); return; }
+    if (!e.target.closest('#iss-send')) return;
+    const list = issues(); const key = sentKey('issues', list);
+    const lines = list.map((it, i) => `${i + 1}. [${it.must ? '要修' : '建议'}] ${it.text}${it.shot ? `（${it.shot}，位置 ${it.x_pct}%, ${it.y_pct}%）` : ''}`);
+    if (await reallySent(`[MAUS 界面问题]\n项目：${ws()}\n请处理下面这些问题，改完重新截图，并更新 artifacts/handover.json：\n${lines.join('\n')}`, '问题清单')) { ui.sent.add(key); renderIssues(); }
   });
 
   /* ---------------- Overview: pending ---------------- */
@@ -731,9 +742,31 @@ export function startWorkshop(rootEl, getState, actions) {
     }
     return out;
   }
+  const decisions = () => { const l = handover().decisions || []; return ui.sent.has(sentKey('dec', l)) ? [] : l; };
+  const pickOf = (d) => ui.picked[`${ws()}|${d.question}`] ?? d.recommended;
+  function renderDecisions() {
+    const list = decisions();
+    $('#dec-list').hidden = $('#dec-send').hidden = !list.length;
+    $('#dec-send').disabled = list.some((d) => !pickOf(d));
+    $('#dec-list').innerHTML = list.map((d, i) => `<li><strong id="dec-${i}">${esc(d.question)}</strong><div class="opts" role="group" aria-labelledby="dec-${i}">${d.options.map((o, j) => `<button class="chip" type="button" data-dec="${i}" data-opt="${j}" aria-pressed="${pickOf(d) === o}">${esc(o)}${o === d.recommended ? '<small>推荐</small>' : ''}</button>`).join('')}</div></li>`).join('');
+  }
+  const pendingCount = () => decisions().length + todos().length + (drafts().length ? 1 : 0);
+  on($('#dec-list'), 'click', (e) => {
+    const b = e.target.closest('[data-opt]'); if (!b) return;
+    const d = decisions()[+b.dataset.dec]; if (!d) return;
+    ui.picked[`${ws()}|${d.question}`] = d.options[+b.dataset.opt];
+    renderDecisions();
+    $(`[data-dec="${b.dataset.dec}"][data-opt="${b.dataset.opt}"]`)?.focus();
+  });
+  on($('#dec-send'), 'click', async () => {
+    const list = decisions(); const key = sentKey('dec', list);
+    const lines = list.map((d, i) => `${i + 1}. ${d.question} → ${pickOf(d)}`);
+    if (await reallySent(`[MAUS 我的决定]\n项目：${ws()}\n${lines.join('\n')}\n请照此执行，记进 docs/spec/decisions.md，并从 artifacts/handover.json 里去掉已定的。`, '决定')) { ui.sent.add(key); renderTodos(); layout(true); }
+  });
   function renderTodos() {
     const list = todos();
-    $('#pend-count').textContent = `${list.length} 项`;
+    renderDecisions();
+    $('#pend-count').textContent = `${pendingCount()} 项`;
     $('#todo-list').innerHTML = list.map((t) => `<li class="todo" data-todo="${esc(t.id)}"><div class="todo-in"><div class="todo-row">
       <span class="todo-ico">${ICON[t.icon]}</span>
       <div class="todo-text"><strong>${esc(t.title)}</strong><span>${esc(t.sub)}</span>
@@ -764,18 +797,18 @@ export function startWorkshop(rootEl, getState, actions) {
   /* ---------------- Overview: packing layout + FLIP ---------------- */
   const MOD_EL = Object.fromEntries($$('[data-mod]').map((el) => [el.dataset.mod, el]));
   function present() {
-    return { drafts: drafts().length > 0, chart: anyReviews(), city: project().modules?.includes('structure'), projects: true, pending: todos().length > 0, backup: true };
+    return { handover: Boolean(project().loaded), pending: pendingCount() > 0, issues: issues().length > 0, city: project().modules?.includes('structure'), chart: anyReviews(), projects: true, backup: true };
   }
   function plan() {
     const has = present();
     if (mqNarrow.matches) {
-      const order = ['drafts', 'pending', 'chart', 'city', 'projects', 'backup'].filter((m) => has[m]);
+      const order = ['handover', 'pending', 'issues', 'city', 'chart', 'projects', 'backup'].filter((m) => has[m]);
       return { cols: 1, items: order.map((m) => [m, 1]) };
     }
     const wide = !mqMid.matches;
     const cols = wide ? 12 : 6;
-    const pref = wide ? { drafts: 5, chart: 7, city: has.pending ? 3 : 5, projects: has.city && has.pending ? 3 : 4, pending: 3, backup: 3 } : { drafts: 6, chart: 6, city: 3, projects: 3, pending: 3, backup: 3 };
-    const order = ['drafts', 'chart', 'city', 'projects', 'pending', 'backup'].filter((m) => has[m]);
+    const pref = wide ? { handover: 8, pending: 4, issues: 8, city: 4, chart: 8, projects: 4, backup: has.chart ? 12 : 8 } : { handover: 6, pending: 6, issues: 6, city: 6, chart: 6, projects: 3, backup: 3 };
+    const order = ['handover', 'pending', 'issues', 'city', 'chart', 'projects', 'backup'].filter((m) => has[m]);
     const rows = []; let row = []; let used = 0;
     order.forEach((m) => { const s = Math.min(pref[m], cols); if (used + s > cols) { rows.push(row); row = []; used = 0; } row.push([m, s]); used += s; });
     if (row.length) rows.push(row);
@@ -1482,6 +1515,7 @@ export function startWorkshop(rootEl, getState, actions) {
     pickSel.innerHTML = list.map((x, i) => `<option value="${i}">${esc(x.title)}${x.concept ? '（概念稿）' : ''}</option>`).join('') || '<option>没有待审草稿</option>';
     pickSel.value = String(ui.boardIdx); pickSel.disabled = !d;
     $('#board-vp').textContent = d ? vpLabel(d.viewport) : '';
+    $('#board-acts').hidden = !d || ui.boardCompare;
     if (sig !== boardFor) {
       closePop(false);
       boardFor = sig;
@@ -2493,6 +2527,7 @@ export function startWorkshop(rootEl, getState, actions) {
   const sigs = {};
   const changed = (key, val) => { const s = JSON.stringify(val ?? null); if (sigs[key] === s) return false; sigs[key] = s; return true; };
   let canvasStale = false;
+  let settled = false; // the first layout with project data is placed, not animated
   let lastToast = ''; let lastErr = ''; let lastCopy = null; let lastWs = null; let lastCanvasSig = '';
   function render(first) {
     const d = D(); const pr = project();
@@ -2519,8 +2554,9 @@ export function startWorkshop(rootEl, getState, actions) {
     const live = { ...pr, canvas_summary: undefined };
     const ovKey = [S.canvas, live, d.saved_projects, d.spokesperson, d.habits, d.project_habits, d.live_session, d.prefs?.reframe, d.custom_tools, d.design_tools, (d.packs || []).length, [...ui.skipTodos]];
     if (changed('overview', ovKey) || first) {
-      renderDrafts(); renderChart(false); renderProjects(); renderTodos(); renderBackupCard();
-      layout(!first);
+      renderHandover(); renderIssues(); renderDrafts(); renderChart(false); renderProjects(); renderTodos(); renderBackupCard();
+      layout(!first && settled);
+      settled = Boolean(pr.loaded);
       if (openModalEl === MODALS.ready) renderReady();
       if (openModalEl === MODALS.report) renderReport();
       if (openModalEl === MODALS.quality) renderQualityModal();

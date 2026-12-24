@@ -71,3 +71,4 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
   1. What works now and how to try it;
   2. Decisions (if any);
   3. Verifiable run/review evidence **plus one explicit line on what the checks did not cover** (e.g., not tested in a real browser or other OS; never dump raw lint or SHA logs to the user).
+- When `delivery` is active, also save what the user still has to see to `artifacts/handover.json`, in the user's language: `{"head_sha": "<HEAD>", "not_tried": ["..."], "decisions": [{"question": "...", "options": ["...", "..."], "recommended": "..."}], "issues": [{"text": "...", "level": "must|suggest", "shot": "artifacts/ui-shots/<file>.png", "x_pct": 0-100, "y_pct": 0-100}]}`. Leave out empty lists; list only what you actually found or skipped.

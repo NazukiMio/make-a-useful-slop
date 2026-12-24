@@ -2135,11 +2135,11 @@ REVIEW_HISTORY_LIMIT = 5
 CANVAS_PREVIEW_EXTS = {'html': frozenset({'.html', '.htm'}), 'image': frozenset({'.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'})}
 CANVAS_PREVIEW_MAX_BYTES = 2 * 1024 * 1024
 HEALTH_FILE_MAX_BYTES = 256 * 1024
-VERIFY_UNKNOWN = {'status': 'unknown', 'updated_at': '', 'passed': 0, 'failed': 0, 'top_failure': ''}
+VERIFY_UNKNOWN = {'status': 'unknown', 'updated_at': '', 'passed': 0, 'failed': 0, 'top_failure': '', 'checks': [], 'head_sha': ''}
 CANVAS_TOOL_NAMES = frozenset({
     'push_canvas_draft', 'app_get_canvas_state', 'app_save_canvas_annotations',
     'app_set_draft_status', 'app_list_pending_annotations', 'app_send_annotations',
-    'app_read_draft_preview',
+    'app_read_draft_preview', 'app_read_shot',
 })
 CANVAS_WRITE_TOOLS = frozenset({'app_save_canvas_annotations', 'app_set_draft_status', 'app_send_annotations'})
 
@@ -2383,6 +2383,79 @@ def _finite(v, default=None):
     return float(v)
 
 
+CHECK_NAMES = {
+    'prompt-check': '提示词长度',
+    'ui-check': '页面样式',
+    'ui-runtime': '页面能正常打开',
+    'maus-gate freeze --check': '判定标准没被改动',
+}
+STUDIO_RECORDS = ('artifacts', '.maus/canvas', '.maus/review-history.json', '.maus/preferences.json', '.maus/requested-tier.json')
+_DIRTY_CACHE = {}
+
+
+def _short_text(raw, limit=80):
+    return re.sub(r'\s+', ' ', raw).strip()[:limit] if isinstance(raw, str) else ''
+
+
+def _git_line(ws, *args):
+    try:
+        res = subprocess.run(['git', '--no-optional-locks', '-C', str(ws), *args], capture_output=True, text=True, timeout=2, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def _worktree_dirty(ws, head):
+    """verify.sh's clean check minus the records Studio itself writes. Cached: Studio polls every few seconds."""
+    hit = _DIRTY_CACHE.get(str(ws))
+    if hit and hit[0] == head and time.monotonic() - hit[1] < 5:
+        return hit[2]
+    dirty = bool(_git_line(ws, 'status', '--porcelain', '--', '.', *(f':(exclude){p}' for p in STUDIO_RECORDS)))
+    if len(_DIRTY_CACHE) >= 64:
+        _DIRTY_CACHE.clear()
+    _DIRTY_CACHE[str(ws)] = (head, time.monotonic(), dirty)
+    return dirty
+
+
+def _read_brief(ws):
+    doc, _found = _read_health_json(ws, 'artifacts', 'brief.json')
+    doc = doc if isinstance(doc, dict) else {}
+    texts = lambda key: [x for x in doc.get(key, []) if isinstance(x, str) and x.strip()] if isinstance(doc.get(key), list) else []
+    labels = doc.get('proof_labels') if isinstance(doc.get('proof_labels'), dict) else {}
+    return {
+        'goal': _short_text(doc.get('goal'), 120),
+        'done_when': [_short_text(x, 120) for x in texts('done_when')][:12],
+        'proof': texts('proof'),
+        'labels': {k: _short_text(v) for k, v in labels.items() if _short_text(v)},
+    }
+
+
+def _report_checks(ws, rep, brief):
+    """One row per check: ok is True, False, or None for a check that did not run."""
+    cfg_dir, _ = _resolve_project_config_dir(ws)
+    sealed = rep.get('profile_level') == 'strict' or any((cfg_dir / n).is_file() for n in ('manifest.sha256', 'gate2.sha'))
+    leaks = rep.get('gitleaks_exit')
+    rows = [('密钥扫描', None if leaks == 127 and not sealed else leaks == 0), ('代码注释', rep.get('comment_exit') == 0)]
+    checks = rep.get('checks')
+    for c in checks if isinstance(checks, list) else []:
+        cmd = c.get('command') if isinstance(c, dict) else None
+        if isinstance(cmd, str) and cmd.strip():
+            rows.append((brief['labels'].get(cmd) or CHECK_NAMES.get(cmd) or _short_text(cmd), c.get('exit') == 0))
+    if rep.get('checks_declared') is False:
+        rows.append(('写好检查命令', False))
+    if sealed or rep.get('manifest_ok') is True or rep.get('tamper_files'):
+        rows.append(('检查规则没被改动', rep.get('manifest_ok') is True and not rep.get('tamper_files')))
+    rows.append(('改动都已提交', rep.get('worktree_clean') is True))
+    if rep.get('overall_pass') is True:
+        rows = [(name, ok or None) for name, ok in rows]
+    elif rep.get('overall_pass') is False and all(ok is not False for _name, ok in rows):
+        rows.append(('其他检查', False))
+    review, _found = _read_health_json(ws, 'artifacts', 'review.json')
+    same = isinstance(review, dict) and rep.get('head_sha') and review.get('head_sha') == rep.get('head_sha')
+    rows.append(('另一个 AI 复查', {'PASS': True, 'BLOCK': False}.get(review.get('verdict')) if same else None))
+    return [{'name': name, 'ok': ok} for name, ok in rows]
+
+
 def _read_verify_summary(ws):
     unknown = dict(VERIFY_UNKNOWN)
     cfg_dir, _ = _resolve_project_config_dir(ws)
@@ -2394,27 +2467,72 @@ def _read_verify_summary(ws):
             return {**unknown, 'top_failure': '验收报告无法读取'}
         if not isinstance(rep, dict):
             return unknown
-        checks = [
-            ('密钥扫描', rep.get('gitleaks_exit') == 0),
-            ('注释检查', rep.get('comment_exit') == 0),
-            ('检查命令', rep.get('checks_declared') is True and isinstance(rep.get('checks'), list)
-             and all(isinstance(c, dict) and c.get('exit') == 0 for c in rep['checks'])),
-            ('防篡改清单', rep.get('manifest_ok') is True),
-            ('工作区干净', rep.get('worktree_clean') is True),
-        ]
-        if rep.get('gitleaks_exit') == 127 and rep.get('overall_pass') is True:
-            checks = checks[1:]
-        failed = [name for name, ok in checks if not ok]
-        overall = rep.get('overall_pass')
-        status = 'pass' if overall is True else ('fail' if overall is False else ('fail' if failed else 'pass'))
+        brief = _read_brief(ws)
+        rows = _report_checks(ws, rep, brief)
+        failed = [r['name'] for r in rows if r['ok'] is False]
+        ran = [c.get('command') for c in rep['checks'] if isinstance(c, dict)] if isinstance(rep.get('checks'), list) else []
+        rep_head = rep.get('head_sha') if isinstance(rep.get('head_sha'), str) else ''
+        head = _git_head_marker(ws) if rep_head else ''
+        moved = bool(rep_head and head and head != rep_head)
+        stale = (moved or any(c not in ran for c in brief['proof'])
+                 or bool(rep_head and rep.get('worktree_clean') is True and _worktree_dirty(ws, head)))
         return {
-            'status': status,
+            'status': 'stale' if stale else ('fail' if failed else 'pass'),
             'updated_at': rep['timestamp_utc'][:32] if isinstance(rep.get('timestamp_utc'), str) else '',
-            'passed': len(checks) - len(failed),
+            'passed': sum(r['ok'] is True for r in rows),
             'failed': len(failed),
             'top_failure': failed[0] if failed else '',
+            'checks': rows,
+            'head_sha': rep_head[:64],
         }
     return unknown
+
+
+def _clean_shot_path(ws, raw):
+    if not isinstance(raw, str) or not raw.strip():
+        return ''
+    rel = Path(raw.strip().replace('\\', '/'))
+    if rel.is_absolute() or '..' in rel.parts or rel.parts[:1] != ('artifacts',) or rel.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
+        return ''
+    cur = ws
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return ''
+    return rel.as_posix() if cur.is_file() else ''
+
+
+def _read_handover(ws, summary):
+    """What the assistant left for the user: untried cases, open decisions, issues found on screenshots."""
+    brief = _read_brief(ws)
+    out = {'goal': brief['goal'], 'done_when': brief['done_when'], 'commits_since': 0, 'not_tried': [], 'decisions': [], 'issues': []}
+    head = _git_head_marker(ws)
+    rep_head = summary.get('head_sha') or ''
+    if summary.get('status') == 'stale' and re.fullmatch(r'[0-9a-f]{7,64}', rep_head) and rep_head != head:
+        count = _git_line(ws, 'rev-list', '--count', f'{rep_head}..HEAD')
+        out['commits_since'] = int(count) if count and count.isdigit() else 0
+    doc, _found = _read_health_json(ws, 'artifacts', 'handover.json')
+    if not isinstance(doc, dict) or (head and doc.get('head_sha') not in {head, rep_head} - {''}):
+        return out
+    items = lambda key: doc.get(key) if isinstance(doc.get(key), list) else []
+    out['not_tried'] = [x for x in (_short_text(i) for i in items('not_tried')) if x][:8]
+    for d in items('decisions')[:6]:
+        if not isinstance(d, dict) or not isinstance(d.get('options'), list):
+            continue
+        options = list(dict.fromkeys(x for x in (_short_text(o, 60) for o in d['options'][:4]) if x))
+        question = _short_text(d.get('question'), 120)
+        if question and len(options) >= 2:
+            pick = _short_text(d.get('recommended'), 60)
+            out['decisions'].append({'question': question, 'options': options, 'recommended': pick if pick in options else ''})
+    for i in items('issues')[:12]:
+        text = _short_text(i.get('text'), 120) if isinstance(i, dict) else ''
+        if not text:
+            continue
+        x, y = _finite(i.get('x_pct')), _finite(i.get('y_pct'))
+        placed = x is not None and y is not None and 0 <= x <= 100 and 0 <= y <= 100
+        shot = _clean_shot_path(ws, i.get('shot')) if placed else ''
+        out['issues'].append({'text': text, 'must': i.get('level') == 'must', 'shot': shot, **({'x_pct': x, 'y_pct': y} if shot else {})})
+    return out
 
 
 REVIEW_REPORT_MAX_BYTES = 262_144
@@ -2888,6 +3006,7 @@ class MausStudioServer:
             drafts, anns = _read_canvas(ws_path)
             canvas_summary = _canvas_summary(drafts, anns)
             project_state['verify_summary'] = _read_verify_summary(ws_path)
+            project_state['handover'] = _read_handover(ws_path, project_state['verify_summary'])
             project_state['review_history'] = _read_review_history(ws_path)
             project_state['requested_tier'] = _read_requested_tier(ws_path)
             project_state['active_plans'] = _read_active_plans(ws_path)
@@ -2902,6 +3021,7 @@ class MausStudioServer:
                 project_state['structure'] = self._structure(ws_path, auto=auto)[0]
         else:
             project_state['verify_summary'] = dict(VERIFY_UNKNOWN)
+            project_state['handover'] = {}
             project_state['review_history'] = []
             project_state['requested_tier'] = None
             project_state['active_plans'] = []
@@ -3625,6 +3745,17 @@ class MausStudioServer:
                     'type': 'object',
                     'properties': {'workspace_path': {'type': 'string'}, 'draft_id': {'type': 'string'}},
                     'required': ['workspace_path', 'draft_id'],
+                    'additionalProperties': False,
+                },
+                '_meta': app_only,
+            },
+            {
+                'name': 'app_read_shot',
+                'description': 'Read one screenshot listed in artifacts/handover.json as an image data URL (max 2 MiB).',
+                'inputSchema': {
+                    'type': 'object',
+                    'properties': {'workspace_path': {'type': 'string'}, 'path': {'type': 'string'}},
+                    'required': ['workspace_path', 'path'],
                     'additionalProperties': False,
                 },
                 '_meta': app_only,
@@ -4626,6 +4757,16 @@ class MausStudioServer:
             if stale:
                 return stale
         try:
+            if name == 'app_read_shot':
+                rel = _clean_shot_path(ws, args.get('path'))
+                if not rel or rel not in {i['shot'] for i in _read_handover(ws, _read_verify_summary(ws))['issues']}:
+                    return self._err('找不到这张截图。')
+                if (ws / rel).stat().st_size > CANVAS_PREVIEW_MAX_BYTES:
+                    return self._err('截图超过 2 MB。')
+                mime = {'.png': 'image/png', '.webp': 'image/webp'}.get(Path(rel).suffix.lower(), 'image/jpeg')
+                data = base64.b64encode((ws / rel).read_bytes()).decode('ascii')
+                return self._ok('已读取截图。', {'ok': True, 'data_url': f'data:{mime};base64,{data}'})
+
             drafts, anns = _read_canvas(ws)
             by_id = {d['id']: d for d in drafts}
             now = _now_iso()

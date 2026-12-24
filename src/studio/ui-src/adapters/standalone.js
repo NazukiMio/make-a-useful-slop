@@ -403,7 +403,15 @@ export function createStandaloneAdapter() {
           'Project & Package': 'MAUS Studio — harness-embedded centralized control center',
         },
       },
-      verify_summary: { status: 'pass', updated_at: '2026-12-08T09:12:00Z', passed: 6, failed: 0, top_failure: '' },
+      verify_summary: {
+        status: 'pass', updated_at: '2026-12-08T09:12:00Z', passed: 4, failed: 0, top_failure: '', head_sha: '',
+        checks: [{ name: '删除后能撤销', ok: true }, { name: '刷新后记录还在', ok: true }, { name: '密钥扫描', ok: true }, { name: '另一个 AI 复查', ok: true }],
+      },
+      handover: {
+        goal: '账单删除后可以撤销', done_when: [], commits_since: 0, not_tried: ['真 iPhone 上用', '断网时撤销'],
+        decisions: [{ question: '删除后，撤销按钮显示多久？', options: ['5 秒', '10 秒'], recommended: '5 秒' }],
+        issues: [{ text: '「撤销」两个字看不清', must: false, shot: '' }],
+      },
       review_history: [
         { round: 1, track: 'fe', score: 6.4, max_score: 10, status: 'revise', updated_at: '2026-11-29T10:00:00Z', summary: '首屏层级不清，主按钮对比度 3.6:1' },
         { round: 2, track: 'fe', score: 7.5, max_score: 10, status: 'revise', updated_at: '2026-12-04T10:00:00Z', summary: '对比度已修，390 宽下标题被挤成两行' },

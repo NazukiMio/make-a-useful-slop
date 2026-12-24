@@ -26,6 +26,16 @@ Four places read it, and a format change must touch all of them plus the selftes
 | `src/studio/maus_mcp_server.py` | `_parse_policy_file`, `_write_policy` | Studio tier buttons and module switches (tier is derived: strict → heavy, default set → medium, else custom) |
 | `skills/make-a-useful-slop/tools/ui_brief.py` | `read_profile_summary` | package label in the design brief |
 
+## What the Studio overview reads
+
+All files live in the project's `artifacts/`; `_read_verify_summary` and `_read_handover` in `src/studio/maus_mcp_server.py` are the only readers.
+
+| File | Written by | Shown as |
+| :--- | :--- | :--- |
+| `verify-report.json`, `review.json` | `maus-gate verify`, the reviewer round | headline and per-check rows; a result is outdated once `HEAD`, the worktree or the brief's proof commands moved on |
+| `brief.json` | the assistant before coding | goal, and `proof_labels` as plain names for the proof commands |
+| `handover.json` | the assistant at delivery | untried cases, decisions to make, issues pinned on screenshots; ignored when its `head_sha` matches neither `HEAD` nor the report |
+
 ## Key Invariants
 
 - **Single-agent iterative loop first**: Planning, coding, and verification run in the main session; subagents are reserved for independent review or isolated `worktree_arena` bake-offs.

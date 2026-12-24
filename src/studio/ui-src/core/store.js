@@ -1899,6 +1899,17 @@ export function createStudioStore(adapter) {
       }
     },
 
+    async readShot(path) {
+      const ws = state.data.project?.workspace_path || '';
+      if (!ws || typeof adapter.readShot !== 'function') return '';
+      try {
+        const res = await adapter.readShot(ws, path);
+        return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(res?.data_url || '') ? res.data_url : '';
+      } catch {
+        return '';
+      }
+    },
+
     // target pins the save to the workspace/viewport the editor was opened on, so a project switch
     // in the middle of an edit cannot redirect the note onto another project's draft.
     async saveCanvasAnnotations(draftId, annotations, target = null) {

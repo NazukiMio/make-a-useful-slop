@@ -189,6 +189,7 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
     setDraftStatus: (payload) => callTool('app_set_draft_status', payload),
     readDraftPreview: (workspacePath, draftId) =>
       callTool('app_read_draft_preview', { workspace_path: workspacePath, draft_id: draftId }),
+    readShot: (workspacePath, path) => callTool('app_read_shot', { workspace_path: workspacePath, path }),
     sendAnnotations: (payload) => callTool('app_send_annotations', payload),
     async sendMessage(text, opts = {}) {
       const targetChannelId = typeof opts?.targetChannelId === 'string' ? opts.targetChannelId : '';

@@ -20,3 +20,4 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-24] howto | Ablation ruler: scripts/ablation.py + tests/ablation (6 groups, 12 cases), dry run and judge check cost nothing
 ## [2026-12-24] howto | Ablation ruler also drives Gemini through agy: separate signed-in home, in-workspace plugin, quota floor instead of a USD cap
 ## [2026-12-24] query | Gemini Helium pilot: 24/24 pass with and without the planning and review groups; cases must get harder before more runs
+## [2026-12-24] decision | Studio overview is a delivery desk: check result with staleness, decisions, pinned issues (`artifacts/handover.json`); draft approve/archive moved to the canvas page

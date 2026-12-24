@@ -22,7 +22,7 @@ Do **not** force a questionnaire when the user's goal is already clear.
     - **Non-goals & Constraints**: explicit paths/systems not to touch, plus **Autonomous choices** (decisions allowed without interrupting the user).
     - **Done when**: observable conditions (with numbers where possible).
     - **Proof command**: the exact command that proves `Done when` (never generic "run the tests").
-  - Save **Done when** and **Proof command** to `artifacts/brief.json` as `{"goal": "...", "done_when": ["..."], "proof": ["<command>"]}`. `maus-gate verify` runs exactly these commands plus `.maus/policy.json` `verify` defaults; it no longer guesses how the repo tests itself.
+  - Save **Done when** and **Proof command** to `artifacts/brief.json` as `{"goal": "...", "done_when": ["..."], "proof": ["<command>"]}`. `maus-gate verify` runs exactly these commands plus `.maus/policy.json` `verify` defaults; it no longer guesses how the repo tests itself. Add `"proof_labels": {"<command>": "<what it proves, in the user's words>"}` so the user can read the result.
     - **If blocked**: change approach within scope and continue; finish unblocked parts and report blockers; ask before substituting a different deliverable.
 - **Lightweight persistence (no mandatory 5-doc upfront ceremony)**:
   - Always log settled product/scope choices in `docs/spec/decisions.md`.

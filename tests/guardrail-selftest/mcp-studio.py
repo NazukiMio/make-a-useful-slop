@@ -1331,7 +1331,7 @@ assert cvr[312]['structuredContent']['message'].startswith('[MAUS Studio 方案�
 assert cvr[314]['structuredContent']['summary']['counts'] == {'review': 1, 'ready': 0, 'sent': 1, 'archived': 0}
 st = cvr[315]['structuredContent']['state']
 proj = st['project']
-assert proj['verify_summary']['status'] == 'fail' and proj['verify_summary']['failed'] == 1 and proj['verify_summary']['top_failure'] == '检查命令'
+assert proj['verify_summary']['status'] == 'fail' and proj['verify_summary']['failed'] == 1 and proj['verify_summary']['top_failure'] == 'pytest -q'
 assert [r['round'] for r in proj['review_history']] == [3, 4, 5, 6, 7]
 assert proj['canvas_summary']['counts']['review'] == 1
 assert st['summary_counts']['pending_drafts'] == 1 and st['summary_counts']['pending_annotations'] == 1
@@ -1346,6 +1346,73 @@ assert cvr[325]['structuredContent']['groups'] == [], 're-push drops stale unsen
 assert all(p.get('verify_summary', {}).get('status') in ('pass', 'fail', 'unknown') for p in cvr[326]['structuredContent']['state']['saved_projects'])
 assert any(Path(p['workspace_path']).resolve() == ws_cv.resolve() and p['verify_summary']['status'] == 'fail' for p in cvr[326]['structuredContent']['state']['saved_projects'])
 assert 'NaN' not in proc_cv.stdout
+
+# Overview handover: named checks, outdated results, and what the assistant left for the user
+ws_ho = sandbox / 'mcp-ws-handover'
+(ws_ho / '.maus').mkdir(parents=True)
+(ws_ho / 'artifacts' / 'ui-shots').mkdir(parents=True)
+(ws_ho / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate"]}\n', encoding='utf-8')
+(ws_ho / '.gitignore').write_text('artifacts/\n', encoding='utf-8')
+
+
+def _git_ho(*a):
+    return subprocess.run(['git', '-C', str(ws_ho), '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', *a], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _write_ho(name, doc):
+    (ws_ho / 'artifacts' / name).write_text(json.dumps(doc), encoding='utf-8')
+
+
+def _state_ho(*extra):
+    out = _run_cv([_call(1, 'app_get_state', {'workspace_path': str(ws_ho)}), *extra])
+    return out[1]['structuredContent']['state']['project'], out
+
+
+_git_ho('init', '-q')
+_git_ho('add', '-A')
+_git_ho('commit', '-qm', 'one')
+head_ho = _git_ho('rev-parse', 'HEAD')
+report_ho = {'schema_version': '0.6', 'profile_level': 'standard', 'head_sha': head_ho, 'timestamp_utc': '2026-12-20T01:00:00Z', 'manifest_ok': False, 'tamper_files': [], 'worktree_clean': True, 'gitleaks_exit': 127, 'comment_exit': 0, 'checks_declared': True, 'checks': [{'source': 'brief', 'command': 'true', 'exit': 0}], 'overall_pass': True}
+_write_ho('verify-report.json', report_ho)
+_write_ho('brief.json', {'goal': '删除后可以撤销', 'done_when': ['能撤销'], 'proof': ['true'], 'proof_labels': {'true': '删除后能撤销'}})
+(ws_ho / 'artifacts' / 'ui-shots' / 'a.png').write_bytes(b'\x89PNG\r\n\x1a\nfake')
+(ws_ho / 'artifacts' / 'ui-shots' / 'other.png').write_bytes(b'\x89PNG\r\n\x1a\nfake')
+(ws_ho / 'artifacts' / 'ui-shots' / 'link.png').symlink_to(sandbox / 'outside.html')
+_write_ho('handover.json', {
+    'head_sha': head_ho, 'not_tried': ['断网时撤销', 7],
+    'decisions': [{'question': '显示多久？', 'options': ['5 秒', '10 秒'], 'recommended': '5 秒'}, {'question': '只有一个选项', 'options': ['a']}],
+    'issues': [{'text': '看不清', 'level': 'must', 'shot': 'artifacts/ui-shots/a.png', 'x_pct': 10, 'y_pct': 20},
+               {'text': '链接', 'shot': 'artifacts/ui-shots/link.png', 'x_pct': 1, 'y_pct': 1}, {'text': '越界', 'shot': '../x.png', 'x_pct': 1, 'y_pct': 1},
+               {'text': '点号', 'shot': '.', 'x_pct': 1, 'y_pct': 1}],
+})
+p_ho, r_ho = _state_ho(*[_call(i, 'app_read_shot', {'workspace_path': str(ws_ho), 'path': f'artifacts/ui-shots/{n}.png'}) for i, n in ((2, 'a'), (3, 'other'), (4, 'link'))])
+v_ho = p_ho['verify_summary']
+assert v_ho['status'] == 'pass', v_ho
+assert [(c['name'], c['ok']) for c in v_ho['checks']] == [('密钥扫描', None), ('代码注释', True), ('删除后能撤销', True), ('改动都已提交', True), ('另一个 AI 复查', None)], v_ho
+h_ho = p_ho['handover']
+assert h_ho['goal'] == '删除后可以撤销' and h_ho['not_tried'] == ['断网时撤销'], h_ho
+assert h_ho['decisions'] == [{'question': '显示多久？', 'options': ['5 秒', '10 秒'], 'recommended': '5 秒'}], h_ho
+assert [(i['must'], i['shot']) for i in h_ho['issues']] == [(True, 'artifacts/ui-shots/a.png'), (False, ''), (False, ''), (False, '')], h_ho
+assert r_ho[2]['structuredContent']['data_url'].startswith('data:image/png;base64,')
+assert r_ho[3].get('isError') is True and r_ho[4].get('isError') is True, 'only screenshots listed in the handover are readable'
+_write_ho('review.json', {'head_sha': head_ho, 'verdict': 'BLOCK'})
+v_ho = _state_ho()[0]['verify_summary']
+assert v_ho['status'] == 'fail' and v_ho['top_failure'] == '另一个 AI 复查', v_ho
+_write_ho('review.json', {'head_sha': head_ho, 'verdict': 'PASS'})
+(ws_ho / '.maus' / 'review-history.json').write_text('{"rounds": []}', encoding='utf-8')
+assert _state_ho()[0]['verify_summary']['status'] == 'pass', 'records Studio writes do not outdate a result'
+(ws_ho / 'new.txt').write_text('x', encoding='utf-8')
+assert _state_ho()[0]['verify_summary']['status'] == 'stale', 'uncommitted work after a clean check'
+_git_ho('add', '-A')
+_git_ho('commit', '-qm', 'two')
+p_ho = _state_ho()[0]
+assert p_ho['verify_summary']['status'] == 'stale' and p_ho['handover']['commits_since'] == 1, p_ho['verify_summary']
+_git_ho('commit', '-q', '--allow-empty', '-m', 'three')
+_write_ho('verify-report.json', {**report_ho, 'head_sha': _git_ho('rev-parse', 'HEAD')})
+p_ho = _state_ho()[0]
+assert p_ho['verify_summary']['status'] == 'pass' and p_ho['handover']['decisions'] == [], 'a handover for older code is not shown'
+_write_ho('brief.json', {'goal': '下一件事', 'proof': ['false']})
+assert _state_ho()[0]['verify_summary']['status'] == 'stale', 'a new task has not been checked yet'
 
 # Two-step send only marks the annotations that were in the packed message
 (ws_cv / 'proto' / 'list-v1.html').write_text('<!DOCTYPE html><p>l</p>', encoding='utf-8')
