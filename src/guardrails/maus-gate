@@ -7,6 +7,8 @@ export PATH
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 CFG_BASE="${MAUS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/make-a-useful-slop}"
 
+say() { python3 -I -B "$SCRIPT_DIR/messages.py" "$@"; }
+
 has_gate() {
   [ -n "$1" ] && [ -f "$1/commit-gate.sh" ] && [ -f "$1/lib.sh" ]
 }
@@ -119,13 +121,15 @@ case "$cmd" in
       deferred | config | secret | uninstall | --revoke) ;;
       *) die "Usage: maus-gate grant <deferred|config|secret|uninstall> | --revoke" ;;
     esac
-    { [ -t 0 ] && [ -t 1 ]; } || die "Run this yourself in a terminal; an agent cannot grant on your behalf."
+    { [ -t 0 ] && [ -t 1 ]; } || die "$(say gate.grant_terminal)"
     common=$(git rev-parse --git-common-dir 2>/dev/null) || die "Not inside a Git repository."
     grant_file="$common/maus-grants.json"
     [ ! -L "$grant_file" ] || die "$grant_file is a symlink."
-    exec python3 -I -B - "$grant_file" "$scope" <<'PY'
+    exec python3 -I -B - "$grant_file" "$scope" "$SCRIPT_DIR" <<'PY'
 import json, os, sys, tempfile, time
 path, scope = sys.argv[1], sys.argv[2]
+sys.path.append(sys.argv[3])
+from messages import msg
 try:
     with open(path, encoding='utf-8') as fh:
         data = json.load(fh)
@@ -135,10 +139,10 @@ now = time.time()
 data = {k: v for k, v in data.items() if isinstance(v, (int, float)) and v > now} if isinstance(data, dict) else {}
 if scope == '--revoke':
     data = {}
-    print('[maus-gate] All grants for this repository revoked.')
+    print(msg('gate.revoked'))
 else:
     data[scope] = now + 3600
-    print(f"[maus-gate] Granted '{scope}' for this repository until {time.strftime('%H:%M', time.localtime(now + 3600))}.")
+    print(msg('gate.granted', scope=scope, until=time.strftime('%H:%M', time.localtime(now + 3600))))
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
 with os.fdopen(fd, 'w', encoding='utf-8') as fh:
     json.dump(data, fh)
@@ -151,7 +155,7 @@ PY
       freeze:--status) shift; exec python3 -I -B "$GATE_HOME/freeze.py" status "$@" ;;
       freeze:--check) exec python3 -I -B "$GATE_HOME/freeze.py" check ;;
     esac
-    { [ -t 0 ] && [ -t 1 ]; } || die "Run this yourself in a terminal; an agent cannot freeze or thaw its own verifier."
+    { [ -t 0 ] && [ -t 1 ]; } || die "$(say gate.freeze_terminal)"
     if [ "$cmd" = thaw ]; then exec python3 -I -B "$GATE_HOME/freeze.py" thaw; fi
     exec python3 -I -B "$GATE_HOME/freeze.py" freeze "$@"
     ;;
@@ -240,6 +244,7 @@ PY
       comment-guard.py
       freeze.py
       lib.sh
+      messages.py
       maus-gate
       pre-commit
       prompt-check.py

@@ -95,8 +95,7 @@ while IFS= read -r -d '' f; do
   watched "$f" || others+=("$f")
 done < <(git -c core.quotePath=false diff --cached --name-only -z)
 if [ "${#others[@]}" -gt 0 ]; then
-  echo "[reseal] Other files are staged. Commit or unstage them first, so the reseal commit holds only guardrail changes:" >&2
-  printf '  %s\n' "${others[@]}" >&2
+  say reseal.staged "files=$(printf '%s\n' "${others[@]}" | indent)" >&2
   exit 1
 fi
 
@@ -114,10 +113,10 @@ if [ -z "$CUR_INIT" ]; then
   NEW_INIT="$HEAD_SHA"
 elif ! ancestor "$CUR_INIT"; then
   NEW_INIT=$(git merge-base "$CUR_INIT" HEAD 2>/dev/null || echo "$HEAD_SHA")
-  notes+=("Audit baseline $CUR_INIT is no longer in this branch's history (rebase or squash?); it moves to $NEW_INIT.")
+  notes+=("$(say reseal.baseline_gone "old=$CUR_INIT" "new=$NEW_INIT")")
 fi
 if [ -n "$SEALED_INIT" ] && [ "$SEALED_INIT" != "$CUR_INIT" ]; then
-  notes+=("WARNING: the audit baseline $GATE2_INIT_FILE was edited since the last seal ($SEALED_INIT -> ${CUR_INIT:-deleted}). Approving moves where delivery checks start looking.")
+  notes+=("$(say reseal.baseline_edited "file=$GATE2_INIT_FILE" "old=$SEALED_INIT" "new=${CUR_INIT:-–}")")
 fi
 
 need_gate_version=false
@@ -135,28 +134,28 @@ if ancestor "$OLD_GATE2"; then
   )
   if [ -z "$committed" ] && [ -z "$pending" ] && [ "${#notes[@]}" -eq 0 ] && [ "$NEW_INIT" = "$CUR_INIT" ] &&
     [ "$need_gate_version" = false ] && manifest_ok && [ -z "$(manifest_fields_missing)" ]; then
-    echo "[reseal] Already sealed; nothing changed since the last seal."
+    say reseal.already
     exit 0
   fi
 elif [ -n "$OLD_GATE2" ]; then
-  notes+=("The last seal $OLD_GATE2 is no longer in this branch's history; every guardrail file is re-baselined.")
+  notes+=("$(say reseal.seal_gone "old=$OLD_GATE2")")
 else
-  echo "[reseal] First seal: the current guardrail and linter config become the trusted baseline."
+  say reseal.first
 fi
-[ "${#notes[@]}" -eq 0 ] || printf '[reseal] %s\n' "${notes[@]}"
-[ -z "$committed" ] || printf '[reseal] Committed since the last seal:\n%s\n' "$(printf '%s\n' "$committed" | indent)"
-[ -z "$pending" ] || printf '[reseal] Not yet committed (will be committed with the seal):\n%s\n' "$(printf '%s\n' "$pending" | indent)"
-[ "$need_gate_version" = false ] || echo "[reseal] Gate version constraint: $GATE_VERSION_FILE -> $GATE_VERSION"
-[ "$NEW_INIT" = "$CUR_INIT" ] || [ -z "$CUR_INIT" ] || echo "[reseal] Audit baseline: $CUR_INIT -> $NEW_INIT"
-git symbolic-ref -q HEAD >/dev/null || echo "[reseal] Note: HEAD is detached; the seal commits will not be on any branch."
+[ "${#notes[@]}" -eq 0 ] || printf '%s\n' "${notes[@]}"
+[ -z "$committed" ] || say reseal.committed "files=$(printf '%s\n' "$committed" | indent)"
+[ -z "$pending" ] || say reseal.pending "files=$(printf '%s\n' "$pending" | indent)"
+[ "$need_gate_version" = false ] || say reseal.gate_version "file=$GATE_VERSION_FILE" "version=$GATE_VERSION"
+[ "$NEW_INIT" = "$CUR_INIT" ] || [ -z "$CUR_INIT" ] || say reseal.baseline "old=$CUR_INIT" "new=$NEW_INIT"
+git symbolic-ref -q HEAD >/dev/null || say reseal.detached
 
 if [ "$DRY_RUN" = true ]; then
-  echo "[dry-run] Nothing written. Running without --dry-run commits the changes above and seals them (2 commits at most)."
+  say reseal.dry_run
   exit 0
 fi
 
 { [ -t 0 ] && [ -t 1 ]; } || {
-  echo "[reseal] Nothing written. Resealing accepts the settings above as trusted, so run 'maus-gate reseal' yourself in your own terminal; an agent cannot do it for you." >&2
+  say reseal.terminal >&2
   exit 1
 }
 
@@ -196,7 +195,7 @@ if [ -n "$pending" ] || [ "$need_gate_version" = true ]; then
   git add -- "$MANIFEST_FILE" "$GATE2_INIT_FILE"
   if ! git commit -q -m "Update guardrails (human-approved reseal)"; then
     restore ${changed[@]+"${changed[@]}"}
-    echo "[reseal] The commit gate rejected the guardrail change; nothing was sealed and the seal files are restored. Your edits are still in the working tree. Fix the reported issue and rerun." >&2
+    say reseal.rejected >&2
     exit 1
   fi
 fi
@@ -207,7 +206,7 @@ write_manifest
 git add -- "${SEAL_FILES[@]}"
 if ! git commit -q -m "Reseal guardrails"; then
   restore
-  echo "[reseal] The seal commit was rejected (see above); the seal files are restored." >&2
+  say reseal.seal_rejected >&2
   exit 1
 fi
-echo "[reseal] Sealed at $(tr -d '[:space:]' <"$GATE2_FILE"); seal committed as $(git rev-parse --short HEAD)."
+say reseal.done "at=$(tr -d '[:space:]' <"$GATE2_FILE")" "commit=$(git rev-parse --short HEAD)"

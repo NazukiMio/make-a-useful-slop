@@ -76,6 +76,9 @@ def web_studio_checks():
 
     web_env = {**os.environ, 'MAUS_NO_BROWSER': '1', 'XDG_CONFIG_HOME': str(sandbox / 'claude-web-xdg'),
                'CLAUDE_PROJECT_DIR': str(sandbox)}
+    web_prefs = Path(web_env['XDG_CONFIG_HOME']) / 'make-a-useful-slop/prefs.json'
+    web_prefs.parent.mkdir(parents=True)
+    web_prefs.write_text('{"lang": "zh"}')
     proc = subprocess.Popen(['python3', '-I', '-B', str(plugin / 'mcp/maus_mcp_server.py')], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, env=web_env)
     seq = iter(range(100, 200))
@@ -118,6 +121,10 @@ def web_studio_checks():
         # While the pane holds its key, the model (or anything else) cannot drain the pane's messages.
         intruder = pane('take_outbox', key='model-guess-0123456789')
         assert intruder.get('isError') and intruder['structuredContent']['error'] == '只有 MAUS 侧栏能用这个工具。'
+        web_prefs.write_text('{"lang": "en"}')
+        assert pane('take_outbox', key='model-guess-0123456789')['structuredContent']['error'] == 'Only the MAUS side pane can use this tool.'
+        assert pane('web')['structuredContent']['lang'] == 'en'
+        web_prefs.write_text('{"lang": "zh"}')
         assert pane('summary', key='short').get('isError')
         status, page = http(f'{base}/studio?t={token}')
         assert status == 200 and b'<iframe' in page and b'ui/initialize' in page
@@ -656,6 +663,14 @@ turn_code.unlink()
 assert '缺少 artifacts/verify-report.json' in turn(lambda: commit_code(write=False))['systemMessage']
 assert '不符合 schema 0.6' in turn(lambda: commit_code('{invalid'))['systemMessage']
 assert turn(lambda: commit_code())['systemMessage'] == PASS + NO_REVIEW
+kept_prefs = prefs_file.read_text(encoding='utf-8')
+prefs_file.write_text('{"lang": "en"}', encoding='utf-8')
+assert turn(lambda: commit_code())['systemMessage'] == (
+    'MakeAUsefulSlop: Delivery check passed: committed, and the verification report matches this commit. '
+    'This commit has no review record (artifacts/review.json).')
+assert tool(repo, 'Bash', command='git commit --no-verify -m x') == (
+    'deny', 'MakeAUsefulSlop: `git commit --no-verify` is not allowed, because it skips the commit gate.')
+prefs_file.write_text(kept_prefs, encoding='utf-8')
 
 
 def reviewed():

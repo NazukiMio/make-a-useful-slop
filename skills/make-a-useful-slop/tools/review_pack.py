@@ -33,7 +33,7 @@ def git(repo, *args):
     result = subprocess.run(['git', '-c', 'core.quotePath=false', *args], cwd=repo, capture_output=True,
                             encoding='utf-8', errors='replace', check=False, timeout=30)
     if result.returncode != 0:
-        raise PackError(result.stderr.strip() or f'git {args[0]} 失败')
+        raise PackError(result.stderr.strip() or f'git {args[0]} failed')
     return result.stdout
 
 
@@ -64,21 +64,21 @@ def pick_base(repo, requested, head):
     if requested:
         found = commit(repo, requested)
         if not found:
-            raise PackError(f'基线 {requested} 不是这个仓库里的提交。')
+            raise PackError(f'Base {requested} is not a commit in this repository.')
         if ancestor(repo, found):
-            return found, '参数指定'
+            return found, 'from --base'
         fork = git(repo, 'merge-base', found, 'HEAD').strip()
         if not fork:
-            raise PackError(f'基线 {requested} 和 HEAD 没有共同历史。')
-        return fork, f'参数 {requested} 不在 HEAD 的历史上，改用两者的分叉点'
+            raise PackError(f'Base {requested} shares no history with HEAD.')
+        return fork, f'--base {requested} is not in the history of HEAD; using where they forked'
     report = read_report(repo) or {}
     recorded = commit(repo, report.get('diff_base') or '') if report.get('head_sha') == head else ''
     if recorded and ancestor(repo, recorded):
-        return recorded, '验证报告里的 diff_base'
+        return recorded, 'diff_base in the verification report'
     parent = commit(repo, 'HEAD~1')
     if parent:
-        return parent, '默认：只看最后一次提交（建议用 --base 传入本任务开始前的提交）'
-    raise PackError('仓库只有一个提交，没有可对比的基线；请用 --base 指定。')
+        return parent, 'default: last commit only; pass --base with the commit before this task'
+    raise PackError('The repository has one commit and nothing to compare with; pass --base.')
 
 
 def numstat(repo, *refs):
@@ -125,42 +125,42 @@ def test_key(path):
 
 def joined(paths, limit):
     if not paths:
-        return '无'
-    shown = '、'.join(f'`{p}`' for p in paths[:limit])
-    return shown + (f' 等 {len(paths)} 个' if len(paths) > limit else '')
+        return 'none'
+    shown = ', '.join(f'`{p}`' for p in paths[:limit])
+    return shown + (f' ({len(paths)} in total)' if len(paths) > limit else '')
 
 
 def log_state(path, head, dirty):
     try:
         lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
     except OSError:
-        return '读不了'
+        return 'unreadable'
     headers = [match for match in map(EVIDENCE_HEAD.match, lines) if match]
     if not headers:
-        return '没有 `HEAD <版本号>` 表头，无法确认对应哪个版本'
+        return 'no `HEAD <sha>` header, so its commit is unknown'
     last = headers[-1]
     if not head.startswith(last.group(1).lower()):
-        return '最后一轮的表头不是当前版本，可能过期'
+        return 'last run is for another commit, possibly stale'
     if 'dirty' in last.group(2) or dirty:
-        return '最后一轮对应当前版本，但当时或现在工作区有未提交改动'
-    return '最后一轮对应当前版本'
+        return 'last run is for HEAD, but the work tree had or has uncommitted changes'
+    return 'last run is for HEAD'
 
 
 def evidence_lines(repo, head, dirty):
     log = Path(repo) / EVIDENCE_LOG
-    state = log_state(log, head, dirty) if log.is_file() else '不存在（验证方还没落盘原始输出）'
+    state = log_state(log, head, dirty) if log.is_file() else 'missing (the verifier has not saved raw output)'
     report = read_report(repo)
     if report is None:
-        report_state = '不存在或读不了'
+        report_state = 'missing or unreadable'
     else:
-        report_state = '对应当前版本' if report.get('head_sha') == head else '不是当前版本，可能过期'
-    return [f'- `{EVIDENCE_LOG}`：{state}', f'- `{REPORT}`：{report_state}']
+        report_state = 'for HEAD' if report.get('head_sha') == head else 'for another commit, possibly stale'
+    return [f'- `{EVIDENCE_LOG}`: {state}', f'- `{REPORT}`: {report_state}']
 
 
 def build(repo, requested_base):
     head = commit(repo, 'HEAD')
     if not head:
-        raise PackError('仓库还没有任何提交。')
+        raise PackError('The repository has no commits.')
     base, source = pick_base(repo, requested_base, head)
     pending = [row for row in numstat(repo, 'HEAD') if not row[0].startswith('artifacts/')]
     untracked = [p for p in git(repo, 'ls-files', '-z', '--others', '--exclude-standard').split('\0')
@@ -168,44 +168,44 @@ def build(repo, requested_base):
     rows = numstat(repo, base, 'HEAD')
     present = set(git(repo, 'ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0'))
     dirty = bool(pending or untracked)
-    out = ['# 审稿清单（脚本生成：只告诉你去哪看，不代表任何结论，不能替代亲自看改动和实际运行）', '',
-           f'- 版本：HEAD `{head}`；对比基线 `{base}`（{source}）',
-           '- 工作区：' + ('有未提交改动（见文末，内容不在本清单里）' if dirty else '干净'), '',
-           f'## 已提交改动（{len(rows)} 个文件）']
+    out = ['# Review pack (generated: it says where to look, holds no verdict, and does not replace reading the diff and running the code)', '',
+           f'- Commit: HEAD `{head}`; base `{base}` ({source})',
+           '- Work tree: ' + ('uncommitted changes (listed at the end, not covered here)' if dirty else 'clean'), '',
+           f'## Committed changes ({len(rows)} files)']
     for path, added, removed in rows[:MAX_FILES]:
-        out.append(f'- `{path}` +{added} -{removed}' + ('（已删除）' if path not in present else ''))
+        out.append(f'- `{path}` +{added} -{removed}' + (' (deleted)' if path not in present else ''))
     if len(rows) > MAX_FILES:
-        out.append(f'- ……其余 {len(rows) - MAX_FILES} 个文件省略，用 `git diff --stat {base[:12]}..HEAD` 查看')
-    out += ['', '## 改了哪些函数（取自 Git 改动标题与新增定义，大致）']
+        out.append(f'- ... {len(rows) - MAX_FILES} more files; see `git diff --stat {base[:12]}..HEAD`')
+    out += ['', '## Functions touched (approximate, from Git hunk headers and new definitions)']
     code_rows = [path for path, _, _ in rows if is_code(path) and path in present]
     listed = 0
     for path in code_rows[:MAX_FILES]:
         found = names_in(repo, base, path)
         if found:
             listed += 1
-            more = f' 等 {len(found)} 个' if len(found) > MAX_NAMES else ''
-            out.append(f'- `{path}`：' + '、'.join(found[:MAX_NAMES]) + more)
+            more = f' ({len(found)} in total)' if len(found) > MAX_NAMES else ''
+            out.append(f'- `{path}`: ' + ', '.join(found[:MAX_NAMES]) + more)
     if len(code_rows) > MAX_FILES:
-        out.append(f'- ……其余 {len(code_rows) - MAX_FILES} 个代码文件没有取函数名')
+        out.append(f'- ... {len(code_rows) - MAX_FILES} more code files not scanned for function names')
     if not listed:
-        out.append('- 没识别出函数名，按已提交改动逐个看。')
+        out.append('- No function names found; go through the committed changes.')
     tests = [path for path in code_rows if is_test(path)]
     covered = {test_key(path) for path in tests}
     untested = [path for path in code_rows if not is_test(path) and PurePosixPath(path).stem.lower() not in covered]
-    playbook = (f'- 照 `{PLAYBOOK}` 跑。' if (Path(repo) / PLAYBOOK).is_file()
-                else f'- `{PLAYBOOK}` 不存在；按项目 README 或启动脚本自行确认怎么跑。')
-    out += ['', '## 测试', f'- 改了的测试文件：{joined(tests, MAX_HINTS)}',
-            f'- 代码改了但没有对应测试改动（仅提示，不算问题）：{joined(untested, MAX_HINTS)}',
-            '', '## 怎么跑', playbook, '', '## 证据', *evidence_lines(repo, head, dirty)]
+    playbook = (f'- Follow `{PLAYBOOK}`.' if (Path(repo) / PLAYBOOK).is_file()
+                else f'- `{PLAYBOOK}` does not exist; work out how to run it from the README or start scripts.')
+    out += ['', '## Tests', f'- Test files changed: {joined(tests, MAX_HINTS)}',
+            f'- Code changed with no matching test change (a hint, not a finding): {joined(untested, MAX_HINTS)}',
+            '', '## How to run', playbook, '', '## Evidence', *evidence_lines(repo, head, dirty)]
     if dirty:
-        out += ['', '## 未提交改动（只列路径，内容不在本清单里）']
+        out += ['', '## Uncommitted changes (paths only)']
         out += [f'- `{path}` +{added} -{removed}' for path, added, removed in pending[:MAX_FILES]]
-        out += [f'- `{path}`（新文件，未跟踪）' for path in untracked[:MAX_FILES]]
+        out += [f'- `{path}` (new, untracked)' for path in untracked[:MAX_FILES]]
     return '\n'.join(out) + '\n'
 
 
 def main():
-    parser = argparse.ArgumentParser(description='生成审稿清单 artifacts/review-pack.md')
+    parser = argparse.ArgumentParser(description='Write artifacts/review-pack.md for the reviewer')
     parser.add_argument('--repo', default='.')
     parser.add_argument('--base', default='')
     args = parser.parse_args()

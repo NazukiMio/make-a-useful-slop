@@ -1466,7 +1466,7 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/maus_erosion.py" "$REPO/tests/guardrail-selftest/maus-erosion.py" "$REPO/skills/make-a-useful-slop/tools/hard_verify_runner.py" "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REPO/tests/guardrail-selftest/freeze.py" "$REPO/src/guardrails/freeze.py" "$REPO/scripts/skill_eval.py" "$REPO/scripts/ablation.py" "$REPO/scripts/ablation_clients.py" "$REPO/tests/ablation/judge.py" "$REPO/tests/guardrail-selftest/ablation.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/maus_erosion.py" "$REPO/tests/guardrail-selftest/maus-erosion.py" "$REPO/skills/make-a-useful-slop/tools/hard_verify_runner.py" "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REPO/tests/guardrail-selftest/freeze.py" "$REPO/src/guardrails/freeze.py" "$REPO/scripts/skill_eval.py" "$REPO/scripts/ablation.py" "$REPO/scripts/ablation_clients.py" "$REPO/tests/ablation/judge.py" "$REPO/tests/guardrail-selftest/ablation.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/src/guardrails/messages.py" "$REPO/tests/guardrail-selftest/i18n.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
 if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/maus_erosion.py" "$REPO/tests/guardrail-selftest/maus-erosion.py" "$REPO/skills/make-a-useful-slop/tools/hard_verify_runner.py" "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REPO/tests/guardrail-selftest/freeze.py" "$REPO/src/guardrails/freeze.py" "$REPO/scripts/skill_eval.py" "$REPO/scripts/ablation.py" "$REPO/scripts/ablation_clients.py" "$REPO/tests/ablation/judge.py" "$REPO/tests/guardrail-selftest/ablation.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
@@ -1529,8 +1529,8 @@ else
 fi
 
 if bash "$REPO/scripts/install-skill.sh" --check-sync >/dev/null 2>&1 \
-  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$REPO/skills/make-a-useful-slop/resources/guardrails" >/dev/null \
-  && diff -rq -x '.DS_Store' "$REPO/templates" "$REPO/skills/make-a-useful-slop/resources/templates" >/dev/null; then
+  && diff -rq -x '.DS_Store' -x __pycache__ "$REPO/src/guardrails" "$REPO/skills/make-a-useful-slop/resources/guardrails" >/dev/null \
+  && diff -rq -x '.DS_Store' -x __pycache__ "$REPO/templates" "$REPO/skills/make-a-useful-slop/resources/templates" >/dev/null; then
   pass "skills/make-a-useful-slop/resources matches src/guardrails/ and templates/ (0 diff)"
 else
   fail "resources sync check"
@@ -1552,7 +1552,7 @@ if [ "$RC" -eq 0 ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/claude.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/adapters/codex.md" ] \
   && [ ! -e "$AGY_DIR/skills/make-a-useful-slop/resources" ] \
-  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$MAUS_RUNTIME_HOME/guardrails" >/dev/null; then
+  && diff -rq -x '.DS_Store' -x __pycache__ "$REPO/src/guardrails" "$MAUS_RUNTIME_HOME/guardrails" >/dev/null; then
   pass "installer --target antigravity isolates gemini adapter + valid versioned plugin.json + root hooks + reviewer agent + maus alias"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_DIR" "$SANDBOX" subagent 2>&1); RC=$?
   expect_ok "Antigravity hooks enforce guardrails and end-of-turn delivery notices"
@@ -1575,7 +1575,7 @@ if [ "$RC" -eq 0 ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/claude.md" ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/adapters/codex.md" ] \
   && [ ! -e "$AGY_OFF_DIR/skills/make-a-useful-slop-official/resources" ] \
-  && diff -rq -x '.DS_Store' "$REPO/src/guardrails" "$MAUS_RUNTIME_HOME/guardrails" >/dev/null; then
+  && diff -rq -x '.DS_Store' -x __pycache__ "$REPO/src/guardrails" "$MAUS_RUNTIME_HOME/guardrails" >/dev/null; then
   pass "installer --target antigravity-official isolates gemini-official adapter + no agents/ + maus-o alias + coexists with antigravity"
   OUT=$(python3 "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$AGY_OFF_DIR" "$SANDBOX" official 2>&1); RC=$?
   expect_ok "Antigravity Official Edition hooks, aliases, and built-in/swarm review detection pass"
@@ -1657,6 +1657,8 @@ else
   fail "installer --markdown-only ($NON_MD)" "$OUT"
 fi
 
+OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/i18n.py" "$REPO" 2>&1); RC=$?
+expect_ok "people see one language: complete zh/en table, no hard-coded text, English shows no Chinese"
 OUT=$(python3 "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$SANDBOX" 2>&1); RC=$?
 expect_ok "structure check: design/code verdicts, Python/JS/Go cycles, aliases, drift, coverage, table errors, 500 files under 2s"
 OUT=$(python3 "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$SANDBOX" 2>&1); RC=$?
@@ -1686,7 +1688,7 @@ done
 d="$MAUS_RUNTIME_HOME"
 v=$(python3 "$d/tools/structure_check.py" --repo "$SC_FIXTURE" 2>&1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])' 2>&1)
 [ "$v" = tangled ] || SC_BAD="$SC_BAD $d=$v"
-python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`：b' "$RP_FIXTURE/artifacts/review-pack.md" \
+python3 "$d/tools/review_pack.py" --repo "$RP_FIXTURE" >/dev/null 2>&1 && grep -Fq 'a.py`: b' "$RP_FIXTURE/artifacts/review-pack.md" \
   || SC_BAD="$SC_BAD $d=review_pack"
 [ -f "$d/templates/ui-presets/manifest.json" ] && python3 "$d/tools/ui_artboard.py" --list-presets >/dev/null 2>&1 \
   && python3 "$d/tools/ui_taste.py" --store "$SANDBOX/taste-smoke" show >/dev/null 2>&1 \

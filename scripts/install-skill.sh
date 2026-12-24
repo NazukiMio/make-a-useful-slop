@@ -42,9 +42,9 @@ check_sync() {
   [ -d "$RES_DIR/guardrails" ] || die "Missing $RES_DIR/guardrails. Run: scripts/install-skill.sh --sync"
   [ ! -e "$RES_DIR/.guardrails" ] || die "Legacy $RES_DIR/.guardrails present. Run: scripts/install-skill.sh --sync"
   [ -d "$RES_DIR/templates" ] || die "Missing $RES_DIR/templates. Run: scripts/install-skill.sh --sync"
-  diff -rq -x '.DS_Store' "$GUARDRAILS_SRC" "$RES_DIR/guardrails" >/dev/null ||
+  diff -rq -x '.DS_Store' -x __pycache__ "$GUARDRAILS_SRC" "$RES_DIR/guardrails" >/dev/null ||
     die "Drift between src/guardrails/ and skills/make-a-useful-slop/resources/guardrails/. Run: scripts/install-skill.sh --sync"
-  diff -rq -x '.DS_Store' "$REPO/templates" "$RES_DIR/templates" >/dev/null ||
+  diff -rq -x '.DS_Store' -x __pycache__ "$REPO/templates" "$RES_DIR/templates" >/dev/null ||
     die "Drift between templates/ and skills/make-a-useful-slop/resources/templates/. Run: scripts/install-skill.sh --sync"
 }
 

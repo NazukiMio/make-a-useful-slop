@@ -1,9 +1,16 @@
 import argparse
 import html
+import importlib
 import json
 import re
 import sys
 from pathlib import Path
+
+_SKILL = Path(__file__).resolve().parent.parent
+sys.path += [str(_SKILL / 'guardrails'), str(_SKILL / 'resources/guardrails')]
+_messages = importlib.import_module('messages')
+msg, MESSAGES = _messages.msg, _messages.MESSAGES
+
 
 REQUIRED_SECTIONS = (
     ('Aesthetic Dials', re.compile(r'^#{1,6}\s+.*\baesthetic\s+dials\b', re.IGNORECASE)),
@@ -575,13 +582,14 @@ def build_drafts_board_html(drafts_dir, title='', domain=''):
         f'<button type="button" class="ctrl-btn" data-view="{d["id"]}">#{esc(d["id"])}</button>'
         for d in draft_meta
     )
+    words = {code.split('.')[1]: msg(code) for code in MESSAGES if code.startswith('board.')}
     blend_options = ''.join(
         f'<option value="{esc(d["id"])}">{esc(d["label"])}</option>'
         for d in draft_meta
     )
 
     return f"""<!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="{_messages.ui_lang()}" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -644,40 +652,41 @@ body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; backgro
 <header class="studio-bar">
   <div class="bar-title"><strong>{page_title}</strong><span>{page_domain}</span></div>
   <div class="bar-controls">
-    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-view="all">全部</button>{view_buttons}</div>
-    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-theme="light">浅色</button><button type="button" class="ctrl-btn" data-theme="dark">深色</button></div>
-    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-width="global">宽屏</button><button type="button" class="ctrl-btn" data-width="narrow">390px</button></div>
-    <div class="ctrl-group"><button type="button" class="ctrl-btn is-annot" id="toggleAnnot">圈选批注模式</button><button type="button" class="ctrl-btn" id="openList">批注清单 (0)</button></div>
+    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-view="all">{words["all"]}</button>{view_buttons}</div>
+    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-theme="light">{words["light"]}</button><button type="button" class="ctrl-btn" data-theme="dark">{words["dark"]}</button></div>
+    <div class="ctrl-group"><button type="button" class="ctrl-btn active" data-width="global">{words["wide"]}</button><button type="button" class="ctrl-btn" data-width="narrow">390px</button></div>
+    <div class="ctrl-group"><button type="button" class="ctrl-btn is-annot" id="toggleAnnot">{words["annotate"]}</button><button type="button" class="ctrl-btn" id="openList">{words["list"]} (0)</button></div>
   </div>
 </header>
 <main class="stage"><div id="stageGrid" class="stage-grid is-all">{''.join(slots_html)}</div></main>
 <div id="annotModal" class="modal-bg hidden"><div class="modal-card">
-  <h3 id="modalTitle" style="margin:0;font-size:15px;">新增批注</h3>
+  <h3 id="modalTitle" style="margin:0;font-size:15px;">{words["new"]}</h3>
   <div id="modalMeta" style="font-family:monospace;font-size:11px;color:#a1a1aa;"></div>
   <div class="intent-row">
-    <button type="button" class="i-btn active" data-intent="like">喜欢</button>
-    <button type="button" class="i-btn" data-intent="tweak">调整</button>
-    <button type="button" class="i-btn" data-intent="blend">跨稿融合</button>
-    <button type="button" class="i-btn" data-intent="meh">一般</button>
+    <button type="button" class="i-btn active" data-intent="like">{words["like"]}</button>
+    <button type="button" class="i-btn" data-intent="tweak">{words["tweak"]}</button>
+    <button type="button" class="i-btn" data-intent="blend">{words["blend"]}</button>
+    <button type="button" class="i-btn" data-intent="meh">{words["meh"]}</button>
   </div>
   <div id="blendWrap" class="hidden"><select id="blendSelect" class="dark-in">{blend_options}</select></div>
-  <input id="noteIn" type="text" class="dark-in" placeholder="输入说明（如：把这里留白改宽 / 与某稿布局融合）">
+  <input id="noteIn" type="text" class="dark-in" placeholder="{words["placeholder"]}">
   <div class="m-acts">
-    <button type="button" class="m-btn hidden" id="delBtn" style="margin-right:auto;color:#fca5a5;">删除</button>
-    <button type="button" class="m-btn" id="cancelBtn">取消</button>
-    <button type="button" class="m-btn prim" id="saveBtn">保存</button>
+    <button type="button" class="m-btn hidden" id="delBtn" style="margin-right:auto;color:#fca5a5;">{words["delete"]}</button>
+    <button type="button" class="m-btn" id="cancelBtn">{words["cancel"]}</button>
+    <button type="button" class="m-btn prim" id="saveBtn">{words["save"]}</button>
   </div>
 </div></div>
 <div id="listModal" class="modal-bg hidden"><div class="modal-card">
-  <div style="display:flex;justify-content:space-between;align-items:center;"><strong id="listTitle">批注清单</strong><button type="button" class="m-btn" id="closeListBtn">关闭</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;"><strong id="listTitle">{words["list"]}</strong><button type="button" class="m-btn" id="closeListBtn">{words["close"]}</button></div>
   <div id="listItems" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
   <textarea id="exportBox" class="dark-in" style="min-height:110px;font-family:monospace;font-size:11px;" readonly></textarea>
-  <div class="m-acts"><button type="button" class="m-btn" id="clearAllBtn" style="margin-right:auto;">清空</button><button type="button" class="m-btn prim" id="copyBtn">复制 Markdown</button></div>
+  <div class="m-acts"><button type="button" class="m-btn" id="clearAllBtn" style="margin-right:auto;">{words["clear"]}</button><button type="button" class="m-btn prim" id="copyBtn">{words["copy"]}</button></div>
 </div></div>
 <script>
 (function () {{
   var DRAFTS = {draft_meta_json};
-  var LABELS = {{ like: '喜欢', tweak: '调整', blend: '跨稿融合', meh: '一般' }};
+  var T = {json.dumps(words, ensure_ascii=False)};
+  var LABELS = {{ like: T.like, tweak: T.tweak, blend: T.blend, meh: T.meh }};
   var KEY = 'maus_drafts_annotations_v1';
   var annots = [];
   try {{ annots = JSON.parse(sessionStorage.getItem(KEY) || '[]'); if (!Array.isArray(annots)) annots = []; }} catch (e) {{ annots = []; }}
@@ -691,7 +700,7 @@ body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; backgro
   function draftName(id) {{ var f = DRAFTS.find(function (d) {{ return d.id === id; }}); return f ? f.label : ('#' + id); }}
   function saveStore() {{
     try {{ sessionStorage.setItem(KEY, JSON.stringify(annots)); }} catch (e) {{}}
-    document.getElementById('openList').textContent = '批注清单 (' + annots.length + ')';
+    document.getElementById('openList').textContent = T.list + ' (' + annots.length + ')';
     renderBoxes();
   }}
   function renderBoxes() {{
@@ -713,8 +722,8 @@ body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; backgro
   }}
   function openNew(p) {{
     editId = null; pending = p;
-    document.getElementById('modalTitle').textContent = '新增批注 · ' + draftName(p.draft);
-    document.getElementById('modalMeta').textContent = '位置 x=' + p.x + '%, y=' + p.y + '%, ' + p.w + '%x' + p.h + '%';
+    document.getElementById('modalTitle').textContent = T.new + ' · ' + draftName(p.draft);
+    document.getElementById('modalMeta').textContent = T.at + ' x=' + p.x + '%, y=' + p.y + '%, ' + p.w + '%x' + p.h + '%';
     setIntent('like'); document.getElementById('noteIn').value = '';
     document.getElementById('delBtn').classList.add('hidden');
     document.getElementById('annotModal').classList.remove('hidden');
@@ -722,8 +731,8 @@ body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; backgro
   function openEdit(id) {{
     var f = annots.find(function (a) {{ return a.id === id; }}); if (!f) return;
     editId = id; pending = null;
-    document.getElementById('modalTitle').textContent = '编辑批注 #' + f.seq + ' · ' + draftName(f.draft);
-    document.getElementById('modalMeta').textContent = '位置 x=' + f.x + '%, y=' + f.y + '%, ' + f.w + '%x' + f.h + '%';
+    document.getElementById('modalTitle').textContent = T.edit + ' #' + f.seq + ' · ' + draftName(f.draft);
+    document.getElementById('modalMeta').textContent = T.at + ' x=' + f.x + '%, y=' + f.y + '%, ' + f.w + '%x' + f.h + '%';
     setIntent(f.intent); if (f.blendTarget) document.getElementById('blendSelect').value = f.blendTarget;
     document.getElementById('noteIn').value = f.note || '';
     document.getElementById('delBtn').classList.remove('hidden');
@@ -768,14 +777,14 @@ body.annot-mode .annot-layer {{ pointer-events: auto; cursor: crosshair; backgro
   }});
   function renderList() {{
     var list = document.getElementById('listItems'); list.replaceChildren();
-    document.getElementById('listTitle').textContent = '批注清单 (' + annots.length + ')';
-    var lines = ['### 初稿圈选批注与融合修改单', ''];
+    document.getElementById('listTitle').textContent = T.list + ' (' + annots.length + ')';
+    var lines = ['### ' + T.export_title, ''];
     annots.forEach(function (a) {{
-      var bt = a.blendTarget ? (' -> 融合对象：' + draftName(a.blendTarget)) : '';
-      list.appendChild(el('div', {{ style: 'border:1px solid #3f3f46;padding:6px 8px;border-radius:4px;' }}, '#' + a.seq + ' ' + draftName(a.draft) + ' | ' + LABELS[a.intent] + bt + ' | ' + (a.note || '无说明')));
-      lines.push('- **[#' + a.seq + ' · ' + draftName(a.draft) + ']** (x=' + a.x + '%, y=' + a.y + '%, ' + a.w + '%x' + a.h + '%) | **' + LABELS[a.intent] + '**' + bt + ' | ' + (a.note || '无补充说明'));
+      var bt = a.blendTarget ? (' -> ' + T.blend_with + draftName(a.blendTarget)) : '';
+      list.appendChild(el('div', {{ style: 'border:1px solid #3f3f46;padding:6px 8px;border-radius:4px;' }}, '#' + a.seq + ' ' + draftName(a.draft) + ' | ' + LABELS[a.intent] + bt + ' | ' + (a.note || T.no_note)));
+      lines.push('- **[#' + a.seq + ' · ' + draftName(a.draft) + ']** (x=' + a.x + '%, y=' + a.y + '%, ' + a.w + '%x' + a.h + '%) | **' + LABELS[a.intent] + '**' + bt + ' | ' + (a.note || T.no_note));
     }});
-    document.getElementById('exportBox').value = annots.length ? lines.join('\\n') : '暂无批注。';
+    document.getElementById('exportBox').value = annots.length ? lines.join('\\n') : T.empty;
   }}
   document.getElementById('toggleAnnot').addEventListener('click', function () {{ annotMode = !annotMode; this.classList.toggle('active', annotMode); document.body.classList.toggle('annot-mode', annotMode); }});
   document.getElementById('openList').addEventListener('click', function () {{ renderList(); document.getElementById('listModal').classList.remove('hidden'); }});

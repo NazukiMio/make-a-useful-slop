@@ -10,11 +10,17 @@ that still contain them import fine and those sections are ignored.
 
 import argparse
 import datetime
+import importlib
 import json
 import os
 import re
 import sys
 from pathlib import Path
+
+_SKILL = Path(__file__).resolve().parent.parent
+sys.path += [str(_SKILL / 'guardrails'), str(_SKILL / 'resources/guardrails')]
+msg = importlib.import_module('messages').msg
+
 
 sys.dont_write_bytecode = True
 
@@ -64,9 +70,9 @@ def _scan_forbidden(obj, path=''):
             kl = str(k).lower()
             here = f'{path}.{k}' if path else str(k)
             if kl in SPOKESPERSON.SECRET_LIKE_KEYS:
-                return f'禁止导出或导入包含敏感密钥字段 "{here}" 的配置包。'
+                return msg('bundle.secret_field', path=here)
             if kl in SPOKESPERSON.FORBIDDEN_PREF_KEYS:
-                return f'禁止导出或导入会话中断控制字段 "{here}"。'
+                return msg('bundle.session_field', path=here)
             err = _scan_forbidden(v, here)
             if err:
                 return err
@@ -76,7 +82,7 @@ def _scan_forbidden(obj, path=''):
             if err:
                 return err
     elif isinstance(obj, str) and SECRET_VALUE_RE.search(obj):
-        return f'检测到疑似真实密钥或私钥内容（位于 "{path or "root"}"），已拦截以防泄露。'
+        return msg('bundle.secret_value', path=path or "root")
     return ''
 
 
@@ -94,15 +100,15 @@ def _read_safe_json(path, max_bytes=524_288):
 
 def _clean_prefs_dict(raw):
     if not isinstance(raw, dict):
-        return None, 'prefs 必须是对象。'
+        return None, msg('bundle.prefs_object')
     out = {}
     if 'report' in raw:
         if raw['report'] not in ('plain', 'balanced', 'technical'):
-            return None, 'prefs.report 仅支持 plain / balanced / technical。'
+            return None, msg('bundle.prefs_report')
         out['report'] = raw['report']
     if 'ask' in raw:
         if raw['ask'] not in ('brief', 'thorough'):
-            return None, 'prefs.ask 仅支持 brief / thorough。'
+            return None, msg('bundle.prefs_ask')
         out['ask'] = raw['ask']
     if 'studio_theme' in raw and raw['studio_theme'] in ('light', 'dark'):
         out['studio_theme'] = raw['studio_theme']
@@ -215,30 +221,30 @@ def export_profile(**path_kwargs):
 
 def _validate_pack_entry(pack):
     if not isinstance(pack, dict):
-        return None, '风格卡条目必须是对象。'
+        return None, msg('bundle.pack_object')
     pid = str(pack.get('id', '')).strip()
     if not UI_TASTE.SLUG_RE.fullmatch(pid):
-        return None, f'非法的风格卡 ID "{pid}"。'
+        return None, msg('bundle.pack_id', id=pid)
     manifest = pack.get('manifest')
     if not isinstance(manifest, dict) or not str(manifest.get('name', '')).strip():
-        return None, f'风格卡 "{pid}" 缺少有效的 manifest.name。'
+        return None, msg('bundle.pack_name', id=pid)
     theme_css = pack.get('theme_css', '')
     if not isinstance(theme_css, str) or not theme_css.strip() or UI_TASTE.UNSAFE_CSS_RE.search(theme_css):
-        return None, f'风格卡 "{pid}" 的 theme.css 缺失或包含不安全脚本。'
+        return None, msg('bundle.pack_css', id=pid)
     light_vars, _ = UI_TASTE.extract_css_blocks(theme_css)
     css_errs = UI_TASTE.validate_theme_tokens(light_vars)
     if css_errs:
-        return None, f'风格卡 "{pid}": {css_errs[0]}'
+        return None, msg('bundle.pack_error', id=pid, error=css_errs[0])
     spec_html = pack.get('specimen_html', '')
     if not isinstance(spec_html, str):
-        return None, f'风格卡 "{pid}" 的 specimen_html 必须是字符串。'
+        return None, msg('bundle.pack_string', id=pid, field='specimen_html')
     if spec_html.strip():
         spec_errs = UI_TASTE.validate_specimen_html(spec_html)
         if spec_errs:
-            return None, f'风格卡 "{pid}": {spec_errs[0]}'
+            return None, msg('bundle.pack_error', id=pid, error=spec_errs[0])
     design_md = pack.get('design_md', '')
     if not isinstance(design_md, str):
-        return None, f'风格卡 "{pid}" 的 design_md 必须是字符串。'
+        return None, msg('bundle.pack_string', id=pid, field='design_md')
     arts = {}
     for key in ('art_svg', 'art_dark_svg'):
         raw_art = pack.get(key, '')
@@ -246,7 +252,7 @@ def _validate_pack_entry(pack):
             continue
         art_errs = UI_TASTE.validate_art_svg(raw_art, key)
         if art_errs:
-            return None, f'风格卡 "{pid}": {art_errs[0]}'
+            return None, msg('bundle.pack_error', id=pid, error=art_errs[0])
         arts[key] = raw_art
     clean_mf = {k: v for k, v in manifest.items() if k not in ('art_file', 'art_dark_file')}
     clean_mf['id'] = pid
@@ -285,18 +291,18 @@ def _merge_by_id(existing_list, incoming_list):
 def _validate_bundle_payload(raw_bundle):
     if isinstance(raw_bundle, str):
         if len(raw_bundle.encode('utf-8')) > MAX_BUNDLE_BYTES:
-            return None, '配置包体积超过 2 MiB 上限。'
+            return None, msg('bundle.too_big')
         try:
             data = json.loads(raw_bundle)
         except json.JSONDecodeError as exc:
-            return None, f'配置包 JSON 解析失败: {exc}'
+            return None, msg('bundle.bad_json', error=exc)
     elif isinstance(raw_bundle, dict):
         data = raw_bundle
     else:
-        return None, '配置包必须是 JSON 字符串或对象。'
+        return None, msg('bundle.bad_type')
 
     if not isinstance(data, dict) or data.get('schema') != BUNDLE_SCHEMA:
-        return None, f'不支持的配置包格式（需要 schema={BUNDLE_SCHEMA}）。'
+        return None, msg('bundle.bad_schema', schema=BUNDLE_SCHEMA)
     sec_err = _scan_forbidden(data)
     if sec_err:
         return None, sec_err
@@ -309,7 +315,7 @@ def _validate_bundle_payload(raw_bundle):
 
     habits_block = data.get('habits') or {}
     if not isinstance(habits_block, dict):
-        return None, 'habits 节点必须是对象。'
+        return None, msg('bundle.habits_object')
     in_habits, h_err = SPOKESPERSON.validate_entries(habits_block.get('habits', []))
     if in_habits is None:
         return None, h_err
@@ -321,7 +327,7 @@ def _validate_bundle_payload(raw_bundle):
 
     raw_packs = data.get('personal_packs', [])
     if not isinstance(raw_packs, list) or len(raw_packs) > MAX_PERSONAL_PACKS:
-        return None, f'personal_packs 必须是数组且最多 {MAX_PERSONAL_PACKS} 套。'
+        return None, msg('bundle.packs_array', limit=MAX_PERSONAL_PACKS)
     packs_in = []
     for p in raw_packs:
         valid_p, pk_err = _validate_pack_entry(p)
@@ -335,7 +341,7 @@ def _validate_bundle_payload(raw_bundle):
 def import_profile(raw_bundle, *, mode='merge', dry_run=False, **path_kwargs):
     """Validate and import (merge or overwrite) a portable MAUS profile bundle, supporting dry-run preview."""
     if mode not in ('merge', 'overwrite'):
-        return None, '导入模式仅支持 merge 或 overwrite。'
+        return None, msg('bundle.mode')
     parsed, err = _validate_bundle_payload(raw_bundle)
     if parsed is None:
         return None, err
@@ -343,7 +349,7 @@ def import_profile(raw_bundle, *, mode='merge', dry_run=False, **path_kwargs):
     paths = _resolve_paths(**path_kwargs)
     for key in ('prefs', 'habits', 'store'):
         if paths[key].is_symlink() or paths[key].parent.is_symlink():
-            return None, f'拒绝写入符号链接路径: {key}'
+            return None, msg('bundle.symlink_path', path=key)
 
     cur_prefs = _read_safe_json(paths['prefs'], max_bytes=SPOKESPERSON.MAX_PREFS_BYTES) or {}
     cur_habits_doc = SPOKESPERSON.read_global_doc(paths['habits'])
@@ -364,7 +370,7 @@ def import_profile(raw_bundle, *, mode='merge', dry_run=False, **path_kwargs):
         h_upd = sum(1 for h in next_habits if h['id'] in cur_by_id and cur_by_id[h['id']] != h)
 
     if len(next_habits) > 40:
-        return None, '合并后全局原则超过 40 条上限，请精简后再导入。'
+        return None, msg('bundle.too_many_rules')
 
     p_add = sum(1 for pk in parsed['packs'] if pk['id'] not in existing_pack_ids)
     p_upd = len(parsed['packs']) - p_add
@@ -414,7 +420,7 @@ def import_profile(raw_bundle, *, mode='merge', dry_run=False, **path_kwargs):
         next_taste['updated_at'] = today
         pf = paths['store'] / 'profile.json'
         if pf.is_symlink():
-            return None, '拒绝写入符号链接 profile.json。'
+            return None, msg('bundle.symlink_profile')
         _atomic_write_text(pf, json.dumps(next_taste, ensure_ascii=False, indent=2) + '\n')
 
     if mode == 'overwrite' and packs_root.is_dir() and not packs_root.is_symlink():
@@ -432,7 +438,7 @@ def import_profile(raw_bundle, *, mode='merge', dry_run=False, **path_kwargs):
     for pk in parsed['packs']:
         pdir = packs_root / pk['id']
         if pdir.is_symlink():
-            return None, f'风格卡目录 {pk["id"]} 为符号链接，已拒绝写入。'
+            return None, msg('bundle.symlink_pack', id=pk["id"])
         pdir.mkdir(parents=True, exist_ok=True)
         _atomic_write_text(pdir / 'manifest.json', json.dumps(pk['manifest'], ensure_ascii=False, indent=2) + '\n')
         _atomic_write_text(pdir / 'theme.css', pk['theme_css'])
@@ -472,7 +478,7 @@ def main(argv=None):
         if args.out:
             out_path = SPOKESPERSON._resolve_config_arg(args.out, lambda: Path(args.out))
             if out_path.is_symlink():
-                print('拒绝写入符号链接导出目标。', file=sys.stderr)
+                print(msg('bundle.symlink_export'), file=sys.stderr)
                 return 1
             _atomic_write_text(out_path, raw_out)
             print(json.dumps({'ok': True, 'out': str(out_path), 'summary': summary}, ensure_ascii=False))
@@ -482,7 +488,7 @@ def main(argv=None):
 
     src = Path(args.path).expanduser()
     if src.is_symlink() or not src.is_file():
-        print('导入文件不存在或为不安全的符号链接。', file=sys.stderr)
+        print(msg('bundle.import_missing'), file=sys.stderr)
         return 1
     summary, err = import_profile(src.read_text(encoding='utf-8'), mode=args.mode, dry_run=args.dry_run, **pkw)
     if err:

@@ -3,11 +3,17 @@
 
 import argparse
 import datetime
+import importlib
 import json
 import os
 import re
 import sys
 from pathlib import Path
+
+_SKILL = Path(__file__).resolve().parent.parent
+sys.path += [str(_SKILL / 'guardrails'), str(_SKILL / 'resources/guardrails')]
+msg = importlib.import_module('messages').msg
+
 
 sys.dont_write_bytecode = True
 
@@ -60,17 +66,17 @@ REFRAME_SHOWS = ('hidden', 'line', 'confirm')
 def clean_reframe(raw):
     """Validate the intent-translation setting; return (value, error)."""
     if not isinstance(raw, dict):
-        return None, '意图转译设置必须是对象。'
+        return None, msg('prefs.reframe_object')
     # Saved prefs and exported profiles may still hold the retired when/depth knobs and show=tail.
     if set(raw) - {'on', 'show', 'when', 'depth'}:
-        return None, '意图转译设置含未知字段。'
+        return None, msg('prefs.reframe_unknown')
     on, show = raw.get('on', False), raw.get('show', 'line')
     if not isinstance(on, bool):
-        return None, '意图转译开关必须是布尔值。'
+        return None, msg('prefs.reframe_bool')
     if show == 'tail':
         show = 'line'
     if show not in REFRAME_SHOWS:
-        return None, '意图转译的 show 只能是 ' + ' / '.join(REFRAME_SHOWS) + '。'
+        return None, msg('prefs.reframe_show', options=' / '.join(REFRAME_SHOWS))
     return {'on': on, 'show': show}, ''
 
 
@@ -139,41 +145,41 @@ def normalize_memory_provider(raw):
     if raw is None:
         return default_provider(), ''
     if not isinstance(raw, dict):
-        return None, '记忆后端配置必须是对象。'
+        return None, msg('prefs.memory_object')
     bad_keys = [
         k for k in raw
         if str(k).lower() in SECRET_LIKE_KEYS or str(k).lower() in FORBIDDEN_PREF_KEYS
     ]
     if bad_keys:
-        return None, f'禁止在记忆后端配置中保存敏感或会话控制字段: {", ".join(sorted(bad_keys))}'
+        return None, msg('prefs.memory_forbidden', keys=", ".join(sorted(bad_keys)))
     mode = str(raw.get('mode', 'builtin')).strip()
     if mode not in MEMORY_PROVIDER_MODES:
-        return None, '记忆后端模式仅支持 builtin 或 external。'
+        return None, msg('prefs.memory_mode')
     raw_tid = raw.get('tool_id', '')
     if not isinstance(raw_tid, str):
-        return None, '记忆工具 ID 必须是字符串。'
+        return None, msg('prefs.memory_id_string')
     tool_id = raw_tid.strip()
     if mode == 'external':
         if not tool_id or not SLUG_RE.fullmatch(tool_id):
-            return None, '外接记忆插件需要先选择或登记一个有效的记忆工具 ID。'
+            return None, msg('prefs.memory_id_needed')
     elif tool_id and not SLUG_RE.fullmatch(tool_id):
-        return None, '非法的记忆工具 ID。'
+        return None, msg('prefs.memory_id_invalid')
     raw_tname = raw.get('tool_name', '')
     if not isinstance(raw_tname, str):
-        return None, '记忆工具名称必须是字符串。'
+        return None, msg('prefs.memory_name_string')
     tool_name = re.sub(r'[\r\n\t]+', ' ', raw_tname).strip()[:80]
     if mode == 'builtin':
         return default_provider(), ''
     return {'mode': 'external', 'tool_id': tool_id, 'tool_name': tool_name or tool_id}, ''
 
 
-def _reject_forbidden_item_keys(item, label='个人偏好'):
+def _reject_forbidden_item_keys(item, label=None):
     bad_pref = [k for k in item if str(k).lower() in FORBIDDEN_PREF_KEYS]
     if bad_pref:
-        return f'禁止在{label}中持久化会话中断字段: {", ".join(sorted(bad_pref))}'
+        return msg('prefs.session_keys', label=label or msg('prefs.label'), keys=", ".join(sorted(bad_pref)))
     bad_secret = [k for k in item if str(k).lower() in SECRET_LIKE_KEYS]
     if bad_secret:
-        return f'禁止在{label}中保存密钥或凭据字段: {", ".join(sorted(bad_secret))}'
+        return msg('prefs.secret_keys', label=label or msg('prefs.label'), keys=", ".join(sorted(bad_secret)))
     return ''
 
 
@@ -181,17 +187,17 @@ def _normalize_tags(raw_tags, owner_id=''):
     if raw_tags is None:
         return [], ''
     if not isinstance(raw_tags, list):
-        return None, f'条目 "{owner_id}" 的 tags 必须是数组。'
+        return None, msg('prefs.tags_array', id=owner_id)
     out = []
     seen = set()
     for raw in raw_tags:
         if not isinstance(raw, str):
-            return None, f'条目 "{owner_id}" 的标签必须是字符串。'
+            return None, msg('prefs.tag_string', id=owner_id)
         tag = raw.strip().lower()
         if not tag:
             continue
         if not HABIT_TAG_RE.fullmatch(tag):
-            return None, f'条目 "{owner_id}" 的标签 "{raw}" 格式无效（仅允许小写字母、数字、- 和 _）。'
+            return None, msg('prefs.tag_invalid', id=owner_id, tag=raw)
         if tag not in seen:
             seen.add(tag)
             out.append(tag)
@@ -205,49 +211,49 @@ def _normalize_scale(raw_scale, owner_id=''):
         return 'any', ''
     scale = str(raw_scale).strip()
     if scale not in HABIT_SCALES:
-        return None, f'条目 "{owner_id}" 的适用量级 "{scale}" 无效（允许 any/light/standard/strict）。'
+        return None, msg('prefs.scale_invalid', id=owner_id, scale=scale)
     return scale, ''
 
 
 def validate_entries(raw_habits):
     if not isinstance(raw_habits, list):
-        return None, '个人偏好规则必须是数组。'
+        return None, msg('prefs.rules_array')
     if len(raw_habits) > 40:
-        return None, '个人偏好规则最多保存 40 条。'
+        return None, msg('prefs.rules_limit')
     cleaned = []
     seen_ids = set()
     for item in raw_habits:
         if not isinstance(item, dict):
-            return None, '每条个人偏好规则必须是对象。'
-        key_err = _reject_forbidden_item_keys(item, '个人偏好')
+            return None, msg('prefs.rule_object')
+        key_err = _reject_forbidden_item_keys(item)
         if key_err:
             return None, key_err
         hid = str(item.get('id', '')).strip()
         if not SLUG_RE.fullmatch(hid):
-            return None, f'非法的偏好规则 ID "{hid}"（仅允许小写字母、数字和连字符）。'
+            return None, msg('prefs.rule_id', id=hid)
         if hid in seen_ids:
-            return None, f'重复的偏好规则 ID "{hid}"。'
+            return None, msg('prefs.rule_twice', id=hid)
         seen_ids.add(hid)
         trigger = str(item.get('trigger', '')).strip()
         if trigger not in HABIT_TRIGGERS:
-            return None, f'无效的检查阶段 "{trigger}"（允许 report/ui/code/scope）。'
+            return None, msg('prefs.trigger', trigger=trigger)
         rule = item.get('rule')
         if not isinstance(rule, str) or not rule.strip():
-            return None, f'规则 "{hid}" 缺少具体规则说明。'
+            return None, msg('prefs.rule_empty', id=hid)
         rule_clean = re.sub(r'[\r\n\t]+', ' ', rule).strip()[:240]
         hint = item.get('user_phrase_hint', '')
         if not isinstance(hint, str):
-            return None, f'规则 "{hid}" 的补充说明必须是字符串。'
+            return None, msg('prefs.rule_note', id=hid)
         hint_clean = re.sub(r'[\r\n\t]+', ' ', hint).strip()[:160]
         action = str(item.get('action', 'auto_precheck_rework')).strip()
         if action != 'auto_precheck_rework':
-            return None, f'规则 "{hid}" 只支持 action=auto_precheck_rework。'
+            return None, msg('prefs.rule_action', id=hid)
         enabled = item.get('enabled', True)
         if not isinstance(enabled, bool):
-            return None, f'规则 "{hid}" 的 enabled 必须是布尔值。'
+            return None, msg('prefs.rule_enabled', id=hid)
         source = str(item.get('source', 'manual')).strip()
         if source not in HABIT_SOURCES:
-            return None, f'规则 "{hid}" 的 source 无效。'
+            return None, msg('prefs.rule_source', id=hid)
         tags, tag_err = _normalize_tags(item.get('tags'), hid)
         if tags is None:
             return None, tag_err
@@ -298,7 +304,7 @@ def read_global_doc(habits_path):
 
 def write_global_doc(habits_path, habits, memory_provider=None):
     if habits_path.is_symlink():
-        return None, '拒绝写入符号链接配置文件。'
+        return None, msg('prefs.symlink')
     cleaned, err = validate_entries(habits)
     if cleaned is None:
         return None, err
@@ -342,7 +348,7 @@ def read_project_doc(workspace_path):
 def write_project_doc(workspace_path, habits):
     prefs_file = project_prefs_path(workspace_path)
     if prefs_file is None:
-        return None, '项目路径无效或包含不安全的符号链接，无法写入项目偏好。'
+        return None, msg('prefs.project_path')
     cleaned, err = validate_entries(habits)
     if cleaned is None:
         return None, err
@@ -373,16 +379,17 @@ def strip_project_specifics(text, workspace_path=''):
         for prefix in ('/var/', '/tmp/', '/etc/'):
             if base.startswith(prefix) or base == prefix.rstrip('/'):
                 candidates.add('/private' + base)
+    here = msg('prefs.this_project')
     for candidate in sorted(candidates, key=len, reverse=True):
         clean = clean.replace(candidate + '/', '')
         clean = clean.replace(candidate + '\\', '')
-        clean = clean.replace(candidate, '当前项目')
+        clean = clean.replace(candidate, here)
     repo_name = Path(resolved_ws or raw_ws).name.strip()
     if repo_name and len(repo_name) >= 3:
         escaped = re.escape(repo_name)
-        clean = re.sub(rf'([「『"\'`]\s*){escaped}(\s*[」』"\'`])', '当前项目', clean, flags=re.IGNORECASE)
-        clean = re.sub(rf'(?<![A-Za-z0-9_.-]){escaped}(?![A-Za-z0-9_.-])', '当前项目', clean, flags=re.IGNORECASE)
-    clean = re.sub(r'(当前项目){2,}', '当前项目', clean)
+        clean = re.sub(rf'([「『"\'`]\s*){escaped}(\s*[」』"\'`])', here, clean, flags=re.IGNORECASE)
+        clean = re.sub(rf'(?<![A-Za-z0-9_.-]){escaped}(?![A-Za-z0-9_.-])', here, clean, flags=re.IGNORECASE)
+    clean = re.sub(rf'{re.escape(here)}(?:\s*{re.escape(here)})+', here, clean)
     clean = re.sub(r'\s{2,}', ' ', clean).strip()
     return clean[:240]
 
@@ -415,7 +422,7 @@ def _append_active_habit(
 ):
     """Append a validated habit entry to global habits.json or project .maus/preferences.json."""
     if trigger not in HABIT_TRIGGERS:
-        return None, f'无效的检查阶段 "{trigger}"（允许 report/ui/code/scope）。'
+        return None, msg('prefs.trigger', trigger=trigger)
     clean_tags, tag_err = _normalize_tags(tags, raw_id or trigger)
     if clean_tags is None:
         return None, tag_err
@@ -453,20 +460,20 @@ def remove_habit(habits_path, habit_id, *, scope='global', workspace_path=''):
     """Delete an active habit by id."""
     hid = str(habit_id or '').strip()
     if not hid:
-        return None, '请指定要删除的偏好规则 ID。'
+        return None, msg('prefs.delete_which')
     if scope == 'project':
         proj_doc = read_project_doc(workspace_path)
         remaining = [h for h in proj_doc['habits'] if h.get('id') != hid]
         if len(remaining) == len(proj_doc['habits']):
-            return None, f'未在当前项目中找到偏好规则 "{hid}"。'
+            return None, msg('prefs.not_in_project', id=hid)
         saved, err = write_project_doc(workspace_path, remaining)
         return ({'removed_id': hid, 'removed_from': 'project', 'doc': saved}, '') if saved else (None, err)
     if habits_path.is_symlink():
-        return None, '拒绝写入符号链接配置文件。'
+        return None, msg('prefs.symlink')
     global_doc = read_global_doc(habits_path)
     rem_habits = [h for h in global_doc['habits'] if h.get('id') != hid]
     if len(rem_habits) == len(global_doc['habits']):
-        return None, f'未在全局偏好中找到规则 "{hid}"。'
+        return None, msg('prefs.not_in_global', id=hid)
     saved, err = write_global_doc(habits_path, rem_habits)
     return ({'removed_id': hid, 'removed_from': 'global', 'doc': saved}, '') if saved else (None, err)
 

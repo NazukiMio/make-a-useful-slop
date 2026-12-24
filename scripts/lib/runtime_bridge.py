@@ -27,5 +27,5 @@ def locate():
                                check=True, stdout=subprocess.DEVNULL)
                 return root
     if not (root / 'manifest.json').is_file():
-        raise FileNotFoundError('MAUS Runtime 缺失，请通过发布包的 scripts/install-skill.sh 安装插件。')
+        raise FileNotFoundError('MAUS Runtime is missing. Install the plugin with scripts/install-skill.sh from the release package.')
     return root

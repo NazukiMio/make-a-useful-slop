@@ -22,3 +22,4 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-24] query | Gemini Helium pilot: 24/24 pass with and without the planning and review groups; cases must get harder before more runs
 ## [2026-12-24] decision | Studio overview is a delivery desk: check result with staleness, decisions, pinned issues (`artifacts/handover.json`); draft approve/archive moved to the canvas page
 ## [2026-12-24] decision | Gate keeps its promises: new `.env` files need a human grant, `verify` checks comments only since MAUS was adopted (all of them in a shallow clone), `reseal` needs a human terminal; tests use `tests/guardrail-selftest/as-human.py` for that
+## [2026-12-24] decision | Text for people is a (zh, en) pair in `src/guardrails/messages.py`, picked by `lang` in prefs.json (unset = English). Add text there, never inline: `tests/guardrail-selftest/i18n.py` fails on hard-coded Chinese. Tests that assert Chinese must set `lang: zh`

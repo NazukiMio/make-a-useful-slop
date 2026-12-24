@@ -1,10 +1,17 @@
 import hashlib
+import importlib
 import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+_LIB = Path(__file__).resolve().parent
+sys.path += [str(_LIB.parent / 'guardrails'), str(_LIB.parents[1] / 'src/guardrails')]
+_messages = importlib.import_module('messages')
+config_dir, read_prefs, msg = _messages.config_dir, _messages.read_prefs, _messages.msg
 
 REPORT = 'artifacts/verify-report.json'
 LEGACY_SCHEMA_VERSIONS = {'5.0'}
@@ -21,9 +28,7 @@ INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTA
 REVIEW_FILE = 'artifacts/review.json'
 GOAL_FILE = 'artifacts/goal.json'
 GOAL_STATE_FILE = 'artifacts/goal-state.json'
-PASS_NOTE = '交付核对通过：已提交，验证报告对应当前提交。'
-FAIL_NOTE = '交付核对没通过：{reason}'
-NO_REVIEW = f'没有本提交的审稿记录（{REVIEW_FILE}）。'
+
 
 
 def run(cwd, args, *, input_text=None):
@@ -40,31 +45,12 @@ def local_file(path):
     return path.is_file() and path.resolve() == path
 
 
-def config_dir():
-    override = os.environ.get('MAUS_CONFIG_DIR', '').strip()
-    if override and os.path.isabs(override):
-        return Path(override)
-    xdg = os.environ.get('XDG_CONFIG_HOME', '')
-    return (Path(xdg) if os.path.isabs(xdg) else Path.home() / '.config') / 'make-a-useful-slop'
-
-
 def prefs_path():
     return config_dir() / 'prefs.json'
 
 
 def habits_path():
     return config_dir() / 'habits.json'
-
-
-def read_prefs():
-    try:
-        path = prefs_path()
-        if not path.is_file() or path.stat().st_size > 4096:
-            return {}
-        prefs = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, RuntimeError, ValueError, KeyError):
-        return {}
-    return prefs if isinstance(prefs, dict) else {}
 
 
 LANG_NAMES = {'zh': ('中文', 'Chinese'), 'en': ('英文', 'English'), 'ja': ('日文', 'Japanese'), 'ko': ('韩文', 'Korean')}
@@ -244,6 +230,10 @@ def goal_run_active(repo, now=None):
     return True
 
 
+def failed(code):
+    return msg('turn.fail', reason=msg(f'turn.{code}'))
+
+
 def turn_verdict(repo, guardrails_dir, registration):
     """Deterministic end-of-turn check: only runs when this turn changed code; never sends the model back.
 
@@ -255,17 +245,18 @@ def turn_verdict(repo, guardrails_dir, registration):
         return None
     details = read_policy(repo, guardrails_dir)
     if details is None:
-        return FAIL_NOTE.format(reason='当前仓库的 .maus/policy.json 缺失、无效，或还是旧配置没迁移。')
+        return failed('policy')
     modules = details['modules']
     if 'delivery' in modules:
         message = check_report(repo, details['level'], guardrails_dir)
         if message:
-            return FAIL_NOTE.format(reason=message)
+            return msg('turn.fail', reason=message)
     if 'review' in modules:
         head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
         if not review_recorded(repo, head):
-            return (PASS_NOTE + NO_REVIEW) if 'delivery' in modules else NO_REVIEW
-    return PASS_NOTE if 'delivery' in modules else None
+            missing = msg('turn.no_review', file=REVIEW_FILE)
+            return _messages.sentences(msg('turn.pass'), missing) if 'delivery' in modules else missing
+    return msg('turn.pass') if 'delivery' in modules else None
 
 
 def checks_enabled(repo, guardrails_dir):
@@ -455,12 +446,12 @@ def version_drift(repo, guardrails_dir):
     if local_file(gv):
         req = gv.read_text(encoding='utf-8').strip()
         if req and not _version_ge(ours, req):
-            return f'已安装插件门禁版本 {ours} 低于仓库要求版本 {req}，请先升级 MAUS 插件后重跑 maus-gate verify。'
+            return msg('turn.gate_older', ours=ours, need=req)
         return ''
     if not os.path.lexists(repo / POLICY_REL) and local_file(repo / '.guardrails/VERSION'):
         theirs = gate_version(repo / '.guardrails')
         if ours != theirs:
-            return f'仓库门禁版本 {theirs} 与插件版本 {ours} 不一致，可运行 /maus-upgrade（或 maus-gate migrate）一键升级到外置裁判与 .maus/ 配置。'
+            return msg('turn.gate_differs', theirs=theirs, ours=ours)
     return ''
 
 
@@ -477,21 +468,21 @@ def accept_legacy_schema(contents, current):
 def check_report(repo, profile, guardrails_dir):
     status = git(repo, 'status', '--porcelain', '--untracked-files=normal', '--', '.', ':(exclude)artifacts')
     if status.returncode != 0:
-        return '无法读取 Git 工作区状态。'
+        return msg('turn.git_status')
     if status.stdout:
-        return '工作区有未提交变更，验证报告无法覆盖当前工作区。'
+        return msg('turn.dirty')
     head = git(repo, 'rev-parse', '--verify', 'HEAD')
     if head.returncode != 0:
-        return '仓库还没有提交，验证报告需要绑定到提交。'
+        return msg('turn.no_commit')
     report_path = repo / REPORT
     if not report_path.exists() and not report_path.is_symlink():
-        return f'缺少 {REPORT}。'
+        return msg('turn.report_missing', file=REPORT)
     if not local_file(report_path):
-        return f'{REPORT} 不是仓库内的普通文件。'
+        return msg('turn.report_not_file', file=REPORT)
     with report_path.open(encoding='utf-8') as report_file:
         contents = report_file.read(1_048_577)
     if len(contents) > 1_048_576:
-        return f'{REPORT} 超出了检查大小。'
+        return msg('turn.report_too_big', file=REPORT)
     schema = guardrails_dir / 'verify-report.schema.json'
     contents = accept_legacy_schema(contents, schema_version(schema))
     validation = run(
@@ -501,21 +492,22 @@ def check_report(repo, profile, guardrails_dir):
         input_text=contents,
     )
     if validation.returncode != 0:
-        return f'{REPORT} 不符合 schema {schema_version(schema)} 报告格式。{version_drift(repo, guardrails_dir)}'
+        return _messages.sentences(msg('turn.report_schema', file=REPORT, version=schema_version(schema)),
+                                   version_drift(repo, guardrails_dir))
     report = json.loads(contents)
     if report['head_sha'] != head.stdout.strip():
-        return '验证报告对应旧提交。'
+        return msg('turn.report_old')
     if report['profile_level'] != profile:
-        return '验证报告与当前护栏档位不一致。'
+        return msg('turn.report_level')
     if not report['worktree_clean']:
-        return '验证跑完后工作区有改动，报告不算数。'
+        return msg('turn.report_dirty')
     if not report['checks_declared'] and not report['overall_pass']:
-        return '没有声明检查命令：在 artifacts/brief.json 写 proof，或请用户在 .maus/policy.json 写 verify。'
-    failed = [c['command'] for c in report['checks'] if c['exit'] != 0]
-    if failed:
-        return f'检查命令没通过：{failed[0]}' + (f' 等 {len(failed)} 条。' if len(failed) > 1 else '。')
+        return msg('turn.no_checks')
+    broken = [c['command'] for c in report['checks'] if c['exit'] != 0]
+    if broken:
+        return msg('turn.checks_failed' if len(broken) > 1 else 'turn.check_failed', command=broken[0], count=len(broken))
     if not report['overall_pass']:
-        return '当前提交的护栏验证未通过。'
+        return msg('turn.not_passed')
     return None
 
 

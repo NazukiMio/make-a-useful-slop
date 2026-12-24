@@ -8,6 +8,7 @@ The record lives in <git-common-dir>/maus-frozen.json (outside the work tree, ne
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 import subprocess
@@ -15,6 +16,9 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+msg = importlib.import_module('messages').msg
 
 FROZEN_FILE = 'maus-frozen.json'
 MISSING = 'missing'
@@ -119,7 +123,7 @@ def cmd_freeze(repo, paths, add):
     for rel in expand(repo, paths):
         data['files'][rel] = file_digest(repo / rel)
     write(repo, data)
-    print(f"[maus-gate] Frozen {len(data['files'])} file(s). Edits to them are refused until you run `maus-gate thaw`.")
+    print(msg('gate.frozen', count=len(data['files'])))
     return 0
 
 
@@ -128,7 +132,7 @@ def cmd_thaw(repo):
     if path.is_symlink():
         sys.exit(f'[maus-gate] {path} is a symlink.')
     path.unlink(missing_ok=True)
-    print('[maus-gate] Thawed: verifier files can be edited again.')
+    print(msg('gate.thawed'))
     return 0
 
 

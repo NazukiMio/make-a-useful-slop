@@ -14,11 +14,30 @@ const OPEN_TOOL = 'mcp__plugin_make-a-useful-slop_studio__open_maus_studio'
 // Claude Code hides app-only MCP tools from mods, so the pane talks through one keyed tool.
 const PANE_TOOL = 'maus_side_pane'
 const OUTBOX_MS = 2000
-const TIER_NAMES = { light: '轻量', medium: '标准', heavy: '严格' }
 const SUMMARY_EVERY = 8 // outbox polls between two summary refreshes
 // An upgrade replaces the files, but the running Studio server keeps the old code until it restarts.
-const STALE_NOTE = '正在运行的 Studio 服务器还是升级前的版本：开一个新对话，或在 /mcp 里重连 studio，再打开一次。'
+const UNKNOWN_TOOL = /未知工具|unknown tool|no connected MCP tool/i
 
+// Fixed words of the pane: [Chinese, English]. The server says which language the user reads.
+const WORDS = {
+  stale: ['正在运行的 Studio 服务器还是升级前的版本：开一个新对话，或在 /mcp 里重连 studio，再打开一次。', 'The running Studio server is from before the upgrade: start a new conversation, or reconnect studio in /mcp, then open it again.'],
+  noServer: ['MAUS Studio 服务器没有连上，先在 /mcp 里确认 studio 已连接。', 'The MAUS Studio server is not connected. Check that studio is connected in /mcp.'],
+  webFailed: ['网页版没能启动', 'The browser page could not be started'],
+  paneOnly: ['侧栏已打开。', 'The side pane is open. '],
+  opened: ['已打开 MAUS 侧栏，完整 Studio 在浏览器里。', 'The MAUS side pane is open; the full Studio is in your browser.'],
+  loading: ['正在读取项目…', 'Reading the project…'],
+  notSetUp: ['还没接入 MAUS', 'MAUS is not set up'],
+  howToSetUp: ['在对话里说「接入 MAUS」', 'Say "set up MAUS" in the chat'],
+  thisProject: ['当前项目', 'This project'],
+  pending: ['已选「{tier}」档位，等助手应用', '{tier} selected, waiting for the assistant'],
+  review: ['待审草稿', 'To review'],
+  ready: ['待开发', 'To build'],
+  notes: ['未发批注', 'Unsent notes'],
+  lastReview: ['最近评审', 'Last review'],
+  none: ['暂无', 'None'],
+  openStudio: ['打开完整 Studio', 'Open full Studio'],
+  refresh: ['刷新', 'Refresh'],
+}
 
 function payload(res) {
   if (!res || res.isError) return {}
@@ -46,6 +65,12 @@ function texts(out) {
 
 export const register = on => {
   let server = ''
+  let lang = 'en'
+  const w = key => WORDS[key][lang === 'zh' ? 0 : 1]
+  const heard = out => {
+    if (out.lang) lang = out.lang
+    return out
+  }
   let ticks = 0
   let view = { summary: null, note: '', active: false, key: crypto.randomUUID() }
 
@@ -67,9 +92,9 @@ export const register = on => {
         await $.prompt.submit({ text })
       }
       if (messages.length || ticks % SUMMARY_EVERY === 1) {
-        const summary = payload(
+        const summary = heard(payload(
           await $.mcp.call(server, PANE_TOOL, { key: v.key, action: 'summary' }).catch(failed),
-        )
+        ))
         if (summary.ok) {
           view = { ...view, summary }
           $.ui.invalidate('ui.render')
@@ -80,22 +105,22 @@ export const register = on => {
   })
 
   on('command.run', { command: 'maus-pane' }, async $ => {
-    if (!server) return { text: 'MAUS Studio 服务器没有连上，先在 /mcp 里确认 studio 已连接。' }
+    if (!server) return { text: w('noServer') }
     ticks = 0
     view = { ...view, active: true, note: '' }
     void $.ui.open({ id: PANE, title: TITLE })
     const { key } = view
     const raw = await $.mcp.call(server, PANE_TOOL, { key, action: 'web', open: true }).catch(failed)
-    const web = payload(raw)
+    const web = heard(payload(raw))
     if (!web.ok) {
       const detail = raw?.content.find(c => c.type === 'text')?.text || ''
-      const stale = detail.includes('未知工具') || detail.includes('no connected MCP tool')
-      const note = stale ? STALE_NOTE : `网页版没能启动${detail ? `（${detail.slice(0, 200)}）` : ''}。`
+      const stale = UNKNOWN_TOOL.test(detail)
+      const note = stale ? w('stale') : `${w('webFailed')}${detail ? ` (${detail.slice(0, 200)})` : ''}`
       view = { ...view, note }
       $.ui.invalidate('ui.render')
-      return { text: stale ? `侧栏已打开。${STALE_NOTE}` : `侧栏已打开，但${note}` }
+      return { text: `${w('paneOnly')}${note}` }
     }
-    return { text: '已打开 MAUS 侧栏，完整 Studio 在浏览器里。' }
+    return { text: w('opened') }
   })
 
   // The model opened Studio: the server has opened the browser page; show the pane beside the chat.
@@ -123,9 +148,9 @@ export const register = on => {
     }
     const refresh = async () => {
       if (!server) return
-      const summary = payload(
+      const summary = heard(payload(
         await $.mcp.call(server, PANE_TOOL, { key: v.key, action: 'summary' }).catch(failed),
-      )
+      ))
       if (summary.ok) {
         view = { ...view, summary }
         $.ui.invalidate('ui.render')
@@ -141,23 +166,23 @@ export const register = on => {
         </Text>
       </Box>
     )
-    const pending = p?.requested_tier ? TIER_NAMES[p.requested_tier] ?? p.requested_tier : ''
+    const pending = p?.requested_tier || ''
     const ratio = r && r.max_score > 0 ? r.score / r.max_score : 0
     return (
       <Box flexDirection="column" gap={1} paddingX={1}>
-        {!s && <Text dimColor>正在读取项目…</Text>}
+        {!s && <Text dimColor>{w('loading')}</Text>}
         {p && !p.loaded && (
           <Box flexDirection="column">
-            <Text size="heading" weight="semibold">还没接入 MAUS</Text>
+            <Text size="heading" weight="semibold">{w('notSetUp')}</Text>
             <Text size="caption" dimColor>
-              当前目录没有 MAUS 配置。在对话里说「接入 MAUS」即可开始。
+              {w('howToSetUp')}
             </Text>
           </Box>
         )}
         {p && p.loaded && (
           <Box flexDirection="row" justifyContent="space-between" alignItems="center">
             <Text size="heading" weight="semibold" wrap="truncate-end">
-              {p.name || '当前项目'}
+              {p.name || w('thisProject')}
             </Text>
             <Text size="caption" dimColor>
               {p.tier}
@@ -166,29 +191,29 @@ export const register = on => {
         )}
         {pending && (
           <Text size="caption" color="warning">
-            已选「{pending}」档位，等助手应用
+            {w('pending').replace('{tier}', pending)}
           </Text>
         )}
         {p && p.loaded && c && (
           <Box flexDirection="row" gap={1}>
-            {tile('review', c.review, '待审草稿', c.review > 0)}
-            {tile('ready', c.ready, '待开发', false)}
-            {tile('notes', c.unsent_annotations, '未发批注', c.unsent_annotations > 0)}
+            {tile('review', c.review, w('review'), c.review > 0)}
+            {tile('ready', c.ready, w('ready'), false)}
+            {tile('notes', c.unsent_annotations, w('notes'), c.unsent_annotations > 0)}
           </Box>
         )}
         {p && p.loaded && (
           <Box flexDirection="column">
             <Box flexDirection="row" justifyContent="space-between">
               <Text size="caption" dimColor>
-                最近评审
+                {w('lastReview')}
               </Text>
               <Text weight="semibold" tabular>
-                {r ? `${r.score} / ${r.max_score}` : '暂无'}
+                {r ? `${r.score} / ${r.max_score}` : w('none')}
               </Text>
             </Box>
             {r && (
               <Progress
-                label="最近评审分数"
+                label={w('lastReview')}
                 value={r.score}
                 max={r.max_score}
                 valueText={`${r.score} / ${r.max_score}`}
@@ -203,10 +228,10 @@ export const register = on => {
           </Text>
         )}
         <Button key="open" variant="primary" onPress={openWeb}>
-          打开完整 Studio
+          {w('openStudio')}
         </Button>
         <Button key="refresh" plain dimColor onPress={refresh}>
-          刷新
+          {w('refresh')}
         </Button>
       </Box>
     )

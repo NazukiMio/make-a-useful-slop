@@ -276,12 +276,12 @@ def checked(cwd, registration):
     try:
         return _core.turn_verdict(repo, GUARDRAILS, registration)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return _core.FAIL_NOTE.format(reason='无法读取或检查本轮交付证据。')
+        return _core.failed('unreadable')
 
 
 def user_note(text):
     return {'injectSteps': [{'systemMessage': {
-        'systemMessage': '', 'metadata': {'user_markdown': f'> **MakeAUsefulSlop 交付检查**：{text}'},
+        'systemMessage': '', 'metadata': {'user_markdown': _core.msg('turn.markdown', text=text)},
     }}]}
 
 

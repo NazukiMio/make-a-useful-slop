@@ -7,7 +7,12 @@ import threading
 import time
 from pathlib import Path
 
+from messages import MESSAGES, msg, ui_lang
 from web_server import BrowserHost, _open_in_browser
+
+def tier_name(tier):
+    return msg(f'tier.{tier}') if f'tier.{tier}' in MESSAGES else ''
+
 
 PANE_TOOL = 'maus_side_pane'
 PANE_KEY_RE = re.compile(r'[A-Za-z0-9-]{16,64}')
@@ -93,14 +98,14 @@ class HostAdapter(BrowserHost):
             return None
         key = args.get('key')
         if not isinstance(key, str) or not PANE_KEY_RE.fullmatch(key):
-            return self._text({'ok': False, 'error': '只有 MAUS 侧栏能用这个工具。'}, error=True)
+            return self._text({'ok': False, 'error': msg('pane.only_pane')}, error=True)
         with self._outbox_lock:
             now = time.monotonic()
             # The pane polls every 2 s while open; a reloaded pane comes back with a new key and takes over
             # once the old one has been quiet for PANE_LEASE_SECONDS.
             taken = self._pane_key is not None and now - self._pane_seen < PANE_LEASE_SECONDS
             if taken and not hmac.compare_digest(self._pane_key, key):
-                return self._text({'ok': False, 'error': '只有 MAUS 侧栏能用这个工具。'}, error=True)
+                return self._text({'ok': False, 'error': msg('pane.only_pane')}, error=True)
             self._pane_key = key
             self._pane_seen = now
         action = args.get('action')
@@ -111,15 +116,15 @@ class HostAdapter(BrowserHost):
                 self.server.browser_workspace = self.default_workspace()
             url = self.web_url()
             if not url:
-                return self._text({'ok': False, 'error': '网页版启动失败。'}, error=True)
+                return self._text({'ok': False, 'lang': ui_lang(), 'error': msg('pane.web_failed')}, error=True)
             opened = bool(args.get('open')) and not self.server.browser_request and _open_in_browser(url)
-            return self._text({'ok': True, 'url': url, 'opened': opened})
+            return self._text({'ok': True, 'lang': ui_lang(), 'url': url, 'opened': opened})
         if action == 'take_outbox':
             items = self.drain()
             return self._text({'ok': True, 'messages': items})
         if action == 'summary':
             return self._text(self.pane_summary())
-        return self._text({'ok': False, 'error': f'未知操作: {action}'}, error=True)
+        return self._text({'ok': False, 'error': msg('pane.unknown_action', action=action)}, error=True)
 
     # --- helpers --------------------------------------------------------------
     def pane_summary(self):
@@ -133,12 +138,13 @@ class HostAdapter(BrowserHost):
         ws = proj.get('workspace_path') or ''
         return {
             'ok': True,
+            'lang': ui_lang(),
             'project': {
                 'loaded': bool(proj.get('loaded')),
                 'name': Path(ws).name if ws else '',
-                'tier': proj.get('package_label') or '',
+                'tier': tier_name(proj.get('display_tier')) or proj.get('package_label') or '',
                 'sealed': bool(proj.get('sealed')),
-                'requested_tier': (proj.get('requested_tier') or {}).get('tier', ''),
+                'requested_tier': tier_name((proj.get('requested_tier') or {}).get('tier')),
             },
             'canvas': {
                 'review': (canvas.get('counts') or {}).get('review', 0),

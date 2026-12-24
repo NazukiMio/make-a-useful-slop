@@ -18,14 +18,13 @@ REDIRECT = set('<>')
 HOOKS_PATH = 'core.hookspath'
 ANSI_C = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
 CONFIG_ENV = re.compile(r'GIT_CONFIG_(?:KEY_\d+|PARAMETERS)=', re.IGNORECASE)
-NO_VERIFY = 'MakeAUsefulSlop 禁止使用 git commit --no-verify 绕过提交门禁。'
-SHORT_NO_VERIFY = 'MakeAUsefulSlop 禁止使用 git commit -n/--no-verify 绕过提交门禁。'
-HOOKS_OVERRIDE = 'MakeAUsefulSlop 禁止在提交时通过 core.hooksPath 绕过提交门禁。'
-HOOKS_CONFIG = ('MakeAUsefulSlop 禁止改写或取消 core.hooksPath，否则之后的提交会静默跳过门禁。'
-                '如需撤销接入，请用户按 bootstrap.md 的「撤销接入」执行。')
-UNINSTALL = 'MakeAUsefulSlop：这条命令会撤销本仓门禁接入（清理 .maus/.guardrails 门禁配置与 Git 钩子挂载），需要用户确认。'
-RESEAL = ('MakeAUsefulSlop：重新锁定门禁设置只能由用户在自己的终端里运行 `maus-gate reseal`，AI 不能代劳；'
-          'AI 可以先运行 `maus-gate reseal --dry-run`，把变动的文件列给用户看。')
+# Codes in src/guardrails/messages.py; policy.py turns them into text.
+NO_VERIFY = 'guard.no_verify'
+SHORT_NO_VERIFY = 'guard.short_no_verify'
+HOOKS_OVERRIDE = 'guard.hooks_override'
+HOOKS_CONFIG = 'guard.hooks_config'
+UNINSTALL = 'guard.uninstall'
+RESEAL = 'guard.reseal'
 CONFIRM_SCRIPTS = {'uninstall.sh': UNINSTALL, 'reseal.sh': RESEAL}
 GATE_HOOKS = {'.guardrails', './.guardrails', '.maus', './.maus', '.maus/vendored', './.maus/vendored'}
 CONFIG_VALUE_FLAGS = {'-f', '--file', '--blob', '--type', '--default', '--comment', '--value'}

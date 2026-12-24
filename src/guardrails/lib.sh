@@ -203,6 +203,9 @@ engineering_enabled() {
   has_module gate "$POLICY_AUTO"
 }
 
+# Text for people comes from messages.py, in the language set in prefs.json.
+say() { python3 -I -B "$GATE_HOME/messages.py" "$@"; }
+
 # Same names as SAFE_ENV in scripts/lib/policy.py.
 is_env_file() {
   case "$(printf '%s' "${1##*/}" | tr '[:upper:]' '[:lower:]')" in

@@ -1,5 +1,6 @@
 import argparse
 import ast
+import importlib
 import json
 import os
 import re
@@ -7,6 +8,11 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+
+_SKILL = Path(__file__).resolve().parent.parent
+sys.path += [str(_SKILL / 'guardrails'), str(_SKILL / 'resources/guardrails')]
+msg = importlib.import_module('messages').msg
+
 
 MAX_ROWS = 7
 UNMAPPED_LIMIT = 0.3
@@ -26,7 +32,6 @@ GO_IMPORT_BLOCK = re.compile(r'^\s*import\s*\((.*?)\)', re.DOTALL | re.MULTILINE
 GO_IMPORT_LINE = re.compile(r'^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"', re.MULTILINE)
 GO_SPEC = re.compile(r'(?:[\w.]+\s+)?"([^"]+)"')
 STDLIB = set(getattr(sys, 'stdlib_module_names', ()))
-NOTE = '只看代码里的 import；看不到共用数据库表、全局状态、依赖注入、动态加载与模板字符串 require。'
 
 
 class TableError(Exception):
@@ -96,37 +101,37 @@ def parse_tables(text):
     found = markdown_tables(text)
     kinds = [kind for kind, _ in found]
     errors = []
-    for kind, label in (('features', '功能—模块表'), ('dirs', '模块—目录表')):
+    for kind, label in (('features', msg('structure.features')), ('dirs', msg('structure.dirs'))):
         if kinds.count(kind) == 0:
-            raise TableError([f'02-arch.md 里没有{label}（表头要有「{"主模块" if kind == "features" else "模块 | 目录"}」）。'])
+            raise TableError([msg(f'structure.no_{kind}')])
         if kinds.count(kind) > 1:
-            errors.append(f'02-arch.md 里有 {kinds.count(kind)} 张{label}，只保留一张。')
+            errors.append(msg('structure.many_tables', count=kinds.count(kind), label=label))
     features = next(body for kind, body in found if kind == 'features')
     dirs = next(body for kind, body in found if kind == 'dirs')
     if not features:
-        errors.append('功能—模块表是空的。')
+        errors.append(msg('structure.empty'))
     if len(features) > MAX_ROWS:
-        errors.append(f'功能—模块表有 {len(features)} 行，最多 {MAX_ROWS} 行；请合并相近的功能。')
+        errors.append(msg('structure.too_many', count=len(features), limit=MAX_ROWS))
     primary, uses = {}, {}
     for row in features:
         if len(row) < 2 or not row[0] or not row[1]:
-            errors.append(f'功能—模块表这一行缺功能或主模块：{" | ".join(row)}')
+            errors.append(msg('structure.feature_row', row=" | ".join(row)))
             continue
         feature, module = row[0], row[1]
         if module in primary:
-            errors.append(f'模块「{module}」同时是「{primary[module]}」和「{feature}」的主模块；每个模块只能当一个功能的主模块。')
+            errors.append(msg('structure.primary_twice', module=module, first=primary[module], second=feature))
             continue
         primary[module] = feature
         uses[module] = names(row[2]) if len(row) > 2 else []
     globs, shared = {}, []
     for row in dirs:
         if len(row) < 2 or not row[0]:
-            errors.append(f'模块—目录表这一行缺模块名：{" | ".join(row)}')
+            errors.append(msg('structure.dir_row', row=" | ".join(row)))
             continue
         patterns = [p.rstrip('/') for p in names(row[1])]
         for pattern in patterns:
             if not valid_glob(pattern):
-                errors.append(f'目录「{pattern}」要写成仓库相对路径（不带 ./、..、开头的 /）。')
+                errors.append(msg('structure.dir_path', path=pattern))
         target = shared if row[0] in SHARED_NAMES else globs.setdefault(row[0], [])
         for pattern in patterns:
             if pattern not in target:
@@ -134,15 +139,15 @@ def parse_tables(text):
     for module, used in uses.items():
         for other in used:
             if other == module:
-                errors.append(f'模块「{module}」的「也会用到」里写了它自己。')
+                errors.append(msg('structure.uses_itself', module=module))
             elif other not in primary:
-                errors.append(f'「{primary[module]}」也会用到的「{other}」不是表里任何功能的主模块。')
+                errors.append(msg('structure.uses_unknown', feature=primary[module], module=other))
     for module in globs:
         if module not in primary:
-            errors.append(f'模块「{module}」在模块—目录表里，却不是任何功能的主模块；共用目录请写成「（共用）」一行。')
+            errors.append(msg('structure.dir_unknown', module=module))
     for module in primary:
         if module not in globs:
-            errors.append(f'模块「{module}」没有在模块—目录表里写目录。')
+            errors.append(msg('structure.no_dir', module=module))
     if errors:
         raise TableError(errors)
     return primary, uses, globs, shared
@@ -220,14 +225,14 @@ def ignore_rules(repo):
     try:
         lines = read_text(repo / name).splitlines()
     except OSError as error:
-        raise TableError([f'无法读取 {name}：{error.strerror}']) from error
+        raise TableError([msg('structure.unreadable', name=name, error=error.strerror)]) from error
     for line in lines:
         line = line.strip()
         if not line or line.startswith('#'):
             continue
         pattern = line.removeprefix('/')
         if not valid_glob(pattern) or not pattern:
-            raise TableError([f'{name} 请使用仓库相对路径：{line}'])
+            raise TableError([msg('structure.relative', name=name, line=line)])
         rules.append(glob_regex(pattern + '**' if pattern.endswith('/') else pattern))
     return rules
 
@@ -268,7 +273,7 @@ def assign(files, ownership, modules):
         best = max(score for score, _ in hits)
         winners = {module for score, module in hits if score == best}
         if len(winners) > 1:
-            ambiguous.append({'file': rel, 'modules': sorted(m or '（共用）' for m in winners)})
+            ambiguous.append({'file': rel, 'modules': sorted(m or msg('structure.shared') for m in winners)})
         elif None in winners:
             shared_files.add(rel)
         else:
@@ -628,13 +633,13 @@ def imports_of(repo, rel, resolver, sizes=None):
         if sizes is not None:
             sizes[rel] = text.count('\n') + int(bool(text) and not text.endswith('\n'))
     except OSError as error:
-        return [(0, f'(无法读取：{error.strerror})', 'unresolved', False)]
+        return [(0, msg('structure.unreadable_file', error=error.strerror), 'unresolved', False)]
     found = []
     if rel.endswith(PY_EXTS):
         try:
             tree = ast.parse(text)
         except (SyntaxError, ValueError) as error:
-            return [(getattr(error, 'lineno', 0) or 0, '(语法错误，无法解析)', 'unresolved', False)]
+            return [(getattr(error, 'lineno', 0) or 0, msg('structure.syntax_error'), 'unresolved', False)]
         for node, type_only in py_imports(tree):
             label = ast.get_source_segment(text, node) or ''
             found += [(node.lineno, label, target, type_only) for target in resolver.resolve_py(rel, node)]
@@ -730,7 +735,7 @@ def code_edges(repo, files, owner, resolver, sizes=None):
                     queue += [(nxt, path_typed or t) for _, nxt, t in graph.get(current, [])]
                 elif target != module:
                     (typed if path_typed else runtime).setdefault(module, set()).add(target)
-                    via = '' if current == first else f'（经由 {first}）'
+                    via = '' if current == first else msg('structure.via', path=first)
                     key = (module, target, path_typed)
                     evidence.setdefault(key, f'{rel}:{line} → {current}{via}')
     for module, targets in runtime.items():
@@ -779,7 +784,7 @@ def check(repo, arch, mode, city=False):
     files, skipped, ignored, visible, rules = select_sources(repo, all_files, ownership)
     if mode == 'auto':
         mode = 'code' if files else 'design'
-    result = {'mode': mode, 'features': primary, 'modules': nodes, 'note': NOTE}
+    result = {'mode': mode, 'features': primary, 'modules': nodes, 'note': msg('structure.note')}
     if city:
         result['score'] = None
     if mode == 'design':
@@ -840,7 +845,7 @@ def main():
     arch = repo / args.arch
     try:
         if not arch.is_relative_to(repo) or not regular_file(repo, arch.relative_to(repo)):
-            raise TableError([f'找不到 {args.arch}。'])
+            raise TableError([msg('structure.not_found', path=args.arch)])
         result = check(repo, arch, args.mode, args.city)
     except TableError as error:
         print(json.dumps({'verdict': 'table_error', 'errors': error.args[0]}, ensure_ascii=False, indent=2))

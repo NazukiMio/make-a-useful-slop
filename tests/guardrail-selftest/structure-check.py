@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -7,6 +8,9 @@ from pathlib import Path
 script = Path(sys.argv[1]).resolve()
 sandbox = Path(sys.argv[2]).resolve() / 'structure-check'
 sandbox.mkdir(parents=True, exist_ok=True)
+os.environ['MAUS_CONFIG_DIR'] = str(sandbox / 'config')
+(sandbox / 'config').mkdir(exist_ok=True)
+(sandbox / 'config/prefs.json').write_text('{"lang": "zh"}')
 counter = [0]
 
 

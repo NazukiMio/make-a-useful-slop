@@ -2,6 +2,7 @@
 """Static axiomatic structure & transitive-token auditor for prompt/skill repositories."""
 
 import argparse
+import importlib
 import json
 import math
 import os
@@ -10,6 +11,11 @@ import re
 import sys
 from collections import Counter, deque
 from pathlib import Path
+
+_SKILL = Path(__file__).resolve().parent.parent
+sys.path += [str(_SKILL / 'guardrails'), str(_SKILL / 'resources/guardrails')]
+msg = importlib.import_module('messages').msg
+
 
 sys.dont_write_bytecode = True
 
@@ -51,10 +57,6 @@ _NEG_LINE_RE = re.compile(
 )
 _MD_LINK_RE = re.compile(r'\[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)')
 _MD_TOKEN_RE = re.compile(r'(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md)\b')
-_METHODOLOGY_NOTE = (
-    'T(v) 与传递加载 T_eff(v) 是静态上下文体积代理指标，'
-    '不等同于真实模型的遵循信息量 I = -log2(P)；跨文件语义冲突仍需实测与审稿复核。'
-)
 
 
 def _is_cjk(code):
@@ -423,7 +425,7 @@ def analyze_repo(repo, roots=None):
             'shared_state_coupling': {},
             'edges': [],
             'nodes': [],
-            'methodology_note': _METHODOLOGY_NOTE,
+            'methodology_note': msg('prompt.method'),
         }
 
     known_set = set(nodes)
@@ -515,7 +517,7 @@ def analyze_repo(repo, roots=None):
         'shared_state_coupling': shared_coupling,
         'edges': edges,
         'nodes': node_rows,
-        'methodology_note': _METHODOLOGY_NOTE,
+        'methodology_note': msg('prompt.method'),
     }
 
 

@@ -220,8 +220,8 @@ def stop(event):
     try:
         text = _core.turn_verdict(repo, GUARDRAILS, registration)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        text = _core.FAIL_NOTE.format(reason='无法读取或检查本轮交付证据。')
-    return {'systemMessage': f'MakeAUsefulSlop：{text}'} if text else None
+        text = _core.failed('unreadable')
+    return {'systemMessage': _core.msg('turn.line', text=text)} if text else None
 
 
 HANDLERS = {

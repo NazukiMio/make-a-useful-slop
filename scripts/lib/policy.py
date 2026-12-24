@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import commit_guard
+from handoff_core import msg
 
 DEFERRED = 'docs/spec/deferred.md'
 CONFIG_FILES = {'.gitleaks.toml', '.gitattributes', 'ruff.toml', '.ruff.toml', 'mypy.ini'}
@@ -16,12 +17,6 @@ CONFIG_PATTERN = re.compile(r'^(?:\.golangci\.[^/]+|eslint\.config\.[^/]+|\.esli
 GRANT_SCOPES = ('deferred', 'config', 'uninstall', 'secret')
 GRANT_FILE = 'maus-grants.json'
 FROZEN_FILE = 'maus-frozen.json'
-EDIT_FROZEN = ('MakeAUsefulSlop：{rel} 已为长跑冻结（验证器或测试），不能改。确需修改，请用户在自己的终端运行 '
-               '`maus-gate thaw` 解冻。')
-READ_DEFERRED = 'MakeAUsefulSlop：{rel} 是搁置的计划外想法，用户确认后再读。'
-EDIT_CONFIG = 'MakeAUsefulSlop：{rel} 属于门禁或检查配置（含套餐模块），改动要人类确认。'
-READ_SECRET = ('MakeAUsefulSlop：{rel} 可能含密钥，读到的内容会进入对话。只想知道有哪些变量，用 `cut -s -d= -f1 {rel}` '
-               '或看 `.env.example`；确实要看值，先说明原因并等用户确认。')
 SAFE_ENV = ('example', 'sample', 'template', 'dist')
 KEY_NAME = re.compile(r'^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|.+\.(?:pem|key|p12|pfx))$', re.IGNORECASE)
 NO_READ = {'ls', 'test', '[', 'stat', 'wc', 'touch', 'chmod', 'chown', 'mkdir', 'rm', 'rmdir', 'mv', 'echo', 'printf',
@@ -34,10 +29,9 @@ SECRET_SAMPLES = ('.env', '.env.local', '.env.production', 'prod.env', 'id_rsa',
 GLOB = re.compile(r'[*?\[]')
 BRACE = re.compile(r'\{([^{}]*,[^{}]*)\}')
 XARGS_OPTS = {'-n', '-I', '-P', '-L', '-a', '-d', '-E', '-s', '--max-args', '--replace', '--arg-file', '--delimiter'}
-NO_DIALOG = '当前客户端不能弹窗确认：请用户在自己的终端里运行 `maus-gate grant {scope}`（1 小时内有效），再重试。'
-GRANT_BY_HUMAN = 'MakeAUsefulSlop：`maus-gate grant` 只能由用户在自己的终端里运行，AI 不能替用户授权。'
-FREEZE_BY_HUMAN = ('MakeAUsefulSlop：`maus-gate freeze` / `thaw` 只能由用户在自己的终端里运行；'
-                   '查看状态用 `maus-gate freeze --status`。')
+
+
+
 SEGMENT = re.compile(r'\|\||&&|(?<!>)\||[;\n]')
 REDIRECT = re.compile(r'(?<!>)>>?\|?\s*([^\s;|&<>]+)')
 APPEND = re.compile(r'(?<![\d>])>>\s*([^\s;|&<>]+)')
@@ -252,16 +246,16 @@ def file_decision(kind, rels, grants, config_active=True, raws=(), frozen=frozen
     if kind == 'write' and frozen:
         hit = next((r for r in rels if r in frozen), None)
         if hit:
-            return 'deny', EDIT_FROZEN.format(rel=hit), None
+            return 'deny', msg('guard.frozen', rel=hit), None
     if kind == 'read' and 'secret' not in grants:
         hit = next((p for p in [*rels, *raws] if secret_path(p)), None)
         if hit:
-            return 'ask', READ_SECRET.format(rel=hit), 'secret'
+            return 'ask', msg('guard.read_secret', rel=hit), 'secret'
     for rel in rels:
         if kind == 'read' and rel.casefold() == DEFERRED and 'deferred' not in grants:
-            return 'ask', READ_DEFERRED.format(rel=rel), 'deferred'
+            return 'ask', msg('guard.read_deferred', rel=rel), 'deferred'
         if kind == 'write' and config_active and guarded_config(rel) and 'config' not in grants:
-            return 'ask', EDIT_CONFIG.format(rel=rel), 'config'
+            return 'ask', msg('guard.edit_config', rel=rel), 'config'
     return None
 
 
@@ -318,16 +312,16 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
         return None
     reason = commit_guard.is_blocked_git_commit(command, known_aliases=aliases or {})
     if reason:
-        return 'deny', reason, None
+        return 'deny', msg(reason), None
     if grant_command(command):
-        return 'deny', GRANT_BY_HUMAN, None
+        return 'deny', msg('guard.grant_by_human'), None
     if freeze_command(command):
-        return 'deny', FREEZE_BY_HUMAN, None
+        return 'deny', msg('guard.freeze_by_human'), None
     reason = commit_guard.confirm_request(command)
     if reason:
         if reason == commit_guard.RESEAL:
-            return 'deny', reason, None
-        return None if 'uninstall' in grants else ('ask', reason, 'uninstall')
+            return 'deny', msg(reason), None
+        return None if 'uninstall' in grants else ('ask', msg(reason), 'uninstall')
 
     def rels(token):
         if repo is not None:
@@ -338,7 +332,7 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
     if 'secret' not in grants:
         hit = secret_read(command)
         if hit:
-            return 'ask', READ_SECRET.format(rel=hit), 'secret'
+            return 'ask', msg('guard.read_secret', rel=hit), 'secret'
     patch_targets = PATCH_HEADER.findall(command) if 'apply_patch' in command else []
     for segment in [*SEGMENT.split(command), *(['apply_patch'] if patch_targets else [])]:
         words = split_words(segment)
@@ -346,19 +340,19 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
             targets = patch_targets if segment == 'apply_patch' else written_paths(segment, words)
             hit = next((r for t in targets for r in rels(t) if r in frozen), None)
             if hit:
-                return 'deny', EDIT_FROZEN.format(rel=hit), None
+                return 'deny', msg('guard.frozen', rel=hit), None
 
         if 'deferred' not in grants and 'deferred.md' in segment.casefold():
             appended = {m.group(1) for m in APPEND.finditer(segment)}
             for word in words:
                 if word not in appended and any(r.casefold() == DEFERRED for r in rels(word)):
-                    return 'ask', READ_DEFERRED.format(rel=DEFERRED), 'deferred'
+                    return 'ask', msg('guard.read_deferred', rel=DEFERRED), 'deferred'
         if config_active and 'config' not in grants:
             targets = patch_targets if segment == 'apply_patch' else written_paths(segment, words)
             for target in targets:
                 hit = next((r for r in rels(target) if guarded_config(r)), None)
                 if hit:
-                    return 'ask', EDIT_CONFIG.format(rel=hit), 'config'
+                    return 'ask', msg('guard.edit_config', rel=hit), 'config'
     return None
 
 
@@ -366,7 +360,7 @@ def without_dialog(decision):
     if decision is None or decision[0] != 'ask':
         return decision
     _, reason, scope = decision
-    return 'deny', f'{reason} {NO_DIALOG.format(scope=scope)}' if scope else reason, scope
+    return 'deny', f'{reason} {msg("guard.no_dialog", scope=scope)}' if scope else reason, scope
 
 
 def patch_paths(command):

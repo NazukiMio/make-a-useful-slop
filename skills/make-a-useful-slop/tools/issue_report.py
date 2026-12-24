@@ -8,12 +8,18 @@ Nothing is stored and nothing is sent: the user copies it or opens the URL.
 """
 
 import argparse
+import importlib
 import json
 import platform
 import re
 import sys
 import urllib.parse
 from pathlib import Path
+
+_SKILL = Path(__file__).resolve().parent.parent
+sys.path += [str(_SKILL / 'guardrails'), str(_SKILL / 'resources/guardrails')]
+msg = importlib.import_module('messages').msg
+
 
 sys.dont_write_bytecode = True
 
@@ -76,7 +82,7 @@ def build_issue_report(description, *, category='other', maus_version='', harnes
     """Return {'title', 'body', 'url'} for a redacted problem report, or raise ValueError."""
     desc = str(description or '').strip()
     if not desc:
-        raise ValueError('请先写一句遇到了什么问题。')
+        raise ValueError(msg('issue.empty'))
     cat = category if category in CATEGORIES else 'other'
 
     def clean(val):

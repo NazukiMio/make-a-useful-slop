@@ -19,13 +19,14 @@ const PANE = {
 
 const SUMMARY = {
   ok: true,
-  project: { loaded: true, name: 'demo-shop', tier: '标准', sealed: false, requested_tier: 'heavy' },
+  lang: 'zh',
+  project: { loaded: true, name: 'demo-shop', tier: '标准', sealed: false, requested_tier: '严格' },
   canvas: { review: 2, ready: 1, unsent_annotations: 3 },
   last_review: { score: 8.6, max_score: 10, status: 'pass' },
   web_url: 'http://127.0.0.1:1/studio?t=x',
 }
 
-function studio(on, outbox) {
+function studio(on, outbox, summary = SUMMARY) {
   const calls = []
   on('mcp.connect', () => ({ value: { isConnected: true, server: SERVER } }))
   on('mcp.call', (_, e) => {
@@ -37,8 +38,8 @@ function studio(on, outbox) {
       args.action === 'take_outbox'
         ? { ok: true, messages: outbox.shift() ?? [] }
         : args.action === 'summary'
-          ? SUMMARY
-          : { ok: true, url: SUMMARY.web_url, opened: true }
+          ? summary
+          : { ok: true, lang: summary.lang, url: SUMMARY.web_url, opened: true }
     return { value: { content: [], isError: false, structuredContent: body } }
   })
   return calls
@@ -74,6 +75,24 @@ test('the command opens the pane and the browser page, and the pane shows the pr
     expect((await ui.find({ type: 'Text', text: /档位/ }))?.text).toBe('已选「严格」档位，等助手应用')
     await ui.unmount()
   }
+})
+
+test('an English reader sees an English pane', async ($, on) => {
+  const clock = mock.clock(on)
+  studio(on, [], { ...SUMMARY, lang: 'en', project: { ...SUMMARY.project, tier: 'Standard', requested_tier: 'Strict' } })
+  on('command.register', () => ({ value: { command: 'maus-pane' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.run', () => ({ text: '' }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'maus-pane', args: '' })).text).toContain('browser')
+  await clock.advance(2000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /To review/ }))?.text).toBe('To review')
+  expect((await ui.find({ type: 'Text', text: /selected/ }))?.text).toBe('Strict selected, waiting for the assistant')
+  expect(await ui.find({ type: 'Text', text: /[\u4e00-\u9fff]/ })).toBeFalsy()
+  await ui.unmount()
 })
 
 test('messages the web page queued are submitted as prompts, only while the pane is active', async ($, on) => {
@@ -113,6 +132,6 @@ test('an old Studio server left running after an upgrade is named, with what to 
   said = (await $.command.run({ command: 'maus-pane', args: '' })).text ?? ''
   expect(said).toContain('/mcp')
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /升级前/ }))?.text).toContain('新对话')
+  expect((await ui.find({ type: 'Text', text: /before the upgrade/ }))?.text).toContain('new conversation')
   await ui.unmount()
 })
