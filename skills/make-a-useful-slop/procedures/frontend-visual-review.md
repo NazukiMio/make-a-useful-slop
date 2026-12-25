@@ -19,4 +19,5 @@ Source-blind **Visual Blind Review** for module `ui`. Run in an isolated visual 
 - **Border, tone & realism**: flag card-in-card nesting, double dividers, flattened loud/dark/dense briefs, and fake template numbers (`1,000`, `+10%`, `2 hours ago`).
 
 ## 4. Output Format (Max 2 Visual Fix Rounds)
+- Scores: 6 = usable without embarrassment, 7–8 = better than most products of its kind, 9–10 = rare. `UNSHIPPABLE` is always below 6.
 - Open with `STATUS: SHIPPABLE | UNSHIPPABLE (score X/10)` + triggered Veto number(s) if any, followed by a compact checklist (`[VETO|ISSUE|POLISH] area: visible symptom -> verifiable fix`) sorted by impact; end with one `Keep:` line so fixes do not flatten strong choices.

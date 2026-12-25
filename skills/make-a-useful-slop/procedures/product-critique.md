@@ -12,6 +12,7 @@ Do **not** force a questionnaire when the user's goal is already clear.
 - **Pause and ask 1–2 Decisions first** ONLY when:
   - There is **material ambiguity** (two reasonable interpretations would produce completely different software), OR
   - There is an **irreversible high-cost fork** (data schema/storage choice, auth/money/privacy boundary, or destructive action).
+- **Worth building at all?** Before the first build of a new project or major feature, answer `edge` and `script` from `procedures/product-score.md` for yourself, looking outside first (`procedures/research.md`). If a ready tool, or a short script the agent writes plus a schedule, would cover the need, say so up front with the link or a sketch, as one Decision. If the user still wants to build, do not ask again.
 - When pausing to clarify (`critique:brief` or `critique:full`):
   - Restate the real problem and core workflow in 3–5 plain sentences.
   - Run a 10-second security screen (skip security checks if there is no auth, permissions, money, privacy, or public writes).
@@ -51,6 +52,10 @@ When auditing an existing repo (or before a major expansion):
 - If the user explicitly asked for an audit/review, proceed directly without re-asking. Otherwise ask once whether to inspect direction and bloat first.
 - Restate what the repo does and its core workflow in 3–5 plain sentences (label code-inferred guesses explicitly).
 - Inspect real entry points and live runs; classify findings into `[KEEP]`, `[BROKEN_CORE]`, or `[CUT_CANDIDATE]` as `NEEDS_DECISION` (translate to plain words for the user). Never delete or alter code before the user decides.
+
+### Is it worth having?
+
+Follow `procedures/product-score.md`: eight questions with evidence, a strict score and advice for every weak answer.
 
 ## 4. Decisions, Reporting & Unattended Mode
 

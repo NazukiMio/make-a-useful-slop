@@ -2413,7 +2413,7 @@ def _finite(v, default=None):
 
 
 CHECK_NAMES = {
-    'prompt-check': say('Prompt size'),
+    'prompt-check': say('Prompt check'),
     'ui-check': say('Page styles'),
     'ui-runtime': say('Pages open correctly'),
     'maus-gate freeze --check': say('Pass criteria unchanged'),
@@ -2594,6 +2594,53 @@ def _resolve_safe_artifact_report(repo, raw_rel):
     return Path(*parts).as_posix(), target
 
 
+REVIEW_TRACKS = ('prod', 'fe', 'eng', 'arch')
+PASS_SCORE = 6.0
+FAILING_STATUS = ('BLOCK', 'UNSHIPPABLE', 'NEEDS_DECISION', 'FAIL', 'REVISE')
+PRODUCT_QUESTIONS = ('used', 'demand', 'stay', 'edge', 'script', 'focus', 'flow', 'ease')
+PRODUCT_CORE = ('stay', 'edge', 'script')
+BASIS_CAP = {'none': 2.0, 'inferred': 5.0, 'observed': 10.0}
+
+
+def _clean_advice(raw):
+    """fix = an agent can change it; look = the user or an agent has to find something out first."""
+    out = []
+    for item in raw[:4] if isinstance(raw, list) else []:
+        text = re.sub(r'\s+', ' ', str(item.get('text') or '')).strip()[:400] if isinstance(item, dict) else ''
+        if not text or item.get('kind') not in ('fix', 'look'):
+            continue
+        links = []
+        for link in item.get('links')[:4] if isinstance(item.get('links'), list) else []:
+            url = str(link.get('url') or '').strip() if isinstance(link, dict) else ''
+            if re.fullmatch(r'https://[^\s"\'<>]{4,300}', url):
+                links.append({'title': re.sub(r'\s+', ' ', str(link.get('title') or '')).strip()[:60] or url[8:60], 'url': url})
+        out.append({'kind': item['kind'], 'text': text, 'links': links})
+    return out
+
+
+def _product_score(raw):
+    """The reviewer answers eight questions; the total is worked out here, so kindness cannot raise it."""
+    if not isinstance(raw, dict) or set(raw) != set(PRODUCT_QUESTIONS):
+        raise ValueError(say('product needs exactly these answers: {ids}', ids=', '.join(PRODUCT_QUESTIONS)))
+    dims = []
+    for key in PRODUCT_QUESTIONS:
+        item = raw[key] if isinstance(raw[key], dict) else {}
+        score = _finite(item.get('score'))
+        if score is None or not 0 <= score <= 10 or item.get('basis') not in BASIS_CAP:
+            raise ValueError(say('{name} needs a score from 0 to 10 and a basis: observed, inferred or none.', name=key))
+        evidence = re.sub(r'\s+', ' ', str(item.get('evidence') or '')).strip()[:240]
+        basis = item['basis'] if evidence else 'none'
+        dim = {'name': key, 'score': round(min(score, BASIS_CAP[basis]), 2), 'basis': basis, 'evidence': evidence}
+        dim['advice'] = _clean_advice(item.get('advice'))
+        if dim['score'] < PASS_SCORE and not dim['advice']:
+            raise ValueError(say('{name} is below 6, so it needs advice: fix (what to change) or look (what to compare or find out).', name=key))
+        dims.append(dim)
+    by_name = {d['name']: d['score'] for d in dims}
+    weakest = min(max(by_name['used'], by_name['demand']), *(by_name[k] for k in PRODUCT_CORE))
+    total = math.floor(min(sum(d['score'] for d in dims) / len(dims), weakest + 1) * 10 + 1e-6) / 10
+    return total, dims, 'KEEP' if total >= PASS_SCORE else 'NARROW' if total >= 3 else 'STOP'
+
+
 def _clean_dimensions(raw, max_score=10.0):
     if not isinstance(raw, list):
         return []
@@ -2605,7 +2652,12 @@ def _clean_dimensions(raw, max_score=10.0):
         sc = _finite(item.get('score'))
         if not name or sc is None:
             continue
-        out.append({'name': name, 'score': round(min(max(sc, 0.0), max_score), 2)})
+        dim = {'name': name, 'score': round(min(max(sc, 0.0), max_score), 2)}
+        if item.get('basis') in BASIS_CAP:
+            dim['basis'] = item['basis']
+            dim['evidence'] = str(item.get('evidence') or '')[:240]
+            dim['advice'] = _clean_advice(item.get('advice'))
+        out.append(dim)
     return out
 
 
@@ -2798,7 +2850,7 @@ def _read_review_history(ws):
     rows = doc.get('rounds', doc) if isinstance(doc, dict) else doc
     if not isinstance(rows, list):
         return []
-    out = []
+    out, shas = [], []
     for r in rows:
         if not isinstance(r, dict):
             continue
@@ -2810,7 +2862,7 @@ def _read_review_history(ws):
         rnd = r.get('round')
         rec = {
             'round': rnd if isinstance(rnd, int) and not isinstance(rnd, bool) else len(out) + 1,
-            'track': r.get('track') if r.get('track') in ('fe', 'eng', 'arch') else 'eng',
+            'track': r.get('track') if r.get('track') in REVIEW_TRACKS else 'eng',
             'score': score,
             'max_score': max_score,
             'status': r['status'][:16] if isinstance(r.get('status'), str) else '',
@@ -2830,6 +2882,17 @@ def _read_review_history(ws):
         if counts:
             rec['finding_counts'] = counts
         out.append(rec)
+        shas.append(r.get('head_sha'))
+    for track in REVIEW_TRACKS:
+        last = max((i for i, r in enumerate(out) if r['track'] == track), default=None)
+        if last is None:
+            continue
+        count = None
+        if isinstance(shas[last], str) and re.fullmatch(r'[0-9a-f]{40,64}', shas[last]):
+            count = _git_line(ws, 'rev-list', '--count', shas[last] + '..HEAD')
+        elif re.match(r'\d{4}-\d\d-\d\d', out[last]['updated_at']):
+            count = _git_line(ws, 'rev-list', '--count', '--since=' + out[last]['updated_at'], 'HEAD')
+        out[last]['commits_since'] = int(count) if count and count.isdigit() else 0
     return out[-REVIEW_HISTORY_LIMIT:]
 
 
@@ -3695,21 +3758,22 @@ class MausStudioServer:
             },
             {
                 'name': 'record_review_score',
-                'description': 'After an independent review that ends with a score (e.g. the visual review "STATUS: ... (score X/10)"), append that round to .maus/review-history.json so the MAUS Studio overview can chart it. Record the reviewer\'s real score only; never estimate one.',
+                'description': 'After an independent review that ends with a score (e.g. the visual review "STATUS: ... (score X/10)"), append that round to .maus/review-history.json so the MAUS Studio overview can chart it. Record the reviewer\'s real score only; never estimate one. A round that did not pass is recorded below 6. For track prod send product instead of score: the total is worked out from the answers.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
                         'workspace_path': {'type': 'string'},
-                        'track': {'type': 'string', 'enum': ['fe', 'eng', 'arch'], 'description': 'fe = visual/frontend review, eng = engineering review, arch = structure review.'},
-                        'score': {'type': 'number'},
+                        'track': {'type': 'string', 'enum': list(REVIEW_TRACKS), 'description': 'prod = is the product worth having (product-score.md), fe = visual/frontend review, eng = engineering review, arch = structure review.'},
+                        'score': {'type': 'number', 'description': 'Required for fe, eng and arch.'},
                         'max_score': {'type': 'number', 'description': 'Defaults to 10.'},
+                        'product': {'type': 'object', 'description': 'Track prod only. Keys used, demand, stay, edge, script, focus, flow, ease, each {"score": 0-10, "basis": "observed|inferred|none", "evidence": "one line", "advice": [{"kind": "fix|look", "text": "...", "links": [{"title": "...", "url": "https://..."}]}]}. Answers below 6 need advice. No evidence counts for at most 2, inferred for at most 5.'},
                         'status': {'type': 'string', 'description': 'Reviewer verdict word, e.g. SHIPPABLE, UNSHIPPABLE, PASS, BLOCK.'},
                         'summary': {'type': 'string', 'description': 'One sentence: the most important finding.'},
                         'report_path': {'type': 'string', 'description': 'Optional repo-relative artifacts/*.md report path.'},
                         'dimensions': {'type': 'array', 'items': {'type': 'object'}},
                         'finding_counts': {'type': 'object'},
                     },
-                    'required': ['workspace_path', 'track', 'score'],
+                    'required': ['workspace_path', 'track'],
                     'additionalProperties': False,
                 },
             },
@@ -4226,11 +4290,21 @@ class MausStudioServer:
             track = args.get('track')
             score = args.get('score')
             max_score = args.get('max_score', 10)
-            if track not in ('fe', 'eng', 'arch'):
-                return self._err(say('track must be fe, eng or arch.'))
+            if track not in REVIEW_TRACKS:
+                return self._err(say('track must be prod, fe, eng or arch.'))
+            status = str(args.get('status') or '')[:16]
+            product_dims = None
+            if track == 'prod':
+                try:
+                    score, product_dims, status = _product_score(args.get('product'))
+                except ValueError as exc:
+                    return self._err(_exc_text(exc))
+                max_score = 10
             if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (score, max_score)) \
                     or max_score <= 0 or not 0 <= score <= max_score:
                 return self._err(say('score must be a number from 0 to max_score.'))
+            if track != 'prod' and status.upper() in FAILING_STATUS:
+                score = min(score, max_score * 0.59)
             if not ws:
                 return self._err(say('Provide the project path in workspace_path.'))
             repo = Path(ws).expanduser().resolve()
@@ -4242,7 +4316,7 @@ class MausStudioServer:
                     norm_report, _ = _resolve_safe_artifact_report(repo, args.get('report_path'))
                 except ValueError as exc:
                     return self._err(_exc_text(exc))
-            dims = _clean_dimensions(args.get('dimensions'), float(max_score))
+            dims = product_dims or _clean_dimensions(args.get('dimensions'), float(max_score))
             counts = _clean_finding_counts(args.get('finding_counts'))
             cfg_dir, _legacy = _resolve_project_config_dir(repo)
             path = cfg_dir / 'review-history.json'
@@ -4262,10 +4336,13 @@ class MausStudioServer:
                 'track': track,
                 'score': round(float(score), 2),
                 'max_score': float(max_score),
-                'status': str(args.get('status') or '')[:16],
+                'status': status,
                 'summary': re.sub(r'\s+', ' ', str(args.get('summary') or '')).strip()[:300],
                 'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
             }
+            head = _git_line(repo, 'rev-parse', '--verify', 'HEAD')
+            if head:
+                entry['head_sha'] = head
             if norm_report:
                 entry['report_path'] = norm_report
             if dims:
@@ -4275,7 +4352,7 @@ class MausStudioServer:
             rounds.append(entry)
             cfg_dir.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps({'schema': 'maus-review-history-1', 'rounds': rounds[-50:]}, ensure_ascii=False, indent=2) + '\n')
-            return self._ok(f'Recorded the score of review round {last + 1}. It shows on the MAUS Studio overview.', {'ok': True, 'round': last + 1})
+            return self._ok(f'Recorded review round {last + 1}: {entry["score"]:g} / {entry["max_score"]:g} {status}. It shows on the MAUS Studio overview.', {'ok': True, 'round': last + 1, 'score': entry['score'], 'status': status})
 
         if name == 'app_get_review_report':
             if not ws:

@@ -1669,9 +1669,44 @@ srs = {o['id']: o['result'] for o in (json.loads(l) for l in proc_score.stdout.s
 assert srs[421].get('isError') is not True and srs[422]['structuredContent']['round'] == 2
 assert srs[423].get('isError') is True and srs[424].get('isError') is True
 hist = srs[425]['structuredContent']['state']['project']['review_history']
-assert [(r['round'], r['score'], r['status']) for r in hist] == [(1, 6.5, 'UNSHIPPABLE'), (2, 8.4, 'SHIPPABLE')], hist
+assert [(r['round'], r['score'], r['status']) for r in hist] == [(1, 5.9, 'UNSHIPPABLE'), (2, 8.4, 'SHIPPABLE')], hist
 assert hist[0]['summary'] == 'Hero text overlaps the art'
 assert 'visibility' not in (tools['record_review_score'].get('_meta') or {}).get('ui', {}), 'record_review_score must be callable by the assistant'
+
+# Product score: the total is worked out from evidence, never taken from the reviewer
+_answers = lambda score, basis='observed', **change: {
+    k: {'score': score, 'basis': basis, 'evidence': 'seen', 'advice': [{'kind': 'fix', 'text': 'Remove it'}], **(change.get(k) or {})} for k in ('used', 'demand', 'stay', 'edge', 'script', 'focus', 'flow', 'ease')}
+prod_cases = [
+    (_answers(9), 9.0, 'KEEP'),
+    (_answers(9, 'inferred'), 5.0, 'NARROW'),
+    (_answers(9, 'none'), 2.0, 'STOP'),
+    (_answers(9, script={'score': 2}), 3.0, 'NARROW'),
+    (_answers(9, stay={'evidence': ' '}), 3.0, 'NARROW'),
+    (_answers(9, focus={'score': 1}), 8.0, 'KEEP'),
+    (_answers(9, used={'score': 0}), 7.8, 'KEEP'),
+    (_answers(9, used={'score': 0}, demand={'score': 3}), 4.0, 'NARROW'),
+    ({'used': {'score': 9, 'basis': 'observed', 'evidence': 'x'}}, None, None),
+    (_answers(9, used={'basis': 'trust me'}), None, None),
+    (_answers(4, used={'advice': []}), None, None),
+    (_answers(4, used={'advice': [{'kind': 'look', 'text': 'Compare', 'links': [{'title': 'x', 'url': 'javascript:alert(1)'}, {'title': 'ok', 'url': 'https://example.com/a'}]}]}), 4.0, 'NARROW'),
+]
+ws_prod = sandbox / 'mcp-ws-prod'
+ws_prod.mkdir()
+proc_prod = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input=''.join(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {
+        'workspace_path': str(ws_prod), 'track': 'prod', 'score': 10, 'status': 'PASS', 'product': answers}}}) + '\n' for i, (answers, _s, _v) in enumerate(prod_cases)),
+    text=True, capture_output=True, env=env, check=True,
+)
+for reply, (_a, total, verdict) in zip(map(json.loads, proc_prod.stdout.splitlines()), prod_cases, strict=True):
+    got = reply['result']
+    if total is None:
+        assert got.get('isError') is True, got
+    else:
+        assert (got['structuredContent']['score'], got['structuredContent']['status']) == (total, verdict), got
+
+last_use = json.loads((ws_prod / '.maus/review-history.json').read_text(encoding='utf-8'))['rounds'][-1]['dimensions'][0]
+assert last_use['advice'] == [{'kind': 'look', 'text': 'Compare', 'links': [{'title': 'ok', 'url': 'https://example.com/a'}]}], last_use
 
 # Historically sealed repo whose seal files were deleted must stay sealed in Studio state
 ws_was_sealed = sandbox / 'mcp-ws-was-sealed'

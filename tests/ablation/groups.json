@@ -8,7 +8,7 @@
       "name": "开工规划",
       "weakness": "说清楚的需求还反复问；不可逆或有歧义的需求却直接动手",
       "procedures": [
-        "product-critique",
+        "product-critique", "product-score", "research",
         "onboarding",
         "bootstrap",
         "lite"

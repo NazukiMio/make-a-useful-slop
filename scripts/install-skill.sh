@@ -315,8 +315,8 @@ description: Audit repository direction, scope creep, and UI or architecture blo
 ---
 # ${shortcut_mark}${prefix}-critique
 
-1. Immediately read and follow \`../$target_name/procedures/product-critique.md\` section 1 item 4 ("Existing Project") inside this plugin directory (explicit critique invocation counts as consent; do not re-ask).
-2. Inspect \`docs/spec/01-scope.md\` (if present), actual entry points, and recent changes to separate real user needs from over-engineered additions or dead stubs.
+1. Immediately read and follow \`../$target_name/procedures/product-critique.md\` section 3 ("Existing Project Audit") inside this plugin directory (explicit critique invocation counts as consent; do not re-ask).
+2. Inspect \`docs/spec/01-scope.md\` (if present), actual entry points, and recent changes to separate real user needs from over-engineered additions or dead stubs. Look outside for existing alternatives (\`../$target_name/procedures/research.md\`), answer the product questions, and record the score (\`../$target_name/procedures/product-score.md\`).
 3. Present at most 3 plain-language Decisions with recommended options; never delete or rewrite code before the user confirms.
 EOF
 

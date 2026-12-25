@@ -134,7 +134,7 @@ class HostAdapter(BrowserHost):
         proj = state.get('project') or {}
         canvas = proj.get('canvas_summary') or {}
         reviews = proj.get('review_history') or []
-        last = reviews[-1] if reviews else None
+        last = next((r for r in reversed(reviews) if r.get('track') == 'prod'), reviews[-1] if reviews else None)
         ws = proj.get('workspace_path') or ''
         return {
             'ok': True,
