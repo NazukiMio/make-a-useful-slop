@@ -201,7 +201,7 @@ def export_profile(**path_kwargs):
 
     bundle = {
         'schema': BUNDLE_SCHEMA,
-        'exported_at': datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'exported_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'prefs': prefs_clean,
         'habits': {'habits': habits_doc.get('habits', [])},
         'taste_profile': taste,

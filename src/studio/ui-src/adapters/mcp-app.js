@@ -1,4 +1,5 @@
 const PROTOCOL_VERSION = '2026-01-26';
+const STUDIO_CLOSED = -32001;  // Set by the host page in src/studio/web_server.py.
 
 export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTargetChannels, hostWindow, translate = (text) => text } = {}) {
   const win = hostWindow || (typeof window !== 'undefined' ? window : null);
@@ -41,7 +42,8 @@ export function createMcpAdapter({ onHostTheme, onHostStyles, onToolResult, onTa
       const entry = pending.get(msg.id);
       pending.delete(msg.id);
       clearTimeout(entry.timer);
-      if (msg.error) entry.reject(new Error(msg.error?.message || `JSON-RPC error ${msg.error?.code ?? ''}`.trim()));
+      if (msg.error?.code === STUDIO_CLOSED) entry.reject(new Error(translate('Studio has closed. Open it again from the chat.')));
+      else if (msg.error) entry.reject(new Error(msg.error?.message || `JSON-RPC error ${msg.error?.code ?? ''}`.trim()));
       else entry.resolve(msg.result);
       return;
     }

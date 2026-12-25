@@ -118,6 +118,17 @@ def _atomic_write_text(path, text):
                 pass
 
 
+def damaged(path):
+    """True when a saved file exists but is not JSON. Writing over it would lose what the user may still repair."""
+    if not path.is_file():
+        return False
+    try:
+        json.loads(path.read_text(encoding='utf-8'))
+    except ValueError:
+        return True
+    return False
+
+
 def project_prefs_path(workspace_path):
     """Return safe `<repo>/.maus/preferences.json` path or None if workspace/path is invalid or symlinked."""
     if not workspace_path or not isinstance(workspace_path, str) or not workspace_path.strip():
@@ -305,6 +316,8 @@ def read_global_doc(habits_path):
 def write_global_doc(habits_path, habits, memory_provider=None):
     if habits_path.is_symlink():
         return None, msg('prefs.symlink')
+    if damaged(habits_path):
+        return None, msg('prefs.damaged', file=habits_path.name)
     cleaned, err = validate_entries(habits)
     if cleaned is None:
         return None, err
@@ -349,6 +362,8 @@ def write_project_doc(workspace_path, habits):
     prefs_file = project_prefs_path(workspace_path)
     if prefs_file is None:
         return None, msg('prefs.project_path')
+    if damaged(prefs_file):
+        return None, msg('prefs.damaged', file=prefs_file.name)
     cleaned, err = validate_entries(habits)
     if cleaned is None:
         return None, err

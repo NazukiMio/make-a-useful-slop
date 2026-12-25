@@ -31,3 +31,7 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-25] decision | Prompt audit gets a score and a Studio tab
 
 `record_review_score` takes `track: prompt` with six answers (`prompt-check.md` section 1). It shares `_scored_answers` and `_answer_total` with the product score; add a new evidence-scored track there, plus `TRACK`, `QUESTION()` and `byAnswers()` in `app.js`. `refs` in `prompt-budget` now also checks "x.md section N" against real headings; the first audit found three such dead pointers.
+
+## [2026-12-26] gotcha | First engineering audit: Python 3.9, lost records, text mistaken for commands
+
+Fixed three blockers and five important findings; see gotchas 17-19. The command guard now ignores commit messages, quoted operators and here-document text, and matches gate scripts only when they are run (`tests/guardrail-selftest/command-guard.py`). The comment check reads the staged version, not the file on disk.

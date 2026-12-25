@@ -22,7 +22,8 @@ KEY_NAME = re.compile(r'^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|.+\.(?:pem|key|
 NO_READ = {'ls', 'test', '[', 'stat', 'wc', 'touch', 'chmod', 'chown', 'mkdir', 'rm', 'rmdir', 'mv', 'echo', 'printf',
            'cd', 'ssh', 'ssh-add', 'ssh-keygen'}
 SSH_PUBLIC = {'config', 'known_hosts', 'known_hosts.old', 'authorized_keys'}
-GIT_NO_READ = {'check-ignore', 'ls-files', 'add', 'rm', 'mv', 'status'}
+GIT_NO_READ = {'check-ignore', 'ls-files', 'add', 'rm', 'mv', 'status', 'restore', 'reset'}
+MESSAGE_FLAGS = {'git': ('-m', '--message'), 'gh': ('-t', '--title', '-b', '--body', '-n', '--notes')}
 GREP_NAMES = {'grep', 'egrep', 'fgrep', 'rg', 'ag'}
 SECRET_SAMPLES = ('.env', '.env.local', '.env.production', 'prod.env', 'id_rsa', 'id_ed25519', 'server.key',
                   'server.pem')
@@ -34,6 +35,7 @@ XARGS_OPTS = {'-n', '-I', '-P', '-L', '-a', '-d', '-E', '-s', '--max-args', '--r
 
 SEGMENT = re.compile(r'\|\||&&|(?<!>)\||[;\n]')
 REDIRECT = re.compile(r'(?<!>)>>?\|?\s*([^\s;|&<>]+)')
+PLAIN_OPERATORS = {v: k for k, v in commit_guard.QUOTED_OPERATORS.items()}
 APPEND = re.compile(r'(?<![\d>])>>\s*([^\s;|&<>]+)')
 PATCH_HEADER = re.compile(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$', re.MULTILINE)
 
@@ -92,7 +94,7 @@ def gate_subcommands(command):
         return []
     tokens = commit_guard.tokenize(command)
     return [commit_guard.command_words(tokens, idx + 1)[:2] for idx, tok in enumerate(tokens)
-            if Path(tok).name == 'maus-gate']
+            if Path(tok).name == 'maus-gate' and commit_guard.is_run(tokens, idx)]
 
 
 def grant_command(command):
@@ -186,11 +188,26 @@ def simple_commands(command):
     return [w for w in words + inputs if w]
 
 
+def without_messages(name, rest):
+    """Drop commit messages, titles and descriptions: text about a file is not the file."""
+    flags = MESSAGE_FLAGS.get(name, ())
+    kept, skip = [], False
+    for word in rest:
+        if skip:
+            skip = False
+        elif word in flags or (name == 'git' and re.fullmatch(r'-[a-z]*m', word)):
+            skip = True
+        elif not any(word.startswith(f'{flag}=') for flag in flags):
+            kept.append(word)
+    return kept
+
+
 def read_operands(words):
     start = command_index(words)
     if start >= len(words):
         return []
-    name, rest = Path(words[start]).name, words[start + 1:]
+    name = Path(words[start]).name
+    rest = without_messages(name, words[start + 1:])
     if name in NO_READ or (name == 'git' and rest[:1] and rest[0] in GIT_NO_READ):
         return []
     rest = [w for i, w in enumerate(rest) if not w.startswith('--env-file') and (i == 0 or rest[i - 1] != '--env-file')]
@@ -216,6 +233,7 @@ def read_operands(words):
 
 
 def secret_read(command, depth=0):
+    command = commit_guard.without_heredoc_text(command)
     if depth < 3:
         for match in re.finditer(r'\$\(([^()]*)\)|`([^`]*)`', command):
             hit = secret_read(match.group(1) or match.group(2) or '', depth + 1)
@@ -259,11 +277,20 @@ def file_decision(kind, rels, grants, config_active=True, raws=(), frozen=frozen
     return None
 
 
+def show_quoted(text):
+    return text.translate(PLAIN_OPERATORS)
+
+
+def segments(command):
+    return SEGMENT.split(commit_guard.without_comments(commit_guard.without_heredoc_text(command), hide_quoted=True))
+
+
 def split_words(segment):
     try:
-        return shlex.split(segment, posix=True)
+        words = shlex.split(segment, posix=True)
     except ValueError:
-        return segment.split()
+        words = segment.split()
+    return [show_quoted(word) for word in words]
 
 
 def command_index(words):
@@ -278,7 +305,7 @@ def operands(words):
 
 
 def written_paths(segment, words):
-    found = [m.group(1) for m in REDIRECT.finditer(segment) if not m.group(1).startswith('&')]
+    found = [show_quoted(m.group(1)) for m in REDIRECT.finditer(segment) if not m.group(1).startswith('&')]
     start = command_index(words)
     if start >= len(words):
         return found
@@ -292,7 +319,8 @@ def written_paths(segment, words):
     elif name in ('mv', 'rm', 'truncate', 'unlink', 'rmdir'):
         found += args
     elif name == 'git' and rest[:1] and rest[0] in ('checkout', 'restore', 'rm', 'mv'):
-        found += args[1:]
+        only_index = rest[0] == 'restore' and {'--staged', '-S'} & set(rest) and not {'--worktree', '-W'} & set(rest)
+        found += [] if only_index else args[1:]
     elif name == 'apply_patch':
         found += PATCH_HEADER.findall(segment)
     return found
@@ -302,7 +330,7 @@ def shell_writes(command):
     if not isinstance(command, str):
         return []
     targets = PATCH_HEADER.findall(command) if 'apply_patch' in command else []
-    for segment in SEGMENT.split(command):
+    for segment in segments(command):
         targets += written_paths(segment, split_words(segment))
     return targets
 
@@ -341,7 +369,7 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
         if hit:
             return 'ask', msg('guard.read_secret', rel=hit), 'secret'
     patch_targets = PATCH_HEADER.findall(command) if 'apply_patch' in command else []
-    for segment in [*SEGMENT.split(command), *(['apply_patch'] if patch_targets else [])]:
+    for segment in [*segments(command), *(['apply_patch'] if patch_targets else [])]:
         words = split_words(segment)
         if frozen:
             targets = patch_targets if segment == 'apply_patch' else written_paths(segment, words)
@@ -349,9 +377,12 @@ def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config
             if hit:
                 return 'deny', msg('guard.frozen', rel=hit), None
 
-        if 'deferred' not in grants and 'deferred.md' in segment.casefold():
-            appended = {m.group(1) for m in APPEND.finditer(segment)}
-            for word in words:
+        start = command_index(words)
+        name, rest = (Path(words[start]).name, words[start + 1:]) if start < len(words) else ('', [])
+        opens_files = not (name == 'git' and rest[:1] and rest[0] in GIT_NO_READ)
+        if 'deferred' not in grants and opens_files and 'deferred.md' in segment.casefold():
+            appended = {show_quoted(m.group(1)) for m in APPEND.finditer(segment)}
+            for word in without_messages(name, rest):
                 if word not in appended and any(r.casefold() == DEFERRED for r in rels(word)):
                     return 'ask', msg('guard.read_deferred', rel=DEFERRED), 'deferred'
         if config_active and 'config' not in grants:

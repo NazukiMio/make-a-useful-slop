@@ -170,7 +170,7 @@ def run_eval(cases_path, *, repo='.', runner_cmd='', timeout=60, out_path=''):
     total = len(results)
     report = {
         'schema': REPORT_SCHEMA,
-        'evaluated_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
+        'evaluated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'mode': 'runner' if runner_cmd else 'static',
         'total_cases': total,
         'passed_cases': passed_cases,

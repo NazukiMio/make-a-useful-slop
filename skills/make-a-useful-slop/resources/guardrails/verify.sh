@@ -121,7 +121,7 @@ if [ "$SEAL_REQUIRED" = true ]; then
     fi
     GATE2_DIFF=$(git -c core.quotePath=false diff --no-renames --name-only "$GATE2_NORM" HEAD -- \
       .maus/ ':(exclude).maus/gate2.sha' ':(exclude).maus/gate2-init.sha' \
-      ':(exclude).maus/manifest.sha256' ':(exclude).maus/preferences.json' \
+      ':(exclude).maus/manifest.sha256' "${RECORD_EXCLUDES[@]}" \
       .gitleaks.toml .gitleaksignore .gitattributes '.golangci.*' 'eslint.config.*' tsconfig.json \
       ':(glob)**/tsconfig.json' ':(glob)**/eslint.config.*' ruff.toml .ruff.toml mypy.ini .github/workflows/)
     append_tamper "$GATE2_DIFF"
@@ -271,7 +271,7 @@ if has_module ui "$POLICY_AUTO"; then
 fi
 
 CLEAN=true
-[ -z "$(git status --porcelain -- . ':(exclude)artifacts')" ] || CLEAN=false
+[ -z "$(git status --porcelain -- . ':(exclude)artifacts' "${RECORD_EXCLUDES[@]}")" ] || CLEAN=false
 
 HIDDEN_INDEX=$(hidden_index_files)
 if [ -n "$HIDDEN_INDEX" ]; then

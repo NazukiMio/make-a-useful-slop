@@ -13,6 +13,12 @@ GIT_COMMIT_VALUE_FLAGS = {
 }
 GIT_COMMIT_SHORT_VALUE_CHARS = {'m', 'F', 'C', 'c', 't', 'u', 'S'}
 SHELLS = {'sh', 'bash', 'zsh', 'dash', 'ksh'}
+HEREDOC = re.compile(r'(?<!<)<<(?!<)-?[ \t]*([\'"]?)(\w+)\1([^\n]*)\n(.*?)^[ \t]*\2[ \t]*$', re.DOTALL | re.MULTILINE)
+QUOTED_OPERATORS = {ord(c): 0xE000 + i for i, c in enumerate('|&;<>\n')}
+SUBSTITUTION = re.compile(r'\$\([^()]*\)|`[^`]*`')
+# Commands that read their arguments and never run them.
+READERS = {'cat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'git', 'ls', 'wc', 'diff', 'stat',
+           'file', 'shellcheck', 'shasum', 'echo', 'printf', 'test', '['}
 CONTROL = set(';&|()`')
 REDIRECT = set('<>')
 HOOKS_PATH = 'core.hookspath'
@@ -33,6 +39,71 @@ CONFIG_READ_FLAGS = {'--get', '--get-all', '--get-regexp', '--get-urlmatch', '-l
 CONFIG_SUBCOMMANDS = {'get', 'set', 'unset', 'list', 'edit', 'rename-section', 'remove-section'}
 
 
+def without_heredoc_text(command):
+    """Drop here-document bodies: they are data. Kept when the command also runs a shell, which may execute them."""
+    if '<<' not in command:
+        return command
+    outer = HEREDOC.sub(lambda m: f'<< {m.group(2)}{m.group(3)}', command)
+    if any(Path(word).name in SHELLS or word in ('ssh', 'eval', 'source') for word in re.split(r'[\s;|&()`"\']+', outer)):
+        return command
+
+    def body(m):
+        # Without quotes around the end mark, the shell still runs $(...) and `...` inside the text.
+        runs = '' if m.group(1) else ';'.join(SUBSTITUTION.findall(m.group(4)))
+        return f'<< {m.group(2)}{m.group(3)}\n{runs}'
+    return HEREDOC.sub(body, command)
+
+
+def without_comments(command, hide_quoted=False):
+    """Drop shell comments: an apostrophe in one would hide the next lines inside a "quoted" string.
+
+    hide_quoted also swaps operators inside quotes for private characters, so `-m "a -> b; c"` is not cut up or read as a write.
+    """
+    swap = QUOTED_OPERATORS if hide_quoted else {}
+    out, stack, i = [], [], 0
+    while i < len(command):
+        char, inside = command[i], stack[-1] if stack else ''
+        if inside == "'":
+            if char == "'":
+                stack.pop()
+        elif char == '\\' and i + 1 < len(command):
+            following = command[i + 1]
+            out.append(char + (following if following == '\n' else following.translate(swap)))
+            i += 2
+            continue
+        elif char == '#' and inside != '"' and (i == 0 or command[i - 1] in ' \t\n;&|('):
+            end = command.find('\n', i)
+            i = len(command) if end < 0 else end
+            continue
+        elif command.startswith('$(', i):
+            stack.append('(')
+            out.append('$(')
+            i += 2
+            continue
+        elif char == '"':
+            if inside == '"':
+                stack.pop()
+            else:
+                stack.append('"')
+        elif char == "'" and inside != '"':
+            stack.append("'")
+        elif char == ')' and inside == '(':
+            stack.pop()
+        out.append(char.translate(swap) if stack and stack[-1] != '(' else char)
+        i += 1
+    return command if stack else ''.join(out)
+
+
+def is_run(tokens, idx):
+    """False when tokens[idx] is only an argument of a reading command, such as `cat reseal.sh`."""
+    start = idx
+    while start > 0 and not is_control(tokens[start - 1]):
+        start -= 1
+    while start < idx and (re.match(r'^\w+=', tokens[start]) or tokens[start] in ('sudo', 'command', 'env')):
+        start += 1
+    return start == idx or Path(tokens[start]).name not in READERS
+
+
 def confirm_request(command):
     if not isinstance(command, str) or (
             not any(name in command for name in CONFIRM_SCRIPTS) and 'maus-gate' not in command):
@@ -40,6 +111,8 @@ def confirm_request(command):
     tokens = tokenize(command)
     for idx, tok in enumerate(tokens):
         name = Path(tok).name
+        if (name in CONFIRM_SCRIPTS or name == 'maus-gate') and not is_run(tokens, idx):
+            continue
         reason = CONFIRM_SCRIPTS.get(name)
         if reason is not None:
             words = command_words(tokens, idx + 1)
@@ -123,7 +196,7 @@ def decode_ansi_c(match):
 
 
 def tokenize(command):
-    text = ANSI_C.sub(decode_ansi_c, command.replace('\\\n', '')).replace('\n', ';')
+    text = ANSI_C.sub(decode_ansi_c, without_comments(without_heredoc_text(command)).replace('\\\n', '')).replace('\n', ';')
     lexer = shlex.shlex(text, posix=True, punctuation_chars=''.join(CONTROL | REDIRECT))
     lexer.whitespace_split = True
     lexer.commenters = ''

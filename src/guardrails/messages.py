@@ -259,6 +259,7 @@ MESSAGES = {
     'prefs.rule_enabled': ('规则 "{id}" 的 enabled 必须是布尔值。', '`enabled` of rule "{id}" must be true or false.'),
     'prefs.rule_source': ('规则 "{id}" 的 source 无效。', 'The source of rule "{id}" is invalid.'),
     'prefs.symlink': ('拒绝写入符号链接配置文件。', 'The settings file is a symlink, so nothing was written.'),
+    'prefs.damaged': ('{file} 已损坏，这次没有保存。请先修好或移走它。', '{file} is damaged, so nothing was saved. Fix or move it first.'),
     'prefs.project_path': ('项目路径无效或包含不安全的符号链接，无法写入项目偏好。',
                            'The project path is invalid or contains an unsafe symlink, so project preferences cannot be saved.'),
     'prefs.this_project': ('当前项目', 'this project'),

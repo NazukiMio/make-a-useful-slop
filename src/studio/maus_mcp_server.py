@@ -7,6 +7,7 @@ server falls back to NullHostAdapter.
 
 import argparse
 import base64
+import contextlib
 import copy
 import datetime
 import hashlib
@@ -21,6 +22,11 @@ import threading
 import subprocess
 import time
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 sys.dont_write_bytecode = True
 
@@ -321,7 +327,52 @@ def _default_design_libraries_path():
     return _default_config_dir() / 'design-libraries.json'
 
 
+_LOCK_STATE = threading.local()
+LOCK_WAIT_SECONDS = 10
+
+
+@contextlib.contextmanager
+def _saving(folder):
+    """One MAUS process at a time reads, changes and writes saved files. The lock is the config folder itself."""
+    if fcntl is None or getattr(_LOCK_STATE, 'held', False):
+        yield
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        yield  # Without a config folder there is nothing to share; the write itself reports the real problem.
+        return
+    try:
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    raise ValueError(say('MAUS is saving from another chat. Try again.')) from None
+                time.sleep(0.02)
+        _LOCK_STATE.held = True
+        yield
+    finally:
+        _LOCK_STATE.held = False
+        os.close(fd)
+
+
+def _saved_doc(path):
+    """Parsed JSON, or None when there is no file. A file that cannot be read is an error, so nobody writes over it."""
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except ValueError:
+        raise ValueError(say('{file} is damaged, so nothing was saved. Fix or move it first.', file=path.name)) from None
+
+
 def _atomic_write_text(path, text):
+    if path.suffix == '.json':
+        _saved_doc(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
     try:
@@ -1177,6 +1228,15 @@ def _upsert_project(projects_path, workspace_path, manual_conv_id=None):
     if not ws.is_dir():
         return _read_projects(projects_path)
     ws_str = str(ws)
+    with _saving(projects_path.parent):
+        try:
+            _saved_doc(projects_path)
+        except ValueError:
+            return _read_projects(projects_path)  # Opening Studio still works; the damaged list stays for the user to fix.
+        return _upsert_project_locked(projects_path, ws, ws_str, manual_conv_id)
+
+
+def _upsert_project_locked(projects_path, ws, ws_str, manual_conv_id):
     doc = _read_projects(projects_path)
     today = datetime.date.today().isoformat()
     existing = next((p for p in doc['projects'] if p.get('workspace_path') == ws_str), None)
@@ -2160,6 +2220,13 @@ CANVAS_TOOL_NAMES = frozenset({
     'app_read_draft_preview', 'app_read_shot',
 })
 CANVAS_WRITE_TOOLS = frozenset({'app_save_canvas_annotations', 'app_set_draft_status', 'app_send_annotations'})
+SAVING_TOOLS = CANVAS_WRITE_TOOLS | {
+    'push_canvas_draft', 'save_style_pack', 'record_review_score', 'record_engineering_habit', 'app_save_prefs', 'app_save_habits',
+    'app_save_project_habits', 'app_save_spokesperson_config', 'app_save_custom_tools', 'app_save_design_libraries',
+    'app_save_taste_profile', 'app_import_maus_profile', 'app_update_pack_tags', 'app_rename_personal_pack',
+    'app_select_project', 'app_remove_project', 'app_update_project', 'app_bind_live_session', 'app_set_auto_follow',
+    'app_toggle_project_module', 'app_request_project_tier', 'app_sync_gitignore',
+}
 
 
 def _now_iso():
@@ -2244,6 +2311,7 @@ def _read_canvas(ws):
 
 def _write_canvas(ws, drafts=None, annotations=None):
     cdir = _safe_canvas_dir(ws, create=True)
+    _saved_doc(cdir / 'annotations.json')  # Both files change together, so check before the first write.
     if drafts is not None:
         drafts = [{k: v for k, v in d.items() if k not in ('missing', 'invalid')} for d in drafts]
         _atomic_write_text(cdir / 'drafts.json', json.dumps({'schema': 'maus.canvas.v1', 'drafts': drafts}, ensure_ascii=False, indent=2) + '\n')
@@ -2446,6 +2514,12 @@ def _worktree_dirty(ws, head):
     return dirty
 
 
+def _same_work(ws, old, new):
+    """True when two commits differ only in the records Studio itself writes."""
+    return re.fullmatch(r'[0-9a-f]{7,64}', old) is not None and _git_line(
+        ws, 'diff', '--quiet', old, new, '--', '.', *(f':(exclude){p}' for p in STUDIO_RECORDS)) is not None
+
+
 def _read_brief(ws):
     doc, _found = _read_health_json(ws, 'artifacts', 'brief.json')
     doc = doc if isinstance(doc, dict) else {}
@@ -2502,7 +2576,7 @@ def _read_verify_summary(ws):
         ran = [c.get('command') for c in rep['checks'] if isinstance(c, dict)] if isinstance(rep.get('checks'), list) else []
         rep_head = rep.get('head_sha') if isinstance(rep.get('head_sha'), str) else ''
         head = _git_head_marker(ws) if rep_head else ''
-        moved = bool(rep_head and head and head != rep_head)
+        moved = bool(rep_head and head and head != rep_head) and not _same_work(ws, rep_head, head)
         stale = (moved or any(c not in ran for c in brief['proof'])
                  or bool(rep_head and rep.get('worktree_clean') is True and _worktree_dirty(ws, head)))
         return {
@@ -3940,7 +4014,12 @@ class MausStudioServer:
         prev_conv_id = self._current_conv_id
         self._current_conv_id = active_conv_id if isinstance(active_conv_id, str) else ''
         try:
-            return self._call_tool_inner(name, args)
+            with _saving(self.prefs_path.parent) if name in SAVING_TOOLS else contextlib.nullcontext():
+                return self._call_tool_inner(name, args)
+        except OSError as exc:
+            return self._err(say('Could not read or save {file}: {reason}', file=re.sub(r'^\.(.+)\.\d+\.tmp$', r'\1', Path(exc.filename or '').name) or name, reason=exc.strerror or exc))
+        except ValueError as exc:
+            return self._err(_exc_text(exc))
         finally:
             self._current_conv_id = prev_conv_id
 
@@ -3956,7 +4035,7 @@ class MausStudioServer:
             self.browser_workspace = state['project'].get('workspace_path', '')
             hint = '' if self.browser_request else self.host.open_hint()
             return self._ok(
-                f'Opened {self.title} ({n_packs} style packs loaded, report style {state['prefs']['report']}).' + (hint or ''),
+                f'Opened {self.title} ({n_packs} style packs loaded, report style {state["prefs"]["report"]}).' + (hint or ''),
                 state,
             )
 
@@ -4344,14 +4423,12 @@ class MausStudioServer:
             path = cfg_dir / 'review-history.json'
             if cfg_dir.is_symlink() or path.is_symlink():
                 return self._err(say('The review record is a symbolic link, so it was not changed.'))
-            rounds = []
-            if path.is_file():
-                try:
-                    doc = json.loads(path.read_text(encoding='utf-8'))
-                    rows = doc.get('rounds', []) if isinstance(doc, dict) else doc
-                    rounds = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-                except (OSError, ValueError):
-                    rounds = []
+            try:
+                doc = _saved_doc(path)
+            except ValueError as exc:
+                return self._err(_exc_text(exc))
+            rows = doc.get('rounds', []) if isinstance(doc, dict) else doc
+            rounds = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
             last = max([r['round'] for r in rounds if isinstance(r.get('round'), int) and not isinstance(r.get('round'), bool)] or [0])
             entry = {
                 'round': last + 1,
@@ -4429,6 +4506,7 @@ class MausStudioServer:
             repo = Path(ws).expanduser().resolve()
             if not repo.is_dir():
                 return self._err(say('The workspace path does not exist. Check the folder.'))
+            _saved_doc(self.projects_path)
             _upsert_project(self.projects_path, str(repo), manual_conv_id=self._current_conv_id)
             return self._ok(f'Switched to project “{repo.name or repo}” and remembered it.', {'ok': True, 'state': self.build_state(str(repo))})
 
@@ -5180,8 +5258,14 @@ class MausStudioServer:
         return None
 
     def handle_request_locked(self, msg):
-        with self._request_lock:
-            return self.handle_request(msg)
+        try:
+            with self._request_lock:
+                return self.handle_request(msg)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, LookupError) as exc:
+            sys.stderr.write(f'[maus-mcp] unhandled error: {exc}\n')
+            sys.stderr.flush()
+            req_id = msg.get('id')
+            return {'jsonrpc': '2.0', 'id': req_id, 'error': {'code': -32603, 'message': str(exc)}} if req_id is not None else None
 
     def handle_request(self, msg):
         method = msg.get('method')
@@ -5277,13 +5361,7 @@ class MausStudioServer:
                 continue
             if not isinstance(msg, dict):
                 continue
-            try:
-                resp = self.handle_request_locked(msg)
-            except (OSError, ValueError, RuntimeError, KeyError, TypeError, LookupError) as exc:
-                sys.stderr.write(f'[maus-mcp] unhandled error: {exc}\n')
-                sys.stderr.flush()
-                req_id = msg.get('id')
-                resp = {'jsonrpc': '2.0', 'id': req_id, 'error': {'code': -32603, 'message': str(exc)}} if req_id is not None else None
+            resp = self.handle_request_locked(msg)
             if resp is not None:
                 sys.stdout.write(json.dumps(resp, ensure_ascii=False) + '\n')
                 sys.stdout.flush()

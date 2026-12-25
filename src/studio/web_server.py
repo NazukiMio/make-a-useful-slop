@@ -35,10 +35,13 @@ iframe{display:block;border:0;width:100%;height:100%}</style></head>
   const f = document.getElementById('f');
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const post = (msg) => f.contentWindow.postMessage({ jsonrpc: '2.0', ...msg }, location.origin);
+  // 403 is also what a page gets once its own channel is gone.
+  const lost = () => ({ ok: false, lost: true, data: { error: { code: -32001, message: 'Studio has closed. Open it again from the chat.' } } });
+  const read = async (r) => (r.status === 403 ? lost() : { ok: r.ok, data: await r.json().catch(() => ({ error: { code: -32000, message: 'No answer from Studio.' } })) });
   const call = (path, body) => fetch(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Maus-Token': TOKEN }, body: JSON.stringify(body),
-  }).then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
-  const getJson = (path) => fetch(path, { headers: { 'X-Maus-Token': TOKEN } }).then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
+  }).then(read).catch(lost);
+  const getJson = (path) => fetch(path, { headers: { 'X-Maus-Token': TOKEN } }).then(read).catch(lost);
   const rpc = (method, params) => call('/rpc', { method, params }).then((r) => r.data);
   const syncChannels = async () => {
     const r = await getJson('/channels');
@@ -59,7 +62,7 @@ iframe{display:block;border:0;width:100%;height:100%}</style></head>
       const r = await rpc('tools/call', { name: 'open_maus_studio', arguments: {} });
       if (r.result) post({ method: 'ui/notifications/tool-result', params: r.result });
       syncChannels();
-      setInterval(() => { if (!document.hidden) syncChannels(); }, 5000);
+      setInterval(syncChannels, 5000);  // Also while hidden: this keeps the server up for as long as the tab is open.
     } else if (m.method === 'tools/call') {
       const r = await rpc('tools/call', m.params);
       post(r.error ? { id: m.id, error: r.error } : { id: m.id, result: r.result });
@@ -67,7 +70,7 @@ iframe{display:block;border:0;width:100%;height:100%}</style></head>
       const text = (m.params?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\\n');
       const targetChannelId = String(m.params?._meta?.targetChannelId || '');
       const r = await call('/outbox', targetChannelId ? { text, target_channel_id: targetChannelId } : { text });
-      post(r.ok ? { id: m.id, result: {} } : { id: m.id, error: { code: -32000, message: r.data.error || 'not delivered' } });
+      post(r.ok ? { id: m.id, result: {} } : { id: m.id, error: r.lost ? r.data.error : { code: -32000, message: r.data.error || 'not delivered' } });
     } else if (m.method === 'ui/open-link') {
       const url = String(m.params?.url || '');
       if (/^https?:\\/\\//.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
@@ -258,6 +261,8 @@ class _Handler(BaseHTTPRequestHandler):
             with self.server.mutex:
                 channel = self.server.channels.get(body['key'])
                 messages = channel.drain() if channel else []
+                if channel:
+                    channel.last = self.server.last = time.monotonic()
             self._json(200, {'messages': messages})
         elif path == '/rpc':
             self._rpc(body)

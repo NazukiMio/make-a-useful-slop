@@ -27,6 +27,9 @@ CODE_PATHSPECS = tuple(f':(glob)**/*.{ext}' for ext in CODE_EXTS)
 INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTALL)
 REVIEW_FILE = 'artifacts/review.json'
 GOAL_FILE = 'artifacts/goal.json'
+# Records MAUS writes itself; the same list is RECORD_FILES in src/guardrails/lib.sh.
+RECORDS = ('artifacts', '.maus/canvas', '.maus/review-history.json', '.maus/preferences.json', '.maus/requested-tier.json')
+WITHOUT_RECORDS = ('.', *(f':(exclude){p}' for p in RECORDS))
 GOAL_STATE_FILE = 'artifacts/goal-state.json'
 
 
@@ -210,6 +213,13 @@ def code_changed(repo, start):
     return git(repo, 'diff', '--quiet', start['head'], now['head'], '--', *CODE_PATHSPECS).returncode != 0
 
 
+def same_work(repo, old, new):
+    """True when two commits differ at most in MAUS's own records, so a result for one still holds for the other."""
+    if not old or not new:
+        return False
+    return old == new or git(repo, 'diff', '--quiet', old, new, '--', *WITHOUT_RECORDS).returncode == 0
+
+
 def review_recorded(repo, head):
     path = repo / REVIEW_FILE
     if not local_file(path):
@@ -218,7 +228,8 @@ def review_recorded(repo, head):
         data = json.loads(path.read_text(encoding='utf-8')[:65_536])
     except (OSError, ValueError):
         return False
-    return isinstance(data, dict) and data.get('head_sha') == head
+    reviewed = data.get('head_sha') if isinstance(data, dict) else None
+    return isinstance(reviewed, str) and re.fullmatch(r'[0-9a-f]{7,64}', reviewed) is not None and same_work(repo, reviewed, head)
 
 
 def goal_run_active(repo, now=None):
@@ -487,7 +498,7 @@ def accept_legacy_schema(contents, current):
 
 
 def check_report(repo, profile, guardrails_dir):
-    status = git(repo, 'status', '--porcelain', '--untracked-files=normal', '--', '.', ':(exclude)artifacts')
+    status = git(repo, 'status', '--porcelain', '--untracked-files=normal', '--', *WITHOUT_RECORDS)
     if status.returncode != 0:
         return msg('turn.git_status')
     if status.stdout:
@@ -516,7 +527,7 @@ def check_report(repo, profile, guardrails_dir):
         return _messages.sentences(msg('turn.report_schema', file=REPORT, version=schema_version(schema)),
                                    version_drift(repo, guardrails_dir))
     report = json.loads(contents)
-    if report['head_sha'] != head.stdout.strip():
+    if not same_work(repo, report['head_sha'], head.stdout.strip()):
         return msg('turn.report_old')
     if report['profile_level'] != profile:
         return msg('turn.report_level')

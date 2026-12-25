@@ -495,9 +495,10 @@ EOF
       pass "first seal: reseal commits config seal only (writes gate-version, excludes judge scripts & preferences.json)"
     else fail "first seal (rc=$RC verify rc=$VRC)" "$OUT $VOUT"; fi
     printf '{"schema":"maus-project-prefs-1","habits":[]}\n' >"$R/.maus/preferences.json"
+    printf '{"schema":"maus-review-history-1","rounds":[]}\n' >"$R/.maus/review-history.json"
     gcommit "user updates .maus/preferences.json in sealed repo"
     if [ "$RC" -eq 0 ] && (cd "$R" && "$REPO/src/guardrails/maus-gate" verify >/dev/null 2>&1); then
-      pass "sealed repo: .maus/preferences.json edits are neither blocked nor flagged as tamper"
+      pass "sealed repo: preferences and review records are neither blocked nor flagged as tamper"
     else fail "preferences.json in sealed repo" "$OUT"; fi
     printf '# local tweak\n' >>"$R/.gitleaks.toml"
     gcommit "sneak gate config edit"
@@ -747,6 +748,16 @@ EOF
     pass "verify rejects sealed manifest omitting .maus/policy.json"
   else fail "omitted policy verify (rc=$RC)" "$(cat "$JSON" 2>/dev/null)"; fi
 
+  new_repo redteam-partly-staged
+  printf 'export const a = 1;\n// to''do later\n' >"$R/m.ts"
+  git -C "$R" add -A
+  printf 'export const a = 1;\n' >"$R/m.ts"
+  OUT=$(cd "$R" && bash "$REPO/src/guardrails/commit-gate.sh" 2>&1); RC=$?
+  expect_block "a staged comment is caught after it was removed on disk only" "COMMENT-SLOP"
+  git -C "$R" add m.ts
+  printf 'export const a = 1; // to''do try later\n' >"$R/m.ts"
+  OUT=$(cd "$R" && bash "$REPO/src/guardrails/commit-gate.sh" 2>&1); RC=$?
+  expect_ok "an unstaged comment does not block a clean staged file"
   new_repo redteam-comments
   printf 'package p\n\n// to''do lowercase\nconst X = 1\n' >"$R/a.go"
   gate; expect_block "lowercase todo blocked" "COMMENT-SLOP"
@@ -1483,7 +1494,7 @@ if have golangci-lint; then
   if golangci-lint config verify -c "$REPO/templates/go-golangci-base.yml" >/dev/null 2>&1; then pass "golangci-lint config verify"; else fail "golangci-lint config verify"; fi
 else skip "golangci-lint config verify" "golangci-lint missing"; fi
 if have ruff; then
-  if ruff check "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/maus_erosion.py" "$REPO/tests/guardrail-selftest/maus-erosion.py" "$REPO/skills/make-a-useful-slop/tools/hard_verify_runner.py" "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REPO/tests/guardrail-selftest/freeze.py" "$REPO/src/guardrails/freeze.py" "$REPO/scripts/skill_eval.py" "$REPO/scripts/ablation.py" "$REPO/scripts/ablation_clients.py" "$REPO/tests/ablation/judge.py" "$REPO/tests/guardrail-selftest/ablation.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/src/guardrails/messages.py" "$REPO/tests/guardrail-selftest/i18n.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
+  if ruff check --target-version py39 "$REPO"/scripts/lib/*.py "$REPO/src/studio/web_server.py" "$REPO/tests/guardrail-selftest/runtime.py" "$REPO/src/guardrails/comment-guard.py" "$REPO/src/guardrails/prompt-check.py" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/maus_erosion.py" "$REPO/tests/guardrail-selftest/maus-erosion.py" "$REPO/skills/make-a-useful-slop/tools/hard_verify_runner.py" "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REPO/tests/guardrail-selftest/freeze.py" "$REPO/src/guardrails/freeze.py" "$REPO/scripts/skill_eval.py" "$REPO/scripts/ablation.py" "$REPO/scripts/ablation_clients.py" "$REPO/tests/ablation/judge.py" "$REPO/tests/guardrail-selftest/ablation.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/src/guardrails/messages.py" "$REPO/tests/guardrail-selftest/i18n.py" >/dev/null 2>&1; then pass "ruff check repo python files"; else fail "ruff check repo python files"; fi
 else skip "ruff repo python files" "ruff missing"; fi
 if python3 -c "import sys, tomllib; [tomllib.load(open(p, 'rb')) for p in sys.argv[1:]]" "$REPO/templates/py-ruff-base.toml" "$REPO/templates/.gitleaks.toml"; then pass "templates parse as TOML"; else fail "TOML parse"; fi
 if python3 -I -B "$REPO/src/guardrails/comment-guard.py" "$REPO"/src/guardrails/*.py "$REPO"/src/guardrails/*.sh "$REPO/src/guardrails/maus-gate" "$REPO/src/guardrails/pre-commit" "$REPO/scripts/install-skill.sh" "$REPO/scripts/lib/handoff_core.py" "$REPO/scripts/lib/commit_guard.py" "$REPO/scripts/lib/atomic_dir.py" "$REPO/scripts/lib/policy.py" "$REPO/scripts/antigravity-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/hooks/maus_hook.py" "$REPO/scripts/claude-plugin/package.py" "$REPO/scripts/codex-plugin/hooks/handoff.py" "$REPO/scripts/codex-plugin/package_marketplace.py" "$REPO/tests/guardrail-selftest/antigravity-plugin.py" "$REPO/tests/guardrail-selftest/claude-plugin.py" "$REPO/tests/guardrail-selftest/codex-plugin.py" "$REPO/skills/make-a-useful-slop/tools/worktree_arena.py" "$REPO/skills/make-a-useful-slop/tools/prompt_structure_check.py" "$REPO/skills/make-a-useful-slop/tools/maus_erosion.py" "$REPO/tests/guardrail-selftest/maus-erosion.py" "$REPO/skills/make-a-useful-slop/tools/hard_verify_runner.py" "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REPO/tests/guardrail-selftest/freeze.py" "$REPO/src/guardrails/freeze.py" "$REPO/scripts/skill_eval.py" "$REPO/scripts/ablation.py" "$REPO/scripts/ablation_clients.py" "$REPO/tests/ablation/judge.py" "$REPO/tests/guardrail-selftest/ablation.py" "$REPO/skills/make-a-useful-slop/tools/structure_check.py" "$REPO/tests/guardrail-selftest/structure-check.py" "$REPO/skills/make-a-useful-slop/tools/review_pack.py" "$REPO/tests/guardrail-selftest/review-pack.py" "$REPO/tests/guardrail-selftest/run.sh"; then pass "comment-guard passes on its own repo scripts"; else fail "comment-guard self-scan"; fi
@@ -2175,6 +2186,16 @@ OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/hard-verify-runner.py" "$REP
 expect_ok "hard_verify_runner enforces external exit codes, rejects test tampering, and judges goal rounds"
 OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/freeze.py" "$REPO" 2>&1); RC=$?
 expect_ok "frozen verifier files: human-only freeze/thaw, edits denied, changes caught, Stop check silent during goal runs"
+OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/command-guard.py" 2>&1); RC=$?
+expect_ok "everyday commands that only mention a guarded file or flag pass, real actions stop"
+OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/records.py" 2>&1); RC=$?
+expect_ok "saving MAUS records loses nothing and keeps a finished check valid"
+OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/old-python.py" 2>&1); RC=$?
+if [ "$RC" -eq 3 ]; then skip "scripts run on Python 3.9" "no older Python here"; else expect_ok "scripts load, Studio answers and the gate runs on the Python that macOS ships"; fi
+if have ruff; then
+  OUT=$(cd "$REPO" && git ls-files 'src/*.py' 'scripts/*.py' 'skills/make-a-useful-slop/*.py' | xargs ruff check --isolated --target-version py39 --select FA102 2>&1); RC=$?
+  expect_ok "no syntax newer than Python 3.9 in shipped scripts"
+else skip "Python 3.9 syntax" "ruff missing"; fi
 HR_RULES='src/auth/**,**/billing/*.py,cfg/?.yml,docs/a.b'
 HR_FILES=$'src/auth/a.py\nsrc/auth/x/y.ts\nsrc/authz.py\nbilling/pay.py\napp/billing/pay.py\napp/billing/sub/pay.py\ncfg/a.yml\ncfg/ab.yml\ndocs/a.b\ndocs/aXb'
 GATE_HITS=$(printf '%s\n' "$HR_FILES" | bash -c '. "$1" && match_high_risk_files "$2"' _ "$SKILL_ROOT/resources/guardrails/lib.sh" "$HR_RULES")

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Reject escape-hatch and conversational comments in source files (stdlib only)."""
+from __future__ import annotations
+
 import io
 import os
 import re
@@ -316,6 +318,18 @@ def added_lines(path: str, base: str | None, source: str | None) -> set[int] | N
     return lines
 
 
+def source_of(path: str, rev: str | None) -> str | None:
+    """The text being checked: the git version for a diff mode ("" is the index), the file on disk otherwise."""
+    if rev is None:
+        try:
+            with open(path, encoding="utf-8", errors="replace", newline="") as handle:
+                return handle.read()
+        except OSError:
+            return None
+    blob = subprocess.run(["git", "cat-file", "blob", f"{rev}:{path}"], capture_output=True, check=False)
+    return blob.stdout.decode("utf-8", errors="replace") if blob.returncode == 0 else None
+
+
 def main(argv: list[str]) -> int:
     diff_mode = argv[:1] in (["--staged"], ["--since"])
     base = argv[1] if argv[:1] == ["--since"] else None
@@ -330,12 +344,10 @@ def main(argv: list[str]) -> int:
     found = 0
     for path in paths:
         scope = added_lines(path, base, sources.get(path)) if diff_mode else None
-        try:
-            with open(path, encoding="utf-8", errors="replace", newline="") as handle:
-                src = handle.read().replace("\r\n", "\n")
-        except OSError:
+        src = source_of(path, ("HEAD" if base else "") if diff_mode else None)
+        if src is None:
             continue
-        for line, text in comments_of(path, src):
+        for line, text in comments_of(path, src.replace("\r\n", "\n")):
             if scope is not None and line not in scope:
                 continue
             matched = violation(text)

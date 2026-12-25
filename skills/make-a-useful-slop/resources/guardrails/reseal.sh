@@ -38,12 +38,12 @@ if { [ -n "$(git ls-files .guardrails 2>/dev/null)" ] || [ -n "$(git ls-tree -r 
   WATCHED+=(.guardrails/)
 fi
 NOT_WATCHED=(":(exclude)$GATE2_FILE" ":(exclude)$GATE2_INIT_FILE" ":(exclude)$MANIFEST_FILE")
-NOT_WATCHED+=(":(exclude).maus/preferences.json")
+NOT_WATCHED+=("${RECORD_EXCLUDES[@]}")
 SEAL_FILES=("$GATE2_FILE" "$GATE2_INIT_FILE" "$MANIFEST_FILE")
 
 watched() {
+  ! is_record_file "$1" || return 1
   case "$1" in
-    .maus/preferences.json) return 1 ;;
     "$CONFIG_DIR"/* | .guardrails/* | .gitleaks.toml | .gitleaksignore | .gitattributes | .golangci.* | eslint.config.* | \
       tsconfig.json | pyproject.toml | ruff.toml | .ruff.toml | mypy.ini | package.json | .github/workflows/* | \
       */package.json | */tsconfig.json | */eslint.config.*) return 0 ;;
@@ -64,8 +64,8 @@ write_manifest() {
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     case "$f" in
       "$GATE2_FILE" | "$MANIFEST_FILE" | "$GATE2_INIT_FILE") continue ;;
-      .maus/preferences.json) continue ;;
     esac
+    ! is_record_file "$f" || continue
     git check-ignore -q -- "$f" && continue
     sealed+=("$f")
   done

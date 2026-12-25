@@ -11,6 +11,11 @@ PROMPT_BUDGET_FILE=".maus/prompt-budget"
 UI_RUNTIME_FILE=".maus/ui-runtime.sh"
 GATE2_FILE=".maus/gate2.sha"
 GATE2_INIT_FILE=".maus/gate2-init.sha"
+# Records MAUS writes itself. They are not gate settings, and saving one does not make a finished check outdated.
+# Same list in scripts/lib/handoff_core.py (RECORDS) and src/studio/maus_mcp_server.py (STUDIO_RECORDS).
+RECORD_FILES=(.maus/preferences.json .maus/review-history.json .maus/requested-tier.json .maus/canvas)
+# shellcheck disable=SC2034 # used by verify.sh and reseal.sh
+RECORD_EXCLUDES=("${RECORD_FILES[@]/#/:(exclude)}")
 POLICY_LOCAL_ONLY=0
 MIGRATE_HINT="Run 'maus-gate migrate --dry-run', then 'maus-gate migrate' to convert it to $POLICY_FILE."
 
@@ -21,6 +26,14 @@ old_layout() {
   elif [ -d .guardrails ] || git cat-file -e ":.guardrails/profile" 2>/dev/null; then
     echo .guardrails/
   fi
+}
+
+is_record_file() {
+  local r
+  for r in "${RECORD_FILES[@]}"; do
+    case "$1" in "$r" | "$r"/*) return 0 ;; esac
+  done
+  return 1
 }
 
 is_local_only_file() {

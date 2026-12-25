@@ -60,3 +60,15 @@
 
 16. **`printf ... | grep -q` can fail under `pipefail`**
    - *Context*: `grep -q` exits at the first match and `printf` may get SIGPIPE, so a correct result reads as a failure on a busy machine. Use `grep -q ... <<<"$OUT"` in new self-tests.
+
+17. **macOS ships Python 3.9**
+   - *Context*: INSTALL asks only for `python3`, and the macOS developer tools give 3.9.6. A nested-quote f-string stopped Studio, and `str | None` in an annotation made the gate refuse every commit with code.
+   - *Fix*: shipped scripts stay on 3.9 syntax: `from __future__ import annotations`, `datetime.timezone.utc`. `tests/guardrail-selftest/old-python.py` runs them on the old Python; ruff checks with `--target-version py39`.
+
+18. **MAUS's own records are not unfinished work**
+   - *Context*: recording a review score wrote `.maus/review-history.json`, so the delivery check failed on a dirty tree, or on an old report once it was committed. This repo hid it, because its `.maus/` is not in git.
+   - *Fix*: one list in three places: `RECORD_FILES` (`lib.sh`), `RECORDS` (`handoff_core.py`), `STUDIO_RECORDS` (`maus_mcp_server.py`). `same_work` lets a report stand when only those files changed.
+
+19. **Saving in Studio is read, change, write**
+   - *Context*: parallel chats lost records, and a file that could not be parsed was replaced by an empty one.
+   - *Fix*: a tool that saves goes into `SAVING_TOOLS` (one lock for all MAUS processes). `_atomic_write_text` refuses to replace damaged JSON; opening Studio leaves such a file alone.

@@ -158,7 +158,7 @@ def init_arena(repo, name, variants_raw, base='HEAD'):
         'schema': SCHEMA,
         'name': name,
         'base_sha': base_sha,
-        'created_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
+        'created_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'variants': variants,
         'evaluations': [],
         'recommended_winner': '',
@@ -247,7 +247,7 @@ def evaluate_arena(repo, name, cmd, *, bench_cmd='', higher_is_better=False, tim
     rec = passing[0]['name'] if passing else ''
     arena['evaluations'] = ranked
     arena['recommended_winner'] = rec
-    arena['evaluated_at'] = datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds')
+    arena['evaluated_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
     _atomic_write_json(meta, arena)
     return arena
 
