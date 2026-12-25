@@ -2638,6 +2638,9 @@ def _product_score(raw):
     by_name = {d['name']: d['score'] for d in dims}
     weakest = min(max(by_name['used'], by_name['demand']), *(by_name[k] for k in PRODUCT_CORE))
     total = math.floor(min(sum(d['score'] for d in dims) / len(dims), weakest + 1) * 10 + 1e-6) / 10
+    others = [d['score'] for d in dims if d['name'] != 'ease']
+    if total < 3 <= min(sum(others) / len(others), weakest + 1):
+        total = 3.0  # hard to use is something to fix, never on its own a reason to stop
     return total, dims, 'KEEP' if total >= PASS_SCORE else 'NARROW' if total >= 3 else 'STOP'
 
 
