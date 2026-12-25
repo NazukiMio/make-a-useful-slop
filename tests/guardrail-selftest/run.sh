@@ -1227,17 +1227,18 @@ if [ -z "$BADCFG" ]; then pass "prompt-check rejects malformed or missing rules 
 else fail "prompt-check bad rules" "$BADCFG"; fi
 
 # aim = soft (a note, exit 0); refs = hard (a pointer to a missing file)
-mkdir -p "$R/skills/a/procedures"; printf 'x\n' >"$R/skills/a/procedures/real.md"
+mkdir -p "$R/skills/a/procedures"; printf '## 1. One\n' >"$R/skills/a/procedures/real.md"
 # shellcheck disable=SC2016
-printf 'one\ntwo\nthree\nRead `procedures/real.md`, `procedures/gone.md` and `docs/other.md`.\n' >"$R/skills/a/SKILL.md"
+printf 'one\ntwo\nthree\nRead `procedures/real.md`, `procedures/gone.md` and `docs/other.md`; `real.md` §1, `procedures/real.md` section 2.\n' >"$R/skills/a/SKILL.md"
 printf 'aim skills/a/SKILL.md 2 -\n' >"$R/.maus/prompt-budget"
 OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); A_RC=$?
 printf 'aim skills/a/SKILL.md 2 -\nrefs skills/a/*.md skills/a\n' >"$R/.maus/prompt-budget"
 OUT2=$(cd "$R" && python3 -I -B "$PC" 2>&1); B_RC=$?
-if [ "$A_RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'note: skills/a/SKILL.md: 4 lines, aim 2' \
-  && [ "$B_RC" -eq 1 ] && printf '%s' "$OUT2" | grep -q 'SKILL.md:4: points to procedures/gone.md' \
-  && [ "$(printf '%s' "$OUT2" | grep -c 'points to')" -eq 1 ]; then
-  pass "prompt-check: aim only prints a note, a pointer to a missing file fails"
+if [ "$A_RC" -eq 0 ] && grep -q 'note: skills/a/SKILL.md: 4 lines, aim 2' <<<"$OUT" \
+  && [ "$B_RC" -eq 1 ] && grep -q 'SKILL.md:4: points to procedures/gone.md' <<<"$OUT2" \
+  && [ "$(grep -c 'points to' <<<"$OUT2")" -eq 2 ] \
+  && grep -q 'real.md section 2, which has no such heading' <<<"$OUT2"; then
+  pass "prompt-check: aim only prints a note, a pointer to a missing file or section fails"
 else fail "prompt-check aim/refs (rc=$A_RC/$B_RC)" "$OUT ---- $OUT2"; fi
 
 new_repo prompt-gate standard

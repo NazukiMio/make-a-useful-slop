@@ -1711,6 +1711,29 @@ for reply, (_a, total, verdict) in zip(map(json.loads, proc_prod.stdout.splitlin
 last_use = json.loads((ws_prod / '.maus/review-history.json').read_text(encoding='utf-8'))['rounds'][-1]['dimensions'][0]
 assert last_use['advice'] == [{'kind': 'look', 'text': 'Compare', 'links': [{'title': 'ok', 'url': 'https://example.com/a'}]}], last_use
 
+# Prompt audit: same evidence rules; being wordy alone never fails it
+_pr = lambda score, basis='observed', **change: {
+    k: {'score': score, 'basis': basis, 'evidence': 'SKILL.md:1', 'advice': [{'kind': 'fix', 'text': 'Reword it'}], **(change.get(k) or {})} for k in ('agree', 'reach', 'clear', 'current', 'tested', 'lean')}
+prompt_cases = [
+    (_pr(8), 8.0, 'SOUND'),
+    (_pr(8, tested={'basis': 'none'}), 3.0, 'NEEDS_WORK'),
+    (_pr(8, agree={'score': 4}), 5.0, 'NEEDS_WORK'),
+    (_pr(6.2, lean={'score': 0}), 6.0, 'SOUND'),
+    (_answers(8), None, None),
+]
+proc_prompt = subprocess.run(
+    ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
+    input=''.join(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {
+        'workspace_path': str(ws_prod), 'track': 'prompt', 'prompt': answers}}}) + '\n' for i, (answers, _s, _v) in enumerate(prompt_cases)),
+    text=True, capture_output=True, env=env, check=True,
+)
+for reply, (_a, total, verdict) in zip(map(json.loads, proc_prompt.stdout.splitlines()), prompt_cases, strict=True):
+    got = reply['result']
+    if total is None:
+        assert got.get('isError') is True, got
+    else:
+        assert (got['structuredContent']['score'], got['structuredContent']['status']) == (total, verdict), got
+
 # Historically sealed repo whose seal files were deleted must stay sealed in Studio state
 ws_was_sealed = sandbox / 'mcp-ws-was-sealed'
 (ws_was_sealed / '.maus').mkdir(parents=True)

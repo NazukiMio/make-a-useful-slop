@@ -232,7 +232,7 @@ if has_module prompt "$POLICY_AUTO"; then
   if [ -f "$PROMPT_BUDGET_FILE" ]; then
     module_check prompt-check python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE"
   else
-    echo "[verify] Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing (procedure: prompt-check, section 1)." >&2
+    echo "[verify] Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing (procedure: prompt-check, section 3)." >&2
     record_check module prompt-check 1
   fi
 fi

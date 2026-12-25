@@ -13,6 +13,7 @@ aim   scripts/*/agents/maus-reviewer.md - - 800
 
 # Pointers to files that do not exist (hard).
 refs skills/make-a-useful-slop/**/*.md skills/make-a-useful-slop
+refs scripts/*/agents/maus-reviewer.md skills/make-a-useful-slop
 
 # User docs (bilingual EN + zh-CN, line-capped).
 limit README.md 60 -

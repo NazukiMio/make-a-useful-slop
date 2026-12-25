@@ -8,7 +8,8 @@ Rules, one per line ('#' starts a note line; a glob never contains spaces):
   deny  <glob> <python regex>                                every matching file must not match
   need  <glob> <python regex>                                every matching file must match
   refs  <glob> <folder>                                      every `path/file.ext` in backticks whose first part is a
-                                                             folder inside <folder> must exist there
+                                                             folder inside <folder> must exist there, and so must the
+                                                             heading "N." for every "x.md section N" or "x.md §N"
 Globs are repo-relative: '*' stays inside one folder, '**/' spans folders.
 Symlinks are skipped in both modes (the file they point to is checked under its own path);
 a covered file that is not UTF-8 text is reported, never skipped.
@@ -33,6 +34,7 @@ def resolve_default_config(root):
 
 
 REF = re.compile(r"`([A-Za-z0-9_.-]+)/([A-Za-z0-9_./-]+\.[a-z]{1,5})(?:`|\s|#)")
+SECTION = re.compile(r"([A-Za-z0-9_./-]+\.md)`?,? (?:[Ss]ection |§ ?)([0-9]+)")
 
 
 def is_cjk(code):
@@ -177,6 +179,18 @@ def main():
     except (UnicodeDecodeError, subprocess.CalledProcessError) as exc:
         print(f"[prompt-check] cannot read the file list: {exc}", file=sys.stderr)
         return 2
+
+    def has_section(target, number):
+        try:
+            if opts.staged:
+                body = git(root, "show", f":{target}").decode("utf-8", "replace")
+            else:
+                with open(f"{root}/{target}", encoding="utf-8", errors="replace") as fh:
+                    body = fh.read()
+        except (OSError, subprocess.CalledProcessError):
+            return True
+        return re.search(rf"(?m)^#{{1,6}} (?:§ ?)?{number}(?:[.):\s]|$)", body) is not None
+
     hits = []
     notes = []
     used = set()
@@ -229,6 +243,11 @@ def main():
                         base = f"{rx}/{top}/"
                         if base + rest not in known and any(k.startswith(base) for k in known):
                             hits.append(f"{path}:{lineno}: points to {top}/{rest}, which does not exist in {rx} (rule line {number})")
+                    for name, section in SECTION.findall(line):
+                        same = [k for k in known if k == f"{rx}/{name}"] or [
+                            k for k in known if k.startswith(f"{rx}/") and k.endswith("/" + name)]
+                        if len(same) == 1 and not has_section(same[0], section):
+                            hits.append(f"{path}:{lineno}: points to {name} section {section}, which has no such heading (rule line {number})")
 
     if not opts.staged:
         for number, kind, glob, _, _ in rules:

@@ -133,7 +133,7 @@ if has_module prompt "$POLICY_AUTO"; then
   elif { [ -f "$PROMPT_BUDGET_FILE" ] && [ ! -L "$PROMPT_BUDGET_FILE" ]; } && { is_local_only_file "$PROMPT_BUDGET_FILE"; }; then
     python3 -I -B "$GATE_HOME/prompt-check.py" --config "$PROMPT_BUDGET_FILE" --staged || block
   else
-    block "Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 1)."
+    block "Module 'prompt' is on but $PROMPT_BUDGET_FILE is missing. Invoke skill 'make-a-useful-slop' (procedure: prompt-check, section 3)."
   fi
 fi
 

@@ -2594,11 +2594,13 @@ def _resolve_safe_artifact_report(repo, raw_rel):
     return Path(*parts).as_posix(), target
 
 
-REVIEW_TRACKS = ('prod', 'fe', 'eng', 'arch')
+REVIEW_TRACKS = ('prod', 'fe', 'eng', 'arch', 'prompt')
 PASS_SCORE = 6.0
 FAILING_STATUS = ('BLOCK', 'UNSHIPPABLE', 'NEEDS_DECISION', 'FAIL', 'REVISE')
 PRODUCT_QUESTIONS = ('used', 'demand', 'stay', 'edge', 'script', 'focus', 'flow', 'ease')
 PRODUCT_CORE = ('stay', 'edge', 'script')
+PROMPT_QUESTIONS = ('agree', 'reach', 'clear', 'current', 'tested', 'lean')
+PROMPT_CORE = ('agree', 'reach', 'clear', 'tested')
 BASIS_CAP = {'none': 2.0, 'inferred': 5.0, 'observed': 10.0}
 
 
@@ -2618,12 +2620,11 @@ def _clean_advice(raw):
     return out
 
 
-def _product_score(raw):
-    """The reviewer answers eight questions; the total is worked out here, so kindness cannot raise it."""
-    if not isinstance(raw, dict) or set(raw) != set(PRODUCT_QUESTIONS):
-        raise ValueError(say('product needs exactly these answers: {ids}', ids=', '.join(PRODUCT_QUESTIONS)))
+def _scored_answers(raw, questions, field):
+    if not isinstance(raw, dict) or set(raw) != set(questions):
+        raise ValueError(say('{field} needs exactly these answers: {ids}', field=field, ids=', '.join(questions)))
     dims = []
-    for key in PRODUCT_QUESTIONS:
+    for key in questions:
         item = raw[key] if isinstance(raw[key], dict) else {}
         score = _finite(item.get('score'))
         if score is None or not 0 <= score <= 10 or item.get('basis') not in BASIS_CAP:
@@ -2635,12 +2636,28 @@ def _product_score(raw):
         if dim['score'] < PASS_SCORE and not dim['advice']:
             raise ValueError(say('{name} is below 6, so it needs advice: fix (what to change) or look (what to compare or find out).', name=key))
         dims.append(dim)
+    return dims
+
+
+def _answer_total(dims, weakest, soft, bar):
+    """Mean, held near the weakest core answer. The soft answer alone never pushes the total below the bar."""
+    total = math.floor(min(sum(d['score'] for d in dims) / len(dims), weakest + 1) * 10 + 1e-6) / 10
+    others = [d['score'] for d in dims if d['name'] != soft]
+    return float(bar) if total < bar <= min(sum(others) / len(others), weakest + 1) else total
+
+
+def _prompt_score(raw):
+    dims = _scored_answers(raw, PROMPT_QUESTIONS, 'prompt')
+    total = _answer_total(dims, min(d['score'] for d in dims if d['name'] in PROMPT_CORE), 'lean', PASS_SCORE)
+    return total, dims, 'SOUND' if total >= PASS_SCORE else 'NEEDS_WORK'
+
+
+def _product_score(raw):
+    """The reviewer answers eight questions; the total is worked out here, so kindness cannot raise it."""
+    dims = _scored_answers(raw, PRODUCT_QUESTIONS, 'product')
     by_name = {d['name']: d['score'] for d in dims}
     weakest = min(max(by_name['used'], by_name['demand']), *(by_name[k] for k in PRODUCT_CORE))
-    total = math.floor(min(sum(d['score'] for d in dims) / len(dims), weakest + 1) * 10 + 1e-6) / 10
-    others = [d['score'] for d in dims if d['name'] != 'ease']
-    if total < 3 <= min(sum(others) / len(others), weakest + 1):
-        total = 3.0  # hard to use is something to fix, never on its own a reason to stop
+    total = _answer_total(dims, weakest, 'ease', 3)
     return total, dims, 'KEEP' if total >= PASS_SCORE else 'NARROW' if total >= 3 else 'STOP'
 
 
@@ -2891,10 +2908,11 @@ def _read_review_history(ws):
         if last is None:
             continue
         count = None
+        only = ('--', '*.md') if track == 'prompt' else ()
         if isinstance(shas[last], str) and re.fullmatch(r'[0-9a-f]{40,64}', shas[last]):
-            count = _git_line(ws, 'rev-list', '--count', shas[last] + '..HEAD')
+            count = _git_line(ws, 'rev-list', '--count', shas[last] + '..HEAD', *only)
         elif re.match(r'\d{4}-\d\d-\d\d', out[last]['updated_at']):
-            count = _git_line(ws, 'rev-list', '--count', '--since=' + out[last]['updated_at'], 'HEAD')
+            count = _git_line(ws, 'rev-list', '--count', '--since=' + out[last]['updated_at'], 'HEAD', *only)
         out[last]['commits_since'] = int(count) if count and count.isdigit() else 0
     return out[-REVIEW_HISTORY_LIMIT:]
 
@@ -3761,15 +3779,16 @@ class MausStudioServer:
             },
             {
                 'name': 'record_review_score',
-                'description': 'After an independent review that ends with a score (e.g. the visual review "STATUS: ... (score X/10)"), append that round to .maus/review-history.json so the MAUS Studio overview can chart it. Record the reviewer\'s real score only; never estimate one. A round that did not pass is recorded below 6. For track prod send product instead of score: the total is worked out from the answers.',
+                'description': 'After an independent review that ends with a score (e.g. the visual review "STATUS: ... (score X/10)"), append that round to .maus/review-history.json so the MAUS Studio overview can chart it. Record the reviewer\'s real score only; never estimate one. A round that did not pass is recorded below 6. For track prod send product, for track prompt send prompt, instead of score: the total is worked out from the answers.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
                         'workspace_path': {'type': 'string'},
-                        'track': {'type': 'string', 'enum': list(REVIEW_TRACKS), 'description': 'prod = is the product worth having (product-score.md), fe = visual/frontend review, eng = engineering review, arch = structure review.'},
+                        'track': {'type': 'string', 'enum': list(REVIEW_TRACKS), 'description': 'prod = is the product worth having (product-score.md), fe = visual/frontend review, eng = engineering review, arch = structure review, prompt = text written for AI (prompt-check.md).'},
                         'score': {'type': 'number', 'description': 'Required for fe, eng and arch.'},
                         'max_score': {'type': 'number', 'description': 'Defaults to 10.'},
                         'product': {'type': 'object', 'description': 'Track prod only. Keys used, demand, stay, edge, script, focus, flow, ease, each {"score": 0-10, "basis": "observed|inferred|none", "evidence": "one line", "advice": [{"kind": "fix|look", "text": "...", "links": [{"title": "...", "url": "https://..."}]}]}. Answers below 6 need advice. No evidence counts for at most 2, inferred for at most 5.'},
+                        'prompt': {'type': 'object', 'description': 'Track prompt only. Keys agree, reach, clear, current, tested, lean, each in the same form as product.'},
                         'status': {'type': 'string', 'description': 'Reviewer verdict word, e.g. SHIPPABLE, UNSHIPPABLE, PASS, BLOCK.'},
                         'summary': {'type': 'string', 'description': 'One sentence: the most important finding.'},
                         'report_path': {'type': 'string', 'description': 'Optional repo-relative artifacts/*.md report path.'},
@@ -4294,19 +4313,19 @@ class MausStudioServer:
             score = args.get('score')
             max_score = args.get('max_score', 10)
             if track not in REVIEW_TRACKS:
-                return self._err(say('track must be prod, fe, eng or arch.'))
+                return self._err(say('track must be prod, fe, eng, arch or prompt.'))
             status = str(args.get('status') or '')[:16]
             product_dims = None
-            if track == 'prod':
+            if track in ('prod', 'prompt'):
                 try:
-                    score, product_dims, status = _product_score(args.get('product'))
+                    score, product_dims, status = _product_score(args.get('product')) if track == 'prod' else _prompt_score(args.get('prompt'))
                 except ValueError as exc:
                     return self._err(_exc_text(exc))
                 max_score = 10
             if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (score, max_score)) \
                     or max_score <= 0 or not 0 <= score <= max_score:
                 return self._err(say('score must be a number from 0 to max_score.'))
-            if track != 'prod' and status.upper() in FAILING_STATUS:
+            if product_dims is None and status.upper() in FAILING_STATUS:
                 score = min(score, max_score * 0.59)
             if not ws:
                 return self._err(say('Provide the project path in workspace_path.'))

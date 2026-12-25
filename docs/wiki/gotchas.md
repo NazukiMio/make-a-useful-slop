@@ -52,3 +52,9 @@
 14. **Procedures must not point at each other**
     - *Symptom*: The full suite fails `phase 3b-1 checks` with `verdict: tangled` and a `cycles` entry such as `onboarding.md ↔ upgrade.md`.
     - *Fix*: Keep references one-way; name the command (`maus-gate migrate`) instead of linking back to the procedure that links to you.
+
+15. **Hooks let a command through when git is too slow (open finding, 2026-12-25)**
+   - *Context*: `maus_hook.py` treats a `TimeoutExpired` (git calls stop after 4 s) as "no answer", so the tool call is allowed. Seen once in `claude-plugin.py` at load 45: a `git commit --no-verify` case got no decision; the rerun passed. Likely cause, not reproduced. Not fixed: whether to block on a timeout is the user's call.
+
+16. **`printf ... | grep -q` can fail under `pipefail`**
+   - *Context*: `grep -q` exits at the first match and `printf` may get SIGPIPE, so a correct result reads as a failure on a busy machine. Use `grep -q ... <<<"$OUT"` in new self-tests.

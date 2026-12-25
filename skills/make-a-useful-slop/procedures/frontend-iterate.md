@@ -29,7 +29,7 @@ Polish loop for module `ui` after a UI or prototype is delivered: load when the 
 - Reproduce each warning; fix real ones at the root cause instead of hiding the symptom. Only warnings may be judged false positives, with the reason logged in `artifacts/iterate-notes.md`; if another implementation keeps the effect and removes the ambiguity, switch to it.
 
 ## 7. Copy Pass Every Round
-- Re-read every visible string against `frontend-craft.md` §7: cut explanatory filler, move explanations into an info drawer or tap-to-open tip, rename coined or meme labels to plain terms, and fold advanced settings behind progressive disclosure.
+- Re-read every visible string against `ui-anti-slop-taste.md` §4: cut explanatory filler, move explanations into an info drawer or tap-to-open tip, rename coined or meme labels to plain terms, and fold advanced settings behind progressive disclosure.
 
 ## 8. Round Report
 - Use the 3-item delivery report in the user's report tier: under "what works now", one line per feedback item (done, changed, or waiting on the user), then what was and was not verified. Never name internal files or tools to the user.

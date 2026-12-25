@@ -7,7 +7,7 @@ Independent review rests on real execution and usage evidence. The main session 
 1. **Existing repo / scope creep triage**: On an existing repo with visible bloat (or lacking scope clarity), run `procedures/product-critique.md` "Existing Project" before auditing code.
 2. **Main-session verification (run first, directly in main session)**:
    - Run full tests, linters, `maus-gate verify` (when required), and normal playbook flows (`docs/spec/verify-playbook.md` when present) directly in the main session — never spawn a separate test-runner subagent.
-   - Start each verification run by overwriting `artifacts/verify-output.log` with `HEAD <git rev-parse HEAD> clean|dirty`, pipe commands via `cmd 2>&1 | tee -a artifacts/verify-output.log`, and inspect the tail plus `artifacts/verify-report.json`. Never fake E2E with in-memory mocks.
+   - Start the review only when `artifacts/verify-output.log` and `artifacts/verify-report.json` exist for the current `HEAD`.
    - Before spawning review, run `python3 <skill-dir>/tools/review_pack.py --repo . --base <pre-task-sha>` (writes `artifacts/review-pack.md` strictly as a factual index, with zero coder commentary). Under markdown-only installs, locate changes via `git diff --stat`.
 3. **Read-only reviewer (strict order)**:
    - Read `artifacts/review-pack.md`, verify `artifacts/verify-output.log` matches current `HEAD` + `artifacts/verify-report.json`, and **skip re-running already-passed normal-flow checks**.
@@ -34,7 +34,7 @@ Independent review rests on real execution and usage evidence. The main session 
 
 4. **On-demand overlays**:
    - `security:full` (when touching auth/permissions/money/privacy/public writes or `audit_required == true`): overlay `procedures/security-check.md`.
-   - `prompt` (when editing prompt/skill files): overlay `procedures/prompt-check.md` §3.
+   - `prompt` (when editing prompt/skill files): answer its six questions and record track `prompt` (`procedures/prompt-check.md` §1).
    - `ui` (when `docs/spec/03-frontend-pack.md` exists): cross-check visual review (`procedures/frontend-visual-review.md`) against `decisions.md` and inspect `frontend-craft.md` captures.
 
 ## 3. Compact Output, Self-Fix & Max 2 Review Rounds

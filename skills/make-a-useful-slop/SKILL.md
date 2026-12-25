@@ -17,7 +17,7 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
 
 1. **Ambiguity-gated questions (never interrogate clear intent)**
    - If the user's direction is clear, or they are exploring a prototype, start building immediately — a working prototype beats an abstract questionnaire.
-   - Stop to ask **1–2 focused Decisions** (each with a recommended option) ONLY when there is **material ambiguity** (two valid interpretations would build different products) or an **irreversible high-cost fork** (data schema/storage, auth/money/privacy boundary, or destructive action).
+   - Stop to ask **1–2 focused Decisions** (each with a recommended option) ONLY when there is **material ambiguity** (two valid interpretations would build different products), an **irreversible high-cost fork** (data schema/storage, auth/money/privacy boundary, or destructive action), or, with `critique` on, **a ready tool or small script that already covers** a new project or major feature.
    - Speak in plain words matching the user's language and `prefs.json` preference. State the concrete change and user-visible impact directly. Keep internal tags (`BLOCK`, `NEEDS_DECISION`, `PASS`, bracket tags, internal filenames) AI-only.
 
 2. **Single-agent iterative loop first**

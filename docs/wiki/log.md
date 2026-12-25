@@ -27,3 +27,7 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-24] decision | Studio is bilingual: write `tr('English {x}', { x })` in the UI and `say('English {x}', x=x)` in the server, then add the Chinese to `core/zh.js` (`@@word` tells apart two uses of one English text). Never name a local variable `tr`. `tests/guardrail-selftest/i18n.py` checks both sides
 ## [2026-12-24] decision | README opens with real gate and delivery-check output. `tests/guardrail-selftest/docs-links.py` (docs suite) checks links, zh/en pairs, that links stay in the reader's language, and that the quoted messages still exist: change a message, update both READMEs. `docs/human/README.zh-CN.md` is skipped, since only the user edits it
 ## [2026-12-25] decision | Studio shows a product score first (`track: prod`). `record_review_score` works out the total from eight answers with evidence (ease of use alone never means stop) (`_product_score`); non-passing engineering or visual rounds are stored below 6. A new procedure must be listed in `tests/ablation/groups.json`
+
+## [2026-12-25] decision | Prompt audit gets a score and a Studio tab
+
+`record_review_score` takes `track: prompt` with six answers (`prompt-check.md` section 1). It shares `_scored_answers` and `_answer_total` with the product score; add a new evidence-scored track there, plus `TRACK`, `QUESTION()` and `byAnswers()` in `app.js`. `refs` in `prompt-budget` now also checks "x.md section N" against real headings; the first audit found three such dead pointers.

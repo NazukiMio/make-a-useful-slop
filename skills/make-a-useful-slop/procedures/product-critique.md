@@ -6,12 +6,8 @@ Keep products focused and prevent human scope creep without slowing down clear w
 
 Do **not** force a questionnaire when the user's goal is already clear.
 
-- **Start building immediately** when:
-  - The user gave a clear direction or concrete specification, OR
-  - The user is exploring/prototyping an idea ("a working prototype is the fastest spec").
-- **Pause and ask 1–2 Decisions first** ONLY when:
-  - There is **material ambiguity** (two reasonable interpretations would produce completely different software), OR
-  - There is an **irreversible high-cost fork** (data schema/storage choice, auth/money/privacy boundary, or destructive action).
+When to start at once and when to ask first: Core Principle 1 of the entry skill. "A working prototype is the fastest spec."
+
 - **Worth building at all?** Before the first build of a new project or major feature, answer `edge` and `script` from `procedures/product-score.md` for yourself, looking outside first (`procedures/research.md`). If a ready tool, or a short script the agent writes plus a schedule, would cover the need, say so up front with the link or a sketch, as one Decision. If the user still wants to build, do not ask again.
 - When pausing to clarify (`critique:brief` or `critique:full`):
   - Restate the real problem and core workflow in 3–5 plain sentences.
