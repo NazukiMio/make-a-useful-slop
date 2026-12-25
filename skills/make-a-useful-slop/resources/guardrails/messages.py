@@ -57,6 +57,8 @@ MESSAGES = {
                               'MakeAUsefulSlop: `git commit -n` (`--no-verify`) is not allowed, because it skips the commit gate.'),
     'guard.hooks_override': ('MakeAUsefulSlop 禁止在提交时通过 core.hooksPath 绕过提交门禁。',
                              'MakeAUsefulSlop: overriding core.hooksPath for a commit is not allowed, because it skips the commit gate.'),
+    'guard.git_slow': ('MakeAUsefulSlop：git 太久没有回应，没法检查这次提交，先拦下。稍等一会儿，原样重试。',
+                       'MakeAUsefulSlop: git took too long to answer, so this commit could not be checked. Wait a moment, then retry the same command.'),
     'guard.hooks_config': (('MakeAUsefulSlop 禁止改写或取消 core.hooksPath，否则之后的提交会静默跳过门禁。'
                            '如需撤销接入，请用户按 bootstrap.md 的「撤销接入」执行。'),
                            ('MakeAUsefulSlop: changing or unsetting core.hooksPath is not allowed, because later commits would '

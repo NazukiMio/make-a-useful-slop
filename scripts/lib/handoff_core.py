@@ -320,13 +320,24 @@ def read_policy(repo, guardrails_dir):
             'high_risk_paths': high_risk}
 
 
+GUARDED_MARKS = (POLICY_REL, '.maus/profile', '.maus/manifest.sha256', '.maus/gate2.sha')
+
+
+def guarded_without_git(cwd):
+    """guarded_repo from files alone, for when git does not answer in time."""
+    for folder in [Path(cwd).resolve(), *Path(cwd).resolve().parents]:
+        if (folder / '.git').exists():
+            return any(os.path.lexists(folder / rel) for rel in (*GUARDED_MARKS, '.guardrails'))
+    return False
+
+
 def guarded_repo(cwd):
     if cwd is None:
         return None
     repo = git_root(cwd)
     if repo is None:
         return None
-    for rel in (POLICY_REL, '.maus/profile', '.maus/manifest.sha256', '.maus/gate2.sha'):
+    for rel in GUARDED_MARKS:
         if os.path.lexists(repo / rel):
             return repo
     guard = repo / '.guardrails'

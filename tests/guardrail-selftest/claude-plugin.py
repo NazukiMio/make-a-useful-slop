@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
@@ -526,6 +527,21 @@ for blocked in CONFIG_BLOCKED:
     assert decision == 'deny' and 'MakeAUsefulSlop' in reason, blocked
 for allowed in CONFIG_ALLOWED:
     assert tool(repo, 'Bash', command=allowed) is None, allowed
+# A git that never answers: commits are stopped with a retry note, everything else and plain repos stay quiet.
+slow_bin = sandbox / 'claude-slow-git'
+slow_bin.mkdir()
+(slow_bin / 'git').write_text('#!/bin/sh\nexec sleep 8\n', encoding='utf-8')
+(slow_bin / 'git').chmod(0o755)
+slow_plain = sandbox / 'claude-slow-plain'
+subprocess.run(['git', 'init', '-q', str(slow_plain)], check=True)
+normal_path, env['PATH'] = env['PATH'], f"{slow_bin}:{env['PATH']}"
+with ThreadPoolExecutor(4) as pool:
+    slow = list(pool.map(lambda case: tool(case[0], 'Bash', command=case[1]), [
+        (repo, 'git commit -m x'), (repo, 'git commit --no-verify -m x'), (repo, 'git status'), (slow_plain, 'git commit -m x')]))
+env['PATH'] = normal_path
+assert slow[0][0] == slow[1][0] == 'deny' and slow[2] is None and slow[3] is None, slow
+assert 'retry' in slow[0][1] or '重试' in slow[0][1], slow
+assert '--no-verify' in slow[1][1], slow
 assert tool(repo, 'Bash', command='bash .guardrails/uninstall.sh')[0] == 'ask'
 assert tool(repo, 'Bash', command='.guardrails/uninstall.sh --dry-run') is None
 assert tool(repo, 'Bash', command='.guardrails/reseal.sh')[0] == 'deny'

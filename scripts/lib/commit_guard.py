@@ -18,6 +18,7 @@ REDIRECT = set('<>')
 HOOKS_PATH = 'core.hookspath'
 ANSI_C = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
 CONFIG_ENV = re.compile(r'GIT_CONFIG_(?:KEY_\d+|PARAMETERS)=', re.IGNORECASE)
+COMMIT_TEXT = re.compile(r'\bgit\b[^;|&\n]*\bcommit\b')
 # Codes in src/guardrails/messages.py; policy.py turns them into text.
 NO_VERIFY = 'guard.no_verify'
 SHORT_NO_VERIFY = 'guard.short_no_verify'
@@ -52,6 +53,11 @@ def confirm_request(command):
             if args and args[0] in ('uninstall', 'reseal') and args[1:] != ['--dry-run']:
                 return UNINSTALL if args[0] == 'uninstall' else RESEAL
     return None
+
+
+def mentions_commit(command):
+    return isinstance(command, str) and (
+        COMMIT_TEXT.search(command) is not None or is_blocked_git_commit(command) is not None)
 
 
 def configured_aliases(cwd):

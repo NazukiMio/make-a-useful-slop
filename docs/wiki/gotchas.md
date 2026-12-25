@@ -53,8 +53,10 @@
     - *Symptom*: The full suite fails `phase 3b-1 checks` with `verdict: tangled` and a `cycles` entry such as `onboarding.md ↔ upgrade.md`.
     - *Fix*: Keep references one-way; name the command (`maus-gate migrate`) instead of linking back to the procedure that links to you.
 
-15. **Hooks let a command through when git is too slow (open finding, 2026-12-25)**
-   - *Context*: `maus_hook.py` treats a `TimeoutExpired` (git calls stop after 4 s) as "no answer", so the tool call is allowed. Seen once in `claude-plugin.py` at load 45: a `git commit --no-verify` case got no decision; the rerun passed. Likely cause, not reproduced. Not fixed: whether to block on a timeout is the user's call.
+15. **A hook that gets no answer from git must not stay silent on commits**
+   - *Context*: git calls in the hooks stop after 4 s. All three clients used to treat that as "no answer" and let `git commit --no-verify` through. Reproduced with a fake `git` that sleeps.
+   - *Fix*: on `TimeoutExpired` each hook calls `policy.slow_git_decision`, which denies commits in guarded repos and asks for a retry; other commands pass. `guarded_without_git` finds the repo from files alone.
+   - *Known limits*: a commit through a git alias, and a machine so slow that the client stops the hook itself (10 s in Claude), still get through.
 
 16. **`printf ... | grep -q` can fail under `pipefail`**
    - *Context*: `grep -q` exits at the first match and `printf` may get SIGPIPE, so a correct result reads as a failure on a busy machine. Use `grep -q ... <<<"$OUT"` in new self-tests.

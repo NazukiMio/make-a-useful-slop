@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 plugin = Path(sys.argv[1])
@@ -244,6 +245,22 @@ for safe_cmd in (
         'toolCall': {'name': 'run_command', 'args': {'CommandLine': safe_cmd}},
     })
     assert res.stdout == '', (safe_cmd, res.stdout)
+
+
+# A git that never answers: commits are stopped with a retry note, everything else and plain repos stay quiet.
+slow_bin = sandbox / f'agy-slow-git-{edition}'
+slow_bin.mkdir()
+(slow_bin / 'git').write_text('#!/bin/sh\nexec sleep 8\n', encoding='utf-8')
+(slow_bin / 'git').chmod(0o755)
+normal_path = os.environ['PATH']
+os.environ['PATH'] = f'{slow_bin}:{normal_path}'
+with ThreadPoolExecutor(3) as pool:
+    slow = list(pool.map(lambda text: run_hook(CMD_PRE_TOOL, {
+        'hookEventName': 'PreToolUse', 'cwd': str(repo),
+        'toolCall': {'name': 'run_command', 'args': {'CommandLine': text}},
+    }), ['git commit -m x', 'git commit --no-verify -m x', 'git status']))
+os.environ['PATH'] = normal_path
+assert slow[0]['decision'] == slow[1]['decision'] == 'deny' and slow[2] == {}, slow
 
 
 def write_transcript(step_idx, prompt, responses):

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 marketplace, sandbox = map(Path, sys.argv[1:])
@@ -359,6 +360,18 @@ def pre(name, tool_input, session='session'):
 
 profile_patch = {'command': '*** Begin Patch\n*** Update File: .maus/profile\n@@\n-a\n+b\n*** End Patch'}
 assert pre('Bash', {'command': 'git commit --no-verify -m x'})['permissionDecision'] == 'deny'
+# A git that never answers: commits are stopped with a retry note, everything else and plain repos stay quiet.
+slow_bin = sandbox / 'codex-slow-git'
+slow_bin.mkdir()
+(slow_bin / 'git').write_text('#!/bin/sh\nexec sleep 8\n', encoding='utf-8')
+(slow_bin / 'git').chmod(0o755)
+normal_path = env.get('PATH', os.environ['PATH'])
+env['PATH'] = f'{slow_bin}:{normal_path}'
+with ThreadPoolExecutor(3) as pool:
+    slow = list(pool.map(lambda text: pre('Bash', {'command': text}), [
+        'git commit -m x', 'git commit --no-verify -m x', 'git status']))
+env['PATH'] = normal_path
+assert slow[0]['permissionDecision'] == slow[1]['permissionDecision'] == 'deny' and slow[2] is None, slow
 denied = pre('apply_patch', profile_patch)
 assert denied['permissionDecision'] == 'deny' and 'maus-gate grant config' in denied['permissionDecisionReason'], denied
 assert pre('apply_patch', {'command': '*** Begin Patch\n*** Add File: .maus/preferences.json\n+{}\n*** End Patch'}) is None

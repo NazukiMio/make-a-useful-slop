@@ -245,6 +245,15 @@ def handle_pre_tool_use(event, cwd):
     return {'decision': 'force_ask' if decision[0] == 'ask' else decision[0], 'reason': decision[1]}
 
 
+def slow_git(event):
+    call, cwd = event.get('toolCall'), resolve_cwd(event)
+    if event.get('hookEventName') != 'PreToolUse' or cwd is None or not isinstance(call, dict) \
+            or call.get('name') != 'run_command' or not isinstance(call.get('args'), dict):
+        return {}
+    decision = _policy.slow_git_decision(call['args'].get('CommandLine'), _core.guarded_without_git(cwd))
+    return {'decision': decision[0], 'reason': decision[1]} if decision else {}
+
+
 def handle_pre_invocation(event, cwd):
     record_active_session(event, cwd)
     if cwd is None:
@@ -320,7 +329,9 @@ if __name__ == '__main__':
     try:
         payload = json.load(sys.stdin)
         response = handle(payload) if isinstance(payload, dict) else {}
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        response = slow_git(payload)
+    except (OSError, ValueError, KeyError):
         response = {}
     if isinstance(payload, dict) and payload.get('hookEventName') == 'PreToolUse' and response == {}:
         sys.exit(0)

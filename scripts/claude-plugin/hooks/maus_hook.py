@@ -168,6 +168,16 @@ def pre_tool_use(event):
     return {'hookSpecificOutput': output} if len(output) > 1 else None
 
 
+def slow_git(event):
+    tool_input, cwd = event.get('tool_input'), event_cwd(event)
+    if event.get('hook_event_name') != 'PreToolUse' or event.get('tool_name') != 'Bash' or cwd is None \
+            or not isinstance(tool_input, dict):
+        return None
+    decision = _policy.slow_git_decision(tool_input.get('command'), _core.guarded_without_git(cwd))
+    return decision and {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': decision[0],
+                                                'permissionDecisionReason': decision[1]}}
+
+
 def marker_path(event):
     data = os.environ.get('CLAUDE_PLUGIN_DATA')
     session = event.get('session_id')
@@ -237,7 +247,9 @@ if __name__ == '__main__':
             _sessions.record(_core, 'claude', payload, event_cwd(payload))
         handler = HANDLERS.get(payload.get('hook_event_name')) if isinstance(payload, dict) else None
         response = handler(payload) if handler else None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        response = slow_git(payload)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         response = None
     if response:
         print(json.dumps(response, ensure_ascii=False))

@@ -72,6 +72,16 @@ def pre_tool_use(event, data):
                                    'permissionDecisionReason': decision[1]}}
 
 
+def slow_git(event):
+    tool_input, cwd = event.get('tool_input'), event.get('cwd')
+    if event.get('hook_event_name') != 'PreToolUse' or event.get('tool_name') != 'Bash' or not isinstance(cwd, str) \
+            or not isinstance(tool_input, dict):
+        return None
+    decision = _policy.slow_git_decision(tool_input.get('command'), _core.guarded_without_git(cwd))
+    return decision and {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': decision[0],
+                                                'permissionDecisionReason': decision[1]}}
+
+
 def handle(event):
     _sessions.record(_core, 'codex', event, event.get('cwd'))
     name = event.get('hook_event_name')
@@ -143,7 +153,9 @@ if __name__ == '__main__':
     try:
         event = json.load(sys.stdin)
         output = handle(event) if isinstance(event, dict) else None
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        output = slow_git(event)
+    except (OSError, ValueError, KeyError):
         output = None
     if output:
         print(json.dumps(output, ensure_ascii=False))

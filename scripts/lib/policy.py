@@ -307,6 +307,13 @@ def shell_writes(command):
     return targets
 
 
+def slow_git_decision(command, guarded):
+    """Git timed out, so the rules could not be checked: stop commits, let everything else through."""
+    if not guarded or not commit_guard.mentions_commit(command):
+        return None
+    return 'deny', msg(commit_guard.is_blocked_git_commit(command) or 'guard.git_slow'), None
+
+
 def shell_decision(command, grants, aliases=None, *, repo=None, cwd=None, config_active=True, frozen=frozenset()):
     if not isinstance(command, str) or not command.strip():
         return None
