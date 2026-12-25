@@ -2,9 +2,13 @@
 """Check text files written for AI (skills, prompts, instruction files) against .maus/prompt-budget (or .guardrails/prompt-budget).
 
 Rules, one per line ('#' starts a note line; a glob never contains spaces):
-  limit <glob> <max_lines|-> <max_chars|-> [<max_tokens|->]  the last matching limit line wins for a file
+  aim   <glob> <max_lines|-> <max_chars|-> [<max_tokens|->]  soft: going over prints a note and still passes
+  limit <glob> <max_lines|-> <max_chars|-> [<max_tokens|->]  hard: going over fails
+                                                             (the last matching aim or limit line wins for a file)
   deny  <glob> <python regex>                                every matching file must not match
   need  <glob> <python regex>                                every matching file must match
+  refs  <glob> <folder>                                      every `path/file.ext` in backticks whose first part is a
+                                                             folder inside <folder> must exist there
 Globs are repo-relative: '*' stays inside one folder, '**/' spans folders.
 Symlinks are skipped in both modes (the file they point to is checked under its own path);
 a covered file that is not UTF-8 text is reported, never skipped.
@@ -26,6 +30,9 @@ def resolve_default_config(root):
         if os.path.isfile(path):
             return rel
     return DEFAULT_CONFIGS[0]
+
+
+REF = re.compile(r"`([A-Za-z0-9_.-]+)/([A-Za-z0-9_./-]+\.[a-z]{1,5})(?:`|\s|#)")
 
 
 def is_cjk(code):
@@ -95,21 +102,26 @@ def parse_rules(text):
             continue
         parts = line.split(None, 2)
         kind = parts[0]
-        if kind not in ("limit", "deny", "need") or len(parts) < 3:
-            errors.append(f"line {number}: expected 'limit <glob> <lines> <chars> [<tokens>]', 'deny <glob> <regex>' or 'need <glob> <regex>'")
+        if kind not in ("aim", "limit", "deny", "need", "refs") or len(parts) < 3:
+            errors.append(f"line {number}: expected 'aim|limit <glob> <lines> <chars> [<tokens>]', 'deny|need <glob> <regex>' or 'refs <glob> <folder>'")
             continue
         glob = parts[1]
         if glob.startswith(("/", "./")) or ".." in glob.split("/"):
             errors.append(f"line {number}: glob must be repo-relative without ./ or ..")
             continue
-        if kind == "limit":
+        if kind in ("aim", "limit"):
             caps = parts[2].split()
             if len(caps) not in (2, 3) or not all(c == "-" or c.isdigit() for c in caps):
-                errors.append(f"line {number}: limit needs 2 or 3 numbers (or '-') for lines, characters, and optional tokens")
+                errors.append(f"line {number}: {kind} needs 2 or 3 numbers (or '-') for lines, characters, and optional tokens")
                 continue
             if len(caps) == 2:
                 caps.append("-")
             value = tuple(None if c == "-" else int(c) for c in caps)
+        elif kind == "refs":
+            value = parts[2].strip().rstrip("/")
+            if value.startswith("/") or ".." in value.split("/"):
+                errors.append(f"line {number}: refs folder must be repo-relative without ..")
+                continue
         else:
             try:
                 value = re.compile(parts[2])
@@ -160,7 +172,13 @@ def main():
         print(f"[prompt-check] cannot read the git index: {exc}", file=sys.stderr)
         return 2
     links = {e.split("\t", 1)[1] for e in index if e.startswith("120000 ") and "\t" in e}
+    try:
+        known = set(git(root, "ls-files", "-z").decode("utf-8").split("\0")) if opts.staged else set(paths)
+    except (UnicodeDecodeError, subprocess.CalledProcessError) as exc:
+        print(f"[prompt-check] cannot read the file list: {exc}", file=sys.stderr)
+        return 2
     hits = []
+    notes = []
     used = set()
     for path in paths:
         matched = [r for r in rules if r[3].match(path)]
@@ -182,19 +200,20 @@ def main():
         except (OSError, subprocess.CalledProcessError) as exc:
             hits.append(f"{path}: cannot be read ({exc})")
             continue
-        limits = [r for r in matched if r[1] == "limit"]
+        limits = [r for r in matched if r[1] in ("aim", "limit")]
         if limits:
-            number, _, glob, _, (max_lines, max_chars, max_tokens) = limits[-1]
+            number, size_kind, glob, _, (max_lines, max_chars, max_tokens) = limits[-1]
             lines, chars = text.count("\n"), len(text)
             tokens = estimate_tokens(text) if (max_tokens is not None or opts.stats) else None
             if opts.stats:
                 print(f"{path}: {lines} lines, {chars} chars, ~{tokens} tokens")
+            over = hits if size_kind == "limit" else notes
             if max_lines is not None and lines > max_lines:
-                hits.append(f"{path}: {lines} lines, limit {max_lines} (rule line {number}: {glob})")
+                over.append(f"{path}: {lines} lines, {size_kind} {max_lines} (rule line {number}: {glob})")
             if max_chars is not None and chars > max_chars:
-                hits.append(f"{path}: {chars} characters, limit {max_chars} (rule line {number}: {glob})")
+                over.append(f"{path}: {chars} characters, {size_kind} {max_chars} (rule line {number}: {glob})")
             if max_tokens is not None and tokens > max_tokens:
-                hits.append(f"{path}: ~{tokens} tokens, limit {max_tokens} (rule line {number}: {glob})")
+                over.append(f"{path}: ~{tokens} tokens, {size_kind} {max_tokens} (rule line {number}: {glob})")
         for number, kind, glob, _, rx in matched:
             if kind == "deny":
                 for lineno, line in enumerate(text.splitlines(), 1):
@@ -204,16 +223,27 @@ def main():
                         break
             elif kind == "need" and not rx.search(text):
                 hits.append(f"{path}: must mention /{rx.pattern}/ (rule line {number})")
+            elif kind == "refs":
+                for lineno, line in enumerate(text.splitlines(), 1):
+                    for top, rest in REF.findall(line):
+                        base = f"{rx}/{top}/"
+                        if base + rest not in known and any(k.startswith(base) for k in known):
+                            hits.append(f"{path}:{lineno}: points to {top}/{rest}, which does not exist in {rx} (rule line {number})")
 
     if not opts.staged:
         for number, kind, glob, _, _ in rules:
             if number not in used:
                 hits.append(f"rule line {number} ({kind} {glob}) matches no file: fix the path or delete the rule")
 
+    for n in notes:
+        print(f"[prompt-check] note: {n}", file=sys.stderr)
+    if notes:
+        print("[prompt-check] Longer than aimed for; this does not block. Shorten only if the text stays clear, "
+              "or move rare details into a file read on demand.", file=sys.stderr)
     for h in hits:
         print(f"[prompt-check] {h}", file=sys.stderr)
     if hits:
-        print("[prompt-check] Trim or move text into a file read only when needed. To raise a limit, ask the user first, "
+        print("[prompt-check] Fix the wording or the pointer. For a hard limit, trim or move text into a file read only when needed; to raise it, ask the user first, "
               f"then edit {opts.config} (skill 'make-a-useful-slop', procedure: prompt-check).", file=sys.stderr)
         return 1
     return 0

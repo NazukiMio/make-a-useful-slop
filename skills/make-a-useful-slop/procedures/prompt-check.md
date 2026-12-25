@@ -2,7 +2,7 @@
 
 Load ONLY when the user asks to audit or trim AI-facing prompt, skill, or instruction files (or when `prompt` is subscribed and prompt files changed significantly).
 
-**Core principle**: Prompt clarity and logical consistency matter far more than artificial line-count caps. Never compress readable instructions into dense pseudo-code just to hit a line budget, and never raise reasoning effort to compensate for a bloated or unclear prompt — fix the instructions first.
+**Core principle**: Length is a soft aim, quality is the hard bar. Contradictions, dead pointers and rules nobody can follow must be fixed; being over the length aim alone is only a note. Never compress readable instructions into dense pseudo-code just to hit a line budget, and never raise reasoning effort to compensate for a bloated or unclear prompt — fix the instructions first.
 
 ## 1. Four-Point Prompt Audit Checklist
 
@@ -20,8 +20,9 @@ When auditing prompt, skill, or instruction files, check these four real failure
 3. **Propose with diff first**: Write `<file>.proposed` alongside the original and show a unified diff before replacing the real file.
 4. **Regression check**: Re-run 3–5 representative real tasks (or include a concrete 3–5 task retest plan) to verify quality does not drop; restore any group whose removal hurts quality.
 
-## 3. Structural Hygiene (No Hard User-Facing Line Caps)
+## 3. Structural Hygiene
 
+- In `.maus/prompt-budget`, write length as `aim` (prints a note, never blocks) and quality as `deny`, `need` and `refs` (block): `refs <files> <folder>` catches pointers to files that do not exist. Use a hard `limit` only when something really cuts the text off or the user asks for it.
 - Keep entry files scannable with progressive disclosure: put rare-branch details in on-demand files instead of dumping everything into an always-loaded file.
 - Keep shared prompt files client-neutral; isolate host-specific tool names inside `adapters/`.
 - Verify that user-facing rules never leak internal AI tags (`BLOCK`, `NEEDS_DECISION`, `PASS`) or internal filenames into replies meant for non-technical users.

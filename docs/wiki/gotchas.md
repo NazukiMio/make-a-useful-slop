@@ -19,7 +19,7 @@
    - *Context*: `_load_skill_tool(..., optional=True)` returns `None` for retired tools instead of raising `FileNotFoundError` at import time. When pruning tools in `skills/make-a-useful-slop/tools/`, guard or remove their handlers in `maus_mcp_server.py` before running Studio tests.
 
 6. **Two prompt-budget configs exist during self-testing**
-   - *Context*: `--suite docs` runs `prompt-check.py` against both `.maus/prompt-budget` (local) and `tests/guardrail-selftest/prompt-budget` (tracked). Keep both updated when changing skill wiring rules.
+   - *Context*: `--suite docs` runs `prompt-check.py` against both `.maus/prompt-budget` (local) and `tests/guardrail-selftest/prompt-budget` (tracked). Keep both updated when changing skill wiring rules. Skill text length is `aim` (a note only); `deny`/`need`/`refs` and user-doc `limit` lines still fail.
 
 7. **Never leave `__pycache__` inside `scripts/*-plugin/hooks/`**
    - *Symptom*: Running `python3 -m py_compile` on plugin hook scripts creates `hooks/__pycache__/`, causing `codex-plugin.py` upgrade checks to fail (`custom or missing package files: hooks/__pycache__`).

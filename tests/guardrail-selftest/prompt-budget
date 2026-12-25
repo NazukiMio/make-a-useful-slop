@@ -1,15 +1,18 @@
 # MAUS's own rules for .maus/prompt-budget (same format as a user's .maus/prompt-budget).
-# Raising a limit is the maintainer's call; record it in docs/spec/decisions.md.
+# Raising a hard limit is the maintainer's call; record it in docs/spec/decisions.md.
 
-# Skill & reviewer text (unpacked for clarity; generous caps prevent compressed DSL).
-limit skills/make-a-useful-slop/SKILL.md 100 - 2000
-limit skills/make-a-useful-slop/procedures/*.md 120 - 2400
-limit skills/make-a-useful-slop/procedures/frontend.md 120 - 2400
-limit skills/make-a-useful-slop/procedures/frontend-craft.md 160 - 3000
-limit skills/make-a-useful-slop/procedures/frontend-extract.md 120 - 2600
-limit skills/make-a-useful-slop/profiles/*.md 60 - 800
-limit skills/make-a-useful-slop/adapters/*.md 60 - 1000
-limit scripts/*/agents/maus-reviewer.md - - 800
+# Length of text for AI is a soft aim: going over prints a note. Clarity comes first; quality rules below are hard.
+aim   skills/make-a-useful-slop/SKILL.md 100 - 2000
+aim   skills/make-a-useful-slop/procedures/*.md 120 - 2400
+aim   skills/make-a-useful-slop/procedures/frontend.md 120 - 2400
+aim   skills/make-a-useful-slop/procedures/frontend-craft.md 160 - 3000
+aim   skills/make-a-useful-slop/procedures/frontend-extract.md 120 - 2600
+aim   skills/make-a-useful-slop/profiles/*.md 60 - 800
+aim   skills/make-a-useful-slop/adapters/*.md 60 - 1000
+aim   scripts/*/agents/maus-reviewer.md - - 800
+
+# Pointers to files that do not exist (hard).
+refs skills/make-a-useful-slop/**/*.md skills/make-a-useful-slop
 
 # User docs (bilingual EN + zh-CN, line-capped).
 limit README.md 60 -
