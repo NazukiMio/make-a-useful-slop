@@ -27,6 +27,6 @@ Implement and verify four real states from a real backend cold start (**No Fixtu
 
 ## 4. Real-Host Visual Gate & Spatial Feedback
 
-1. Run `python3 <skill-dir>/tools/ui_runtime_check.py --strict-visual` (fails non-zero on overflow, broken images, console errors, stuck `opacity: 0` regions, `< 16px` mobile inputs, or placeholder hero text; outputs `480px`/`180px` thumbnails).
+1. Run `python3 <skill-dir>/tools/ui_runtime_check.py --url <running app URL> --strict-visual` (or `--dir <static dir>` instead of `--url`) (fails non-zero on overflow, broken images, console errors, stuck `opacity: 0` regions, `< 16px` mobile inputs, or placeholder hero text; outputs `480px`/`180px` thumbnails).
 2. For visual review and spatial feedback, push rendered drafts to MAUS Studio Canvas (`push_canvas_draft`) or `artifacts/artboard.html` so the user can annotate directly with exact coordinates.
-3. Run `procedures/frontend-visual-review.md` on major UI changes; apply `procedures/ui-anti-slop-taste.md` De-AI Audit only when opted in or using weaker models.
+3. Run `procedures/frontend-visual-review.md` on major UI changes; apply `procedures/ui-anti-slop-taste.md` only when opted in or using weaker models.

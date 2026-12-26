@@ -14,13 +14,13 @@ When to start at once and when to ask first: Core Principle 1 of the entry skill
   - Run a 10-second security screen (skip security checks if there is no auth, permissions, money, privacy, or public writes).
   - Flag obvious vanity/fake requirements (`[KEEP]` / `[CUT]`) and ask at most 1–2 concrete Decisions.
 - **Inline Task Brief (for non-trivial Ship work — replaces heavy upfront spec files)**:
-  - Before editing on a non-trivial task, print a concise 6-part inline brief (skip for trivial 1-line fixes):
+  - Before editing on a non-trivial task, settle these five parts; show the user only the choices they may want to change:
     - **Goal**: desired outcome in 1–2 sentences (result, not intermediate steps).
     - **Non-goals & Constraints**: explicit paths/systems not to touch, plus **Autonomous choices** (decisions allowed without interrupting the user).
     - **Done when**: observable conditions (with numbers where possible).
     - **Proof command**: the exact command that proves `Done when` (never generic "run the tests").
-  - Save **Done when** and **Proof command** to `artifacts/brief.json` as `{"goal": "...", "done_when": ["..."], "proof": ["<command>"]}`. `maus-gate verify` runs exactly these commands plus `.maus/policy.json` `verify` defaults; it no longer guesses how the repo tests itself. Add `"proof_labels": {"<command>": "<what it proves, in the user's words>"}` so the user can read the result.
     - **If blocked**: change approach within scope and continue; finish unblocked parts and report blockers; ask before substituting a different deliverable.
+  - Save **Done when** and **Proof command** to `artifacts/brief.json` as `{"goal": "...", "done_when": ["..."], "proof": ["<command>"]}`. `maus-gate verify` runs exactly these commands plus `.maus/policy.json` `verify` defaults; it no longer guesses how the repo tests itself. Add `"proof_labels": {"<command>": "<what it proves, in the user's words>"}` so the user can read the result.
 - **Lightweight persistence (no mandatory 5-doc upfront ceremony)**:
   - Always log settled product/scope choices in `docs/spec/decisions.md`.
   - **Code and tests win**: if docs disagree with current code, fix the docs; skip doc updates on small tasks that teach nothing durable.

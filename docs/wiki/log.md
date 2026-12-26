@@ -35,3 +35,7 @@ Append-only log of durable wiki updates (newest entry at the bottom).
 ## [2026-12-26] gotcha | First engineering audit: Python 3.9, lost records, text mistaken for commands
 
 Fixed three blockers and five important findings; see gotchas 17-19. The command guard now ignores commit messages, quoted operators and here-document text, and matches gate scripts only when they are run (`tests/guardrail-selftest/command-guard.py`). The comment check reads the staged version, not the file on disk.
+
+## [2026-12-26] gotcha | Prompt audit fixed and tried in fresh sessions
+
+Contradictions found by reading and by trial runs are fixed; when a review is due is now defined only in the active profile. See gotcha 20 for how to run such trials.

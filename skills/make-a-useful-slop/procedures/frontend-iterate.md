@@ -1,6 +1,6 @@
 # frontend-iterate
 
-Polish loop for module `ui` after a UI or prototype is delivered: load when the user returns feedback on it (screenshots, issue lists, "still not right"), and skip §1–§3 of the initial UI setup flow. A new page, or feedback that changes the palette, layout skeleton, or hero visual, goes back to the initial UI setup §3 instead.
+Polish loop for module `ui` after a UI or prototype is delivered: load when the user returns feedback on it (screenshots, issue lists, "still not right"), and skip §1–§3 of `procedures/frontend.md`. A new page, or feedback that changes the palette, layout skeleton, or hero visual, goes back to `procedures/frontend.md` §3 instead.
 
 ## 1. One Round = One Version
 - Prototypes: copy to `-v<N+1>` before editing and keep the previous one to compare. If a draft's layout skeleton is weak or variants only swap headers with identical lower bodies, rebuild from scratch rather than patching. App code: one round per commit.
@@ -17,7 +17,7 @@ Polish loop for module `ui` after a UI or prototype is delivered: load when the 
 - New state, fields, or APIs the UI now implies: list them, then run `product-critique.md` scope checks before building them.
 
 ## 4. Verify the Extremes Each Round
-- Run `python3 <skill-dir>/tools/ui_runtime_check.py --strict-visual --capture-dark`; fix hard failures, never waive. Before final sign-off, inspect at ~200% zoom for edge artifacts and optical centering (editing only flagged areas, leaving settled work intact), plus ~1000px mid-width and mobile dark.
+- Run `python3 <skill-dir>/tools/ui_runtime_check.py --url <running app URL> --strict-visual --capture-dark` (or `--dir <static dir>` instead of `--url`); fix hard failures, never waive. Before final sign-off, inspect at ~200% zoom for edge artifacts and optical centering (editing only flagged areas, leaving settled work intact), plus ~1000px mid-width and mobile dark.
 - Also check the real empty cold start and overloaded data (names over 60 characters, 50+ items). Reach those states with dev-only toggles kept out of product commits.
 - Layout or direction changed this round: rerun `frontend-visual-review.md`. Small fixes: self-check the captures; the profile's review rules still apply.
 
@@ -29,7 +29,10 @@ Polish loop for module `ui` after a UI or prototype is delivered: load when the 
 - Reproduce each warning; fix real ones at the root cause instead of hiding the symptom. Only warnings may be judged false positives, with the reason logged in `artifacts/iterate-notes.md`; if another implementation keeps the effect and removes the ambiguity, switch to it.
 
 ## 7. Copy Pass Every Round
-- Re-read every visible string against `ui-anti-slop-taste.md` §4: cut explanatory filler, move explanations into an info drawer or tap-to-open tip, rename coined or meme labels to plain terms, and fold advanced settings behind progressive disclosure.
+- Re-read every visible string. Move explanations into an info drawer or tap-to-open tip, rename coined or meme labels to plain terms, and fold advanced settings behind progressive disclosure.
+- Cut filler taglines, marketing adjectives, cheerleading welcome copy, headings repeated as subtitles, and full-sentence explanations beside obvious controls.
+- Flag coined sci-fi labels, fake live telemetry badges, and parenthetical defensive-excuse copy echoing AI rules (e.g., `"(stores links only, does not host)"`).
+- Make gallery thumbnails direct click targets without redundant "View Detail" buttons.
 
 ## 8. Round Report
 - Use the 3-item delivery report in the user's report tier: under "what works now", one line per feedback item (done, changed, or waiting on the user), then what was and was not verified. Never name internal files or tools to the user.

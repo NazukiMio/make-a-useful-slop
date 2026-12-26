@@ -6,7 +6,7 @@ Source-blind **Visual Blind Review** for module `ui`. Run in an isolated visual 
 - **Allowed inputs ONLY**: current viewport captures (`desktop-1440.png`, `mobile-390.png`, dark capture if present), `480px`/`180px` thumbnails (`thumb-desktop-480.png`, `thumb-mobile-180.png`), a 1-sentence product fact blurb, 5-axis target tone, and hard brand constraints (plus `DESIGN.md` for existing-app polish). Do NOT pass coder prose "visual north stars".
 - **Forbidden inputs**: source HTML/CSS/JS, `frontend-craft.md`, coder rationale, or prior review scores.
 
-## 2. Five Hard Veto Rules (Any Hit = UNSHIPPABLE, Score Cap <= 7)
+## 2. Five Hard Veto Rules (Any Hit = UNSHIPPABLE, Score Below 6)
 1. **Illegible real text**: overlapping, clipped (including vertical CJK clipping in `<select>`/`<input>`), overflowed, or broken CJK orphan lines (`number + unit` split, 1–2 char trail) at 100% viewport scale.
 2. **Lazy / placeholder hero visual**: a generic gradient blob, thin icon, pasted rectangular box, garbled AI-text image, or empty box standing in for a declared visual asset.
 3. **Skin-swap & AI-safe template flatness**: fails if swapping the product name leaves the hero indistinguishable, OR if any surface (including workbenches) collapses into a uniform card wall mirroring top navigation, hides concrete domain artifacts behind text summaries, or reads as a generic admin template against top-craft category peers.

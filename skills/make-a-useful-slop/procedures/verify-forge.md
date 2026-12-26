@@ -15,4 +15,4 @@ Create a repeatable from-scratch verification playbook at `docs/spec/verify-play
 3. **Self-test from scratch**: Run the playbook once in a clean temp environment and clean up. Optional host-local pointer (<=15 lines) links to the playbook path without duplicating steps.
 
 ## 2. Keep in Sync
-Update `docs/spec/verify-playbook.md` in the same task whenever adding features, applying "After First Working Version" UX fixes, changing entry points, or updating acceptance examples.
+Update `docs/spec/verify-playbook.md` in the same task whenever adding features, applying "First Working Version" UX fixes, changing entry points, or updating acceptance examples.

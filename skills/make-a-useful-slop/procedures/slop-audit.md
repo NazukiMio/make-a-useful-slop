@@ -2,15 +2,17 @@
 
 Independent review rests on real execution and usage evidence. The main session finishes mechanical verification first; the read-only reviewer focuses exclusively on product usability, sustained-use gaps, and real code defects. AI fixes reproducible defects autonomously and escalates only product trade-offs.
 
+**Audit of an existing repo (the user asked for an opinion, not a change)**: report only and change no code; fix after the user decides. There is no diff, so skip `review_pack.py` and `git diff <diff_base>..HEAD`; run the main flow, then apply Section 2 to the entry points and core files. The main session may do this itself; say so in the report. The log and `review.json` steps below do not apply.
+
 ## 1. Triage & Non-Overlapping Roles
 
 1. **Existing repo / scope creep triage**: On an existing repo with visible bloat (or lacking scope clarity), run `procedures/product-critique.md` "Existing Project" before auditing code.
 2. **Main-session verification (run first, directly in main session)**:
    - Run full tests, linters, `maus-gate verify` (when required), and normal playbook flows (`docs/spec/verify-playbook.md` when present) directly in the main session — never spawn a separate test-runner subagent.
-   - Start the review only when `artifacts/verify-output.log` and `artifacts/verify-report.json` exist for the current `HEAD`.
-   - Before spawning review, run `python3 <skill-dir>/tools/review_pack.py --repo . --base <pre-task-sha>` (writes `artifacts/review-pack.md` strictly as a factual index, with zero coder commentary). Under markdown-only installs, locate changes via `git diff --stat`.
+   - Start the review only when `artifacts/verify-output.log` matches the current `HEAD`. Require a matching `artifacts/verify-report.json` too only when `delivery` is active or `maus-gate verify` was run.
+   - For changes over about 10 files, run `python3 <skill-dir>/tools/review_pack.py --repo . --base <pre-task-sha>` (writes `artifacts/review-pack.md` strictly as a factual index, with zero coder commentary) before spawning review. Under markdown-only installs, locate changes via `git diff --stat`.
 3. **Read-only reviewer (strict order)**:
-   - Read `artifacts/review-pack.md`, verify `artifacts/verify-output.log` matches current `HEAD` + `artifacts/verify-report.json`, and **skip re-running already-passed normal-flow checks**.
+   - Read `artifacts/review-pack.md` (or `git diff --stat` when there is none), verify `artifacts/verify-output.log` (and `artifacts/verify-report.json`, when required above) matches current `HEAD`, and **skip re-running already-passed normal-flow checks**.
    - Complete Section 2 **before** reading `docs/spec/decisions.md` so prior rationale never biases defect discovery.
 
 ## 2. Five UX Checks + Substance Audit (UX First, Then Diff)
@@ -40,7 +42,7 @@ Independent review rests on real execution and usage evidence. The main session 
 ## 3. Compact Output, Self-Fix & Max 2 Review Rounds
 
 - **Compact structured findings only**: Output `verdict`, `commit/range`, concise bullets (`[severity] location — repro command/evidence -> expected vs actual`), and **one explicit line on what the review/checks did not cover**.
-- **`BLOCK`** (must attach executable repro or real-viewport coordinates): Main session fixes and re-submits round-2 by continuing/messaging the same reviewer with incremental `git diff <prev_sha>..HEAD` + fresh `artifacts/verify-output.log` and `verify-report.json`.
+- **`BLOCK`** (must attach executable repro or real-viewport coordinates): Main session fixes and re-submits round-2 by continuing/messaging the same reviewer with incremental `git diff <prev_sha>..HEAD` + fresh `artifacts/verify-output.log` (and `verify-report.json`, when required above).
 - **`NEEDS_DECISION`**: Unreproducible disagreements, missing env, or product trade-offs -> format as Decisions for the user.
 - **`PASS`**: Zero `BLOCK` and zero `NEEDS_DECISION`. Record `track: eng` score via `record_review_score` when available.
 - **Engineering score (0–10)**: covers code, tests and safety only, never whether the product is worth having (`procedures/product-score.md`). 6 = passes, main flow really run. 7–8 = edge cases, repeat use and failure recovery run too. 9–10 = also held up in long real use. Start at 6 and add only for evidence you name. A round that does not pass is recorded below 6.

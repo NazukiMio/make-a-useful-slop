@@ -72,3 +72,7 @@
 19. **Saving in Studio is read, change, write**
    - *Context*: parallel chats lost records, and a file that could not be parsed was replaced by an empty one.
    - *Fix*: a tool that saves goes into `SAVING_TOOLS` (one lock for all MAUS processes). `_atomic_write_text` refuses to replace damaged JSON; opening Studio leaves such a file alone.
+
+20. **A trial session that cannot read the skill proves nothing**
+   - *Context*: `claude -p --plugin-dir <plugin>` in a throwaway project still produced good answers, but every read of `procedures/` had been denied, so the text under test was never used.
+   - *Fix*: pass `--add-dir=<plugin folder>` too, build the plugin with `HOME`, `XDG_CONFIG_HOME`, `MAUS_RUNTIME_HOME`, `MAUS_BIN_DIR` and `MAUS_CONFIG_DIR` pointing at a temp folder, and check `permission_denials` in the result before judging. Run the same task twice: one run hid that the review trigger was worded two ways.

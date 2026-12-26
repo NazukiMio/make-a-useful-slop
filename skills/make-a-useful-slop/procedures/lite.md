@@ -24,7 +24,7 @@ Pause and suggest graduating to **Ship (Standard)** via `procedures/graduate.md`
 - Persistent user data or multiple independent features appear; or
 - The user wants deterministic Git gates, `ui`, or `review` modules.
 
-If light security is enabled, self-check `procedures/security-check.md` Light Checklist before delivery.
+If the work touches login, money, or privacy and stays in Explore, self-check `procedures/security-check.md` Light Checklist before delivery.
 
 ## 5. Minimal Persistence
 

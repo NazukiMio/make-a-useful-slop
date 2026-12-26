@@ -4,11 +4,9 @@ Read before spawning any subagent or running verification/review.
 
 ## Core Rule: Single-Agent Iterative Loop First
 
-Software engineering is stateful and tightly coupled. Default to a **single-agent iterative loop** in the main session: read code, edit files, run real tests/linters, read errors, and iterate.
+Follow the entry skill's single-agent rule: plan, edit, run every check, and read errors in the main session.
 
-- Do **not** split routine coding, repo exploration, or test execution across multiple subagents.
 - Never offload small search/read lookups to weaker models when the main session would need the full context anyway.
-- Run all build, test, linter, `maus-gate verify`, and playbook checks **directly in the main session**.
 
 ## Model Tier (version-free)
 
@@ -26,11 +24,11 @@ Before claiming delivery on substantial changes:
 2. Append each verification command via `cmd 2>&1 | tee -a artifacts/verify-output.log`.
 3. Inspect the tail and `artifacts/verify-report.json` directly. Never fake E2E runs with in-memory mocks.
 
-## Independent Review Delegation (Substantial / High-Risk Work Only)
+## Independent Review Delegation (When the Profile Asks)
 
-Spawn a subagent **only** when independent review is genuinely warranted (`review` subscribed on substantial/feature-sized or high-risk changes) or when running isolated multi-candidate bake-offs (`worktree_arena.py`).
+Spawn a subagent **only** for the independent review that the active profile asks for (`review` subscribed; see its Risk-Tiered Triggers), for a visual review, product score or prompt check whose procedure asks for a fresh reviewer, or when running isolated multi-candidate bake-offs (`worktree_arena.py`).
 
-- **Initial review**: Spawn a fresh read-only reviewer (no inherited conversation history, read-only tools/commands only). Follow the active review checklist (`procedures/slop-audit.md`).
+- **Initial review**: Spawn a fresh read-only reviewer (no inherited conversation history, read-only tools/commands only). Follow the checklist of the review you were asked for: `procedures/slop-audit.md` for code, otherwise the procedure that asked for the fresh reviewer, including its limits on what the reviewer may see.
 - **Round-2 re-review (after fixing `BLOCK` findings)**: Continue/message the same read-only reviewer with the incremental `git diff <prev_sha>..HEAD`, updated `artifacts/verify-output.log`, and updated `artifacts/verify-report.json` (or spawn fresh if the host cannot continue).
 - **Cross-family preference**: On Strict or high-risk changes, prefer a different model family from the coder when available; otherwise disclose degradation.
-- Disclose the actual reviewer model and reasoning tier in delivery (`unknown` if hidden); never fabricate self-certification files.
+- On Strict, disclose the actual reviewer model and reasoning tier in delivery (`unknown` if hidden). Never fabricate self-certification files.

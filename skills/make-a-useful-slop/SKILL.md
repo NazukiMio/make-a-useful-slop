@@ -22,7 +22,7 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
 
 2. **Single-agent iterative loop first**
    - Do planning, implementation, and build/test verification directly in the main session.
-   - Do not split tightly coupled coding work into a multi-agent committee. Spawn a fresh read-only subagent only for independent review on substantial/high-risk work (see `procedures/team.md`).
+   - Do not split tightly coupled coding work into a multi-agent committee. Spawn a fresh read-only subagent only for the independent review that the active profile or the loaded procedure asks for (see `procedures/team.md`).
 
 3. **Protect the main flow, delete old paths & keep the repo clean**
    - In a fix or refactor, **delete the old code path by default**. Ask before adding an alias, shim, or fallback.
@@ -49,7 +49,9 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
 | Unfamiliar or recurring problem, new project, new infrastructure | `procedures/research.md` (own failures, existing projects and upstream issues before own design) |
 | Bugfix / small edit | Small-fix path in active profile (minimal diff, targeted verification, no heavy review) |
 | Unattended run (`/goal`, `/loop`, Persistent mode, "keep going until it passes") | `procedures/long-run.md` (goal contract, frozen judge, external runner each round) |
-| Delivery / wrap-up | Verify directly in the main session; if `delivery` is active and code changed, make sure `artifacts/brief.json` holds this task's proof commands, commit, and run `maus-gate verify` (it runs only declared checks) before claiming done; report the 3 delivery items below |
+| User says "remember …" | `procedures/spokesperson.md` §4 (where to file it) |
+| New feature, `artifacts/review.json` is left from an earlier task, and there is no `docs/spec/verify-playbook.md` | `procedures/verify-forge.md`, before delivery |
+| Delivery / wrap-up | Verify directly in the main session; if `delivery` is active and the change is more than a tiny fix as the active profile defines it (Strict: every change), make sure `artifacts/brief.json` holds this task's proof commands (format: `procedures/product-critique.md` §1), commit, and run `maus-gate verify` (it runs only declared checks) before claiming done; report the 3 delivery items below |
 
 - If `adapters/` inside this skill has a file, read it directly instead of guessing client behavior.
 - Module map (load from `procedures/` only when subscribed):
@@ -60,14 +62,14 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
   - `structure` -> `structure-check.md`
   - `ui` -> `frontend.md` (UI feedback -> `frontend-iterate.md`)
   - `prompt` -> `prompt-check.md`
-- On-demand procedures (load only when triggered): `onboarding.md`, `lite.md`, `graduate.md`, `long-run.md`, `bootstrap.md`, `upgrade.md`, `guardrail-forger.md`, `verify-forge.md`, `ambition-boost.md`, `spokesperson.md`, `frontend-extract.md`, `ui-anti-slop-taste.md`, `research.md`, `product-score.md`, `team.md` (before spawning any reviewer/subagent).
+- On-demand procedures (load only when triggered): `onboarding.md`, `lite.md`, `graduate.md`, `long-run.md`, `bootstrap.md`, `upgrade.md`, `guardrail-forger.md`, `ambition-boost.md`, `spokesperson.md`, `frontend-extract.md`, `ui-anti-slop-taste.md`, `research.md`, `product-score.md`, `team.md` (before spawning any reviewer/subagent).
 
 ## Implementation & Delivery
 
 - Prefer minimal diffs, root-cause fixes, and zero filler comments.
 - Apply security checks per subscribed tier without obscuring normal user validation errors. If touching auth, money, or privacy while `security` is unsubscribed, remind once.
 - Write raw verification output to `artifacts/` per `procedures/team.md`; never fabricate self-certification logs.
-- When `review` is subscribed on substantial work, follow `procedures/slop-audit.md`: fix reproducible defects autonomously and re-verify, surfacing only product choices.
+- When `review` is subscribed and the active profile asks for a review (every new feature in Standard), follow `procedures/slop-audit.md`: fix reproducible defects autonomously and re-verify, surfacing only product choices.
 - Delivery reports cover **3 items only**:
   1. What works now and how to try it;
   2. Decisions (if any);
