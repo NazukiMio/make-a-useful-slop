@@ -122,6 +122,19 @@
         "type": "string"
       }
     },
+    "content_id": {
+      "type": "string",
+      "pattern": "^(|[0-9a-f]{40}([0-9a-f]{24})?)$"
+    },
+    "uncommitted": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "checks_passed": {
+      "type": "boolean"
+    },
     "overall_pass": {
       "type": "boolean"
     }

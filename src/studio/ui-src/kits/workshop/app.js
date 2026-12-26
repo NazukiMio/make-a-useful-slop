@@ -423,6 +423,9 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
       status: r.status || '',
       round: r.round,
       since: r.commits_since || 0,
+      changed: Array.isArray(r.changed) ? r.changed : [],
+      changedN: r.changed_count || 0,
+      scope: r.scope || '',
       report_path: r.report_path || '',
       dimensions: Array.isArray(r.dimensions) ? r.dimensions : [],
       finding_counts: r.finding_counts && typeof r.finding_counts === 'object' ? r.finding_counts : null,
@@ -430,9 +433,11 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
   }
   const failed = (r) => /^(block|unshippable|needs_decision|fail|revise)/i.test(r.status);
   const RESULT = () => ({ KEEP: [tr('Worth continuing'), ''], NARROW: [tr('Narrow it down'), 'is-amber'], STOP: [tr('Better to stop'), 'is-amber'], SOUND: [tr('Holds up'), ''], NEEDS_WORK: [tr('Needs work'), 'is-amber'] });
-  const outdated = (r) => ui.track !== 'prod' && r.since > 0;
+  const outdated = (r) => ui.track !== 'prod' && (r.since > 0 || r.changedN > 0);
   function resultOf(r) { return outdated(r) ? [tr('Needs an update'), 'is-idle'] : RESULT()[r.status] || (failed(r) ? [tr('Did not pass'), 'is-amber'] : null); }
-  const sinceText = (r) => (r.since ? tr('{n} {n|commit|commits} since this review', { n: r.since }) : '');
+  const sinceText = (r) => (r.changedN ? tr('{n} {n|file|files} changed since this review', { n: r.changedN }) : r.since ? tr('{n} {n|commit|commits} since this review', { n: r.since }) : '');
+  const SCOPE = () => ({ change: tr('This change only'), repo: tr('Whole repository') });
+  const fileList = (names, total) => names.slice(0, 3).join(', ') + (total > 3 ? ` ${tr('and {n} more', { n: total - 3 })}` : '');
   const QUESTION = () => ({ used: tr('Already used'), demand: tr('People would want it'), stay: tr('Users stay'), edge: tr('Better than existing projects'), script: tr('Beats a small script'), focus: tr('No bloat'), flow: tr('Core workflow works'), ease: tr('Easy to use'), agree: tr('No contradictions'), reach: tr('Every rule gets read'), clear: tr('Clear instructions'), current: tr('Up to date'), tested: tr('Tried on real tasks'), lean: tr('Not wordy') })
   const byAnswers = () => ['prod', 'prompt'].includes(ui.track);
   const BASIS = () => ({ observed: ui.track === 'prompt' ? tr('Read and quoted') : tr('Tried'), inferred: tr('Inferred'), none: tr('No evidence') });
@@ -534,8 +539,8 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
       : '';
     $('#rp-slide').innerHTML = `
       <div class="rp-head">
-        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${T.src}</span></div>
-        <div style="min-width:0"><h2 id="rp-title">${tr('Round {x1} · {d}', { x1: rpIdx + 1, d: esc(r.d) })}</h2><p class="lead"><b>${esc([(resultOf(r) || [])[0], sinceText(r)].filter(Boolean).join(' · '))}</b></p><p class="lead">${esc(r.sum || tr('This round has no summary'))}</p></div>
+        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${SCOPE()[r.scope] || T.src}</span></div>
+        <div style="min-width:0"><h2 id="rp-title">${tr('Round {x1} · {d}', { x1: rpIdx + 1, d: esc(r.d) })}</h2><p class="lead"><b>${esc([(resultOf(r) || [])[0], sinceText(r)].filter(Boolean).join(' · '))}</b></p><p class="lead">${esc(r.sum || tr('This round has no summary'))}</p>${r.changed.length ? `<p class="lead">${esc(tr('Changed: {files}', { files: fileList(r.changed, r.changedN) }))}</p>` : ''}</div>
         <div class="rp-score">${r.s.toFixed(1)}<small> / 10</small><em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? tr('First review') : tr('{x1}{x2} from last round', { x1: delta >= 0 ? '+' : '−', x2: Math.abs(delta).toFixed(1) })}</em></div>
       </div>
       ${dimsHtml}${countsHtml}${reportSec}
@@ -604,6 +609,7 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
     if (!v || v.status === 'unknown') return [tr('Never checked'), 'is-idle'];
     if (v.status === 'stale') return [tr('Needs a re-check'), 'is-idle'];
     if (v.status === 'pass') return [tr('Passed'), ''];
+    if (v.status === 'ready') return [tr('Ready to commit'), ''];
     return [tr('{failed} failed', { failed: v.failed }), 'is-amber'];
   }
   let citySignature = '';
@@ -715,12 +721,13 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
     const when = v.updated_at ? ago(v.updated_at) : '';
     const [title, sq, act, primary] = {
       pass: [tr('All checks passed'), '', tr('Check again'), false],
+      ready: [tr('Ready to commit'), '', tr('Check again'), false],
       fail: [tr('{failed} {failed|check|checks} failed', { failed: v.failed }), 'is-amber', tr('Have the assistant fix the {failed}', { failed: v.failed }), true],
       stale: [tr('Changed since the last check'), 'is-idle', tr('Check again'), true],
     }[v.status] || [tr('Not checked yet'), 'is-idle', tr('Run checks'), true];
     const meta = v.status === 'unknown' ? tr(v.top_failure)
-      : stale ? joinList([when && tr('Last check: {when}', { when }), h.commits_since && tr('{commits_since} {commits_since|commit|commits} since', { commits_since: h.commits_since })].filter(Boolean))
-        : when && tr('Checked {when}', { when });
+      : stale ? [when && tr('Last check: {when}', { when }), v.changed?.length ? tr('Changed: {files}', { files: fileList(v.changed, v.changed.length) }) : h.commits_since && tr('{commits_since} {commits_since|commit|commits} since', { commits_since: h.commits_since })].filter(Boolean).join(' · ')
+        : [when && tr('Checked {when}', { when }), v.status === 'ready' && tr('{n} {n|file|files} not committed yet', { n: v.uncommitted })].filter(Boolean).join(' · ');
     const done = checks.filter((c) => c.ok !== null).sort((a, b) => a.ok - b.ok)
       .map((c) => evRow(c.ok ? 'ok' : 'bad', tr(c.name), `${stale ? tr('then: ') : ''}${c.ok ? tr('Passed') : tr('Failed')}`));
     const gaps = [...checks.filter((c) => c.ok === null).map((c) => tr(c.name)), ...(h.not_tried || [])].map((x) => evRow('gap', x));

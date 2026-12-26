@@ -9,7 +9,7 @@ In your first conversation the agent asks at most one question: does the project
 | Part | What it does | Light | Standard | Strict |
 | :--- | :--- | :---: | :---: | :---: |
 | Commit gate | Before each commit, blocks new `.env` files, `TODO`s with no issue link and a short list of chatty phrases in newly added comments, and leaked keys (key scanning belongs to the Security part and needs `gitleaks`: used in Standard when installed, required in Strict) | — | ✓ | ✓ |
-| Delivery check | After a turn that changed code, checks that the work is committed and that the proof commands the agent declared passed | — | ✓ | ✓ |
+| Delivery check | After a turn that changed code, checks that the proof commands the agent declared passed on the files as they are now, committed or not | — | ✓ | ✓ |
 | Requirements check | Asks when your idea is ambiguous, cuts features you do not need, stops scope creep | only if stuck | short | full |
 | Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
 | Structure check | Shows which features get tangled with each other (a hint, never forced) | — | can add | ✓ |

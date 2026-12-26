@@ -27,7 +27,7 @@ This is a guardrail for the common ways an agent does these things, not a sandbo
 
 ## Delivery check
 
-In a project whose package includes it (Standard and Strict do), every turn that changed code ends with a check: is the work committed, and does the verification report match the current commit? You see whether it passed and, if not, what is missing. It reads only these facts, never guesses from what the agent said, and never sends the agent back. If your package includes independent review, it also tells you whether the current commit has a review record (`artifacts/review.json`).
+In a project whose package includes it (Standard and Strict do), every turn that changed code ends with a check: does the verification result belong to the files as they are now? You see whether it passed, is ready to commit, or failed and why. Uncommitted work counts: commit it unchanged and the result still holds; edit it and it has to be checked again. It reads only these facts, never guesses from what the agent said, and never sends the agent back. If your package includes independent review, it also tells you whether these changes have a review record (`artifacts/review.json`).
 
 Where you see the result: Claude Code and Antigravity show it in the conversation; Codex shows it under **… → Hook stats → Stop** below the reply.
 

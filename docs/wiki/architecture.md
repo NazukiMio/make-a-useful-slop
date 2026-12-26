@@ -33,9 +33,13 @@ All files live in the project's `artifacts/`; `_read_verify_summary` and `_read_
 
 | File | Written by | Shown as |
 | :--- | :--- | :--- |
-| `verify-report.json`, `review.json` | `maus-gate verify`, the reviewer round | headline and per-check rows; a result is outdated once `HEAD`, the worktree or the brief's proof commands moved on |
+| `verify-report.json`, `review.json` | `maus-gate verify`, the reviewer round | headline and per-check rows; a result is outdated once the content id (`src/guardrails/snapshot.py`) or the brief's proof commands moved on; reports without an id fall back to comparing commits |
 | `brief.json` | the assistant before coding | goal, and `proof_labels` as plain names for the proof commands |
 | `handover.json` | the assistant at delivery | untried cases, decisions to make, issues pinned on screenshots; ignored when its `head_sha` matches neither `HEAD` nor the report |
+
+## What a result belongs to
+
+`src/guardrails/snapshot.py` gives the current files one id: the git tree of everything not ignored, minus MAUS's records, worked out in a temporary index and object folder. Committing unchanged files keeps the id, so verify results (`content_id` in the report), `review.json` and rounds in `review-history.json` follow the content, not the commit. `artifacts/snapshots/<id>` keeps the file list so the panel can name what changed. `overall_pass` still means passed and committed; `checks_passed` with exit 3 means ready to commit. A sealed or strict project needs one more verify after the commit, because its seal compares commits.
 
 ## Key Invariants
 

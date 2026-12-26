@@ -2,6 +2,7 @@
 import importlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -121,7 +122,7 @@ def delivery_after_recording(home):
     assert core.turn_verdict(ws, GATE, start) == passed, 'committing the record keeps the report and the review valid'
     state = tool('app_get_state', {'workspace_path': str(ws)})[0]['structuredContent']['state']
     assert state['project']['verify_summary']['status'] == 'pass', state['project']['verify_summary']
-    dirty, old = (core.msg('turn.fail', reason=core.msg(k)) for k in ('turn.dirty', 'turn.report_old'))
+    changed = core.msg('turn.fail', reason=core.msg('turn.changed', files='a.py、b.py、c.py' if core._messages.ui_lang() == 'zh' else 'a.py, b.py, c.py'))
     (ws / 'a.py').write_text('a = 2\n')
     assert core.turn_verdict(ws, GATE, start) is None, 'a one-shot change ends without a MAUS line'
     (ws / 'b.py').write_text('b = 1\n' * 100)
@@ -130,15 +131,68 @@ def delivery_after_recording(home):
     assert core.turn_verdict(ws, GATE, start) is None
     now = {'start': core.code_state(ws)}
     (ws / 'c.py').write_text('c = 1\n' * 60)
-    assert core.turn_verdict(ws, GATE, now) == dirty, 'small turns add up since the last verified commit'
+    assert core.turn_verdict(ws, GATE, now) == changed, 'small turns add up since the last verified commit'
     git(ws, 'add', '-A')
     git(ws, 'commit', '-qm', 'more work')
-    assert core.turn_verdict(ws, GATE, now) == old
+    assert core.turn_verdict(ws, GATE, now) == changed
     (ws / 'artifacts/verify-report.json').unlink()
     assert core.one_shot_sized(ws, now['start'], '')
     assert not core.one_shot_sized(ws, now['start'], 'c.py'), 'a high-risk path is never one-shot'
     assert core.load_line({'level': 'strict'}, 'x').startswith('Load skill x')
     assert 'one-shot' in core.load_line({'level': 'standard'}, 'x')
+
+
+def before_the_commit(home):
+    """Check and review first, commit after: the result follows the files, and any edit ends it."""
+    core = importlib.import_module('handoff_core')
+    ws = project(home, 'uncommitted')
+    start = {'start': core.code_state(ws)}
+
+    def verify():
+        done = subprocess.run(['bash', str(GATE / 'verify.sh')], cwd=ws, capture_output=True, text=True, timeout=60, check=False)
+        return done.returncode, json.loads((ws / 'artifacts/verify-report.json').read_text())
+
+    def panel():
+        shown = tool('app_get_state', {'workspace_path': str(ws)})[0]['structuredContent']['state']['project']
+        return shown['verify_summary'], shown['review_history'][-1] if shown['review_history'] else None
+
+    (ws / 'new file.py').write_text('a = 1\n' * 160)
+    (ws / 'notes.md').write_text('x\n')
+    objects = sorted(ws.glob('.git/objects/*/*'))
+    code, report = verify()
+    assert (code, report['checks_passed'], report['overall_pass']) == (3, True, False), report
+    assert report['uncommitted'] == ['new file.py', 'notes.md'], report
+    assert sorted(ws.glob('.git/objects/*/*')) == objects and not git(ws, 'diff', '--cached', '--name-only'), 'the repository is left alone'
+    ready = core.msg('turn.ready', count=2)
+    assert core.turn_verdict(ws, GATE, start) == core._messages.sentences(ready, core.msg('turn.no_review_yet', file=core.REVIEW_FILE))
+    (ws / 'artifacts/review.json').write_text(json.dumps({'head_sha': git(ws, 'rev-parse', 'HEAD'), 'verdict': 'PASS'}))
+    assert core.turn_verdict(ws, GATE, start) != ready, 'a commit id cannot vouch for uncommitted files'
+    (ws / 'artifacts/review.json').write_text(json.dumps({'content_id': report['content_id'], 'verdict': 'PASS'}))
+    assert core.turn_verdict(ws, GATE, start) == ready
+    tool('record_review_score', {**score(ws, 'x'), 'scope': 'change'})
+    checks, review = panel()
+    assert (checks['status'], checks['uncommitted'], checks['checks'][-1]['ok']) == ('ready', 2, True), checks
+    assert (review['scope'], review['changed_count'], review['commits_since']) == ('change', 0, 0), review
+    git(ws, 'add', '-A')
+    git(ws, 'commit', '-qm', 'as checked')
+    assert core.turn_verdict(ws, GATE, start) == core.msg('turn.pass'), 'committing unchanged files keeps the result'
+    checks, review = panel()
+    assert checks['status'] == 'pass' and checks['checks'][-2] == {'name': 'All changes committed', 'ok': True} and review['changed_count'] == 0, checks
+    assert core.one_shot_sized(ws, {'head': ''}, ''), 'later small edits are counted from the commit that holds the checked files'
+    (ws / 'notes.md').write_text('y\n')
+    checks, review = panel()
+    assert checks['status'] == 'stale' and checks['changed'] == ['notes.md'] == review['changed'], (checks, review)
+    (ws / 'notes.md').write_text('x\n')
+    assert panel()[0]['status'] == 'pass', 'undoing the edit brings the result back'
+    (ws / 'key.py').write_text('k = "' + 'ghp_' + '1234567890abcdefghijklmnopqrstuvwx12"\n')
+    if shutil.which('gitleaks'):
+        assert verify()[0] == 1 and json.loads((ws / 'artifacts/verify-report.json').read_text())['gitleaks_exit'] == 1, 'secrets are found before the commit'
+    (ws / 'key.py').write_text('# TO' 'DO: later\nx = 1\n')
+    assert verify()[1]['comment_exit'] == 1, 'new files get the comment check too'
+    (ws / 'key.py').write_text('x = 1\n')
+    policy = json.loads((ws / '.maus/policy.json').read_text())
+    (ws / '.maus/policy.json').write_text(json.dumps({**policy, 'verify': ['echo x >> grows.txt']}))
+    assert verify()[1]['checks_passed'] is False, 'files that change during the checks were not checked'
 
 
 def web_page(home):
@@ -182,7 +236,7 @@ def web_page(home):
     assert page.count('.catch(lost)') == 2 and 'document.hidden' not in page
 
 
-CHECKS = (damaged_files, damaged_settings, parallel_saves, delivery_after_recording, web_page)
+CHECKS = (damaged_files, damaged_settings, parallel_saves, delivery_after_recording, before_the_commit, web_page)
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp).resolve()
     os.environ.update(MAUS_CONFIG_DIR=str(base / 'cfg'), XDG_CONFIG_HOME=str(base / 'xdg'), MAUS_NO_BROWSER='1', MAUS_GATE_HOME=str(GATE))

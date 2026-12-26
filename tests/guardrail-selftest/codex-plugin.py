@@ -282,7 +282,7 @@ assert not hook('UserPromptSubmit', 4, permission_mode='plan')
 edit_code()
 assert not hook('Stop', 4)
 plain_note = handoff(5)
-assert plain_note.startswith('MakeAUsefulSlop · 交付核对没通过') and '未提交变更' in plain_note, plain_note
+assert plain_note.startswith('MakeAUsefulSlop · 交付核对没通过') and '缺少 artifacts/verify-report.json' in plain_note, plain_note
 report_prefs = sandbox / 'handoff-xdg/make-a-useful-slop/prefs.json'
 assert json.loads(report_prefs.read_text()) == {'lang': 'zh', 'lang_auto': True}
 git('add', '-A')
@@ -301,7 +301,7 @@ document = {
 
 def commit_code(text=None, write=True, **fields):
     edit_code()
-    git('add', 'tool.py')
+    git('add', 'tool.py', '.maus/policy.json')
     git('commit', '-qm', 'turn')
     if text is not None:
         report.write_text(text)
@@ -317,7 +317,7 @@ edit_code()
 assert not hook('Stop', 9, session_id='other-session')
 assert '没通过' in hook('Stop', 9)
 git('checkout', '--', 'tool.py')
-assert '旧提交' in handoff(10, lambda: commit_code(write=False))
+assert '上次检查之后代码又改了' in handoff(10, lambda: commit_code(write=False))
 assert '检查命令没通过：pytest -q' in handoff(11, lambda: commit_code(overall_pass=False, checks=[{'source': 'brief', 'command': 'pytest -q', 'exit': 1}]))
 (repo / '.maus/policy.json').write_text('{"level": "standard", "modules": ["gate", "critique:brief", "security:light"]}\n')
 assert not handoff(12)
@@ -344,7 +344,7 @@ env['PLUGIN_DATA'] = str(sandbox / 'handoff-data')
 assert not handoff(17, mode='plan')
 assert not handoff(18, transcript_path=None)
 long_turn = json.dumps({'type': 'response_item', 'payload': 'a' * 1_100_000}) + '\n'
-assert '未提交变更' in handoff(19, transcript_suffix=long_turn)
+assert '上次检查之后代码又改了' in handoff(19, transcript_suffix=long_turn)
 assert not handoff(20, mode='plan', transcript_suffix=long_turn)
 git('checkout', '--', 'tool.py')
 

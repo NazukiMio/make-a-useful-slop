@@ -315,7 +315,7 @@ assert turn(0, action=None, prompt='再检查一遍') == ''
 assert turn(5, action=lambda: (repo / 'notes.md').write_text('docs\n'), reply='done') == ''
 (repo / 'notes.md').unlink()
 plain_note = turn(10, prompt='<USER_REQUEST>\n不用检查\n</USER_REQUEST>', reply='想先问你：按钮用哪个颜色？')
-assert '交付核对没通过' in plain_note and '未提交变更' in plain_note, plain_note
+assert '交付核对没通过' in plain_note and '缺少 artifacts/verify-report.json' in plain_note, plain_note
 assert '交付核对没通过' in turn(15, lambda: (repo / 'style.css').write_text('a{}\n'))
 git('add', '-A')
 git('commit', '-qm', 'Advance fixture')
@@ -344,7 +344,7 @@ def commit_code(text=None, write=True, **fields):
 assert '不符合 schema 0.6' in turn(20, lambda: commit_code('{invalid'))
 passed = turn(30, commit_code)
 assert '交付核对通过' in passed and '审稿记录' in passed, passed
-assert '旧提交' in turn(40, lambda: commit_code(write=False))
+assert '上次检查之后代码又改了' in turn(40, lambda: commit_code(write=False))
 assert '检查命令没通过：pytest -q' in turn(50, lambda: commit_code(overall_pass=False, checks=[{'source': 'brief', 'command': 'pytest -q', 'exit': 1}]))
 
 
@@ -368,7 +368,7 @@ write_transcript(80, plan_prompt, [{'content': '计划完成', 'tool_calls': [{'
 assert run_hook(CMD_POST_INV, base_event('PostInvocation', plan_prompt)) == {}
 write_transcript(80, plan_prompt, [{'content': '执行完成。'}])
 note = run_hook(CMD_POST_INV, base_event('PostInvocation', plan_prompt))
-assert '未提交变更' in note['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
+assert '上次检查之后代码又改了' in note['injectSteps'][0]['systemMessage']['metadata']['user_markdown']
 git('checkout', '--', 'tool.py')
 
 # Verify "Get to Know You" SessionStart full-profile injection, legacy unset trigger, & human hand-edit diff sensing

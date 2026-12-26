@@ -68,7 +68,8 @@ The installed runtime (`~/.local/share/maus/runtime/`) is the judge; this repo i
 
 - `checks[]`: every declared command that ran, its source (`brief`, `policy`, `module`, `frozen`) and exit code.
 - `checks_declared: false`: no `proof` in `artifacts/brief.json` and no `verify` in `.maus/policy.json`; a repo with the `gate` module fails.
-- `overall_pass: true` covers the gate's own checks and declared commands. It does not say a review happened; that evidence is `artifacts/review.json` matching HEAD.
+- `overall_pass: true` covers the gate's own checks and declared commands. It does not say a review happened; that evidence is `artifacts/review.json` whose `content_id` matches the current files.
+- `checks_passed: true` with `overall_pass: false` (exit 3): everything passed on uncommitted work; `uncommitted` lists the files.
 
 ## 9. Measure Whether a Procedure Group Helps a Model
 

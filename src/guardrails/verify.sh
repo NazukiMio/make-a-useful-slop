@@ -28,6 +28,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     -h | --help)
       echo "Usage: maus-gate verify [--since <ancestor-ref>] [--include-manual <module>]"
+      echo "Uncommitted work is checked too. Exit 0: passed and committed. 3: passed, not committed yet. 1 or 2: did not pass."
       exit 0
       ;;
     *)
@@ -59,8 +60,16 @@ REPORT="artifacts/verify-report.json"
 mkdir -p artifacts
 
 HEAD_SHA=$(git rev-parse --verify -q HEAD) || {
-  echo "[verify] no commits yet; commit first so evidence can bind to HEAD." >&2
+  echo "[verify] no commits yet; the checks compare with the first commit." >&2
   exit 1
+}
+
+# The result belongs to the files as they are now; committing them unchanged keeps it.
+SNAPSHOT="$GATE_HOME/snapshot.py"
+CONTENT_BEFORE=$(python3 -I -B "$SNAPSHOT" id) || CONTENT_BEFORE=""
+UNCOMMITTED=$(python3 -I -B "$SNAPSHOT" uncommitted) || {
+  echo "[verify] could not list the uncommitted files." >&2
+  exit 2
 }
 
 LEVEL=$(read_level) || LEVEL="invalid"
@@ -139,7 +148,7 @@ if [ "$SEAL_REQUIRED" = true ]; then
   fi
 fi
 
-GITLEAKS_HINT="[verify] Secret scan failed (it scans the whole git history). A real secret: remove it, rotate it, and load it from the environment. A false positive, or one already removed but still in an old commit: a human adds the Fingerprint line from the finding above to .gitleaksignore."
+GITLEAKS_HINT="[verify] Secret scan failed (it scans the whole git history and the uncommitted changes). A real secret: remove it, rotate it, and load it from the environment. A false positive, or one already removed but still in an old commit: a human adds the Fingerprint line from the finding above to .gitleaksignore."
 
 # secrets over full history
 GL_CONFIG=""
@@ -150,10 +159,11 @@ GITLEAKS_EXIT=0
 if [ "$SEAL_REQUIRED" = false ] && ! scan_enabled; then
   GITLEAKS_EXIT=127
 elif command -v gitleaks >/dev/null 2>&1; then
-  if [ -n "$GL_CONFIG" ]; then
-    gitleaks git --redact --no-banner --config="$GL_CONFIG" . || GITLEAKS_EXIT=$?
-  else
-    gitleaks git --redact --no-banner . || GITLEAKS_EXIT=$?
+  GL_ARGS=(--redact --no-banner)
+  [ -z "$GL_CONFIG" ] || GL_ARGS+=("--config=$GL_CONFIG")
+  gitleaks git "${GL_ARGS[@]}" . || GITLEAKS_EXIT=$?
+  if [ "$GITLEAKS_EXIT" -eq 0 ] && [ -n "$UNCOMMITTED" ]; then
+    python3 -I -B "$SNAPSHOT" run gitleaks git --staged "${GL_ARGS[@]}" . || GITLEAKS_EXIT=$?
   fi
   [ "$GITLEAKS_EXIT" -eq 0 ] || echo "$GITLEAKS_HINT" >&2
 else
@@ -173,7 +183,7 @@ if engineering_enabled; then
     [ -f "$f" ] || continue
     is_infra_path "$f" && continue
     ALL_CODE+=("$f")
-  done < <(git -c core.quotePath=false ls-files -z)
+  done < <(git -c core.quotePath=false ls-files -z --cached --others --exclude-standard)
 elif [ "$LEVEL" != "invalid" ]; then
   echo "[verify] Note: the 'gate' module is not on; the comment check and the declared-checks requirement are skipped. Add \"gate\" to modules in $POLICY_FILE to enable them." >&2
 fi
@@ -273,6 +283,14 @@ fi
 CLEAN=true
 [ -z "$(git status --porcelain -- . ':(exclude)artifacts' "${RECORD_EXCLUDES[@]}")" ] || CLEAN=false
 
+CONTENT_ID=$(python3 -I -B "$SNAPSHOT" id) || CONTENT_ID=""
+STEADY=true
+if [ "$CLEAN" = false ] && { [ -z "$CONTENT_ID" ] || [ "$CONTENT_ID" != "$CONTENT_BEFORE" ]; }; then
+  STEADY=false
+  echo "[verify] Files changed while the checks were running, so the results do not count:" >&2
+  [ -z "$CONTENT_BEFORE" ] || python3 -I -B "$SNAPSHOT" changed "$CONTENT_BEFORE" | head -n 20 >&2
+fi
+
 HIDDEN_INDEX=$(hidden_index_files)
 if [ -n "$HIDDEN_INDEX" ]; then
   CLEAN=false
@@ -315,12 +333,16 @@ elif [ -n "$INIT_NORM" ] && [ "$(git cat-file -t "$INIT_NORM" 2>/dev/null)" = co
 else
   CHANGED_FILES=$(git -c core.quotePath=false diff-tree --root --no-commit-id --name-only -r HEAD)
 fi
+[ -z "$UNCOMMITTED" ] || CHANGED_FILES="$CHANGED_FILES"$'\n'"$UNCOMMITTED"
 
 COMMENT_EXIT=0
 COMMENT_BASE=${DIFF_BASE:-$(adoption_base)}
 if [ "${#ALL_CODE[@]}" -gt 0 ]; then
   if [ -n "$COMMENT_BASE" ]; then
     python3 "$GATE_HOME/comment-guard.py" --since "$COMMENT_BASE" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+    if [ -n "$UNCOMMITTED" ]; then
+      python3 -I -B "$SNAPSHOT" run python3 "$GATE_HOME/comment-guard.py" --staged "${ALL_CODE[@]}" || COMMENT_EXIT=$?
+    fi
   else
     python3 "$GATE_HOME/comment-guard.py" "${ALL_CODE[@]}" || COMMENT_EXIT=$?
   fi
@@ -374,13 +396,15 @@ if [ "$GITLEAKS_EXIT" -eq 0 ] || { [ "$SEAL_REQUIRED" = false ] && [ "$GITLEAKS_
   GITLEAKS_OK=true
 fi
 
-PASS=false
+CHECKS_PASSED=false
 if [ "$LEVEL" != "invalid" ] && { [ "$SEAL_REQUIRED" = false ] || [ "$MANIFEST_OK" = true ]; } &&
-  [ "$TAMPER_JSON" = "[]" ] && [ "$CLEAN" = true ] &&
+  [ "$TAMPER_JSON" = "[]" ] && [ "$STEADY" = true ] &&
   [ "$GITLEAKS_OK" = true ] && [ "$COMMENT_EXIT" -eq 0 ] && [ "$CHECKS_FAILED" -eq 0 ] &&
   { [ "$CHECKS_DECLARED" = true ] || ! engineering_enabled; }; then
-  PASS=true
+  CHECKS_PASSED=true
 fi
+PASS=false
+[ "$CHECKS_PASSED" = false ] || PASS=$CLEAN
 
 SCHEMA_FILE="$GATE_HOME/verify-report.schema.json"
 jq -n \
@@ -392,14 +416,16 @@ jq -n \
   --argjson high_risk_files "$HR_JSON" --argjson audit_required "$AUDIT_REQUIRED" \
   --argjson gitleaks_exit "$GITLEAKS_EXIT" --argjson comment_exit "$COMMENT_EXIT" \
   --argjson checks_declared "$CHECKS_DECLARED" --argjson checks "$CHECKS_JSON" --argjson done_when "$DONE_WHEN_JSON" \
-  --argjson overall_pass "$PASS" \
+  --argjson overall_pass "$PASS" --argjson checks_passed "$CHECKS_PASSED" \
+  --arg content_id "$CONTENT_ID" --argjson uncommitted "$(to_array "$(head -n 500 <<<"$UNCOMMITTED")")" \
   '{schema_version: $schema_version, profile_level: $profile_level,
     head_sha: $head_sha, gate2_sha: $gate2_sha, init_sha: $init_sha, diff_base: $diff_base,
     timestamp_utc: $timestamp_utc, manifest_ok: $manifest_ok, worktree_clean: $worktree_clean,
     tamper_files: $tamper_files,
     high_risk_files: $high_risk_files, audit_required: $audit_required,
     gitleaks_exit: $gitleaks_exit, comment_exit: $comment_exit,
-    checks_declared: $checks_declared, checks: $checks, done_when: $done_when, overall_pass: $overall_pass}' >"$REPORT"
+    checks_declared: $checks_declared, checks: $checks, done_when: $done_when, content_id: $content_id, uncommitted: $uncommitted,
+    checks_passed: $checks_passed, overall_pass: $overall_pass}' >"$REPORT"
 
 if [ ! -f "$SCHEMA_FILE" ] || ! validate_report_schema "$SCHEMA_FILE" "$REPORT"; then
   echo "[verify] Schema validation failed against $SCHEMA_FILE" >&2
@@ -408,5 +434,9 @@ fi
 
 cat "$REPORT"
 if [ "$PASS" = true ]; then exit 0; fi
+if [ "$CHECKS_PASSED" = true ]; then
+  echo "[verify] Everything passed on the files as they are now. They are not committed yet; committing them unchanged keeps this result$([ "$SEAL_REQUIRED" = false ] || echo ', but a sealed repository needs one more run after the commit')." >&2
+  exit 3
+fi
 if [ "$LEVEL" = "invalid" ] || [ "$TAMPER_JSON" != "[]" ] || { [ "$SEAL_REQUIRED" = true ] && [ "$MANIFEST_OK" != true ]; }; then exit 2; fi
 exit 1

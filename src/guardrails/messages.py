@@ -38,12 +38,20 @@ def msg(code, **values):
     return text.format(**values) if values else text
 
 
+def listed(names, limit=3):
+    """A few file names, then how many more."""
+    more = len(names) - limit
+    shown = ('、' if ui_lang() == 'zh' else ', ').join(names[:limit])
+    return shown + (msg('list.more', count=more) if more > 0 else '')
+
+
 def sentences(*parts):
     return ('' if ui_lang() == 'zh' else ' ').join(part for part in parts if part)
 
 
 MESSAGES = {
     # Shared terms
+    'list.more': (' 等，另有 {count} 个文件', ' and {count} more'),
     'tier.explore': ('探索', 'Explore'),
     'tier.light': ('轻量', 'Light'),
     'tier.medium': ('标准', 'Standard'),
@@ -105,24 +113,26 @@ MESSAGES = {
     'turn.policy': ('当前仓库的 .maus/policy.json 缺失、无效，或还是旧配置没迁移。',
                     '.maus/policy.json is missing, invalid, or still in the old format.'),
     'turn.git_status': ('无法读取 Git 工作区状态。', 'The Git working tree could not be read.'),
-    'turn.dirty': ('工作区有未提交变更，验证报告无法覆盖当前工作区。',
-                   'There are uncommitted changes, which the verification report does not cover.'),
-    'turn.no_commit': ('仓库还没有提交，验证报告需要绑定到提交。',
-                       'The repository has no commit yet, and a verification report belongs to a commit.'),
+    'turn.ready': ('检查都通过了，可以提交：还有 {count} 个文件没提交。',
+                   'All checks passed, ready to commit: {count} files not committed yet.'),
+    'turn.no_review_yet': ('这些改动没有审稿记录（{file}）。', 'These changes have no review record ({file}).'),
+    'turn.changed': ('上次检查之后又改了 {files}。', 'Changed since the last check: {files}.'),
+    'turn.sealed_commit': ('这个项目封存过检查规则，提交后要再跑一次 maus-gate verify。',
+                           'This project seals its check rules, so run maus-gate verify once more after the commit.'),
+    'turn.no_commit': ('仓库还没有第一个提交，检查没有可以对照的起点。',
+                       'The repository has no first commit yet, so the checks have nothing to compare with.'),
     'turn.report_missing': ('缺少 {file}。', '{file} is missing.'),
     'turn.report_not_file': ('{file} 不是仓库内的普通文件。', '{file} is not a regular file inside the repository.'),
     'turn.report_too_big': ('{file} 超出了检查大小。', '{file} is too large to check.'),
     'turn.report_schema': ('{file} 不符合 schema {version} 报告格式。', '{file} does not follow report schema {version}.'),
-    'turn.report_old': ('验证报告对应旧提交。', 'The verification report belongs to an older commit.'),
+    'turn.report_old': ('上次检查之后代码又改了。', 'The code changed after the last check.'),
     'turn.report_level': ('验证报告与当前护栏档位不一致。', 'The verification report was made for a different check level.'),
-    'turn.report_dirty': ('验证跑完后工作区有改动，报告不算数。',
-                          'Files changed after verification ran, so the report does not count.'),
     'turn.no_checks': ('没有声明检查命令：在 artifacts/brief.json 写 proof，或请用户在 .maus/policy.json 写 verify。',
                        ('No check command is declared: add `proof` to artifacts/brief.json, or ask the user to add `verify` to '
                        '.maus/policy.json.')),
     'turn.check_failed': ('检查命令没通过：{command}。', 'A check command failed: {command}.'),
     'turn.checks_failed': ('检查命令没通过：{command} 等 {count} 条。', '{count} check commands failed, starting with: {command}.'),
-    'turn.not_passed': ('当前提交的护栏验证未通过。', 'Verification did not pass for this commit.'),
+    'turn.not_passed': ('护栏验证没通过。', 'Verification did not pass.'),
     'turn.gate_older': ('已安装插件门禁版本 {ours} 低于仓库要求版本 {need}，请先升级 MAUS 插件后重跑 maus-gate verify。',
                         ('The installed gate {ours} is older than the {need} this repository needs. Upgrade the MAUS plugin, '
                         'then run maus-gate verify again.')),

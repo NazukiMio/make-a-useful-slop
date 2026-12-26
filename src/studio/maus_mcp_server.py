@@ -94,7 +94,9 @@ _BASE = Path(__file__).resolve().parents[1]
 _RUNTIME = _BASE if (_BASE / 'manifest.json').is_file() else None
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_RUNTIME / 'lib' if _RUNTIME else _BASE.parent / 'scripts/lib'))
+sys.path.append(str(_BASE / 'guardrails'))
 sessions = importlib.import_module('sessions')
+snapshot = importlib.import_module('snapshot')
 
 
 def _find_repo_or_plugin_root():
@@ -2213,7 +2215,7 @@ REVIEW_HISTORY_LIMIT = 5
 CANVAS_PREVIEW_EXTS = {'html': frozenset({'.html', '.htm'}), 'image': frozenset({'.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'})}
 CANVAS_PREVIEW_MAX_BYTES = 2 * 1024 * 1024
 HEALTH_FILE_MAX_BYTES = 256 * 1024
-VERIFY_UNKNOWN = {'status': 'unknown', 'updated_at': '', 'passed': 0, 'failed': 0, 'top_failure': '', 'checks': [], 'head_sha': ''}
+VERIFY_UNKNOWN = {'status': 'unknown', 'updated_at': '', 'passed': 0, 'failed': 0, 'top_failure': '', 'checks': [], 'head_sha': '', 'uncommitted': 0, 'changed': []}
 CANVAS_TOOL_NAMES = frozenset({
     'push_canvas_draft', 'app_get_canvas_state', 'app_save_canvas_annotations',
     'app_set_draft_status', 'app_list_pending_annotations', 'app_send_annotations',
@@ -2486,8 +2488,9 @@ CHECK_NAMES = {
     'ui-runtime': say('Pages open correctly'),
     'maus-gate freeze --check': say('Pass criteria unchanged'),
 }
-STUDIO_RECORDS = ('artifacts', '.maus/canvas', '.maus/review-history.json', '.maus/preferences.json', '.maus/requested-tier.json')
+STUDIO_RECORDS = snapshot.RECORDS
 _DIRTY_CACHE = {}
+_FILES_CACHE = {}
 
 
 def _short_text(raw, limit=80):
@@ -2514,6 +2517,48 @@ def _worktree_dirty(ws, head):
     return dirty
 
 
+def _reviewed_files(args):
+    """Id of the files a review is recorded for. Worked out before the save lock, so parallel saves do not wait for git."""
+    ws = args.get('workspace_path') if isinstance(args, dict) else None
+    repo = Path(ws).expanduser() if isinstance(ws, str) and ws else None
+    return snapshot.save(repo.resolve()) if repo and (repo / '.git').exists() else ''
+
+
+def _files_now(ws):
+    """(id of the current files or '', uncommitted paths). Worked out again only when the commit or an uncommitted file moved."""
+    try:
+        names = snapshot.uncommitted(ws)
+    except (OSError, subprocess.SubprocessError):
+        return '', []
+    stamps = []
+    for name in names:
+        try:
+            info = (ws / name).lstat()
+            stamps.append((name, info.st_mtime_ns, info.st_size, info.st_mode))
+        except OSError:
+            stamps.append((name, 0, 0, 0))
+    key = (_git_head_marker(ws), tuple(stamps))
+    hit = _FILES_CACHE.get(str(ws))
+    if not hit or hit[0] != key:
+        if len(_FILES_CACHE) >= 64:
+            _FILES_CACHE.clear()
+        hit = _FILES_CACHE[str(ws)] = (key, snapshot.content_id(ws, timeout=10), {})
+    return hit[1], names
+
+
+def _changed_since(ws, content):
+    """Paths that differ from an earlier id: [] when nothing does, None when that can no longer be told."""
+    now, _names = _files_now(ws)
+    if not now or not isinstance(content, str) or not content:
+        return None
+    if now == content:
+        return []
+    seen = _FILES_CACHE[str(ws)][2]
+    if content not in seen:
+        seen[content] = snapshot.changed_since(ws, content, timeout=10)
+    return seen[content]
+
+
 def _same_work(ws, old, new):
     """True when two commits differ only in the records Studio itself writes."""
     return re.fullmatch(r'[0-9a-f]{7,64}', old) is not None and _git_line(
@@ -2533,7 +2578,7 @@ def _read_brief(ws):
     }
 
 
-def _report_checks(ws, rep, brief):
+def _report_checks(ws, rep, brief, passed, committed):
     """One row per check: ok is True, False, or None for a check that did not run."""
     cfg_dir, _ = _resolve_project_config_dir(ws)
     sealed = rep.get('profile_level') == 'strict' or any((cfg_dir / n).is_file() for n in ('manifest.sha256', 'gate2.sha'))
@@ -2548,13 +2593,15 @@ def _report_checks(ws, rep, brief):
         rows.append((say('Check commands written'), False))
     if sealed or rep.get('manifest_ok') is True or rep.get('tamper_files'):
         rows.append((say('Check rules unchanged'), rep.get('manifest_ok') is True and not rep.get('tamper_files')))
-    rows.append((say('All changes committed'), rep.get('worktree_clean') is True))
-    if rep.get('overall_pass') is True:
+    if committed is not None:
+        rows.append((say('All changes committed'), committed))
+    if passed is True:
         rows = [(name, ok or None) for name, ok in rows]
-    elif rep.get('overall_pass') is False and all(ok is not False for _name, ok in rows):
+    elif passed is False and all(ok is not False for _name, ok in rows):
         rows.append((say('Other checks'), False))
     review, _found = _read_health_json(ws, 'artifacts', 'review.json')
-    same = isinstance(review, dict) and rep.get('head_sha') and review.get('head_sha') == rep.get('head_sha')
+    key = 'content_id' if isinstance(review, dict) and review.get('content_id') else 'head_sha'
+    same = isinstance(review, dict) and rep.get(key) and review.get(key) == rep.get(key) and (key == 'content_id' or committed is True)
     rows.append((say('Review by another AI'), {'PASS': True, 'BLOCK': False}.get(review.get('verdict')) if same else None))
     return [{'name': name, 'ok': ok} for name, ok in rows]
 
@@ -2571,16 +2618,24 @@ def _read_verify_summary(ws):
         if not isinstance(rep, dict):
             return unknown
         brief = _read_brief(ws)
-        rows = _report_checks(ws, rep, brief)
+        content = rep.get('content_id') if isinstance(rep.get('content_id'), str) else ''
+        now, uncommitted = _files_now(ws) if content else ('', [])
+        passed = rep.get('checks_passed', rep.get('overall_pass'))
+        # A sealed repository compares commits, so a result from before the commit has to be run again.
+        recheck = bool(now and not uncommitted and passed and not rep.get('overall_pass') and (rep.get('gate2_sha') or rep.get('profile_level') == 'strict'))
+        rows = _report_checks(ws, rep, brief, passed, (True if now == content and not uncommitted else None) if now else rep.get('worktree_clean') is True)
         failed = [r['name'] for r in rows if r['ok'] is False]
         ran = [c.get('command') for c in rep['checks'] if isinstance(c, dict)] if isinstance(rep.get('checks'), list) else []
         rep_head = rep.get('head_sha') if isinstance(rep.get('head_sha'), str) else ''
         head = _git_head_marker(ws) if rep_head else ''
         moved = bool(rep_head and head and head != rep_head) and not _same_work(ws, rep_head, head)
-        stale = (moved or any(c not in ran for c in brief['proof'])
-                 or bool(rep_head and rep.get('worktree_clean') is True and _worktree_dirty(ws, head)))
+        outdated = (now != content or recheck) if now else (
+            moved or bool(rep_head and rep.get('worktree_clean') is True and _worktree_dirty(ws, head)))
+        stale = outdated or any(c not in ran for c in brief['proof'])
         return {
-            'status': 'stale' if stale else ('fail' if failed else 'pass'),
+            'status': 'stale' if stale else 'fail' if failed else 'ready' if now and uncommitted else 'pass',
+            'uncommitted': len(uncommitted),
+            'changed': (_changed_since(ws, content) or [])[:20] if now else [],
             'updated_at': rep['timestamp_utc'][:32] if isinstance(rep.get('timestamp_utc'), str) else '',
             'passed': sum(r['ok'] is True for r in rows),
             'failed': len(failed),
@@ -2669,6 +2724,7 @@ def _resolve_safe_artifact_report(repo, raw_rel):
 
 
 REVIEW_TRACKS = ('prod', 'fe', 'eng', 'arch', 'prompt')
+REVIEW_SCOPES = ('change', 'repo')
 PASS_SCORE = 6.0
 FAILING_STATUS = ('BLOCK', 'UNSHIPPABLE', 'NEEDS_DECISION', 'FAIL', 'REVISE')
 PRODUCT_QUESTIONS = ('used', 'demand', 'stay', 'edge', 'script', 'focus', 'flow', 'ease')
@@ -2944,7 +3000,7 @@ def _read_review_history(ws):
     rows = doc.get('rounds', doc) if isinstance(doc, dict) else doc
     if not isinstance(rows, list):
         return []
-    out, shas = [], []
+    out, seen = [], []
     for r in rows:
         if not isinstance(r, dict):
             continue
@@ -2962,6 +3018,7 @@ def _read_review_history(ws):
             'status': r['status'][:16] if isinstance(r.get('status'), str) else '',
             'updated_at': r['updated_at'][:32] if isinstance(r.get('updated_at'), str) else '',
             'summary': r['summary'][:300] if isinstance(r.get('summary'), str) else '',
+            'scope': r['scope'] if r.get('scope') in REVIEW_SCOPES else '',
         }
         if isinstance(r.get('report_path'), str) and r['report_path'].strip():
             try:
@@ -2976,15 +3033,21 @@ def _read_review_history(ws):
         if counts:
             rec['finding_counts'] = counts
         out.append(rec)
-        shas.append(r.get('head_sha'))
+        seen.append((r.get('head_sha'), r.get('content_id')))
     for track in REVIEW_TRACKS:
         last = max((i for i, r in enumerate(out) if r['track'] == track), default=None)
         if last is None:
             continue
         count = None
-        only = ('--', '*.md') if track == 'prompt' else ()
-        if isinstance(shas[last], str) and re.fullmatch(r'[0-9a-f]{40,64}', shas[last]):
-            count = _git_line(ws, 'rev-list', '--count', shas[last] + '..HEAD', *only)
+        sha, content = seen[last]
+        changed = _changed_since(ws, content)
+        if changed is not None:
+            changed = [name for name in changed if track != 'prompt' or name.endswith('.md')]
+            out[last].update(commits_since=0, changed=changed[:20], changed_count=len(changed))
+            continue
+        only = ('--', '*.md') if track == 'prompt' else ('--', *snapshot.WITHOUT_RECORDS)
+        if isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{40,64}', sha):
+            count = _git_line(ws, 'rev-list', '--count', sha + '..HEAD', *only)
         elif re.match(r'\d{4}-\d\d-\d\d', out[last]['updated_at']):
             count = _git_line(ws, 'rev-list', '--count', '--since=' + out[last]['updated_at'], 'HEAD', *only)
         out[last]['commits_since'] = int(count) if count and count.isdigit() else 0
@@ -3863,6 +3926,7 @@ class MausStudioServer:
                         'max_score': {'type': 'number', 'description': 'Defaults to 10.'},
                         'product': {'type': 'object', 'description': 'Track prod only. Keys used, demand, stay, edge, script, focus, flow, ease, each {"score": 0-10, "basis": "observed|inferred|none", "evidence": "one line", "advice": [{"kind": "fix|look", "text": "...", "links": [{"title": "...", "url": "https://..."}]}]}. Answers below 6 need advice. No evidence counts for at most 2, inferred for at most 5.'},
                         'prompt': {'type': 'object', 'description': 'Track prompt only. Keys agree, reach, clear, current, tested, lean, each in the same form as product.'},
+                        'scope': {'type': 'string', 'enum': list(REVIEW_SCOPES), 'description': 'change = only the current change was reviewed (committed or not), repo = the whole repository.'},
                         'status': {'type': 'string', 'description': 'Reviewer verdict word, e.g. SHIPPABLE, UNSHIPPABLE, PASS, BLOCK.'},
                         'summary': {'type': 'string', 'description': 'One sentence: the most important finding.'},
                         'report_path': {'type': 'string', 'description': 'Optional repo-relative artifacts/*.md report path.'},
@@ -4014,6 +4078,7 @@ class MausStudioServer:
         prev_conv_id = self._current_conv_id
         self._current_conv_id = active_conv_id if isinstance(active_conv_id, str) else ''
         try:
+            self._reviewed = _reviewed_files(args) if name == 'record_review_score' else ''
             with _saving(self.prefs_path.parent) if name in SAVING_TOOLS else contextlib.nullcontext():
                 return self._call_tool_inner(name, args)
         except OSError as exc:
@@ -4231,7 +4296,7 @@ class MausStudioServer:
 
         if name == 'app_build_issue_report':
             prefs_now = _read_prefs(self.prefs_path)
-            snapshot = {
+            setup = {
                 'lang': prefs_now.get('lang', ''),
                 'report': prefs_now.get('report', ''),
                 'reframe': bool((prefs_now.get('reframe') or {}).get('on')),
@@ -4240,16 +4305,16 @@ class MausStudioServer:
             if ws:
                 proj = _read_project_state(ws)
                 if proj.get('profile_exists'):
-                    snapshot['tier'] = proj.get('display_tier', '')
-                    snapshot['modules'] = list(proj.get('modules') or [])
-                    snapshot['sealed'] = bool(proj.get('sealed'))
+                    setup['tier'] = proj.get('display_tier', '')
+                    setup['modules'] = list(proj.get('modules') or [])
+                    setup['sealed'] = bool(proj.get('sealed'))
             try:
                 rep = ISSUE_REPORT.build_issue_report(
                     args.get('description', ''),
                     category=str(args.get('category') or 'other'),
                     maus_version=self.version,
                     harness=str(self.host.profile().get('name') or ''),
-                    snapshot=snapshot,
+                    snapshot=setup,
                     workspace_path=ws or '',
                 )
             except ValueError as exc:
@@ -4442,6 +4507,10 @@ class MausStudioServer:
             head = _git_line(repo, 'rev-parse', '--verify', 'HEAD')
             if head:
                 entry['head_sha'] = head
+            if self._reviewed:
+                entry['content_id'] = self._reviewed
+            if args.get('scope') in REVIEW_SCOPES:
+                entry['scope'] = args['scope']
             if norm_report:
                 entry['report_path'] = norm_report
             if dims:

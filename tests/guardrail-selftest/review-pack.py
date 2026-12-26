@@ -75,25 +75,37 @@ assert code == 0 and 'is not in the history of HEAD; using where they forked' in
 
 code, default, _ = pack()
 assert code == 0 and 'default: last commit only' in default, default
+content = default.split('Content id: `')[1].split('`')[0]
 (repo / 'artifacts').mkdir(exist_ok=True)
-(repo / 'artifacts/verify-report.json').write_text(json.dumps({'diff_base': base, 'head_sha': head}))
+(repo / 'artifacts/verify-report.json').write_text(json.dumps({'diff_base': base, 'content_id': content}))
 (repo / 'artifacts/verify-output.log').write_text(f'HEAD {base} clean\nok\nHEAD {head} clean\nok\n')
 code, reported, _ = pack()
-assert code == 0 and 'diff_base in the verification report' in reported and '`artifacts/verify-report.json`: for HEAD' in reported
-assert '`artifacts/verify-output.log`: last run is for HEAD\n' in reported, reported
+assert code == 0 and 'diff_base in the verification report' in reported and '`artifacts/verify-report.json`: for the current files' in reported
+assert '`artifacts/verify-output.log`: last run is for the current files\n' in reported, reported
 (repo / 'artifacts/verify-output.log').write_text(f'HEAD {head} clean\nHEAD {base} clean\n')
 assert 'last run is for another commit, possibly stale' in pack()[1]
-(repo / 'artifacts/verify-report.json').write_text(json.dumps({'diff_base': base, 'head_sha': base}))
+(repo / 'artifacts/verify-report.json').write_text(json.dumps({'diff_base': base, 'content_id': base}))
 assert 'default: last commit only' in pack()[1]
-(repo / 'artifacts/verify-report.json').write_text(json.dumps({'diff_base': git('rev-parse', 'main'), 'head_sha': head}))
+(repo / 'artifacts/verify-report.json').write_text(json.dumps({'diff_base': git('rev-parse', 'main'), 'content_id': content}))
 stale = pack()[1]
 assert 'default: last commit only' in stale and 'theirs' not in stale, stale
 (repo / 'artifacts/verify-output.log').write_text(f'HEAD {head} clean\n')
 (repo / 'src/util.py').write_text('def helper():\n    return 3\n')
 (repo / 'scratch.txt').write_text('x\n')
 dirty = pack()[1]
-assert 'uncommitted changes' in dirty and '`src/util.py` +1 -1' in dirty and '`scratch.txt` (new, untracked)' in dirty, dirty
-assert 'had or has uncommitted changes' in dirty, dirty
+assert '2 files not committed yet, covered here' in dirty and f'base `{head}` (default: the uncommitted changes only' in dirty, dirty
+assert '## Changes (2 files)\n- `scratch.txt` +1 -0 (not committed)\n- `src/util.py` +1 -1 (not committed)\n' in dirty, dirty
+assert '`src/util.py`: helper' in dirty and 'possibly stale' in dirty, dirty
+now = dirty.split('Content id: `')[1].split('`')[0]
+(repo / 'artifacts/verify-output.log').write_text(f'HEAD {head} dirty content {now}\n')
+git('add', 'src/util.py')
+staged = git('diff', '--cached', '--name-only')
+wide = pack('--base', base)[1]
+assert '`src/pay.ts` +2 -0\n' in wide and '`src/util.py` +1 -1 (not committed)' in wide, wide
+assert 'verify-output.log`: last run is for the current files' in wide and git('diff', '--cached', '--name-only') == staged, wide
+git('add', '-A', 'scratch.txt')
+git('commit', '-qm', 'as reviewed')
+assert f'Content id: `{now}`' in pack()[1], 'committing the reviewed files unchanged keeps the id'
 code, _, err = pack('--base', 'nope')
 assert code == 2 and 'nope' in err, err
 assert subprocess.run([sys.executable, str(tool), '--repo', str(sandbox)], capture_output=True,

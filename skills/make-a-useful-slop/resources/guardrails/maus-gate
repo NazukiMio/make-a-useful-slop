@@ -63,6 +63,7 @@ usage() {
 Usage:
   maus-gate commit [args...]
   maus-gate verify [--since <ref>]
+  maus-gate content
   maus-gate reseal [--dry-run]
   maus-gate grant <deferred|config|secret|uninstall> | --revoke
   maus-gate freeze [--add] <verifier-or-test-paths...> | --status [--json] | --check
@@ -114,6 +115,10 @@ case "$cmd" in
   verify)
     [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
     exec bash "$GATE_HOME/verify.sh" "$@"
+    ;;
+  content)
+    [ -n "$GATE_HOME" ] || die "No active MAUS gate found."
+    exec python3 -I -B "$GATE_HOME/snapshot.py" id
     ;;
   grant)
     scope=${1:-}
@@ -249,6 +254,7 @@ PY
       pre-commit
       prompt-check.py
       reseal.sh
+      snapshot.py
       ui-check.py
       uninstall.sh
       verify-report.schema.json

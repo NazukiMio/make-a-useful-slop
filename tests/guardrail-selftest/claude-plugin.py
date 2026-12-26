@@ -637,7 +637,7 @@ def edit_code():
 
 def commit_code(report_text=None, **fields):
     edit_code()
-    git(repo, 'add', 'src/turn_code.py')
+    git(repo, 'add', 'src/turn_code.py', '.maus/policy.json')
     git(repo, 'commit', '-qm', 'turn')
     report.parent.mkdir(exist_ok=True)
     if report_text is not None:
@@ -665,7 +665,7 @@ prompt(repo, '改一下', permission_mode='plan')
 edit_code()
 assert hook('Stop', repo) is None
 dirty = turn(edit_code)['systemMessage']
-assert dirty.startswith('MakeAUsefulSlop：交付核对没通过：') and '未提交变更' in dirty, dirty
+assert dirty.startswith('MakeAUsefulSlop：交付核对没通过：') and '缺少 artifacts/verify-report.json' in dirty, dirty
 prompt(repo, '继续')
 edit_code()
 assert hook('Stop', repo, session_id='other-session') is None
@@ -699,10 +699,10 @@ assert turn(lambda: commit_code(schema_version='5.0'))['systemMessage'].startswi
 assert '不符合 schema 0.6' in turn(lambda: commit_code(schema_version='4.1'))['systemMessage']
 assert '档位不一致' in turn(lambda: commit_code(profile_level='standard'))['systemMessage']
 commit_code()
-assert '旧提交' in turn(lambda: commit_code(write=False))['systemMessage']
-assert '未通过' in turn(lambda: commit_code(overall_pass=False))['systemMessage']
+assert '上次检查之后代码又改了' in turn(lambda: commit_code(write=False))['systemMessage']
+assert '护栏验证没通过' in turn(lambda: commit_code(overall_pass=False))['systemMessage']
 assert '没有声明检查命令' in turn(lambda: commit_code(overall_pass=False, checks_declared=False))['systemMessage']
-assert '工作区有改动' in turn(lambda: commit_code(overall_pass=False, worktree_clean=False))['systemMessage']
+assert '上次检查之后代码又改了' in turn(lambda: commit_code(overall_pass=False, worktree_clean=False))['systemMessage']
 
 (repo / '.maus/policy.json').write_text('{"level": "strict", "modules": ["critique:full", "review"]}\n')
 assert 'automatic modules=critique:full,review' in hook('SessionStart', repo)['hookSpecificOutput']['additionalContext']

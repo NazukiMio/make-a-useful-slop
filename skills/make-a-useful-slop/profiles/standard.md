@@ -8,7 +8,7 @@ Default Ship tier for daily tools, UIs, CLIs, and iterative products. Follows th
   - Make a minimal diff and run a targeted lint/unit check with command + exit-code evidence.
   - Skip full `maus-gate verify` and independent review.
 - **Substantial change or new feature** (a one-shot job, as the entry skill defines it, never gets here):
-  - When `delivery` is active, commit and run `maus-gate verify` (generating `artifacts/verify-report.json`; pass `--since <pre-task-sha>` if sealed).
+  - When `delivery` is active, run `maus-gate verify` (generating `artifacts/verify-report.json`; pass `--since <pre-task-sha>` if sealed). It checks uncommitted work too: exit 0 = passed and committed, 3 = passed and ready to commit, anything else = not passed. Do not commit just to get a result; commit when the user asks for it.
   - When `review` is active, run `procedures/slop-audit.md` after main-session verification passes.
 - **Security-sensitive change** (auth, permissions, money, privacy, public writes, `high_risk`, or `audit_required == true`):
   - Run security gate + checklist (`security:light` in the main session; `security:full` in the reviewer).

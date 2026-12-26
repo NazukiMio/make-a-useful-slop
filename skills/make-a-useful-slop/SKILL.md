@@ -1,6 +1,6 @@
 ---
 name: make-a-useful-slop
-description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v1.0-dev (short alias: maus) — two-speed Explore/Ship workflow, ambiguity-gated product critique, evidence-first review, and deterministic Git gates. Not for one-shot jobs (a small fix, script or feature you can finish and see working in one turn, with no logins, payments, private data or stored data at risk), unless the user asks for MAUS.
+description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v1.0-dev (short alias: maus) — two-speed Explore/Ship workflow, ambiguity-gated product critique, evidence-first review, and deterministic Git gates. Not for one-shot jobs (a small fix, script or feature you can finish and see working in one turn, with no logins, payments, private data or stored data at risk), unless the user asks for MAUS, a review or an audit.
 ---
 # MakeAUsefulSlop (MAUS)
 
@@ -55,7 +55,7 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
 | Unattended run (`/goal`, `/loop`, Persistent mode, "keep going until it passes") | `procedures/long-run.md` (goal contract, frozen judge, external runner each round) |
 | User says "remember …" | `procedures/spokesperson.md` §4 (where to file it) |
 | New feature, `artifacts/review.json` is left from an earlier task, and there is no `docs/spec/verify-playbook.md` | `procedures/verify-forge.md`, before delivery |
-| Delivery / wrap-up | Verify directly in the main session; if `delivery` is active and the change is more than a tiny fix as the active profile defines it (Strict: every change), make sure `artifacts/brief.json` holds this task's proof commands (format: `procedures/product-critique.md` §1), commit, and run `maus-gate verify` (it runs only declared checks) before claiming done; report the 3 delivery items below |
+| Delivery / wrap-up | Verify directly in the main session; if `delivery` is active and the change is more than a tiny fix as the active profile defines it (Strict: every change), make sure `artifacts/brief.json` holds this task's proof commands (format: `procedures/product-critique.md` §1) and run `maus-gate verify` before claiming done (it runs only declared checks and covers uncommitted work; exit 3 = passed, ready to commit); report the 3 delivery items below |
 
 - If `adapters/` inside this skill has a file, read it directly instead of guessing client behavior.
 - Module map (load from `procedures/` only when subscribed):

@@ -44,7 +44,7 @@ bash scripts/install-skill.sh --target claude-plugin --dest "$marketplace_dir" -
 
 ## 交付检查
 
-**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（标准、严格默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件），回合结束时插件就核对 Git 状态和 `artifacts/verify-report.json`，告诉你「交付核对通过」或「交付核对没通过」加原因。它只看确定的状态（本轮有没有改代码、改动有没有提交、报告对不对应当前提交），不读 AI 说了什么，也不把 AI 退回去重做。订了独立审稿的项目，还会说明当前提交有没有审稿记录 `artifacts/review.json`（谁审、用什么工具审都行，只要 `head_sha` 对得上）。只改文档的回合和计划模式保持静默。
+**默认自动进行，不用记任何口令**：在已初始化 MakeAUsefulSlop、且套餐订了交付核对（标准、严格默认都订）的仓库里，只要这一轮改过代码（含 HTML/CSS/Vue/Svelte 等网页文件），回合结束时插件就核对 Git 状态和 `artifacts/verify-report.json`，告诉你「交付核对通过」「可以提交」或「交付核对没通过」加原因。它只看确定的状态（本轮有没有改代码、报告对不对应现在的文件、改动有没有提交；原样提交后结果继续有效，封存过规则的项目提交后要再跑一次），不读 AI 说了什么，也不把 AI 退回去重做。订了独立审稿的项目，还会说明这些改动有没有审稿记录 `artifacts/review.json`（谁审、用什么工具审都行，只要 `content_id` 对得上；只写了 `head_sha` 的记录要等改动都提交后才算）。只改文档的回合和计划模式保持静默。
 
 检查复用 `scripts/lib/handoff_core.py`，三个插件的判定规则一致。
 

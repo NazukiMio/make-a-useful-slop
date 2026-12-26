@@ -11,6 +11,7 @@ from pathlib import Path
 _LIB = Path(__file__).resolve().parent
 sys.path += [str(_LIB.parent / 'guardrails'), str(_LIB.parents[1] / 'src/guardrails')]
 _messages = importlib.import_module('messages')
+snapshot = importlib.import_module('snapshot')
 config_dir, read_prefs, msg = _messages.config_dir, _messages.read_prefs, _messages.msg
 
 REPORT = 'artifacts/verify-report.json'
@@ -27,15 +28,13 @@ CODE_PATHSPECS = tuple(f':(glob)**/*.{ext}' for ext in CODE_EXTS)
 INJECTED = re.compile(r'<(task-notification|system-reminder)\b.*?</\1>', re.DOTALL)
 REVIEW_FILE = 'artifacts/review.json'
 GOAL_FILE = 'artifacts/goal.json'
-# Records MAUS writes itself; the same list is RECORD_FILES in src/guardrails/lib.sh.
-RECORDS = ('artifacts', '.maus/canvas', '.maus/review-history.json', '.maus/preferences.json', '.maus/requested-tier.json')
-WITHOUT_RECORDS = ('.', *(f':(exclude){p}' for p in RECORDS))
+WITHOUT_RECORDS = snapshot.WITHOUT_RECORDS
 GOAL_STATE_FILE = 'artifacts/goal-state.json'
 ONE_SHOT_FILES, ONE_SHOT_LINES = 5, 150
 ONE_SHOT = ('First decide whether the request is a one-shot job: you can finish it and see it work in this turn (a small fix, a small '
             'script or tool, a small feature in a small project), and it does not touch logins, permissions, payments, other people\'s '
             'data, public writes, or deleting or converting stored data. If so, do it directly without MAUS: do not load the skill, ask no setup '
-            'questions, write no MAUS files, run no maus-gate verify and no independent review. Otherwise, or when the user asks for MAUS, ')
+            'questions, write no MAUS files, run no maus-gate verify and no independent review. Otherwise, or when the user asks for MAUS, a review or an audit, ')
 
 
 
@@ -225,7 +224,8 @@ def same_work(repo, old, new):
     return old == new or git(repo, 'diff', '--quiet', old, new, '--', *WITHOUT_RECORDS).returncode == 0
 
 
-def review_recorded(repo, head):
+def review_recorded(repo, content, clean):
+    """A review counts for the exact files it saw. One that only names a commit counts once nothing is left uncommitted."""
     path = repo / REVIEW_FILE
     if not local_file(path):
         return False
@@ -233,8 +233,13 @@ def review_recorded(repo, head):
         data = json.loads(path.read_text(encoding='utf-8')[:65_536])
     except (OSError, ValueError):
         return False
-    reviewed = data.get('head_sha') if isinstance(data, dict) else None
-    return isinstance(reviewed, str) and re.fullmatch(r'[0-9a-f]{7,64}', reviewed) is not None and same_work(repo, reviewed, head)
+    if not isinstance(data, dict):
+        return False
+    if data.get('content_id'):
+        return data['content_id'] == content
+    reviewed = data.get('head_sha')
+    return clean and isinstance(reviewed, str) and re.fullmatch(r'[0-9a-f]{7,64}', reviewed) is not None \
+        and same_work(repo, reviewed, git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip())
 
 
 def goal_run_active(repo, now=None):
@@ -272,6 +277,8 @@ def one_shot_sized(repo, start, high_risk):
     try:
         report = json.loads((repo / REPORT).read_text(encoding='utf-8')) if local_file(repo / REPORT) else {}
         verified = report.get('head_sha') if report.get('overall_pass') is True else ''
+        if not verified and report.get('checks_passed') is True:
+            verified = snapshot.commit_with(repo, report.get('content_id'), report.get('head_sha'))
     except (OSError, ValueError, AttributeError):
         return False
     if isinstance(verified, str) and re.fullmatch(r'[0-9a-f]{40,64}', verified) \
@@ -319,23 +326,21 @@ def turn_verdict(repo, guardrails_dir, registration):
         return failed('policy')
     modules = details['modules']
     if 'delivery' in modules:
-        message = check_report(repo, details['level'], guardrails_dir)
-        unverified = message in {msg('turn.dirty'), msg('turn.no_commit'), msg('turn.report_missing', file=REPORT),
-                                 msg('turn.report_old'), msg('turn.report_dirty')}
-        if unverified and details['level'] != 'strict' \
+        state, message = check_report(repo, details['level'], guardrails_dir)
+        if state == 'unverified' and details['level'] != 'strict' \
                 and one_shot_sized(repo, registration.get('start'), details['high_risk_paths']):
             return None
-        if message:
+        if state in ('unverified', 'failed'):
             return msg('turn.fail', reason=message)
     if 'review' in modules:
         if 'delivery' not in modules and details['level'] != 'strict' \
                 and one_shot_sized(repo, registration.get('start'), details['high_risk_paths']):
             return None
-        head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
-        if not review_recorded(repo, head):
-            missing = msg('turn.no_review', file=REVIEW_FILE)
-            return _messages.sentences(msg('turn.pass'), missing) if 'delivery' in modules else missing
-    return msg('turn.pass') if 'delivery' in modules else None
+        clean = not git(repo, 'status', '--porcelain', '--', *WITHOUT_RECORDS).stdout
+        if not review_recorded(repo, snapshot.content_id(repo, timeout=20), clean):
+            missing = msg('turn.no_review' if clean else 'turn.no_review_yet', file=REVIEW_FILE)
+            return _messages.sentences(message, missing) if 'delivery' in modules else missing
+    return message if 'delivery' in modules else None
 
 
 def checks_enabled(repo, guardrails_dir):
@@ -556,23 +561,24 @@ def accept_legacy_schema(contents, current):
 
 
 def check_report(repo, profile, guardrails_dir):
+    """(state, text): passed = checked and committed, ready = checked but not committed, unverified = no result for
+    these files, failed = the result says no."""
     status = git(repo, 'status', '--porcelain', '--untracked-files=normal', '--', *WITHOUT_RECORDS)
     if status.returncode != 0:
-        return msg('turn.git_status')
-    if status.stdout:
-        return msg('turn.dirty')
+        return 'failed', msg('turn.git_status')
+    clean = not status.stdout
     head = git(repo, 'rev-parse', '--verify', 'HEAD')
     if head.returncode != 0:
-        return msg('turn.no_commit')
+        return 'unverified', msg('turn.no_commit')
     report_path = repo / REPORT
     if not report_path.exists() and not report_path.is_symlink():
-        return msg('turn.report_missing', file=REPORT)
+        return 'unverified', msg('turn.report_missing', file=REPORT)
     if not local_file(report_path):
-        return msg('turn.report_not_file', file=REPORT)
+        return 'failed', msg('turn.report_not_file', file=REPORT)
     with report_path.open(encoding='utf-8') as report_file:
         contents = report_file.read(1_048_577)
     if len(contents) > 1_048_576:
-        return msg('turn.report_too_big', file=REPORT)
+        return 'failed', msg('turn.report_too_big', file=REPORT)
     schema = guardrails_dir / 'verify-report.schema.json'
     contents = accept_legacy_schema(contents, schema_version(schema))
     validation = run(
@@ -582,23 +588,31 @@ def check_report(repo, profile, guardrails_dir):
         input_text=contents,
     )
     if validation.returncode != 0:
-        return _messages.sentences(msg('turn.report_schema', file=REPORT, version=schema_version(schema)),
-                                   version_drift(repo, guardrails_dir))
+        return 'failed', _messages.sentences(msg('turn.report_schema', file=REPORT, version=schema_version(schema)),
+                                             version_drift(repo, guardrails_dir))
     report = json.loads(contents)
-    if not same_work(repo, report['head_sha'], head.stdout.strip()):
-        return msg('turn.report_old')
+    checked = report.get('content_id')
+    now = snapshot.content_id(repo, timeout=20) if checked else ''
+    if now and now != checked:
+        changed = snapshot.changed_since(repo, checked, timeout=20)
+        return 'unverified', msg('turn.changed', files=_messages.listed(changed)) if changed else msg('turn.report_old')
+    if not now and not (clean and report['worktree_clean'] and same_work(repo, report['head_sha'], head.stdout.strip())):
+        return 'unverified', msg('turn.report_old')
     if report['profile_level'] != profile:
-        return msg('turn.report_level')
-    if not report['worktree_clean']:
-        return msg('turn.report_dirty')
-    if not report['checks_declared'] and not report['overall_pass']:
-        return msg('turn.no_checks')
+        return 'failed', msg('turn.report_level')
+    passed = report.get('checks_passed', report['overall_pass'])
+    if not report['checks_declared'] and not passed:
+        return 'failed', msg('turn.no_checks')
     broken = [c['command'] for c in report['checks'] if c['exit'] != 0]
     if broken:
-        return msg('turn.checks_failed' if len(broken) > 1 else 'turn.check_failed', command=broken[0], count=len(broken))
-    if not report['overall_pass']:
-        return msg('turn.not_passed')
-    return None
+        return 'failed', msg('turn.checks_failed' if len(broken) > 1 else 'turn.check_failed', command=broken[0], count=len(broken))
+    if not passed:
+        return 'failed', msg('turn.not_passed')
+    if not clean:
+        return 'ready', msg('turn.ready', count=len(snapshot.uncommitted(repo)))
+    if not report['overall_pass'] and (report['gate2_sha'] or profile == 'strict'):
+        return 'unverified', msg('turn.sealed_commit')
+    return 'passed', msg('turn.pass')
 
 
 def _read_json_capped(path, max_bytes=262_144):
