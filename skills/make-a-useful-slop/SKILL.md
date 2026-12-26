@@ -1,8 +1,12 @@
 ---
 name: make-a-useful-slop
-description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v1.0-dev (short alias: maus) — two-speed Explore/Ship workflow, ambiguity-gated product critique, evidence-first review, and deterministic Git gates.
+description: Use when planning, coding, reviewing, or gating a repository under MakeAUsefulSlop v1.0-dev (short alias: maus) — two-speed Explore/Ship workflow, ambiguity-gated product critique, evidence-first review, and deterministic Git gates. Not for one-shot jobs (a small fix, script or feature you can finish and see working in one turn, with no logins, payments, private data or stored data at risk), unless the user asks for MAUS.
 ---
 # MakeAUsefulSlop (MAUS)
+
+**One-shot jobs do not use MAUS.** When you can finish the request and see it work in this turn (a small fix, a small script or tool, a small feature in a small project), and it does not touch logins, permissions, payments, other people's data, public writes, or deleting or converting stored data: stop reading here, load nothing else, skip onboarding, specs, `maus-gate verify` and review, and just do it. Say what you ran and what you did not check. This exit does not apply when the user asked for MAUS or an audit, or the project is Strict. If the job grows past one turn, say so and come back.
+
+**The opposite case, even when the job is small:** a new project that will hold logins, payments or other people's private data. Before writing any code, ask where the data lives and who uses it, and whether to work to the strict standard or build a trial with fake data only (recommend one), then stop and wait for the answer.
 
 MAUS runs in **two speeds** so it never gets in the way of fast prototyping while still protecting serious work:
 
@@ -43,7 +47,7 @@ At session start, read `.maus/policy.json` (if present), `docs/spec/decisions.md
 
 | Intent | First Step |
 | :--- | :--- |
-| First time in repo / mode unset | `procedures/onboarding.md` (never interrupt a clear small fix with a multi-question survey) |
+| First time in repo / mode unset | `procedures/onboarding.md` (never for a one-shot job) |
 | New project / new feature | Explore: build directly via `procedures/lite.md`. Ship with `critique`: run `procedures/product-critique.md` (ambiguity-gated) |
 | Audit / review existing repo, "is this any good?" | `procedures/product-critique.md` "Existing Project" (worth having first, scored per `procedures/product-score.md`), then `procedures/slop-audit.md` |
 | Unfamiliar or recurring problem, new project, new infrastructure | `procedures/research.md` (own failures, existing projects and upstream issues before own design) |

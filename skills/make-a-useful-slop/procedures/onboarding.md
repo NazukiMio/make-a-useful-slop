@@ -1,6 +1,6 @@
 # onboarding
 
-Set the repository mode once when starting on a new repo. Never ask what is already known, and never interrupt a clear small fix with a multi-question survey. Read-only reviewers and subagents always skip onboarding.
+Set the repository mode once when starting on a new repo. Never ask what is already known, and never run this for a one-shot job as the entry skill defines it. Read-only reviewers and subagents always skip onboarding.
 
 ## 1. When to Run
 
@@ -9,7 +9,13 @@ Set the repository mode once when starting on a new repo. Never ask what is alre
 
 ## 2. Two-Speed Mode Choice (Ask at Most 1 Question)
 
-Do a 10-second risk screen (auth, money, privacy, public writes), recommend the right mode in one sentence, and let the user confirm or customize:
+Ask one thing, in the user's language: **"Does this project touch logins, money, or private data?"** Skip it when the request or the repo already answers it.
+
+- Yes -> Strict. No, and it is meant to be kept -> Standard. No, and it is a prototype or a throwaway -> Explore.
+- For Ship, say in one plain sentence what will happen ("each commit is checked, and I tell you whether it passed") and go on unless the user objects. Strict still needs the user's OK before any code is written, because it decides where the data lives and sealing takes extra approvals.
+- Do not say mode, package or module names in this first exchange. Use them only when the user asks or wants to customize.
+
+What each mode means:
 
 1. **Explore (`light` / exploration)** — *Best for prototypes, wish-first building, and single-file scripts*
    - Zero-friction coding via `procedures/lite.md`: no `.maus/policy.json`, no pre-coding questionnaire, no delivery check. Secret protection is an instruction to you, not an enforced check.

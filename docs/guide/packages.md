@@ -2,7 +2,7 @@
 
 [中文](packages.zh-CN.md) · [Back to START](../../START.md)
 
-In your first conversation the agent asks at most one setup question: which package. Reports are in plain words until you ask for another style. You never need to remember the details below; just say what you want to change.
+In your first conversation the agent asks at most one question: does the project touch logins, money or private data. Your answer picks the package. Reports are in plain words until you ask for another style. You never need to remember the details below; just say what you want to change. For a small job that is done and tried in one go, MAUS stays out of the way and the agent just does it (not in Strict, and not when logins, payments, other people's data or stored data are involved).
 
 ## Packages
 
@@ -13,7 +13,7 @@ In your first conversation the agent asks at most one setup question: which pack
 | Requirements check | Asks when your idea is ambiguous, cuts features you do not need, stops scope creep | only if stuck | short | full |
 | Independent review | A second agent with no shared context tries the result and looks for problems | — | ✓ | ✓ |
 | Structure check | Shows which features get tangled with each other (a hint, never forced) | — | can add | ✓ |
-| Prompt check | For projects whose product is text for AI (skills, prompts): length limits per file that the commit gate enforces, raised only with your OK, plus an extra review and a quick scenario test when those files change. Suggested when the agent finds such files | — | can add | can add |
+| Prompt check | For projects whose product is text for AI (skills, prompts): the commit gate blocks phrases you ban and pointers to files that do not exist, length only prints a note, plus an extra review and a quick scenario test when those files change. Suggested when the agent finds such files | — | can add | can add |
 | Frontend check | Picks a visual style and layout boundaries before coding, on commit blocks unapproved colors, low contrast between the `--ui-*` color variables, and basic accessibility gaps, and checks screens on delivery. Suggested when web files appear | — | can add | can add |
 | Security check | Light: a 5-point self-check when login, permissions, money or personal data is touched. Full: a separate security review | — | light | full |
 | Tamper protection | Locks the gate settings: after a change, commits are blocked until you re-lock them in your own terminal | — | — | ✓ |

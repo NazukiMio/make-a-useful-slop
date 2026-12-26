@@ -39,3 +39,7 @@ Fixed three blockers and five important findings; see gotchas 17-19. The command
 ## [2026-12-26] gotcha | Prompt audit fixed and tried in fresh sessions
 
 Contradictions found by reading and by trial runs are fixed; when a review is due is now defined only in the active profile. See gotcha 20 for how to run such trials.
+
+## [2026-12-26] gotcha | 「直接做」会压过「先问」
+
+给技能加「小活直接做、不启动 MAUS」后，诊所登记这类带隐私的小项目连续 3 次变成先做后问；在入口单独写明「碰登录、付款、他人隐私，先问再写代码」后 3 次都先问。放宽一条规则时，要拿最该拦的例子重试。技能文件互相引用成环，以前只有全量测试能抓到，现在 `--suite docs` 也查。

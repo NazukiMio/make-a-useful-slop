@@ -149,7 +149,7 @@ git('commit', '-qm', 'Initialize fixture')
 session_out = run_hook(CMD_SESSION, {'hookEventName': 'SessionStart', 'cwd': str(repo)})
 session_msg = session_out['injectSteps'][0]['systemMessage']['systemMessage']
 assert 'tier=medium' in session_msg and 'high_risk=internal/auth/**' in session_msg
-assert f"Load skill '{expected_name}' (alias: '{expected_alias}')" in session_msg, session_msg
+assert 'one-shot job' in session_msg and f"load skill '{expected_name}' (alias: '{expected_alias}')" in session_msg, session_msg
 assert 'Report style not chosen' in session_msg
 agy_prefs = agy_xdg / 'make-a-useful-slop/prefs.json'
 agy_prefs.parent.mkdir(parents=True, exist_ok=True)
@@ -290,7 +290,7 @@ counter = iter(range(10_000))
 
 
 def edit_code():
-    code.write_text(f'V = {next(counter)}\n')
+    code.write_text(f'V = {next(counter)}\n' * 200)
 
 
 def turn(step_idx, action=edit_code, prompt='继续', reply='已完成。'):

@@ -508,8 +508,11 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
     const list = reviews(); const r = list[rpIdx]; if (!r) return;
     const prev = list[rpIdx - 1]; const delta = prev ? r.s - prev.s : null;
     const T = TRACK[ui.track];
-    const otherTracks = ['prod', 'fe', 'eng', 'arch', 'prompt'].filter((k) => k !== ui.track && reviews(k).length);
-    const other = otherTracks[0] || '';
+    const box = $('#rp-box');
+    if (!$('#rp-slide')) box.innerHTML = '<div class="rp-rail"></div><div class="rp-slide" id="rp-slide"></div>';
+    const rail = $('.rp-rail', box); const heldSide = rail.contains(document.activeElement) ? document.activeElement.dataset.rpSide : '';
+    rail.innerHTML = trackSides().map((k, i) => `<button class="rp-side" type="button" data-rp-side="${i ? 1 : -1}" aria-label="${tr('View {name}', { name: TRACK[k].name })}" data-tip="${esc(TRACK[k].name)}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${i ? 'm9 5 7 7-7 7' : 'm15 5-7 7 7 7'}"/></svg></button>`).join('');
+    if (heldSide) $(`[data-rp-side="${heldSide}"]`, rail)?.focus({ preventScroll: true });
     const dimsHtml = r.dimensions.length
       ? `<div class="rp-sec"><small>${tr('By dimension')}</small><div class="rp-dims">${r.dimensions.map((dm) => {
         const val = Math.max(0, Math.min(10, Number(dm.score) || 0));
@@ -529,9 +532,9 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
             : `<pre class="rp-pre">${esc(loadedRep.content || '')}</pre>${loadedRep.truncated ? ('<small>' + tr('Shown up to 256 KiB') + '</small>') : ''}`)
           : ('<div><button class="chip" type="button" id="rp-full">' + tr('View full report') + '</button></div>')}</div>`
       : '';
-    $('#rp-box').innerHTML = `
+    $('#rp-slide').innerHTML = `
       <div class="rp-head">
-        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${T.src}</span>${other ? `<button class="rp-switch" type="button" id="rp-switch" data-next-track="${other}" style="margin-left:auto">${tr('View {name}', { name: TRACK[other].name })}</button>` : ''}</div>
+        <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${T.src}</span></div>
         <div style="min-width:0"><h2 id="rp-title">${tr('Round {x1} · {d}', { x1: rpIdx + 1, d: esc(r.d) })}</h2><p class="lead"><b>${esc([(resultOf(r) || [])[0], sinceText(r)].filter(Boolean).join(' · '))}</b></p><p class="lead">${esc(r.sum || tr('This round has no summary'))}</p></div>
         <div class="rp-score">${r.s.toFixed(1)}<small> / 10</small><em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? tr('First review') : tr('{x1}{x2} from last round', { x1: delta >= 0 ? '+' : '−', x2: Math.abs(delta).toFixed(1) })}</em></div>
       </div>
@@ -542,14 +545,35 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
         <div class="nav">${rpIdx === list.length - 1 && byAnswers() ? `${adviceText(r, 'look') ? `<button class="chip" type="button" data-rp-advice="look">${tr('Have the assistant research it')}</button>` : ''}${adviceText(r, 'fix') ? `<button class="chip is-primary" type="button" data-rp-advice="fix">${tr('Have the assistant change it')}</button>` : ''}` : rpIdx === list.length - 1 && !/^(pass|shippable|keep)$/i.test(r.status) && r.sum ? ('<button class="chip is-primary" type="button" id="rp-fix">' + tr('Have the assistant fix it') + '</button>') : ''}<button class="icon-btn x-btn" type="button" aria-label="${tr('Close')}" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       </div>`;
   }
+  /** The reviewed tracks on the left and right of the open one; the row wraps around. */
+  function trackSides() {
+    const list = ['prod', 'fe', 'eng', 'arch', 'prompt'].filter((k) => reviews(k).length);
+    const at = list.indexOf(ui.track);
+    return list.length > 1 && at >= 0 ? [list[(at - 1 + list.length) % list.length], list[(at + 1) % list.length]] : [];
+  }
+  function slideTrack(dir) {
+    const next = trackSides()[dir > 0 ? 1 : 0]; if (!next) return;
+    const box = $('#rp-box'); const slide = $('#rp-slide'); const from = box.offsetHeight; const top = slide.offsetTop - box.scrollTop;
+    $$('.rp-slide.is-leaving', box).forEach((n) => n.remove());
+    const old = slide.cloneNode(true);
+    [old, ...$$('[id]', old)].forEach((n) => n.removeAttribute('id'));
+    old.classList.add('is-leaving'); old.inert = true; old.style.top = `${top}px`;
+    hideTip(); ui.track = next; renderChart(true); rpIdx = reviews().length - 1; renderReport(); box.scrollTop = 0;
+    if (still()) return;
+    const move = { duration: 460, easing: EASE_OUT_EXPO };
+    box.append(old);
+    old.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 100}%)`, opacity: 0 }], move).finished.catch(() => {}).then(() => old.remove());
+    slide.animate([{ transform: `translateX(${dir * 100}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], move);
+    box.animate([{ height: `${from}px` }, { height: `${box.offsetHeight}px` }], move);
+  }
   function openReport(i, trigger) { rpIdx = i; renderReport(); hideTip(); openModal('report', trigger); }
   on(rootEl, 'click', async (e) => {
     const b = e.target.closest('#bars .bar'); if (b) { openReport(+b.dataset.round, b); return; }
     if (e.target.closest('#open-report')) { openReport(reviews().length - 1, e.target.closest('#open-report')); return; }
     const st = e.target.closest('[data-rp-step]');
     if (st) { rpIdx = Math.max(0, Math.min(reviews().length - 1, rpIdx + +st.dataset.rpStep)); renderReport(); const again = $(`[data-rp-step="${st.dataset.rpStep}"]`); (again.disabled ? $('#rp-box [data-close]') : again).focus(); return; }
-    const sw = e.target.closest('#rp-switch');
-    if (sw) { ui.track = sw.dataset.nextTrack || 'eng'; renderChart(true); rpIdx = reviews().length - 1; renderReport(); $('#rp-switch')?.focus(); return; }
+    const side = e.target.closest('[data-rp-side]');
+    if (side) { slideTrack(+side.dataset.rpSide); return; }
     if (e.target.closest('#rp-full')) {
       const r = reviews()[rpIdx]; if (!r || !r.report_path) return;
       const btn = $('#rp-full'); if (btn) { btn.disabled = true; btn.textContent = tr('Loading…'); }
@@ -2383,6 +2407,7 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
       if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
       else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
     }
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && openModalEl === MODALS.report && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); slideTrack(e.key === 'ArrowRight' ? 1 : -1); return; }
     if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.target.matches('[data-bktab]')) setBkTab(e.target.dataset.bktab === 'export' ? 'import' : 'export', true);
   });
   // Manual-copy dialog: used when neither the host nor the clipboard accepted the text.

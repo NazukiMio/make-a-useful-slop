@@ -252,7 +252,7 @@ counter = iter(range(10_000))
 
 
 def edit_code():
-    code.write_text(f'VALUE = {next(counter)}\n')
+    code.write_text(f'VALUE = {next(counter)}\n' * 200)
 
 
 def handoff(turn, action=edit_code, **stop):

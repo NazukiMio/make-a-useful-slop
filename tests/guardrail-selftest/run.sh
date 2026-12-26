@@ -102,6 +102,12 @@ if [ "$SUITE" = "docs" ]; then
   expect_ok "MAUS passes its own prompt-budget (.maus/prompt-budget)"
   OUT=$(python3 -I -B "$REPO/src/guardrails/prompt-check.py" --root "$REPO" --config tests/guardrail-selftest/prompt-budget 2>&1); RC=$?
   expect_ok "MAUS passes selftest prompt-budget"
+  OUT=$(python3 -B -c 'import sys, pathlib
+sys.path.insert(0, sys.argv[1] + "/skills/make-a-useful-slop/tools")
+import prompt_structure_check as p
+cycles = p.analyze_repo(pathlib.Path(sys.argv[1]))["cycles"]
+sys.exit(f"skill files point at each other in a circle: {cycles}" if cycles else 0)' "$REPO" 2>&1); RC=$?
+  expect_ok "skill files do not point at each other in a circle"
   OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/ablation.py" 2>&1); RC=$?
   expect_ok "ablation ruler: judges accept reference answers, budget stops runs, reduced plugins hold no leftovers"
   OUT=$(python3 -I -B "$REPO/tests/guardrail-selftest/docs-links.py" "$REPO" 2>&1); RC=$?

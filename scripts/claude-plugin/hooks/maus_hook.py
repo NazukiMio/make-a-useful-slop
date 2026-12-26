@@ -25,6 +25,9 @@ def event_cwd(event):
     return None
 
 
+SKILL = "'make-a-useful-slop'"
+
+
 def maus_repo(cwd):
     if cwd is None:
         return None
@@ -58,7 +61,7 @@ def session_start(event):
         context = _core.language_line() + warning
     else:
         context = _core.language_line() + (f"MakeAUsefulSlop plugin active: {_core.policy_summary(details)} "
-                   "Load skill 'make-a-useful-slop' for planning, coding, or review; "
+                   f"{_core.load_line(details, SKILL)}; "
                    "use the read-only 'maus-reviewer' agent for independent review.")
         context += _core.report_context()
         context += _core.profile_context(repo, guarded=True)

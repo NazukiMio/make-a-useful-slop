@@ -10,7 +10,7 @@ Do not force these micro-rules onto strong multimodal models during exploratory 
 - Break away from reflexive 50/50 text-left/image-right hero splits and uniform card walls mirroring top navigation.
 - Keep `<= 3` vertical alignment anchor lines; avoid card-in-card nesting, double dividers, and 3+ consecutive identical section patterns.
 - Reserve the primary CTA accent strictly for the page's sole primary action (neutral ink/graphite for static meters and read-only counts; mute mock buttons inside miniature previews; hide 0-selected floating docks).
-- Tone: follow the 5-axis rule in `procedures/frontend.md` §1.
+- Tone: follow the 5-axis rule in §1 of the `ui` module's entry procedure.
 
 ## 2. Typography, CJK Craft & Realistic Data
 - Cap font families `<= 2`; use `font-variant-numeric: tabular-nums` on numbers, dates, and tables.

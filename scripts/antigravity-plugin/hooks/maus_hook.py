@@ -207,7 +207,7 @@ def handle_session_start(event, cwd):
         msg = _core.language_line() + warning
     else:
         msg = _core.language_line() + f"MakeAUsefulSlop active: {_core.policy_summary(details)}"
-        msg += f" Load skill '{SKILL_NAME}' (alias: '{SKILL_ALIAS}') for planning, coding, or review."
+        msg += ' ' + _core.load_line(details, f"'{SKILL_NAME}' (alias: '{SKILL_ALIAS}')") + '.'
         msg += _core.report_context()
         msg += _core.profile_context(repo, guarded=True)
     return {'injectSteps': [{'systemMessage': {'systemMessage': msg}}]}

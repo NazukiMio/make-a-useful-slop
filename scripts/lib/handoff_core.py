@@ -31,6 +31,11 @@ GOAL_FILE = 'artifacts/goal.json'
 RECORDS = ('artifacts', '.maus/canvas', '.maus/review-history.json', '.maus/preferences.json', '.maus/requested-tier.json')
 WITHOUT_RECORDS = ('.', *(f':(exclude){p}' for p in RECORDS))
 GOAL_STATE_FILE = 'artifacts/goal-state.json'
+ONE_SHOT_FILES, ONE_SHOT_LINES = 5, 150
+ONE_SHOT = ('First decide whether the request is a one-shot job: you can finish it and see it work in this turn (a small fix, a small '
+            'script or tool, a small feature in a small project), and it does not touch logins, permissions, payments, other people\'s '
+            'data, public writes, or deleting or converting stored data. If so, do it directly without MAUS: do not load the skill, ask no setup '
+            'questions, write no MAUS files, run no maus-gate verify and no independent review. Otherwise, or when the user asks for MAUS, ')
 
 
 
@@ -255,6 +260,51 @@ def failed(code):
     return msg('turn.fail', reason=msg(f'turn.{code}'))
 
 
+def load_line(details, skill):
+    """Session-start pointer to the skill. Strict projects chose full checks for every change, so they get no one-shot exit."""
+    rest = f"load skill {skill} for planning, coding, or review"
+    return rest[0].upper() + rest[1:] if details['level'] == 'strict' else ONE_SHOT + rest
+
+
+def one_shot_sized(repo, start, high_risk):
+    """Everything not yet verified is small: counted from the last verified commit, so small turns cannot pile up unseen."""
+    base = start.get('head') if isinstance(start, dict) else ''
+    try:
+        report = json.loads((repo / REPORT).read_text(encoding='utf-8')) if local_file(repo / REPORT) else {}
+        verified = report.get('head_sha') if report.get('overall_pass') is True else ''
+    except (OSError, ValueError, AttributeError):
+        return False
+    if isinstance(verified, str) and re.fullmatch(r'[0-9a-f]{40,64}', verified) \
+            and git(repo, 'merge-base', '--is-ancestor', verified, 'HEAD').returncode == 0:
+        base = verified
+    if not base:
+        base = git(repo, 'hash-object', '-t', 'tree', '/dev/null').stdout.strip()
+    diff = git(repo, 'diff', '--numstat', '--no-renames', '--no-ext-diff', '-z', base, '--', *CODE_PATHSPECS)
+    others = git(repo, 'ls-files', '-o', '--exclude-standard', '-z', '--', *CODE_PATHSPECS)
+    if diff.returncode != 0 or others.returncode != 0:
+        return False
+    names, lines = [], 0
+    for row in filter(None, diff.stdout.split('\0')):
+        added, removed, name = row.split('\t', 2)
+        if not (added.isdigit() and removed.isdigit()):
+            return False
+        names.append(name)
+        lines += int(added) + int(removed)
+    for name in filter(None, others.stdout.split('\0')):
+        names.append(name)
+        if len(names) > ONE_SHOT_FILES:
+            return False
+        try:
+            path = repo / name
+            if path.is_symlink() or path.stat().st_size > 100_000:
+                return False
+            lines += path.read_bytes().count(b'\n') + 1
+        except OSError:
+            return False
+    return len(names) <= ONE_SHOT_FILES and lines <= ONE_SHOT_LINES \
+        and not any(high_risk and high_risk_rule(high_risk, name) for name in names)
+
+
 def turn_verdict(repo, guardrails_dir, registration):
     """Deterministic end-of-turn check: only runs when this turn changed code; never sends the model back.
 
@@ -270,9 +320,17 @@ def turn_verdict(repo, guardrails_dir, registration):
     modules = details['modules']
     if 'delivery' in modules:
         message = check_report(repo, details['level'], guardrails_dir)
+        unverified = message in {msg('turn.dirty'), msg('turn.no_commit'), msg('turn.report_missing', file=REPORT),
+                                 msg('turn.report_old'), msg('turn.report_dirty')}
+        if unverified and details['level'] != 'strict' \
+                and one_shot_sized(repo, registration.get('start'), details['high_risk_paths']):
+            return None
         if message:
             return msg('turn.fail', reason=message)
     if 'review' in modules:
+        if 'delivery' not in modules and details['level'] != 'strict' \
+                and one_shot_sized(repo, registration.get('start'), details['high_risk_paths']):
+            return None
         head = git(repo, 'rev-parse', '--verify', '-q', 'HEAD').stdout.strip()
         if not review_recorded(repo, head):
             missing = msg('turn.no_review', file=REVIEW_FILE)
@@ -738,7 +796,7 @@ def critique_turn_cue(repo, user_text):
     if not CRITIQUE_EXPANSION_RE.search(clean):
         return None
     return (
-        'MakeAUsefulSlop scope reminder: this turn adds a feature or expands the UI. Before writing code, check the real need per '
+        'MakeAUsefulSlop scope reminder (ignore it for a one-shot job): this turn adds a feature or expands the UI. Before writing code, check the real need per '
         'procedures/product-critique.md and the frozen scope in docs/spec/01-scope.md (/maus-critique does a full review).'
     )
 

@@ -238,7 +238,7 @@ write_alias_skill() {
   cat >"$dest_dir/SKILL.md" <<EOF
 ---
 name: $alias_name
-description: Short alias for $target_name — invoke $target_name for planning, coding, reviewing, or gating under MakeAUsefulSlop.
+description: Short alias for $target_name — invoke $target_name for planning, coding, reviewing, or gating under MakeAUsefulSlop. Not for one-shot jobs unless the user asks for MAUS.
 ---
 Immediately read and follow \`../$target_name/SKILL.md\` in this plugin directory for the user's request.
 EOF

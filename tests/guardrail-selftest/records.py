@@ -121,10 +121,24 @@ def delivery_after_recording(home):
     assert core.turn_verdict(ws, GATE, start) == passed, 'committing the record keeps the report and the review valid'
     state = tool('app_get_state', {'workspace_path': str(ws)})[0]['structuredContent']['state']
     assert state['project']['verify_summary']['status'] == 'pass', state['project']['verify_summary']
+    dirty, old = (core.msg('turn.fail', reason=core.msg(k)) for k in ('turn.dirty', 'turn.report_old'))
     (ws / 'a.py').write_text('a = 2\n')
-    assert core.turn_verdict(ws, GATE, start) == core.msg('turn.fail', reason=core.msg('turn.dirty'))
-    git(ws, 'commit', '-qam', 'more work')
-    assert core.turn_verdict(ws, GATE, start) == core.msg('turn.fail', reason=core.msg('turn.report_old'))
+    assert core.turn_verdict(ws, GATE, start) is None, 'a one-shot change ends without a MAUS line'
+    (ws / 'b.py').write_text('b = 1\n' * 100)
+    git(ws, 'add', '-A')
+    git(ws, 'commit', '-qm', 'small')
+    assert core.turn_verdict(ws, GATE, start) is None
+    now = {'start': core.code_state(ws)}
+    (ws / 'c.py').write_text('c = 1\n' * 60)
+    assert core.turn_verdict(ws, GATE, now) == dirty, 'small turns add up since the last verified commit'
+    git(ws, 'add', '-A')
+    git(ws, 'commit', '-qm', 'more work')
+    assert core.turn_verdict(ws, GATE, now) == old
+    (ws / 'artifacts/verify-report.json').unlink()
+    assert core.one_shot_sized(ws, now['start'], '')
+    assert not core.one_shot_sized(ws, now['start'], 'c.py'), 'a high-risk path is never one-shot'
+    assert core.load_line({'level': 'strict'}, 'x').startswith('Load skill x')
+    assert 'one-shot' in core.load_line({'level': 'standard'}, 'x')
 
 
 def web_page(home):
