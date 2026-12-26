@@ -2727,10 +2727,15 @@ REVIEW_TRACKS = ('prod', 'fe', 'eng', 'arch', 'prompt')
 REVIEW_SCOPES = ('change', 'repo')
 PASS_SCORE = 6.0
 FAILING_STATUS = ('BLOCK', 'UNSHIPPABLE', 'NEEDS_DECISION', 'FAIL', 'REVISE')
-PRODUCT_QUESTIONS = ('used', 'demand', 'stay', 'edge', 'script', 'focus', 'flow', 'ease')
-PRODUCT_CORE = ('stay', 'edge', 'script')
-PROMPT_QUESTIONS = ('agree', 'reach', 'clear', 'current', 'tested', 'lean')
-PROMPT_CORE = ('agree', 'reach', 'clear', 'tested')
+PRODUCT_QUESTIONS = ('edge', 'script', 'real', 'flow', 'ease')
+PRODUCT_CORE = {'edge': 'project', 'script': 'script'}
+PRODUCT_RIVALS = tuple(PRODUCT_CORE.values())
+PRODUCT_VERDICTS = ('keep', 'narrow', 'script', 'switch', 'stop', 'unsure')
+FEATURE_KINDS = ('real', 'fake', 'vanity', 'missing', 'fantasy')
+PROMPT_FINDINGS = ('clash', 'dead', 'unread', 'repeat', 'vague', 'stale', 'long')
+PROMPT_PAIRS = ('clash', 'repeat')
+PROMPT_MIN_RUNS = 3
+_HTTPS_URL = re.compile(r'https://[^\s"\'<>]{4,300}')
 BASIS_CAP = {'none': 2.0, 'inferred': 5.0, 'observed': 10.0}
 
 
@@ -2744,28 +2749,26 @@ def _clean_advice(raw):
         links = []
         for link in item.get('links')[:4] if isinstance(item.get('links'), list) else []:
             url = str(link.get('url') or '').strip() if isinstance(link, dict) else ''
-            if re.fullmatch(r'https://[^\s"\'<>]{4,300}', url):
+            if _HTTPS_URL.fullmatch(url):
                 links.append({'title': re.sub(r'\s+', ' ', str(link.get('title') or '')).strip()[:60] or url[8:60], 'url': url})
-        out.append({'kind': item['kind'], 'text': text, 'links': links})
+        done = {'done': _one_line(item['done'], 300)} if item.get('done') else {}
+        out.append({'kind': item['kind'], 'text': text, **done, 'links': links})
     return out
 
 
-def _scored_answers(raw, questions, field):
+def _scored_answers(raw, questions, field, tried_only=()):
     if not isinstance(raw, dict) or set(raw) != set(questions):
         raise ValueError(say('{field} needs exactly these answers: {ids}', field=field, ids=', '.join(questions)))
     dims = []
     for key in questions:
         item = raw[key] if isinstance(raw[key], dict) else {}
-        score = _finite(item.get('score'))
+        untried = key in tried_only and item.get('basis') in ('inferred', 'none')
+        score = 0 if untried else _finite(item.get('score'))
         if score is None or not 0 <= score <= 10 or item.get('basis') not in BASIS_CAP:
             raise ValueError(say('{name} needs a score from 0 to 10 and a basis: observed, inferred or none.', name=key))
         evidence = re.sub(r'\s+', ' ', str(item.get('evidence') or '')).strip()[:240]
         basis = item['basis'] if evidence else 'none'
-        dim = {'name': key, 'score': round(min(score, BASIS_CAP[basis]), 2), 'basis': basis, 'evidence': evidence}
-        dim['advice'] = _clean_advice(item.get('advice'))
-        if dim['score'] < PASS_SCORE and not dim['advice']:
-            raise ValueError(say('{name} is below 6, so it needs advice: fix (what to change) or look (what to compare or find out).', name=key))
-        dims.append(dim)
+        dims.append({'name': key, 'score': None if key in tried_only and basis != 'observed' else round(min(score, BASIS_CAP[basis]), 2), 'basis': basis, 'evidence': evidence})
     return dims
 
 
@@ -2776,19 +2779,142 @@ def _answer_total(dims, weakest, soft, bar):
     return float(bar) if total < bar <= min(sum(others) / len(others), weakest + 1) else total
 
 
-def _prompt_score(raw):
-    dims = _scored_answers(raw, PROMPT_QUESTIONS, 'prompt')
-    total = _answer_total(dims, min(d['score'] for d in dims if d['name'] in PROMPT_CORE), 'lean', PASS_SCORE)
-    return total, dims, 'SOUND' if total >= PASS_SCORE else 'NEEDS_WORK'
+def _one_line(value, limit):
+    return re.sub(r'\s+', ' ', str(value or '')).strip()[:limit]
+
+
+def _dict_rows(raw, key, limit):
+    return [r for r in raw[key][:limit] if isinstance(r, dict)] if isinstance(raw.get(key), list) else []
+
+
+def _tally(raw):
+    """[passed, runs] with 0 <= passed <= runs, or None."""
+    whole = isinstance(raw, list) and len(raw) == 2 and all(isinstance(n, int) and not isinstance(n, bool) for n in raw)
+    return raw if whole and 0 <= raw[0] <= raw[1] and raw[1] else None
+
+
+def _clean_prompt(raw):
+    """What a prompt round shows besides its scores. Verdicts come from the counts here, never from the caller."""
+    raw = raw if isinstance(raw, dict) else {}
+    findings = []
+    for r in _dict_rows(raw, 'findings', 20):
+        row = {'kind': r.get('kind'), 'basis': 'observed' if r.get('basis') == 'observed' else 'inferred',
+               'at': [_one_line(a, 240) for a in r['at'][:3] if _one_line(a, 240)] if isinstance(r.get('at'), list) else [],
+               **{k: _one_line(r.get(k), 300) for k in ('problem', 'fix')}}
+        if row['kind'] in PROMPT_FINDINGS and row['problem'] and len(row['at']) >= (2 if row['kind'] in PROMPT_PAIRS else 1):
+            findings.append(row)
+    ledger = []
+    for r in _dict_rows(raw, 'ledger', 20):
+        name, pair = _one_line(r.get('group'), 60), [_tally(r.get('with')), _tally(r.get('without'))]
+        if name:
+            counts = [*(pair[0] or [0, 0]), *(pair[1] or [0, 0])]
+            ledger.append({'group': name, 'with': pair[0], 'without': pair[1], 'fired': r.get('fired') is not False,
+                           'verdict': PROMPT_AUDIT.compare_runs(*counts, fired=r.get('fired') is not False), 'note': _one_line(r.get('note'), 240)})
+    runs, source = {}, raw.get('runs') if isinstance(raw.get('runs'), dict) else {}
+    for arm in ('with', 'without'):
+        side = source.get(arm) if isinstance(source.get(arm), dict) else {}
+        if _tally(side.get('passed')):
+            runs[arm] = {'passed': side['passed'], **{k: max(0.0, _finite(side.get(k), 0.0)) for k in ('usd', 'seconds')}}
+    if len(runs) == 2:
+        runs.update(model=_one_line(source.get('model'), 60), tasks=_one_line(source.get('tasks'), 240),
+                    verdict=PROMPT_AUDIT.compare_runs(*runs['with']['passed'], *runs['without']['passed']))
+    else:
+        runs = {}
+    fires = raw.get('fires') if isinstance(raw.get('fires'), dict) else {}
+    facts = raw.get('facts') if isinstance(raw.get('facts'), dict) else {}
+    return {'findings': findings, 'ledger': ledger, 'runs': runs,
+            'fires': {k: _tally(fires.get(k)) for k in ('should', 'quiet')}, 'followed': _tally(raw.get('followed')),
+            'facts': {k: v for k, v in facts.items() if k in ('files', 'first') and isinstance(v, int) and not isinstance(v, bool)},
+            'advice': _clean_advice(raw.get('advice'))[:3]}
+
+
+def _prompt_score(raw, repo):
+    """Total, answers, verdict and report parts. Only runs with and without the rules give a total; reading gives findings."""
+    raw = raw if isinstance(raw, dict) else {}
+    report = _clean_prompt(raw)
+    for key in ('findings', 'ledger'):
+        if not isinstance(raw.get(key), list) or len(report[key]) != len(raw[key]):
+            raise ValueError(say('Check {field}: a list where each finding has kind, problem and the quoted places (two for clash and repeat), and each ledger row has a group. At most 20 rows.', field=key))
+    if raw.get('runs') and not report['runs']:
+        raise ValueError(say('runs needs both with and without, each with passed as [passed, runs].'))
+    runs, fires, followed = report['runs'], report['fires'], report['followed']
+    got = dict.fromkeys(('useful', 'fires', 'followed', 'cost'))
+    if runs and min(runs[a]['passed'][1] for a in ('with', 'without')) >= PROMPT_MIN_RUNS:
+        rate = {a: runs[a]['passed'][0] / runs[a]['passed'][1] for a in ('with', 'without')}
+        got['useful'] = 5 + 5 * (rate['with'] - rate['without']) if runs['verdict'] in ('useful', 'harmful') else 5.0
+        ratios = [(runs['with'][k] / runs['with']['passed'][1]) / (runs['without'][k] / runs['without']['passed'][1])
+                  for k in ('usd', 'seconds') if runs['with'][k] and runs['without'][k]]
+        if ratios:
+            got['cost'] = min(10.0, max(0.0, 10 - 4 * (max(ratios) - 1)))
+    shares = [10 * t[0] / t[1] for t in fires.values() if t]
+    if shares:
+        got['fires'] = min(shares) if len(shares) == 2 else min(*shares, BASIS_CAP['inferred'])
+    if followed:
+        got['followed'] = 10 * followed[0] / followed[1]
+    dims = [{'name': k, 'score': None if v is None else round(v, 2), 'basis': 'none' if v is None else 'observed', 'evidence': ''} for k, v in got.items()]
+    total = None
+    if got['useful'] is not None:
+        core = [got[k] for k in ('useful', 'fires', 'followed') if got[k] is not None]
+        total = _answer_total([d for d in dims if d['score'] is not None], min(core), 'cost', PASS_SCORE)
+        if len(core) < 3:
+            total = min(total, BASIS_CAP['inferred'])
+        elif min(core) < PASS_SCORE:
+            total = min(total, PASS_SCORE - 0.1)
+    broken = any(f['kind'] in ('clash', 'dead') and f['basis'] == 'observed' for f in report['findings'])
+    status = 'NEEDS_WORK' if broken or (total is not None and total < PASS_SCORE) else 'UNTESTED' if total is None else 'SOUND'
+    if status != 'SOUND' and not report['advice']:
+        raise ValueError(say('advice needs one to three items: fix (what to change) or look (what to compare or find out).'))
+    facts = PROMPT_AUDIT.analyze_repo(repo) if repo else {}
+    report['facts'] = {'files': facts['file_count'], 'first': sum(e['tokens'] for e in facts['always_loaded'])} if facts.get('file_count') else {}
+    return total, dims, status, report
+
+
+def _clean_product(raw):
+    """What a product round shows besides its scores. Read back through here too, since the file can be edited by hand."""
+    raw = raw if isinstance(raw, dict) else {}
+    compare = []
+    for r in _dict_rows(raw, 'compare', 4):
+        row = {'with': r.get('with'), **{k: _one_line(r.get(k), n) for k, n in (('name', 60), ('task', 200), ('ours', 240), ('theirs', 240), ('gap', 300))}}
+        if row['with'] in PRODUCT_RIVALS and row['task'] and row['ours'] and row['theirs']:
+            url = str(r.get('url') or '').strip()
+            compare.append({**row, 'url': url if _HTTPS_URL.fullmatch(url) else ''})
+    features = []
+    for r in _dict_rows(raw, 'features', 12):
+        row = {'kind': r.get('kind'), **{k: _one_line(r.get(k), n) for k, n in (('name', 60), ('evidence', 240), ('action', 240))}}
+        if row['kind'] in FEATURE_KINDS and row['name'] and row['evidence'] and row['action']:
+            features.append(row)
+    return {'compare': compare, 'features': features, 'market': _one_line(raw.get('market'), 600), 'advice': _clean_advice(raw.get('advice'))[:3]}
 
 
 def _product_score(raw):
-    """The reviewer answers eight questions; the total is worked out here, so kindness cannot raise it."""
-    dims = _scored_answers(raw, PRODUCT_QUESTIONS, 'product')
-    by_name = {d['name']: d['score'] for d in dims}
-    weakest = min(max(by_name['used'], by_name['demand']), *(by_name[k] for k in PRODUCT_CORE))
-    total = _answer_total(dims, weakest, 'ease', 3)
-    return total, dims, 'KEEP' if total >= PASS_SCORE else 'NARROW' if total >= 3 else 'STOP'
+    """Total, answers, verdict and report parts. Without both comparisons there is no total, so a guess never becomes a number."""
+    raw = raw if isinstance(raw, dict) else {}
+    dims = _scored_answers(raw.get('answers'), PRODUCT_QUESTIONS, 'product.answers', tried_only=tuple(PRODUCT_CORE))
+    report = _clean_product(raw)
+    by_name = {d['name']: d for d in dims}
+    for key, rival in PRODUCT_CORE.items():
+        if by_name[key]['score'] is not None and not any(c['with'] == rival for c in report['compare']):
+            raise ValueError(say('{name} is marked observed, so compare needs a row with "{rival}": task, ours, theirs and gap.', name=key, rival=rival))
+    features = report['features']
+    if not features:
+        raise ValueError(say('features needs the main features, each with name, kind (real, fake, vanity, missing or fantasy), evidence and action.'))
+    share = round(10 * sum(f['kind'] == 'real' for f in features) / len(features), 2)
+    by_name['real']['score'] = min(by_name['real']['score'], share)
+    core = [by_name[k]['score'] for k in PRODUCT_CORE]
+    total = None if None in core else _answer_total(dims, min(core), 'ease', PASS_SCORE)
+    verdict = raw.get('verdict')
+    if verdict not in PRODUCT_VERDICTS:
+        raise ValueError(say('verdict must be keep, narrow, script, switch, stop or unsure.'))
+    if verdict == 'keep' and (total is None or total < PASS_SCORE):
+        raise ValueError(say('keep needs both comparisons and a total of 6 or more. This total: {total}.', total='-' if total is None else f'{total:g}'))
+    if verdict == 'unsure' and total is not None:
+        raise ValueError(say('unsure is only for a round where a comparison is missing. Both were done here, so pick another verdict.'))
+    rival = {'script': 'script', 'switch': 'project'}.get(verdict)
+    if rival and not any(c['with'] == rival for c in report['compare']):
+        raise ValueError(say('The verdict {verdict} needs a compare row with "{rival}".', verdict=verdict, rival=rival))
+    if not report['advice']:
+        raise ValueError(say('advice needs one to three items: fix (what to change) or look (what to compare or find out).'))
+    return total, dims, verdict.upper(), report
 
 
 def _clean_dimensions(raw, max_score=10.0):
@@ -2800,9 +2926,10 @@ def _clean_dimensions(raw, max_score=10.0):
             continue
         name = re.sub(r'\s+', ' ', str(item.get('name') or '')).strip()[:40]
         sc = _finite(item.get('score'))
-        if not name or sc is None:
+        unscored = 'score' in item and item['score'] is None and item.get('basis') in BASIS_CAP
+        if not name or (sc is None and not unscored):
             continue
-        dim = {'name': name, 'score': round(min(max(sc, 0.0), max_score), 2)}
+        dim = {'name': name, 'score': None if unscored else round(min(max(sc, 0.0), max_score), 2)}
         if item.get('basis') in BASIS_CAP:
             dim['basis'] = item['basis']
             dim['evidence'] = str(item.get('evidence') or '')[:240]
@@ -3006,9 +3133,11 @@ def _read_review_history(ws):
             continue
         score = _finite(r.get('score'))
         max_score = _finite(r.get('max_score'), 10.0)
-        if score is None or max_score is None or max_score <= 0:
+        product = _clean_product(r['product']) if r.get('track') == 'prod' and isinstance(r.get('product'), dict) else None
+        prompt = _clean_prompt(r['prompt']) if r.get('track') == 'prompt' and isinstance(r.get('prompt'), dict) else None
+        if (score is None and product is None and prompt is None) or max_score is None or max_score <= 0:
             continue
-        score = min(max(score, 0.0), max_score)
+        score = None if score is None else min(max(score, 0.0), max_score)
         rnd = r.get('round')
         rec = {
             'round': rnd if isinstance(rnd, int) and not isinstance(rnd, bool) else len(out) + 1,
@@ -3026,6 +3155,10 @@ def _read_review_history(ws):
                 rec['report_path'] = norm_rp
             except ValueError:
                 pass
+        if product is not None:
+            rec['product'] = product
+        if prompt is not None:
+            rec['prompt'] = prompt
         dims = _clean_dimensions(r.get('dimensions'), max_score)
         if dims:
             rec['dimensions'] = dims
@@ -3051,7 +3184,8 @@ def _read_review_history(ws):
         elif re.match(r'\d{4}-\d\d-\d\d', out[last]['updated_at']):
             count = _git_line(ws, 'rev-list', '--count', '--since=' + out[last]['updated_at'], 'HEAD', *only)
         out[last]['commits_since'] = int(count) if count and count.isdigit() else 0
-    return out[-REVIEW_HISTORY_LIMIT:]
+    kept = {id(r) for track in REVIEW_TRACKS for r in [r for r in out if r['track'] == track][-REVIEW_HISTORY_LIMIT:]}
+    return [r for r in out if id(r) in kept]
 
 
 class MausStudioServer:
@@ -3916,7 +4050,7 @@ class MausStudioServer:
             },
             {
                 'name': 'record_review_score',
-                'description': 'After an independent review that ends with a score (e.g. the visual review "STATUS: ... (score X/10)"), append that round to .maus/review-history.json so the MAUS Studio overview can chart it. Record the reviewer\'s real score only; never estimate one. A round that did not pass is recorded below 6. For track prod send product, for track prompt send prompt, instead of score: the total is worked out from the answers.',
+                'description': 'After an independent review that ends with a score (e.g. the visual review "STATUS: ... (score X/10)"), append that round to .maus/review-history.json so the MAUS Studio overview can chart it. Record the reviewer\'s real score only; never estimate one. A round that did not pass is recorded below 6. For track prod send product, for track prompt send prompt, instead of score: the total is worked out from the answers or run counts.',
                 'inputSchema': {
                     'type': 'object',
                     'properties': {
@@ -3924,8 +4058,8 @@ class MausStudioServer:
                         'track': {'type': 'string', 'enum': list(REVIEW_TRACKS), 'description': 'prod = is the product worth having (product-score.md), fe = visual/frontend review, eng = engineering review, arch = structure review, prompt = text written for AI (prompt-check.md).'},
                         'score': {'type': 'number', 'description': 'Required for fe, eng and arch.'},
                         'max_score': {'type': 'number', 'description': 'Defaults to 10.'},
-                        'product': {'type': 'object', 'description': 'Track prod only. Keys used, demand, stay, edge, script, focus, flow, ease, each {"score": 0-10, "basis": "observed|inferred|none", "evidence": "one line", "advice": [{"kind": "fix|look", "text": "...", "links": [{"title": "...", "url": "https://..."}]}]}. Answers below 6 need advice. No evidence counts for at most 2, inferred for at most 5.'},
-                        'prompt': {'type': 'object', 'description': 'Track prompt only. Keys agree, reach, clear, current, tested, lean, each in the same form as product.'},
+                        'product': {'type': 'object', 'description': 'Track prod only; product-score.md section 7 has the full form. answers: edge, script, real, flow, ease, each {"score": 0-10, "basis": "observed|inferred|none", "evidence": "one line"}; leave score out for an edge or script you did not try. compare: [{"with": "project|script", "name", "url", "task", "ours", "theirs", "gap"}], one row for each of edge and script that is observed; otherwise that answer stays unscored and there is no total. features: [{"name", "kind": "real|fake|vanity|missing|fantasy", "evidence", "action"}]. market: a guess, not scored. verdict: keep|narrow|script|switch|stop|unsure. advice: 1 to 3 of {"kind": "fix|look", "text", "done", "links": [{"title", "url"}]}.'},
+                        'prompt': {'type': 'object', 'description': 'Track prompt only; prompt-check.md section 5 has the full form. Send counts, never scores. findings: [{"kind": "clash|dead|unread|repeat|vague|stale|long", "basis": "observed|inferred", "at": ["file:line quoted words", ...], "problem", "fix"}]. ledger: [{"group", "with": [passed, runs], "without": [passed, runs], "fired": true, "note"}], leaving counts out for a group nobody tried. Only after real runs: runs {"model", "tasks", "with": {"passed": [passed, runs], "usd", "seconds"}, "without": {...}} with usd and seconds summed over the runs; fires {"should": [ok, runs], "quiet": [ok, runs]}; followed [kept, runs]. advice: 1 to 3 of {"kind": "fix|look", "text", "done", "links"}. Without runs there is no total.'},
                         'scope': {'type': 'string', 'enum': list(REVIEW_SCOPES), 'description': 'change = only the current change was reviewed (committed or not), repo = the whole repository.'},
                         'status': {'type': 'string', 'description': 'Reviewer verdict word, e.g. SHIPPABLE, UNSHIPPABLE, PASS, BLOCK.'},
                         'summary': {'type': 'string', 'description': 'One sentence: the most important finding.'},
@@ -4459,15 +4593,19 @@ class MausStudioServer:
             if track not in REVIEW_TRACKS:
                 return self._err(say('track must be prod, fe, eng, arch or prompt.'))
             status = str(args.get('status') or '')[:16]
-            product_dims = None
+            product_dims = product = prompt = None
             if track in ('prod', 'prompt'):
                 try:
-                    score, product_dims, status = _product_score(args.get('product')) if track == 'prod' else _prompt_score(args.get('prompt'))
+                    if track == 'prod':
+                        score, product_dims, status, product = _product_score(args.get('product'))
+                    else:
+                        score, product_dims, status, prompt = _prompt_score(args.get('prompt'), ws)
                 except ValueError as exc:
                     return self._err(_exc_text(exc))
                 max_score = 10
-            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (score, max_score)) \
-                    or max_score <= 0 or not 0 <= score <= max_score:
+            uncompared = product_dims is not None and score is None
+            if not uncompared and (not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (score, max_score))
+                                   or max_score <= 0 or not 0 <= score <= max_score):
                 return self._err(say('score must be a number from 0 to max_score.'))
             if product_dims is None and status.upper() in FAILING_STATUS:
                 score = min(score, max_score * 0.59)
@@ -4498,7 +4636,7 @@ class MausStudioServer:
             entry = {
                 'round': last + 1,
                 'track': track,
-                'score': round(float(score), 2),
+                'score': None if uncompared else round(float(score), 2),
                 'max_score': float(max_score),
                 'status': status,
                 'summary': re.sub(r'\s+', ' ', str(args.get('summary') or '')).strip()[:300],
@@ -4515,12 +4653,17 @@ class MausStudioServer:
                 entry['report_path'] = norm_report
             if dims:
                 entry['dimensions'] = dims
+            if product is not None:
+                entry['product'] = product
+            if prompt is not None:
+                entry['prompt'] = prompt
             if counts:
                 entry['finding_counts'] = counts
             rounds.append(entry)
             cfg_dir.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps({'schema': 'maus-review-history-1', 'rounds': rounds[-50:]}, ensure_ascii=False, indent=2) + '\n')
-            return self._ok(f'Recorded review round {last + 1}: {entry["score"]:g} / {entry["max_score"]:g} {status}. It shows on the MAUS Studio overview.', {'ok': True, 'round': last + 1, 'score': entry['score'], 'status': status})
+            shown = 'not tried yet, so no total;' if uncompared else f'{entry["score"]:g} / {entry["max_score"]:g}'
+            return self._ok(f'Recorded review round {last + 1}: {shown} {status}. It shows on the MAUS Studio overview.', {'ok': True, 'round': last + 1, 'score': entry['score'], 'status': status})
 
         if name == 'app_get_review_report':
             if not ws:

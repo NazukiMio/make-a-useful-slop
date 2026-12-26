@@ -1673,66 +1673,108 @@ assert [(r['round'], r['score'], r['status']) for r in hist] == [(1, 5.9, 'UNSHI
 assert hist[0]['summary'] == 'Hero text overlaps the art'
 assert 'visibility' not in (tools['record_review_score'].get('_meta') or {}).get('ui', {}), 'record_review_score must be callable by the assistant'
 
-# Product score: the total is worked out from evidence, never taken from the reviewer
-_answers = lambda score, basis='observed', **change: {
-    k: {'score': score, 'basis': basis, 'evidence': 'seen', 'advice': [{'kind': 'fix', 'text': 'Remove it'}], **(change.get(k) or {})} for k in ('used', 'demand', 'stay', 'edge', 'script', 'focus', 'flow', 'ease')}
+# Product audit: no total without both comparisons, and the total is worked out from evidence
+_row = lambda rival: {'with': rival, 'name': 'other', 'url': 'https://example.com/a', 'task': 'add a bill', 'ours': '2 steps', 'theirs': '5 steps', 'gap': 'export'}
+_feature = lambda kind: {'name': kind, 'kind': kind, 'evidence': 'seen', 'action': 'do it'}
+def _product(score, compare=('project', 'script'), features=('real',), verdict='narrow', **change):
+    return {
+        'answers': {k: {'score': score, 'basis': 'observed', 'evidence': 'seen', **(change.get(k) or {})} for k in ('edge', 'script', 'real', 'flow', 'ease')},
+        'compare': [_row(c) for c in compare], 'features': [_feature(f) for f in features], 'verdict': verdict, 'market': 'a guess',
+        'advice': [{'kind': 'look', 'text': 'Compare', 'done': 'It wins', 'links': [{'title': 'x', 'url': 'javascript:alert(1)'}, {'title': 'ok', 'url': 'https://example.com/a'}]}],
+    }
+_docs_only = {'basis': 'inferred', 'score': None}
 prod_cases = [
-    (_answers(9), 9.0, 'KEEP'),
-    (_answers(9, 'inferred'), 5.0, 'NARROW'),
-    (_answers(9, 'none'), 2.0, 'STOP'),
-    (_answers(9, script={'score': 2}), 3.0, 'NARROW'),
-    (_answers(9, stay={'evidence': ' '}), 3.0, 'NARROW'),
-    (_answers(9, focus={'score': 1}), 8.0, 'KEEP'),
-    (_answers(9, used={'score': 0}), 7.8, 'KEEP'),
-    (_answers(9, ease={'score': 0}), 7.8, 'KEEP'),
-    (_answers(3.2, ease={'score': 0}), 3.0, 'NARROW'),
-    (_answers(2, ease={'score': 0}), 1.7, 'STOP'),
-    (_answers(9, used={'score': 0}, demand={'score': 3}), 4.0, 'NARROW'),
+    (_product(9, verdict='keep'), 9.0, 'KEEP'),
+    (_product(9, script={'score': 2}), 3.0, 'NARROW'),
+    (_product(9, features=('real', 'real', 'fake', 'vanity')), 8.2, 'NARROW'),
+    (_product(6.5, ease={'score': 0}, verdict='keep'), 6.0, 'KEEP'),
+    (_product(2, ease={'score': 0}, verdict='stop'), 1.6, 'STOP'),
+    (_product(9, flow={'basis': 'none'}), 7.6, 'NARROW'),
+    (_product(3, verdict='script'), 3.0, 'SCRIPT'),
+    (_product(3, verdict='switch'), 3.0, 'SWITCH'),
+    (_product(9, edge=_docs_only, compare=('script',)), 'none', 'NARROW'),
+    (_product(9, edge=_docs_only, compare=('script',), verdict='keep'), None, None),
+    (_product(9, edge=_docs_only, compare=('script',), verdict='unsure'), 'none', 'UNSURE'),
+    (_product(5, verdict='unsure'), None, None),
+    (_product(5, verdict='keep'), None, None),
+    (_product(9, compare=('project',)), None, None),
+    (_product(9, edge=_docs_only, compare=('script',), verdict='switch'), None, None),
+    (_product(9, features=()), None, None),
+    (_product(9, verdict='nice'), None, None),
+    ({**_product(9), 'advice': []}, None, None),
+    (_product(9, flow={'basis': 'trust me'}), None, None),
+    (_product(9, flow={'score': None}), None, None),
     ({'used': {'score': 9, 'basis': 'observed', 'evidence': 'x'}}, None, None),
-    (_answers(9, used={'basis': 'trust me'}), None, None),
-    (_answers(4, used={'advice': []}), None, None),
-    (_answers(4, used={'advice': [{'kind': 'look', 'text': 'Compare', 'links': [{'title': 'x', 'url': 'javascript:alert(1)'}, {'title': 'ok', 'url': 'https://example.com/a'}]}]}), 4.0, 'NARROW'),
 ]
 ws_prod = sandbox / 'mcp-ws-prod'
 ws_prod.mkdir()
+ws_old = sandbox / 'mcp-ws-prod-old'
+(ws_old / '.maus').mkdir(parents=True)
+(ws_old / '.maus/review-history.json').write_text(json.dumps({'rounds': [{'round': 1, 'track': 'prod', 'score': 4, 'max_score': 10, 'status': 'NARROW',
+    'updated_at': '2026-12-01T00:00:00+00:00', 'dimensions': [{'name': 'used', 'score': 4, 'basis': 'inferred', 'evidence': 'x'}]},
+    *({'round': n, 'track': 'eng', 'score': 7, 'max_score': 10} for n in range(2, 9))]}), encoding='utf-8')
+_calls = [{'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_prod), 'track': 'prod', 'score': 10, 'status': 'PASS', 'product': p}} for p, _s, _v in prod_cases]
 proc_prod = subprocess.run(
     ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
-    input=''.join(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {
-        'workspace_path': str(ws_prod), 'track': 'prod', 'score': 10, 'status': 'PASS', 'product': answers}}}) + '\n' for i, (answers, _s, _v) in enumerate(prod_cases)),
+    input=''.join(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': c}) + '\n'
+                  for i, c in enumerate([*_calls, *({'name': 'app_get_state', 'arguments': {'workspace_path': str(w)}} for w in (ws_prod, ws_old))])),
     text=True, capture_output=True, env=env, check=True,
 )
-for reply, (_a, total, verdict) in zip(map(json.loads, proc_prod.stdout.splitlines()), prod_cases, strict=True):
+*replies, shown, shown_old = map(json.loads, proc_prod.stdout.splitlines())
+for reply, (_a, total, verdict) in zip(replies, prod_cases, strict=True):
     got = reply['result']
     if total is None:
         assert got.get('isError') is True, got
     else:
-        assert (got['structuredContent']['score'], got['structuredContent']['status']) == (total, verdict), got
+        assert (got['structuredContent']['score'], got['structuredContent']['status']) == (None if total == 'none' else total, verdict), (got, total, verdict)
+prod_rounds, old_rounds = (x['result']['structuredContent']['state']['project']['review_history'] for x in (shown, shown_old))
+assert [r['round'] for r in old_rounds] == [1, 4, 5, 6, 7, 8] and 'product' not in old_rounds[0] and old_rounds[0]['score'] == 4, old_rounds
+uncompared = prod_rounds[-1]
+assert uncompared['score'] is None and [d['score'] for d in uncompared['dimensions']] == [None, 9, 9, 9, 9], uncompared
+assert uncompared['product']['advice'] == [{'kind': 'look', 'text': 'Compare', 'done': 'It wins', 'links': [{'title': 'ok', 'url': 'https://example.com/a'}]}], uncompared
+assert uncompared['product']['compare'] == [_row('script')] and uncompared['product']['market'] == 'a guess', uncompared
 
-last_use = json.loads((ws_prod / '.maus/review-history.json').read_text(encoding='utf-8'))['rounds'][-1]['dimensions'][0]
-assert last_use['advice'] == [{'kind': 'look', 'text': 'Compare', 'links': [{'title': 'ok', 'url': 'https://example.com/a'}]}], last_use
-
-# Prompt audit: same evidence rules; being wordy alone never fails it
-_pr = lambda score, basis='observed', **change: {
-    k: {'score': score, 'basis': basis, 'evidence': 'SKILL.md:1', 'advice': [{'kind': 'fix', 'text': 'Reword it'}], **(change.get(k) or {})} for k in ('agree', 'reach', 'clear', 'current', 'tested', 'lean')}
+# Prompt audit: counts in, scores out; reading alone never gives a total
+_side = lambda passed, usd=1, seconds=10: {'passed': passed, 'usd': usd, 'seconds': seconds}
+_runs = lambda a, b: {'model': 'm', 'tasks': 't', 'with': a, 'without': b}
+_clash = {'kind': 'clash', 'basis': 'observed', 'at': ['a.md:1 "x"', 'b.md:2 "y"'], 'problem': 'p', 'fix': 'f'}
+_pr = lambda **change: {'findings': [], 'ledger': [], 'advice': [{'kind': 'fix', 'text': 'Reword it'}], **change}
+_all = {'fires': {'should': [6, 6], 'quiet': [6, 6]}, 'followed': [6, 6]}
 prompt_cases = [
-    (_pr(8), 8.0, 'SOUND'),
-    (_pr(8, tested={'basis': 'none'}), 3.0, 'NEEDS_WORK'),
-    (_pr(8, agree={'score': 4}), 5.0, 'NEEDS_WORK'),
-    (_pr(6.2, lean={'score': 0}), 6.0, 'SOUND'),
-    (_answers(8), None, None),
+    (_pr(score=10, findings=[_clash]), 'none', 'NEEDS_WORK'),
+    (_pr(findings=[{**_clash, 'basis': 'inferred'}]), 'none', 'UNTESTED'),
+    (_pr(runs=_runs(_side([6, 6]), _side([0, 6])), **_all), 10.0, 'SOUND'),
+    (_pr(runs=_runs(_side([6, 6]), _side([0, 6])), **_all, findings=[_clash]), 10.0, 'NEEDS_WORK'),
+    (_pr(runs=_runs(_side([6, 6], usd=9), _side([1, 6])), **_all), 7.2, 'SOUND'),
+    (_pr(runs=_runs(_side([6, 6]), _side([0, 6]))), 5.0, 'NEEDS_WORK'),
+    (_pr(runs=_runs(_side([6, 6]), _side([6, 6])), **_all), 5.9, 'NEEDS_WORK'),
+    (_pr(runs=_runs(_side([0, 6]), _side([6, 6])), **_all), 1.0, 'NEEDS_WORK'),
+    (_pr(runs=_runs(_side([2, 2]), _side([0, 2])), **_all), 'none', 'UNTESTED'),
+    (_pr(runs={'with': _side([7, 6]), 'without': _side([0, 6])}), None, None),
+    (_pr(findings=[{**_clash, 'at': ['a.md:1 "x"']}]), None, None),
+    (_pr(advice=[]), None, None),
+    ({'agree': {'score': 8, 'basis': 'observed', 'evidence': 'x'}}, None, None),
+    (_pr(ledger=[{'group': 'Review', 'with': [6, 6], 'without': [6, 6], 'verdict': 'useful'}, {'group': 'Plan', 'with': [3, 3], 'without': [0, 3]},
+                 {'group': 'UI', 'with': [3, 3], 'without': [0, 3], 'fired': False}, {'group': 'Words'}]), 'none', 'UNTESTED'),
 ]
+(ws_prod / 'SKILL.md').write_text('# x\n')
 proc_prompt = subprocess.run(
     ['python3', '-I', '-B', str(agy_dir / 'mcp' / 'maus_mcp_server.py')],
-    input=''.join(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': {'name': 'record_review_score', 'arguments': {
-        'workspace_path': str(ws_prod), 'track': 'prompt', 'prompt': answers}}}) + '\n' for i, (answers, _s, _v) in enumerate(prompt_cases)),
+    input=''.join(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': c}) + '\n' for i, c in enumerate([
+        *({'name': 'record_review_score', 'arguments': {'workspace_path': str(ws_prod), 'track': 'prompt', 'score': 10, 'prompt': a}} for a, _s, _v in prompt_cases),
+        {'name': 'app_get_state', 'arguments': {'workspace_path': str(ws_prod)}}])),
     text=True, capture_output=True, env=env, check=True,
 )
-for reply, (_a, total, verdict) in zip(map(json.loads, proc_prompt.stdout.splitlines()), prompt_cases, strict=True):
+*replies, shown = map(json.loads, proc_prompt.stdout.splitlines())
+for reply, (_a, total, verdict) in zip(replies, prompt_cases, strict=True):
     got = reply['result']
     if total is None:
         assert got.get('isError') is True, got
     else:
-        assert (got['structuredContent']['score'], got['structuredContent']['status']) == (total, verdict), got
+        assert (got['structuredContent']['score'], got['structuredContent']['status']) == (None if total == 'none' else total, verdict), (got, total, verdict)
+prompt_round = shown['result']['structuredContent']['state']['project']['review_history'][-1]
+assert [x['verdict'] for x in prompt_round['prompt']['ledger']] == ['same', 'useful', 'untested', 'untested'], prompt_round
+assert prompt_round['prompt']['facts']['files'] == 1 and prompt_round['score'] is None, prompt_round
 
 # Historically sealed repo whose seal files were deleted must stay sealed in Studio state
 ws_was_sealed = sandbox / 'mcp-ws-was-sealed'
@@ -1873,11 +1915,15 @@ assert imp464['exists'] is True and imp464['open_count'] == 1 and imp464['resolv
 (ws_p3 / '.maus' / 'policy.json').write_text('{"level": "standard", "modules": ["gate", "prompt"]}\n', encoding='utf-8')
 (ws_p3 / '.maus' / 'promptignore').write_text('skills/demo/procedures/skip-note.md\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'procedures').mkdir(parents=True, exist_ok=True)
-(ws_p3 / 'skills' / 'demo' / 'SKILL.md').write_text('# Demo\nSee procedures/a.md.\n', encoding='utf-8')
+(ws_p3 / 'skills' / 'demo' / 'SKILL.md').write_text(
+    '# Demo\nSee procedures/a.md.\nThen follow procedures/gone.md.\n'
+    'Always run the full database migration before each deploy.\nKeep a dated backup of the customer table every night.\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'README.md').write_text('# Demo README\nBack to procedures/a.md.\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'procedures' / 'skip-note.md').write_text('# Local doc\nSkip me.\n', encoding='utf-8')
 (ws_p3 / 'skills' / 'demo' / 'procedures' / 'a.md').write_text('# A\nRun procedures/b.md.\n', encoding='utf-8')
-(ws_p3 / 'skills' / 'demo' / 'procedures' / 'b.md').write_text('# B\nBack to procedures/a.md.\n', encoding='utf-8')
+(ws_p3 / 'skills' / 'demo' / 'procedures' / 'b.md').write_text(
+    '# B\nBack to procedures/a.md.\nNever run the full database migration before a deploy.\n'
+    'Keep a dated backup of the customer table each night.\n', encoding='utf-8')
 
 ws_plain = sandbox / 'p3_plain_claude'
 ws_plain.mkdir(parents=True, exist_ok=True)
@@ -1911,6 +1957,10 @@ assert 'id="m-prompt-audit"' not in html_text and 'id="open-prompt-audit"' not i
 aud471 = p3br[471]['structuredContent']
 assert p3br[471].get('isError') is not True and aud471.get('beta') is True and aud471['audit']['verdict'] == 'tangled', aud471
 assert aud471['audit']['ignored_count'] >= 2 and aud471['audit']['promptignore_exists'] is True, aud471['audit']
+assert [(m['at'], m['name']) for m in aud471['audit']['missing']] == [('skills/demo/SKILL.md:3', 'procedures/gone.md')], aud471['audit']
+for key, lines in (('clashes', (4, 3)), ('repeats', (5, 4))):
+    assert [(p['a'], p['b']) for p in aud471['audit'][key]] == [(f'skills/demo/SKILL.md:{lines[0]}', f'skills/demo/procedures/b.md:{lines[1]}')], aud471['audit'][key]
+assert [e['path'] for e in aud471['audit']['always_loaded']] == ['skills/demo/SKILL.md'], aud471['audit']
 aud_paths = {n['path'] for n in aud471['audit']['nodes']}
 assert 'skills/demo/README.md' not in aud_paths and 'skills/demo/procedures/skip-note.md' not in aud_paths, aud_paths
 assert len(aud471['audit']['cycles']) == 1 and 'Prompt & Skill Axiomatic Structure Audit (Beta)' in aud471['markdown'], aud471

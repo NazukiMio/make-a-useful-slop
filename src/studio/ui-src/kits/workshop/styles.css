@@ -368,6 +368,7 @@ svg.ic-xs { width: 12px; height: 12px; }
 .rp-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .rp-score { font-size: 44px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; text-align: right; }
 .rp-score small { font-size: 14px; color: var(--ink-3); font-weight: 500; letter-spacing: 0; }
+.rp-score .is-word { font-size: 24px; letter-spacing: 0; }
 .rp-score em { display: block; font-style: normal; font-size: 12.5px; font-weight: 500; letter-spacing: 0; margin-top: 4px; color: var(--ink-3); }
 .rp-score em.up { color: var(--green, var(--c-1f8a4c)); }
 .rp-score em.down { color: var(--amber); }
@@ -377,6 +378,19 @@ svg.ic-xs { width: 12px; height: 12px; }
 .rp-dims .tr { height: 6px; border-radius: 3px; background: var(--plane-sunk); overflow: hidden; }
 .rp-dims .tr i { display: block; height: 100%; width: calc(var(--v) * 10%); background: var(--ink-2); border-radius: 3px; }
 .rp-dims .tr i.lo { background: var(--amber); }
+.rp-dims .none { grid-column: 2 / -1; text-align: right; color: var(--ink-3); font-size: 12.5px; }
+.rp-list.is-tagged li { grid-template-columns: 5em minmax(0, 1fr); }
+.rp-list.is-tagged .sev { justify-self: start; }
+.rp-list em { display: block; font-style: normal; color: var(--ink-3); font-size: 12.5px; }
+.rp-list b { font-weight: 600; }
+.rp-cmp { font-size: 13.5px; line-height: 1.5; }
+.rp-cmp > b { font-weight: 600; }
+.rp-cmp + .rp-cmp { margin-top: 6px; }
+.rp-cmp dl { display: grid; grid-template-columns: minmax(4em, 26%) minmax(0, 1fr); gap: 4px 12px; margin: 6px 0 0; }
+.rp-cmp dt { color: var(--ink-3); overflow-wrap: anywhere; }
+.rp-cmp dd { margin: 0; overflow-wrap: anywhere; }
+.rp-cmp .gap { font-weight: 600; }
+.rp-guess { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
 .rp-dims .why { grid-column: 1 / -1; margin: -4px 0 6px; color: var(--ink-2); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .rp-dims .adv { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: baseline; margin-top: -4px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .rp-dims .adv .sev { font-size: 11.5px; padding: 1px 6px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); white-space: nowrap; }

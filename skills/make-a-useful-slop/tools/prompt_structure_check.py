@@ -330,6 +330,81 @@ def extract_references(rel_path, text, known_set, by_base):
     return ordered
 
 
+_DO_RE = re.compile(r'\b(?:must|always|required?)\b|必须|一定要|务必|始终|总是', re.IGNORECASE)
+_DONT_RE = re.compile(r"\b(?:never|must not|do not|don't|cannot|forbidden)\b|不要|不得|不能|禁止|严禁|绝不|不许", re.IGNORECASE)
+_WORD_RE = re.compile(r'[a-z0-9_./-]*[a-z0-9]|[\u3400-\u9fff]')
+_FILLER = frozenset(re.findall(r"[a-z']+|[\u3400-\u9fff]", """a an and any are as at be by do for from if in into
+is it its must never no not of on only or so than that the then this to when with you your always don't
+的了和或在是不要必须就也都时"""))
+_MIN_RULE_WORDS = 7
+
+
+def _rules(texts):
+    """Every sentence outside code blocks: where it stands, its words in order, and its content words."""
+    out = []
+    for rel, text in texts.items():
+        text = _FENCE_RE.sub(lambda m: '\n' * m.group(0).count('\n'), text)
+        for number, line in enumerate(text.splitlines(), 1):
+            if line.lstrip().startswith(('#', '|')) or line == '---':
+                continue
+            for part in re.split(r'(?<=[.;!?])\s+|[。；！？]', line):
+                words = _WORD_RE.findall(part.lower())
+                if len(words) >= _MIN_RULE_WORDS:
+                    out.append({'at': f'{rel}:{number}', 'text': part.strip(' -*>')[:160], 'words': words, 'key': set(words) - _FILLER})
+    return out
+
+
+def find_repeats_and_clashes(texts):
+    """Pairs worth reading: nearly the same sentence twice, and a do next to a don't about the same thing. Neither is proof."""
+    rules = _rules(texts)
+    by_word = {}
+    for i, rule in enumerate(rules):
+        for word in rule['key']:
+            by_word.setdefault(word, []).append(i)
+    shared = Counter()
+    for hits in by_word.values():
+        # A word in every other sentence says nothing about two of them being the same rule.
+        if len(hits) <= 40:
+            shared.update((a, b) for n, a in enumerate(hits) for b in hits[n + 1:])
+    repeats, clashes = [], []
+    for a, b in shared:
+        one, two = rules[a], rules[b]
+        files = [x['at'].rsplit(':', 1)[0] for x in (one, two)]
+        # Copies for different clients are never loaded together.
+        if one['at'] == two['at'] or (files[0] != files[1] and (
+                posixpath.basename(files[0]) == posixpath.basename(files[1])
+                or all(classify_kind(f) == 'adapter' for f in files))):
+            continue
+        both = one['key'] & two['key']
+        alike = len(both) / len(one['key'] | two['key'])
+        pair = {'a': one['at'], 'b': two['at'], 'text': [one['text'], two['text']], 'alike': round(alike, 2)}
+        opposite = [bool(_DONT_RE.search(x['text'])) for x in (one, two)]
+        if alike >= 0.75 and opposite[0] == opposite[1]:
+            repeats.append(pair)
+        elif opposite[0] != opposite[1] and len(both) >= 3 and len(both) / min(len(one['key']), len(two['key'])) >= 0.5 \
+                and _DO_RE.search((two if opposite[0] else one)['text']):
+            clashes.append(pair)
+    order = lambda pairs: sorted(pairs, key=lambda p: (-p['alike'], p['a'], p['b']))[:20]
+    return order(repeats), order(clashes)
+
+
+def find_missing(repo_path, texts):
+    """Named files that are not there, judged only inside folders the skill itself has."""
+    out = []
+    entries = {posixpath.dirname(rel) for rel in texts if posixpath.basename(rel).lower() == 'skill.md'}
+    for rel, text in texts.items():
+        root = _skill_root_of(rel, set(texts))
+        if root not in entries:
+            continue
+        for number, line in enumerate(_FENCE_RE.sub(lambda m: '\n' * m.group(0).count('\n'), text).splitlines(), 1):
+            for name in _MD_TOKEN_RE.findall(line):
+                folder = name.split('/')[0]
+                if '/' in name and folder not in ('.', '..') and (repo_path / root / folder).is_dir() \
+                        and not (repo_path / root / name).is_file() and not (repo_path / name).is_file():
+                    out.append({'at': f'{rel}:{number}', 'name': name})
+    return out[:20]
+
+
 def _tarjan_scc(nodes, adj):
     index_counter = [0]
     indices = {}
@@ -420,6 +495,10 @@ def analyze_repo(repo, roots=None):
             'ignored_count': ignored_count,
             'promptignore_exists': promptignore_exists,
             'cycles': [],
+            'missing': [],
+            'repeats': [],
+            'clashes': [],
+            'always_loaded': [],
             'orphans': [],
             'fanout_overload': [],
             'shared_state_coupling': {},
@@ -501,6 +580,7 @@ def analyze_repo(repo, roots=None):
         score -= min(2.0, (entry_max - 18_000) / 4_000)
     score = round(max(0.0, min(10.0, score)), 1)
 
+    repeats, clashes = find_repeats_and_clashes(texts)
     shared_coupling = {tok: files for tok, files in sorted(shared_refs.items()) if len(files) >= 2}
     return {
         'verdict': verdict,
@@ -512,6 +592,10 @@ def analyze_repo(repo, roots=None):
         'ignored_count': ignored_count,
         'promptignore_exists': promptignore_exists,
         'cycles': cycles,
+        'missing': find_missing(repo_path, texts),
+        'repeats': repeats,
+        'clashes': clashes,
+        'always_loaded': [{'path': n['path'], 'tokens': n['tokens']} for n in node_rows if n['kind'] == 'entry'],
         'orphans': orphans,
         'fanout_overload': fanout_overload,
         'shared_state_coupling': shared_coupling,
@@ -521,6 +605,19 @@ def analyze_repo(repo, roots=None):
     }
 
 
+def compare_runs(won, runs, won_without, runs_without, fired=True):
+    """What the rules did to the pass rate: useful, harmful, same, unsure or untested. Two-sided exact test, so luck is not a result."""
+    if not fired or not runs or not runs_without:
+        return 'untested'
+    total, passed = runs + runs_without, won + won_without
+    chance = [math.comb(runs, x) * math.comb(runs_without, passed - x) / math.comb(total, passed) if 0 <= passed - x <= runs_without else 0.0
+              for x in range(min(runs, passed) + 1)]
+    # 3 of 3 against 0 of 3 is exactly 0.1: the smallest experiment that can show anything.
+    if sum(p for p in chance if p <= chance[won] * (1 + 1e-9)) <= 0.1 + 1e-9:
+        return 'useful' if won / runs > won_without / runs_without else 'harmful'
+    return 'same' if min(runs, runs_without) >= 3 and won / runs == won_without / runs_without else 'unsure'
+
+
 def format_markdown(result):
     """Format a compact Markdown report from analyze_repo() output."""
     if not result or result.get('verdict') == 'empty':
@@ -528,13 +625,23 @@ def format_markdown(result):
     lines = [
         '# Prompt & Skill Axiomatic Structure Audit (Beta)',
         '',
-        f"- **Verdict**: `{result['verdict']}` | **Score**: `{result['score']}/10`",
+        f"- **Shape**: `{result['verdict']}`",
         (f"- **Files**: `{result['file_count']}` (ignored `{result.get('ignored_count', 0)}`) | "
          f"**Edges**: `{result['edge_count']}` | "
          f"**Total T(v)**: `{result['total_tokens']}` | **Max T_eff(v)**: `{result['max_effective_tokens']}`"),
         f"- **Note**: {result['methodology_note']}",
         '',
     ]
+    if result['always_loaded']:
+        lines += ['## Loaded First', *(f"- `{e['path']}` about {e['tokens']} tokens" for e in result['always_loaded']), '']
+    if result['missing']:
+        lines += ['## Named Files That Do Not Exist', *(f"- `{m['at']}` names `{m['name']}`" for m in result['missing']), '']
+    for key, title in (('clashes', 'Do vs. Do Not (read both, may be fine)'), ('repeats', 'Same Rule Twice (read both, may be fine)')):
+        if result[key]:
+            lines.append(f'## {title}')
+            for p in result[key]:
+                lines += [f"- `{p['a']}`: {p['text'][0]}", f"  `{p['b']}`: {p['text'][1]}"]
+            lines.append('')
     if result['cycles']:
         lines.append('## Circular Jumps (SCC)')
         for cyc in result['cycles']:

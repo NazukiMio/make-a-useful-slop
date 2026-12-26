@@ -25,8 +25,13 @@ def procedures_in(value):
     return set(re.findall(r'procedures/([a-z-]+)\.md', json.dumps(value)))
 
 
+def is_maus(value):
+    """The skill was started or one of its files was read."""
+    return bool(re.search(rf'skills/{PLUGIN}/|"skill": "(?:{PLUGIN}|maus)[":]', json.dumps(value)))
+
+
 def blank():
-    return {'reply': '', 'usd': 0.0, 'tokens': 0, 'turns': 0, 'error': 'no result event', 'opened': [], 'model': ''}
+    return {'reply': '', 'usd': 0.0, 'tokens': 0, 'turns': 0, 'error': 'no result event', 'opened': [], 'fired': False, 'model': ''}
 
 
 def arm_env(root, dropped):
@@ -73,6 +78,7 @@ class Claude:
                 for block in (event.get('message') or {}).get('content') or []:
                     if isinstance(block, dict) and block.get('type') == 'tool_use':
                         opened |= procedures_in(block.get('input'))
+                        got['fired'] |= is_maus(block.get('input'))
             elif kind == 'result':
                 got |= {'reply': event.get('result') or '', 'usd': event.get('total_cost_usd') or 0.0,
                         'turns': event.get('num_turns') or 0,
@@ -137,6 +143,7 @@ class Agy:
                 got['model'] = body.get('model', '')
             elif event.get('event') == 'step_update':
                 opened |= procedures_in((body.get('tool_info') or {}).get('parameters'))
+                got['fired'] |= is_maus((body.get('tool_info') or {}).get('parameters'))
                 got['turns'] += body.get('step_type') == 'agent_response' and body.get('state') == 'DONE'
             elif event.get('event') == 'result':
                 status = body.get('status')

@@ -417,7 +417,10 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
   /* ---------------- Overview: review chart ---------------- */
   function reviews(t = ui.track) {
     return (project().review_history || []).filter((r) => r.track === t).map((r) => ({
-      s: Math.round((r.score / (r.max_score || 10)) * 100) / 10,
+      s: r.score == null ? null : Math.round((r.score / (r.max_score || 10)) * 100) / 10,
+      product: r.product || null,
+      prompt: r.prompt || null,
+      old: (r.track === 'prod' && !r.product) || (r.track === 'prompt' && !r.prompt),
       d: fmtDay(r.updated_at) || tr('Round {round}', { round: r.round }),
       sum: r.summary || '',
       status: r.status || '',
@@ -432,26 +435,47 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
     }));
   }
   const failed = (r) => /^(block|unshippable|needs_decision|fail|revise)/i.test(r.status);
-  const RESULT = () => ({ KEEP: [tr('Worth continuing'), ''], NARROW: [tr('Narrow it down'), 'is-amber'], STOP: [tr('Better to stop'), 'is-amber'], SOUND: [tr('Holds up'), ''], NEEDS_WORK: [tr('Needs work'), 'is-amber'] });
-  const outdated = (r) => ui.track !== 'prod' && (r.since > 0 || r.changedN > 0);
-  function resultOf(r) { return outdated(r) ? [tr('Needs an update'), 'is-idle'] : RESULT()[r.status] || (failed(r) ? [tr('Did not pass'), 'is-amber'] : null); }
+  const RESULT = () => ({ KEEP: [tr('Worth continuing'), ''], NARROW: [tr('Narrow it down'), 'is-amber'], SCRIPT: [tr('Use a small script'), 'is-amber'], SWITCH: [tr('Use an existing one'), 'is-amber'], STOP: [tr('Better to stop'), 'is-amber'], UNSURE: [tr('Too early to say'), 'is-idle'], SOUND: [tr('Holds up'), ''], NEEDS_WORK: [tr('Needs work'), 'is-amber'], UNTESTED: [tr('Only read so far'), 'is-idle'] });
+  const unscored = () => (ui.track === 'prompt' ? tr('Not tried yet') : tr('Not compared yet'));
+  const outdated = (r) => r.old || (ui.track !== 'prod' && (r.since > 0 || r.changedN > 0));
+  const scoreText = (r) => (r.s == null ? '—' : r.s.toFixed(1));
+  /** The round before this one, when both have a total on the same scale. */
+  const before = (list, i) => { const p = list[i - 1]; return p && p.s != null && list[i].s != null && p.old === list[i].old ? p : null; };
+  function resultOf(r) { return r.old ? [tr('Old scale'), 'is-idle'] : outdated(r) ? [tr('Needs an update'), 'is-idle'] : RESULT()[r.status] || (failed(r) ? [tr('Did not pass'), 'is-amber'] : null); }
   const sinceText = (r) => (r.changedN ? tr('{n} {n|file|files} changed since this review', { n: r.changedN }) : r.since ? tr('{n} {n|commit|commits} since this review', { n: r.since }) : '');
   const SCOPE = () => ({ change: tr('This change only'), repo: tr('Whole repository') });
   const fileList = (names, total) => names.slice(0, 3).join(', ') + (total > 3 ? ` ${tr('and {n} more', { n: total - 3 })}` : '');
-  const QUESTION = () => ({ used: tr('Already used'), demand: tr('People would want it'), stay: tr('Users stay'), edge: tr('Better than existing projects'), script: tr('Beats a small script'), focus: tr('No bloat'), flow: tr('Core workflow works'), ease: tr('Easy to use'), agree: tr('No contradictions'), reach: tr('Every rule gets read'), clear: tr('Clear instructions'), current: tr('Up to date'), tested: tr('Tried on real tasks'), lean: tr('Not wordy') })
+  const QUESTION = () => ({ used: tr('Already used'), demand: tr('People would want it'), stay: tr('Users stay'), edge: tr('Better than existing projects'), script: tr('Beats a small script'), real: tr('Features are needed'), focus: tr('No bloat'), flow: tr('Core workflow works'), ease: tr('Easy to use'), agree: tr('No contradictions'), reach: tr('Every rule gets read'), clear: tr('Clear instructions'), current: tr('Up to date'), tested: tr('Tried on real tasks'), lean: tr('Not wordy'), useful: tr('Results get better'), fires: tr('Steps in only when needed'), followed: tr('Rules are followed'), cost: tr('Worth the cost') })
   const byAnswers = () => ['prod', 'prompt'].includes(ui.track);
-  const BASIS = () => ({ observed: ui.track === 'prompt' ? tr('Read and quoted') : tr('Tried'), inferred: tr('Inferred'), none: tr('No evidence') });
-  const adviceText = (r, kind) => r.dimensions.flatMap((dm) => (dm.advice || []).filter((a) => a.kind === kind).map((a) => `- ${QUESTION()[dm.name] || dm.name}: ${a.text}${(a.links || []).map((l) => ` ${l.url}`).join('')}`)).join('\n');
+  const BASIS = () => ({ observed: tr('Tried'), inferred: tr('Inferred'), none: tr('No evidence') });
+  const KIND = () => ({ real: tr('Needed'), fake: tr('Not needed'), vanity: tr('Only looks good'), missing: tr('Missing'), fantasy: tr('Not possible') });
+  const FINDING = () => ({ clash: tr('Contradiction'), dead: tr('Dead pointer'), unread: tr('Never read'), repeat: tr('Said twice'), vague: tr('Vague'), stale: tr('Outdated'), long: tr('Too long') });
+  const LEDGER = () => ({ useful: tr('Useful'), same: tr('No difference'), harmful: tr('Harmful'), unsure: tr('Cannot tell'), untested: tr('Not tried') });
+  const tally = (t) => (t ? `${t[0]}/${t[1]}` : '—');
+  /** The counts behind one prompt answer, in place of a sentence the reviewer would have to write. */
+  function promptWhy(p, id) {
+    const { with: a, without: b } = p.runs;
+    const each = (s, k) => s[k] / s.passed[1];
+    const price = (s) => each(s, 'usd').toFixed(each(s, 'usd') < 0.1 ? 3 : 2);
+    if (id === 'useful' && a) return tr('With the rules {a}, without {b}', { a: tally(a.passed), b: tally(b.passed) });
+    if (id === 'fires') return [p.fires.should && tr('Started when needed {n}', { n: tally(p.fires.should) }), p.fires.quiet && tr('Stayed out when not {n}', { n: tally(p.fires.quiet) })].filter(Boolean).join(' · ');
+    if (id === 'followed' && p.followed) return tr('Kept {n}', { n: tally(p.followed) });
+    if (id === 'cost' && a) return [a.usd && b.usd && `$${price(a)} / $${price(b)}`, a.seconds && b.seconds && tr('{a} s / {b} s', { a: Math.round(each(a, 'seconds')), b: Math.round(each(b, 'seconds')) })].filter(Boolean).join(' · ') + tr(' per run, with / without');
+    return '';
+  }
+  const adviceLine = (a, name) => `- ${name ? `${name}: ` : ''}${a.text}${a.done ? ` ${tr('Done when: {done}', { done: a.done })}` : ''}${(a.links || []).map((l) => ` ${l.url}`).join('')}`;
+  const adviceText = (r, kind) => [...((r.product || r.prompt)?.advice || []).map((a) => [a, '']), ...(r.prompt?.findings || []).filter((f) => f.fix).map((f) => [{ kind: 'fix', text: `${f.problem} (${f.at.join(' / ')}) → ${f.fix}` }, FINDING()[f.kind]]), ...r.dimensions.flatMap((dm) => (dm.advice || []).map((a) => [a, QUESTION()[dm.name] || dm.name]))]
+    .filter(([a]) => a.kind === kind).map(([a, name]) => adviceLine(a, name)).join('\n');
   const anyReviews = () => (project().review_history || []).length > 0;
   function miniTip(r, i, list) {
-    const prev = list[i - 1]; const delta = prev ? r.s - prev.s : null;
-    return esc(tr('Round {x1} · {d} · {x3}{x4}|{sum}', { x1: i + 1, d: r.d, x3: r.s.toFixed(1), x4: delta == null ? '' : ` (${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`, sum: r.sum || tr('No summary') }));
+    const prev = before(list, i); const delta = prev ? r.s - prev.s : null;
+    return esc(tr('Round {x1} · {d} · {x3}{x4}|{sum}', { x1: i + 1, d: r.d, x3: scoreText(r), x4: delta == null ? '' : ` (${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`, sum: r.sum || tr('No summary') }));
   }
   function barHTML(r, i, list) {
     const isLast = i === list.length - 1;
-    const minS = Math.min(...list.map((x) => x.s));
-    const cls = outdated(r) ? '' : failed(r) || r.s < 6 ? 'is-low' : isLast ? 'is-focus' : (r.s === minS && list.length > 2 ? 'is-low' : '');
-    return `<button type="button" role="listitem" class="bar ${cls}" data-round="${i}" data-tip="${miniTip(r, i, list)}" aria-label="${tr('Round {x1}, {d}, score {s}. Open report', { x1: i + 1, d: esc(r.d), s: r.s })}" aria-haspopup="dialog" aria-controls="m-report"><div class="bar-plot"><span class="bar-val">${r.s.toFixed(1)}</span><div class="bar-fill" style="height:${r.s * 10}%"></div></div><div class="bar-lbl">${isLast ? tr('Latest') : tr('Round {x1}@@axis', { x1: i + 1 })}<span class="num">${esc(r.d)}</span></div></button>`;
+    const minS = Math.min(...list.filter((x) => x.s != null).map((x) => x.s));
+    const cls = outdated(r) || r.s == null ? '' : failed(r) || r.s < 6 ? 'is-low' : isLast ? 'is-focus' : (r.s === minS && list.length > 2 ? 'is-low' : '');
+    return `<button type="button" role="listitem" class="bar ${cls}" data-round="${i}" data-tip="${miniTip(r, i, list)}" aria-label="${tr('Round {x1}, {d}, score {s}. Open report', { x1: i + 1, d: esc(r.d), s: scoreText(r) })}" aria-haspopup="dialog" aria-controls="m-report"><div class="bar-plot"><span class="bar-val">${scoreText(r)}</span><div class="bar-fill" style="height:${(r.s || 0) * 10}%"></div></div><div class="bar-lbl">${isLast ? tr('Latest') : tr('Round {x1}@@axis', { x1: i + 1 })}<span class="num">${esc(r.d)}</span></div></button>`;
   }
   let barsPinned = true;
   function syncBarsFade() { const sc = $('#bars-old'); sc.classList.toggle('fade-l', sc.scrollLeft > 2); }
@@ -470,17 +494,17 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
     $('#bars').hidden = !has; $('#track-empty').hidden = has; $('#track-start').hidden = has || !byAnswers(); $('#open-report').hidden = !has;
     if (!has) { $('#big-stat').textContent = '—'; $('#stat-note').textContent = ''; $('#trend-badge').innerHTML = ''; return; }
     const last = list[list.length - 1];
-    const result = resultOf(last); const due = outdated(last); const lost = due || failed(last);
+    const result = resultOf(last); const due = outdated(last); const blank = last.s == null; const lost = due || blank || failed(last);
     $('#big-stat').classList.toggle('is-word', lost);
-    $('#big-stat').innerHTML = lost ? `${result[0]}<small>${due ? tr('Last time {s}', { s: last.s.toFixed(1) }) : `${last.s.toFixed(1)} / 10`}</small>` : `${last.s.toFixed(1)}<small>/ 10</small>`;
+    $('#big-stat').innerHTML = blank ? `${unscored()}<small>${result ? result[0] : ''}</small>` : lost ? `${result[0]}<small>${due ? tr('Last time {s}', { s: last.s.toFixed(1) }) : `${last.s.toFixed(1)} / 10`}</small>` : `${last.s.toFixed(1)}<small>/ 10</small>`;
     $('#stat-note').textContent = [sinceText(last), last.sum].filter(Boolean).join(' · ');
     let streak = 0;
-    for (let i = list.length - 1; i > 0 && list[i].s > list[i - 1].s; i--) streak++;
+    for (let i = list.length - 1; before(list, i) && list[i].s > list[i - 1].s; i--) streak++;
     const badge = $('#trend-badge');
     if (result && !lost) badge.innerHTML = `<span class="sq ${result[1]}"></span>${result[0]}`;
-    else if (due || (lost && list.length < 2)) badge.innerHTML = '';
+    else if (due || blank || (lost && list.length < 2)) badge.innerHTML = '';
     else if (streak >= 2) badge.innerHTML = `<span class="sq"></span>${tr('Up {streak} rounds in a row', { streak })}`;
-    else if (list.length > 1) { const diff = last.s - list[list.length - 2].s; badge.innerHTML = `<span class="sq ${diff < 0 ? 'is-amber' : ''}"></span>${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}`; }
+    else if (before(list, list.length - 1)) { const diff = last.s - list[list.length - 2].s; badge.innerHTML = `<span class="sq ${diff < 0 ? 'is-amber' : ''}"></span>${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}`; }
     else badge.innerHTML = ('<span class="sq"></span>' + tr('First'));
     const old = list.slice(0, -1); const k = Math.min(old.length, 4);
     const bars = $('#bars');
@@ -505,23 +529,38 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
   }, { passive: false });
   on($('#track-seg'), 'click', (e) => { const b = e.target.closest('[data-track]'); if (!b || b.dataset.track === ui.track) return; ui.track = b.dataset.track; renderChart(true); });
 
-  on($('#track-start'), 'click', () => sendToChat(tr('[MAUS Studio {name}: start]\nProject: {x1}\nFollow `procedures/{file}` on the current version, answer every question with evidence and advice, and record it with record_review_score. Change nothing yet.', { x1: ws(), name: TRACK[ui.track].name, file: ui.track === 'prod' ? 'product-score.md' : 'prompt-check.md' }), TRACK[ui.track].name));
+  const startAudit = () => sendToChat(tr('[MAUS Studio {name}: start]\nProject: {x1}\nFollow `procedures/{file}` on the current version, back every score with evidence, and record it with record_review_score. Change nothing yet.', { x1: ws(), name: TRACK[ui.track].name, file: ui.track === 'prod' ? 'product-score.md' : 'prompt-check.md' }), TRACK[ui.track].name);
+  on($('#track-start'), 'click', startAudit);
 
   let rpIdx = 0;
   let rpReportCache = {};
   function renderReport() {
     const list = reviews(); const r = list[rpIdx]; if (!r) return;
-    const prev = list[rpIdx - 1]; const delta = prev ? r.s - prev.s : null;
+    const prev = before(list, rpIdx); const delta = prev ? r.s - prev.s : null;
     const T = TRACK[ui.track];
     const box = $('#rp-box');
     if (!$('#rp-slide')) box.innerHTML = '<div class="rp-rail"></div><div class="rp-slide" id="rp-slide"></div>';
     const rail = $('.rp-rail', box); const heldSide = rail.contains(document.activeElement) ? document.activeElement.dataset.rpSide : '';
     rail.innerHTML = trackSides().map((k, i) => `<button class="rp-side" type="button" data-rp-side="${i ? 1 : -1}" aria-label="${tr('View {name}', { name: TRACK[k].name })}" data-tip="${esc(TRACK[k].name)}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${i ? 'm9 5 7 7-7 7' : 'm15 5-7 7 7 7'}"/></svg></button>`).join('');
     if (heldSide) $(`[data-rp-side="${heldSide}"]`, rail)?.focus({ preventScroll: true });
+    const linksHtml = (a) => (a.links || []).map((l) => `<button class="adv-link" type="button" data-rp-url="${esc(l.url)}">${esc(l.title)} ↗</button>`).join('');
+    const sec = (title, body) => `<div class="rp-sec"><small>${title}</small>${body}</div>`;
+    const pd = r.product; const pp = r.prompt; const next = (pd || pp)?.advice || [];
+    const adviceHtml = next.length ? sec(tr('What to do next'), `<ul class="rp-list is-tagged">${next.map((a) => `<li><span class="sev">${a.kind === 'fix' ? tr('Change') : tr('Find out')}</span><span>${esc(a.text)}${a.done ? `<em>${esc(tr('Done when: {done}', { done: a.done }))}</em>` : ''}${linksHtml(a)}</span></li>`).join('')}</ul>`) : '';
+    const findingsHtml = pp?.findings.length ? sec(tr('Problems found by reading'), `<ul class="rp-list is-tagged">${pp.findings.map((f) => `<li><span class="sev ${f.basis === 'observed' ? 'must' : ''}">${FINDING()[f.kind]}</span><span>${f.basis === 'observed' ? '' : `${tr('Suspected')} · `}${esc(f.problem)}${f.fix ? `<b> → ${esc(f.fix)}</b>` : ''}${f.at.map((a) => `<em>${esc(a)}</em>`).join('')}</span></li>`).join('')}</ul>`) : '';
+    const ledgerHtml = pp?.ledger.length ? sec(tr('Rule ledger'), `<ul class="rp-list is-tagged">${pp.ledger.map((l) => `<li><span class="sev ${['same', 'harmful'].includes(l.verdict) ? 'must' : ''}">${LEDGER()[l.verdict]}</span><span><b>${esc(l.group)}</b>${l.with && l.without ? ` · ${tr('With the rules {a}, without {b}', { a: tally(l.with), b: tally(l.without) })}` : ''}${l.note ? `<em>${esc(l.note)}</em>` : ''}</span></li>`).join('')}</ul>`) : '';
+    const factsHtml = pp?.facts.files ? sec(tr('Size'), `<p class="rp-guess">${tr('About {first} tokens read at every start · {files} files in all', { first: pp.facts.first, files: pp.facts.files })}</p>`) : '';
+    const compareHtml = pd?.compare.length ? sec(tr('Same task, compared'), pd.compare.map((c) => {
+      const other = c.with === 'script' ? tr('Small script') : c.name || tr('Existing project');
+      return `<div class="rp-cmp"><b>${esc(c.task)}</b><dl><dt>${tr('This project')}</dt><dd>${esc(c.ours)}</dd><dt>${c.url ? linksHtml({ links: [{ url: c.url, title: other }] }) : esc(other)}</dt><dd>${esc(c.theirs)}</dd>${c.gap ? `<dt>${tr('Difference')}</dt><dd class="gap">${esc(c.gap)}</dd>` : ''}</dl></div>`;
+    }).join('')) : '';
+    const needed = (pd?.features || []).filter((f) => f.kind === 'real').map((f) => f.name);
+    const featureHtml = pd?.features.length ? sec(tr('Are the features needed?'), `<ul class="rp-list is-tagged">${pd.features.filter((f) => f.kind !== 'real').map((f) => `<li><span class="sev must">${KIND()[f.kind]}</span><span><b>${esc(f.name)}</b> · ${esc(f.action)}<em>${esc(f.evidence)}</em></span></li>`).join('')}${needed.length ? `<li><span class="sev">${KIND().real}</span><span>${esc(needed.join(' · '))}</span></li>` : ''}</ul>`) : '';
+    const marketHtml = pd?.market ? sec(tr('Market guess · not scored'), `<p class="rp-guess">${esc(pd.market)}</p>`) : '';
     const dimsHtml = r.dimensions.length
       ? `<div class="rp-sec"><small>${tr('By dimension')}</small><div class="rp-dims">${r.dimensions.map((dm) => {
-        const val = Math.max(0, Math.min(10, Number(dm.score) || 0));
-        return `<span>${byAnswers() ? QUESTION()[dm.name] || esc(dm.name) : esc(dm.name)}</span><span class="tr"><i class="${val < 6 ? 'lo' : ''}" style="--v:${val}"></i></span><span class="v num">${val.toFixed(1)}</span>${dm.basis ? `<span class="why"><b>${BASIS()[dm.basis] || ''}</b>${esc(dm.evidence || '')}</span>` : ''}${(dm.advice || []).map((a) => `<span class="adv"><span class="sev">${a.kind === 'fix' ? tr('Change') : tr('Find out')}</span><span>${esc(a.text)}${(a.links || []).length ? "<br>" : ""}${(a.links || []).map((l) => `<button class="adv-link" type="button" data-rp-url="${esc(l.url)}">${esc(l.title)} ↗</button>`).join('')}</span></span>`).join('')}`;
+        const none = dm.score == null; const val = Math.max(0, Math.min(10, Number(dm.score) || 0));
+        return `<span>${byAnswers() ? QUESTION()[dm.name] || esc(dm.name) : esc(dm.name)}</span>${none ? `<span class="none">${unscored()}</span>` : `<span class="tr"><i class="${val < 6 ? 'lo' : ''}" style="--v:${val}"></i></span><span class="v num">${val.toFixed(1)}</span>`}${pp ? (none ? '' : `<span class="why">${esc(promptWhy(pp, dm.name))}</span>`) : dm.basis ? `<span class="why"><b>${BASIS()[dm.basis] || ''}</b>${esc(dm.evidence || '')}</span>` : ''}${(dm.advice || []).map((a) => `<span class="adv"><span class="sev">${a.kind === 'fix' ? tr('Change') : tr('Find out')}</span><span>${esc(a.text)}${(a.links || []).length ? "<br>" : ""}${(a.links || []).map((l) => `<button class="adv-link" type="button" data-rp-url="${esc(l.url)}">${esc(l.title)} ↗</button>`).join('')}</span></span>`).join('')}`;
       }).join('')}</div></div>`
       : '';
     const countsEntries = r.finding_counts ? Object.entries(r.finding_counts) : [];
@@ -541,13 +580,13 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
       <div class="rp-head">
         <div class="k"><span>${esc(projName())}</span><span>·</span><span>${T.name}</span><span>·</span><span>${SCOPE()[r.scope] || T.src}</span></div>
         <div style="min-width:0"><h2 id="rp-title">${tr('Round {x1} · {d}', { x1: rpIdx + 1, d: esc(r.d) })}</h2><p class="lead"><b>${esc([(resultOf(r) || [])[0], sinceText(r)].filter(Boolean).join(' · '))}</b></p><p class="lead">${esc(r.sum || tr('This round has no summary'))}</p>${r.changed.length ? `<p class="lead">${esc(tr('Changed: {files}', { files: fileList(r.changed, r.changedN) }))}</p>` : ''}</div>
-        <div class="rp-score">${r.s.toFixed(1)}<small> / 10</small><em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? tr('First review') : tr('{x1}{x2} from last round', { x1: delta >= 0 ? '+' : '−', x2: Math.abs(delta).toFixed(1) })}</em></div>
+        <div class="rp-score">${r.s == null ? `<span class="is-word">${unscored()}</span>` : `${r.s.toFixed(1)}<small> / 10</small>`}<em class="${delta == null ? '' : delta >= 0 ? 'up' : 'down'}">${delta == null ? (rpIdx ? '' : tr('First review')) : tr('{x1}{x2} from last round', { x1: delta >= 0 ? '+' : '−', x2: Math.abs(delta).toFixed(1) })}</em></div>
       </div>
-      ${dimsHtml}${countsHtml}${reportSec}
+      ${adviceHtml}${findingsHtml}${compareHtml}${dimsHtml}${ledgerHtml}${factsHtml}${featureHtml}${marketHtml}${countsHtml}${reportSec}
       ${!byAnswers() && project().modules?.includes('structure') ? `<button class="city-score" type="button" data-city-open>${citySummary(project().structure, false)}</button>` : ''}
       <div class="rp-foot">
         <div class="nav"><button class="chip is-ghost" type="button" data-rp-step="-1" ${rpIdx === 0 ? 'disabled' : ''}>${tr('← Previous round')}</button><button class="chip is-ghost" type="button" data-rp-step="1" ${rpIdx === list.length - 1 ? 'disabled' : ''}>${tr('Next round →')}</button></div>
-        <div class="nav">${rpIdx === list.length - 1 && byAnswers() ? `${adviceText(r, 'look') ? `<button class="chip" type="button" data-rp-advice="look">${tr('Have the assistant research it')}</button>` : ''}${adviceText(r, 'fix') ? `<button class="chip is-primary" type="button" data-rp-advice="fix">${tr('Have the assistant change it')}</button>` : ''}` : rpIdx === list.length - 1 && !/^(pass|shippable|keep)$/i.test(r.status) && r.sum ? ('<button class="chip is-primary" type="button" id="rp-fix">' + tr('Have the assistant fix it') + '</button>') : ''}<button class="icon-btn x-btn" type="button" aria-label="${tr('Close')}" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="nav">${rpIdx === list.length - 1 && r.old ? `<button class="chip is-primary" type="button" data-rp-again>${tr('Audit again')}</button>` : rpIdx === list.length - 1 && byAnswers() ? `${adviceText(r, 'look') ? `<button class="chip" type="button" data-rp-advice="look">${tr('Have the assistant research it')}</button>` : ''}${adviceText(r, 'fix') ? `<button class="chip is-primary" type="button" data-rp-advice="fix">${tr('Have the assistant change it')}</button>` : ''}` : rpIdx === list.length - 1 && !/^(pass|shippable|keep)$/i.test(r.status) && r.sum ? ('<button class="chip is-primary" type="button" id="rp-fix">' + tr('Have the assistant fix it') + '</button>') : ''}<button class="icon-btn x-btn" type="button" aria-label="${tr('Close')}" data-close><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       </div>`;
   }
   /** The reviewed tracks on the left and right of the open one; the row wraps around. */
@@ -589,6 +628,7 @@ export function startWorkshop(rootEl, getState, actions, startView = '') {
       renderReport();
       return;
     }
+    if (e.target.closest('[data-rp-again]')) { startAudit(); return; }
     const adviceBtn = e.target.closest('[data-rp-advice]');
     if (adviceBtn) {
       const kind = adviceBtn.dataset.rpAdvice; const vars = { x1: ws(), name: TRACK[ui.track].name, items: adviceText(reviews()[rpIdx], kind) };

@@ -38,7 +38,7 @@ Independent review rests on real execution and usage evidence. The main session 
 
 4. **On-demand overlays**:
    - `security:full` (when touching auth/permissions/money/privacy/public writes or `audit_required == true`): overlay `procedures/security-check.md`.
-   - `prompt` (when editing prompt/skill files): answer its six questions and record track `prompt` (`procedures/prompt-check.md` §1).
+   - `prompt` (when editing prompt/skill files): run its machine check and read for clashes and dead pointers (`procedures/prompt-check.md` sections 1 and 2).
    - `ui` (when `docs/spec/03-frontend-pack.md` exists): cross-check visual review (`procedures/frontend-visual-review.md`) against `decisions.md` and inspect `frontend-craft.md` captures.
 
 ## 3. Compact Output, Self-Fix & Max 2 Review Rounds

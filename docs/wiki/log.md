@@ -47,3 +47,11 @@ Contradictions found by reading and by trial runs are fixed; when a review is du
 ## [2026-12-26] decision | Results follow file content, not commits
 
 See architecture.md, "What a result belongs to". Pitfalls: `git add -A` with an `:(exclude)` path fails when that path is also ignored; copying the index must keep its mtime or git misses quick same-size edits; working out the id inside Studio's save lock made parallel saves time out, so it runs before the lock.
+
+## [2026-12-26] decision | Product audit scores only what was compared
+
+`record_review_score` with `track: prod` takes `answers`, `compare`, `features`, `market`, `verdict` and `advice` (`_product_score`, `_clean_product`). A round may have `score: null`; every reader must handle it. Rounds without `product` are the old scale. Studio keeps the last 5 rounds per track, not 5 in all. Pitfall: in `run.sh`, `printf ... | grep -q` fails at random under `pipefail`; use `said`.
+
+## [2026-12-26] decision | Prompt audit scores only real runs
+
+`record_review_score` with `track: prompt` takes counts (`findings`, `ledger`, `runs`, `fires`, `followed`), and `_prompt_score` works out scores and verdicts; `prompt_structure_check.compare_runs` is the one test shared with `scripts/ablation.py`. Rounds without `prompt` are the old scale. Pitfalls: `say()`'s first argument is named `key`, so a message with a `{key}` placeholder raises TypeError; shared procedures may not name a client, so `claude plugin eval` is described in `adapters/claude.md`.

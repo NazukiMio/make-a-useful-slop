@@ -8,11 +8,11 @@ Do **not** force a questionnaire when the user's goal is already clear.
 
 When to start at once and when to ask first: Core Principle 1 of the entry skill. "A working prototype is the fastest spec."
 
-- **Worth building at all?** Before the first build of a new project or major feature, answer `edge` and `script` from `procedures/product-score.md` for yourself, looking outside first (`procedures/research.md`). If a ready tool, or a short script the agent writes plus a schedule, would cover the need, say so up front with the link or a sketch, as one Decision. If the user still wants to build, do not ask again.
+- **Worth building at all?** Before the first build of a new project or major feature, ask yourself two things, looking outside first (`procedures/research.md`): does a ready project already do this job, and would a small script do it? If a ready tool, or a short script the agent writes plus a schedule, would cover the need, say so up front with the link or a sketch, as one Decision. If the user still wants to build, do not ask again.
 - When pausing to clarify (`critique:brief` or `critique:full`):
   - Restate the real problem and core workflow in 3–5 plain sentences.
   - Run a 10-second security screen (skip security checks if there is no auth, permissions, money, privacy, or public writes).
-  - Flag obvious vanity/fake requirements (`[KEEP]` / `[CUT]`) and ask at most 1–2 concrete Decisions.
+  - Sort the wished-for features: needed for the core job, nobody would notice it missing, only impressive to the author, missing but needed most, or impossible (`procedures/product-score.md` section 2). Say which you would drop or add, and ask at most 1–2 concrete Decisions.
 - **Inline Task Brief (for non-trivial Ship work — replaces heavy upfront spec files)**:
   - Before editing on a non-trivial task, settle these five parts; show the user only the choices they may want to change:
     - **Goal**: desired outcome in 1–2 sentences (result, not intermediate steps).
@@ -47,15 +47,15 @@ When to start at once and when to ask first: Core Principle 1 of the entry skill
 When auditing an existing repo (or before a major expansion):
 - If the user explicitly asked for an audit/review, proceed directly without re-asking. Otherwise ask once whether to inspect direction and bloat first.
 - Restate what the repo does and its core workflow in 3–5 plain sentences (label code-inferred guesses explicitly).
-- Inspect real entry points and live runs; classify findings into `[KEEP]`, `[BROKEN_CORE]`, or `[CUT_CANDIDATE]` as `NEEDS_DECISION` (translate to plain words for the user). Never delete or alter code before the user decides.
+- Inspect real entry points and live runs. Never delete or alter code before the user decides.
 
 ### Is it worth having?
 
-Follow `procedures/product-score.md`: eight questions with evidence, a strict score and advice for every weak answer.
+Follow `procedures/product-score.md`: sort the features, do the same task with the strongest existing project and with a small script, then a strict score, a verdict and at most three pieces of advice.
 
 ## 4. Decisions, Reporting & Unattended Mode
 
 - **Hard question cap**: Ask 1–3 product multiple-choice Decisions max, each with consequences and a recommended option so the user can reply "use recommendations". Never paste raw lint or SHA logs.
-- **Plain impact first**: Lead with user impact. Translate internal tags (`BLOCK`, `NEEDS_DECISION`, `PASS`, `[KEEP]`/`[CUT_CANDIDATE]`) into plain language per `prefs.json`. Rewrite reviewer output into the user's tone — never forward raw internal tags.
+- **Plain impact first**: Lead with user impact. Translate internal tags (`BLOCK`, `NEEDS_DECISION`, `PASS`) into plain language per `prefs.json`. Rewrite reviewer output into the user's tone — never forward raw internal tags.
 - **Decision log** (`docs/spec/decisions.md`): Append `| Date | Decision | Reason | Supersedes Row |` for product/scope decisions; supersede by appending rather than editing past rows.
-- **Unattended mode** (when the user is away): Fix reproducible `BLOCK` defects autonomously, never delete agreed features or add unplanned ones, park scope creep in `docs/spec/deferred.md`, and batch `[CUT_CANDIDATE]` / direction choices into Decisions for when the user returns.
+- **Unattended mode** (when the user is away): Fix reproducible `BLOCK` defects autonomously, never delete agreed features or add unplanned ones, park scope creep in `docs/spec/deferred.md`, and batch feature cuts and direction choices into Decisions for when the user returns.

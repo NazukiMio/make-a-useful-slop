@@ -111,9 +111,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(all(r['checks'].values()) == (r['arm'] == 'full') for r in rows), rows
 
     _, out = call('report', '--model', 'fake/one')
+    assert '该启动时启动：3/3' in out and '不该启动时没插手：0/3' in out, out
     planning = next(x for x in out.splitlines() if x.startswith('| 开工规划'))
     assert '| 6/6 | 0/6 |' in planning and planning.endswith('| 有用 |'), out
     assert '没测完' in out, out
+
+    wording, ab.text_id = ab.text_id, lambda: 'new wording'
+    assert ab.read_rows('fake/one') == [], 'runs of an older wording were reused'
+    ab.text_id = wording
 
     agy = tmp / 'bin' / 'agy'
     agy.write_text(FAKE_AGY.format(python=sys.executable, cases=str(ab.SUITE / 'cases')))
@@ -163,5 +168,6 @@ yes, no = [True], [False]
 assert ab.verdict(yes * 6, no * 6, 1) == '有用' and ab.verdict(no * 6, yes * 6, 1) == '帮倒忙'
 assert ab.verdict(yes * 6, yes * 6, 1).startswith('没看出差别') and ab.verdict(yes * 6, yes * 5 + no, 1).startswith('看不出')
 assert ab.verdict(yes * 6, no * 6, 0) == '没触发' and ab.verdict(yes, [], 1) == '没测完'
-assert abs(ab.fisher(3, 3, 0, 3) - 0.1) < 1e-9
+assert [ab.compare_runs(*c) for c in ((3, 3, 0, 3), (0, 3, 3, 3), (3, 3, 1, 3), (3, 3, 3, 3), (2, 2, 2, 2), (0, 0, 1, 3))] \
+    == ['useful', 'harmful', 'unsure', 'same', 'unsure', 'untested']
 print('ok')

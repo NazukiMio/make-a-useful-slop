@@ -90,6 +90,8 @@ Models named `gemini*` run through `agy` (1.6.3 checked); how each client is sta
 - `agy -p "/skills"`, `agy -p "/hooks"` and `agy usage` with `--output-format json` make no model call; `smoke` and the quota check rely on them, and all need a signed-in home.
 - Subagent tool calls are not in `agy`'s event stream, so "procedures opened" can read low there.
 
+`--case <id>` picks single tasks, `--arms full bare` compares with no MAUS at all. Rows carry an id of the skill text and the session-start hook: after any wording change only the `bare` rows are used again. `fires` in a case says whether MAUS should start there; `report` counts both kinds.
+
 Judges score outcomes only, never MAUS paperwork. Anything the runner itself puts in the workspace must stay out of the tree the judge compares (use `.git/info/exclude`, not `.gitignore`).
 
 Source reference: [docs/maintainer/README.md](../maintainer/README.md).

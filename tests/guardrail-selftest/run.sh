@@ -51,11 +51,13 @@ fail() {
   printf 'FAIL  %s\n' "$1"
   printf '%s\n' "${2:-}" | head -n 15 | sed 's/^/      | /'
 }
+# A here-string, not a pipe: with pipefail, grep -q closing the pipe early fails the check at random.
+said() { grep "$@" <<<"$OUT"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 expect_ok() { if [ "$RC" -eq 0 ]; then pass "$1"; else fail "$1" "$OUT"; fi; }
 expect_block() {
-  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q -- "$2"; then pass "$1"; else fail "$1 (rc=$RC, want /$2/)" "$OUT"; fi
+  if [ "$RC" -ne 0 ] && said -q -- "$2"; then pass "$1"; else fail "$1 (rc=$RC, want /$2/)" "$OUT"; fi
 }
 
 as_human() { python3 -I -B "$REPO/tests/guardrail-selftest/as-human.py" "$@"; }
@@ -285,7 +287,7 @@ else
   printf 'token = "%s"\n' "$FAKE_SECRET" >"$R/settings.txt"
   gate
   expect_block "fake secret blocked" "leaks found"
-  if printf '%s' "$OUT" | grep -q "$FAKE_SECRET"; then fail "secret not echoed" "$OUT"; else pass "secret redacted in output"; fi
+  if said -q "$FAKE_SECRET"; then fail "secret not echoed" "$OUT"; else pass "secret redacted in output"; fi
 
   echo "== 4 comment guard"
   new_repo comments
@@ -355,7 +357,7 @@ EOF
     rm "$R/artifacts/brief.json"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     if [ "$RC" -eq 1 ] && jq -e '(.checks_declared | not) and (.overall_pass | not)' "$JSON" >/dev/null \
-      && printf '%s' "$OUT" | grep -q 'No checks declared'; then
+      && said -q 'No checks declared'; then
       pass "no declared checks fails verify and says where to declare them"
     else fail "no declared checks (rc=$RC)" "$OUT"; fi
     printf '{"level": "standard", "modules": ["gate", "security:light"], "verify": ["test -f calc.py"]}\n' >"$R/.maus/policy.json"
@@ -373,13 +375,13 @@ EOF
     git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm tamper
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
     if [ "$RC" -eq 1 ] && jq -e '(.overall_pass | not) and .checks[-1].source == "frozen" and .checks[-1].exit == 1' "$JSON" >/dev/null \
-      && printf '%s' "$OUT" | grep -q 'Frozen verifier files changed: calc.py'; then
+      && said -q 'Frozen verifier files changed: calc.py'; then
       pass "a committed edit to a frozen verifier fails verify"
     else fail "frozen check fail (rc=$RC)" "$OUT"; fi
     (cd "$R" && python3 -I -B "$REPO/src/guardrails/freeze.py" thaw >/dev/null)
     printf 'not json\n' >"$R/artifacts/brief.json"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-    if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'Declared checks unreadable: artifacts/brief.json'; then
+    if [ "$RC" -eq 1 ] && said -q 'Declared checks unreadable: artifacts/brief.json'; then
       pass "an unreadable brief fails verify instead of being skipped"
     else fail "unreadable brief (rc=$RC)" "$OUT"; fi
     printf '{"proof": ["touch stray.txt"]}\n' >"$R/artifacts/brief.json"
@@ -396,8 +398,8 @@ EOF
   printf 'const k = "%s";\nexport { k };\n' "$FAKE_SECRET" >"$R/key.js"
   printf 'export const n = 1; // 临时方案\n' >"$R/note.js"
   gate
-  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'Secret scan failed' && printf '%s' "$OUT" | grep -q 'COMMENT-SLOP' \
-    && printf '%s' "$OUT" | grep -q '2 check(s) failed' && printf '%s' "$OUT" | grep -q 'Fingerprint'; then
+  if [ "$RC" -ne 0 ] && said -q 'Secret scan failed' && said -q 'COMMENT-SLOP' \
+    && said -q '2 check(s) failed' && said -q 'Fingerprint'; then
     pass "secret + narration comment are both reported in one commit attempt"
   else fail "one run lists every blocker (rc=$RC)" "$OUT"; fi
 
@@ -407,7 +409,7 @@ EOF
   mkdir -p "$R/out"
   printf '<style>a{color:#ff0000;background:#00ff00}</style>\n' >"$R/out/app.html"
   gate
-  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q '#ff0000' && printf '%s' "$OUT" | grep -q '#00ff00'; then
+  if [ "$RC" -ne 0 ] && said -q '#ff0000' && said -q '#00ff00'; then
     pass "ui-check reports every hardcoded color on a line"
   else fail "ui-check every hit per line (rc=$RC)" "$OUT"; fi
   printf 'out/app.html linguist-generated=true\n' >"$R/.gitattributes"
@@ -489,7 +491,7 @@ EOF
     gcommit base
     [ "$RC" -eq 0 ] || fail "strict base commit through the gate" "$OUT"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && [ ! -e "$R/.maus/gate2.sha" ] && printf '%s' "$OUT" | grep -q 'First seal'; then
+    if [ "$RC" -eq 0 ] && [ ! -e "$R/.maus/gate2.sha" ] && said -q 'First seal'; then
       pass "reseal --dry-run lists the baseline and writes nothing"
     else fail "reseal --dry-run (rc=$RC)" "$OUT"; fi
     OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
@@ -512,14 +514,14 @@ EOF
     git -C "$R" reset -q
     policy_json standard "$MEDIUM_MODS" >"$R/.maus/policy.json"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '\.gitleaks\.toml' && printf '%s' "$OUT" | grep -q 'policy.json' \
+    if [ "$RC" -eq 0 ] && said -q '\.gitleaks\.toml' && said -q 'policy.json' \
       && git -C "$R" diff --quiet -- .maus/manifest.sha256 .maus/gate2.sha; then
       pass "sealed repo: reseal --dry-run lists the uncommitted gate edits and writes nothing"
     else fail "sealed dry-run (rc=$RC)" "$OUT"; fi
     printf 'x = 1\n' >"$R/app.py"
     git -C "$R" add app.py
     OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
-    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'app.py'; then
+    if [ "$RC" -ne 0 ] && said -q 'app.py'; then
       pass "reseal refuses to sweep unrelated staged files into the seal commit"
     else fail "reseal with unrelated staged file (rc=$RC)" "$OUT"; fi
     git -C "$R" reset -q && rm -f "$R/app.py"
@@ -532,7 +534,7 @@ EOF
       pass "sealed repo: one reseal run lands the gate edit and the new seal, verify passes"
     else fail "sealed reseal (rc=$RC verify rc=$VRC)" "$OUT $VOUT"; fi
     OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
-    if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'Already sealed'; then pass "reseal is a no-op when nothing changed"; else fail "reseal no-op (rc=$RC)" "$OUT"; fi
+    if [ "$RC" -eq 0 ] && said -q 'Already sealed'; then pass "reseal is a no-op when nothing changed"; else fail "reseal no-op (rc=$RC)" "$OUT"; fi
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal "" --dry-run 2>&1); RC=$?
     if [ "$RC" -eq 2 ] && [ -z "$(git -C "$R" status --porcelain)" ] \
       && python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import commit_guard as c; sys.exit(c.confirm_request(sys.argv[2]) is None or c.confirm_request(sys.argv[3]) is None)" \
@@ -549,14 +551,14 @@ EOF
     else fail "reseal add/git rm config (rc=$RC rc2=$RC2 verify=$VRC)" "$OUT $OUT2 $VOUT"; fi
     git -C "$R" rev-parse HEAD >"$R/.maus/gate2-init.sha"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1)
-    if printf '%s' "$OUT" | grep -q 'WARNING: the audit baseline'; then pass "reseal --dry-run flags a hand-moved audit baseline"
+    if said -q 'WARNING: the audit baseline'; then pass "reseal --dry-run flags a hand-moved audit baseline"
     else fail "moved gate2-init.sha not shown" "$OUT"; fi
     git -C "$R" checkout -q -- .maus/gate2-init.sha
     printf 'token = "ghp_%s"\n' "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5" >>"$R/.maus/approved-suppressions.txt"
     SEAL_BEFORE=$(cat "$R/.maus/manifest.sha256")
     OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     if [ "$RC" -ne 0 ] && [ "$(cat "$R/.maus/manifest.sha256")" = "$SEAL_BEFORE" ] \
-      && [ -z "$(git -C "$R" diff --cached --name-only)" ] && printf '%s' "$OUT" | grep -q 'seal files are restored'; then
+      && [ -z "$(git -C "$R" diff --cached --name-only)" ] && said -q 'seal files are restored'; then
       pass "a gate-rejected reseal restores the seal files and leaves nothing staged"
     else fail "rejected reseal cleanup (rc=$RC)" "$OUT $(git -C "$R" status --short)"; fi
     git -C "$R" checkout -q -- .maus/approved-suppressions.txt 2>/dev/null || rm -f "$R/.maus/approved-suppressions.txt"
@@ -635,14 +637,14 @@ EOF
     VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC1=$?
     OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
     VOUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); VRC=$?
-    if [ "$VRC1" -ne 0 ] && [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'no longer in this branch'; then
+    if [ "$VRC1" -ne 0 ] && [ "$RC" -eq 0 ] && [ "$VRC" -eq 0 ] && said -q 'no longer in this branch'; then
       pass "after a rebase, reseal explains the moved baseline and verify passes again"
     else fail "reseal after rebase (verify-before=$VRC1 rc=$RC verify=$VRC)" "$OUT $VOUT"; fi
     R="$SANDBOX/seal-flow"
     printf 'a.py:x\n' >"$R/.maus/approved-suppressions.txt"
     git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm "allow"
     OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal --dry-run 2>&1)
-    if printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then pass "reseal --dry-run shows guardrail files committed past the seal"; else fail "reseal change list" "$OUT"; fi
+    if said -q 'approved-suppressions.txt'; then pass "reseal --dry-run shows guardrail files committed past the seal"; else fail "reseal change list" "$OUT"; fi
     new_repo seal-checks strict
     mkdir -p "$R/packages/core"
     printf '{"name":"root","private":true,"scripts":{"test":"node -e 0"}}\n' >"$R/package.json"
@@ -1067,7 +1069,7 @@ policy_json standard ui >"$R/.maus/policy.json"
 printf 'X = 1  # 临时方案\n' >"$R/broken.py"
 gate
 expect_ok "ui alone skips engineering checks"
-if printf '%s' "$OUT" | grep -q "the 'gate' module is not on"; then
+if said -q "the 'gate' module is not on"; then
   pass "ui alone warns that automatic gate is off"
 else fail "ui-only commit gate warning" "$OUT"; fi
 policy_json standard gate,structure,critique:brief,prompt,ui gate,structure,critique,prompt >"$R/.maus/policy.json"
@@ -1077,7 +1079,7 @@ if have jq; then
   (cd "$R" && git commit -qm manual)
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
   expect_ok "manual engineering and prompt skipped by verify"
-  if printf '%s' "$OUT" | grep -q "the 'gate' module is not on"; then
+  if said -q "the 'gate' module is not on"; then
     pass "verify warns when the gate module is not automatic"
   else fail "manual gate verify warning" "$OUT"; fi
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify --include-manual prompt 2>&1); RC=$?
@@ -1108,13 +1110,13 @@ gcommit "add .env on purpose"
 (cd "$R" && as_human "$REPO/src/guardrails/maus-gate" grant --revoke >/dev/null)
 printf 'MODE=dev\n' >>"$R/.env"
 gate
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'Note: .env'; then pass "an already tracked .env only gets a note"
+if [ "$RC" -eq 0 ] && said -q 'Note: .env'; then pass "an already tracked .env only gets a note"
 else fail "tracked .env (rc=$RC)" "$OUT"; fi
 
 new_repo no-scan standard
 policy_json standard gate,delivery >"$R/.maus/policy.json"
 gate
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'not scanned for keys'; then pass "a commit without the security module says keys are not scanned"
+if [ "$RC" -eq 0 ] && said -q 'not scanned for keys'; then pass "a commit without the security module says keys are not scanned"
 else fail "missing scan notice (rc=$RC)" "$OUT"; fi
 
 new_repo comment-rules standard
@@ -1153,7 +1155,7 @@ if have jq; then
   printf 'z = 3  # %s new\n' TODO >"$R/late.py"
   git -C "$R" add -A && git -C "$R" commit -qm "slip"
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1); RC=$?
-  if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'late.py' && ! printf '%s' "$OUT" | grep -q 'old.py'; then
+  if [ "$RC" -ne 0 ] && said -q 'late.py' && ! said -q 'old.py'; then
     pass "verify still reports comments added after adoption"
   else fail "comments after adoption (rc=$RC)" "$OUT"; fi
 fi
@@ -1164,7 +1166,7 @@ if have gitleaks && have jq; then
   BEFORE=$(git -C "$R" rev-parse HEAD)
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" reseal </dev/null 2>&1); RC=$?
   if [ "$RC" -ne 0 ] && [ "$(git -C "$R" rev-parse HEAD)" = "$BEFORE" ] && [ ! -e "$R/.maus/gate2.sha" ] \
-    && printf '%s' "$OUT" | grep -q 'your own terminal'; then
+    && said -q 'your own terminal'; then
     pass "reseal without a human terminal writes nothing"
   else fail "unattended reseal (rc=$RC)" "$OUT"; fi
   OUT=$(cd "$R" && as_human "$REPO/src/guardrails/maus-gate" reseal 2>&1); RC=$?
@@ -1188,33 +1190,33 @@ need skills/a/sub.md must-mention-me
 limit docs/*.md 10 -
 PB
 OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
-if [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'skills/a/SKILL.md: 5 lines' \
-  && printf '%s' "$OUT" | grep -q "prompts/reply.md:1: contains 'BLOCK'" \
-  && printf '%s' "$OUT" | grep -q 'skills/a/sub.md: must mention' \
-  && ! printf '%s' "$OUT" | grep -q 'skills/a/SKILL.md: must mention' \
-  && printf '%s' "$OUT" | grep -q 'rule line 7 (limit docs/\*.md) matches no file' \
-  && printf '%s' "$OUT" | grep -q 'ask the user first'; then
+if [ "$RC" -eq 1 ] && ! said -q 'skills/a/SKILL.md: 5 lines' \
+  && said -q "prompts/reply.md:1: contains 'BLOCK'" \
+  && said -q 'skills/a/sub.md: must mention' \
+  && ! said -q 'skills/a/SKILL.md: must mention' \
+  && said -q 'rule line 7 (limit docs/\*.md) matches no file' \
+  && said -q 'ask the user first'; then
   pass "prompt-check: last matching limit wins, deny/need report file and line, stale rules are named"
 else fail "prompt-check rule semantics (rc=$RC)" "$OUT"; fi
 printf '1\n2\n3\n4\n5\n6\n' >"$R/skills/a/SKILL.md"
 printf '%s\n' "日本語の文字は一文字ずつ数える" >"$R/skills/a/sub.md"
 printf 'limit skills/a/SKILL.md 5 -\nlimit skills/a/sub.md - 10\n' >"$R/.maus/prompt-budget"
 OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'SKILL.md: 6 lines, limit 5' && printf '%s' "$OUT" | grep -q 'sub.md: 16 characters, limit 10'; then
+if [ "$RC" -eq 1 ] && said -q 'SKILL.md: 6 lines, limit 5' && said -q 'sub.md: 16 characters, limit 10'; then
   pass "prompt-check counts lines like wc -l and characters (not bytes) like wc -m"
 else fail "prompt-check counting (rc=$RC)" "$OUT"; fi
 printf 'Use this skill when building or reviewing repositories carefully.\n' >"$R/skills/a/en.md"
 printf '%s\n' "这是一段用来测试中日韩字符估算令牌数的中文提示词内容。" >"$R/skills/a/zh.md"
 printf 'limit skills/a/en.md - - 10\nlimit skills/a/zh.md - - 20\n' >"$R/.maus/prompt-budget"
 OUT=$(cd "$R" && python3 -I -B "$PC" --stats 2>&1); RC=$?
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'en.md: ~[0-9]\+ tokens, limit 10' \
-  && printf '%s' "$OUT" | grep -q 'zh.md: ~[0-9]\+ tokens, limit 20' \
-  && printf '%s' "$OUT" | grep -q 'en.md: 1 lines, .* ~[0-9]\+ tokens'; then
+if [ "$RC" -eq 1 ] && said -q 'en.md: ~[0-9]\+ tokens, limit 10' \
+  && said -q 'zh.md: ~[0-9]\+ tokens, limit 20' \
+  && said -q 'en.md: 1 lines, .* ~[0-9]\+ tokens'; then
   pass "prompt-check enforces optional 3rd token cap and reports --stats"
 else fail "prompt-check token cap (rc=$RC)" "$OUT"; fi
 printf 'limit skills/a/en.md - - 30\nlimit skills/a/zh.md - - 25\n' >"$R/.maus/prompt-budget"
 OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
-if [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'en.md:' && printf '%s' "$OUT" | grep -q 'zh.md: ~'; then
+if [ "$RC" -eq 1 ] && ! said -q 'en.md:' && said -q 'zh.md: ~'; then
   pass "prompt-check token estimator weights CJK higher than ASCII prose of fewer chars"
 else fail "prompt-check CJK vs ASCII weighting (rc=$RC)" "$OUT"; fi
 rm -f "$R/skills/a/en.md" "$R/skills/a/zh.md"
@@ -1236,7 +1238,7 @@ BADCFG=""
 for cfg in 'limit skills/*.md 3' 'limit skills/*.md 3 10 20 30' 'limit skills/*.md x -' 'limit skills/*.md - - bad' 'deny ../x.md foo' 'need ./a.md foo' 'deny a.md (' 'cap a.md 3 3' 'deny a.md'; do
   printf '%s\n' "$cfg" >"$R/.maus/prompt-budget"
   OUT=$(cd "$R" && python3 -I -B "$PC" 2>&1); RC=$?
-  { [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'line 1'; } || BADCFG="$BADCFG [$cfg rc=$RC]"
+  { [ "$RC" -eq 2 ] && said -q 'line 1'; } || BADCFG="$BADCFG [$cfg rc=$RC]"
 done
 OUT=$(cd "$R" && rm .maus/prompt-budget && python3 -I -B "$PC" 2>&1); RC=$?
 [ "$RC" -eq 2 ] || BADCFG="$BADCFG [missing rc=$RC]"
@@ -1292,7 +1294,7 @@ if have jq; then
   OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" verify 2>&1)
   JSON="$R/artifacts/verify-report.json"
   if [ "$RC" -eq 0 ] && [ "$(jq -r '[.checks[] | select(.command == "prompt-check") | .exit][0]' "$JSON")" = 1 ] && [ "$(jq -r .overall_pass "$JSON")" = false ] \
-    && printf '%s' "$OUT" | grep -q 'SKILL.md: 5 lines'; then
+    && said -q 'SKILL.md: 5 lines'; then
     pass "prompt module: turning it on commits, then verify reports files already over their limit"
   else fail "prompt module verify (rc=$RC)" "$OUT $(cat "$JSON" 2>/dev/null)"; fi
 else skip "prompt module verify" "jq missing"; fi
@@ -1340,7 +1342,7 @@ if have gitleaks && have jq; then
   cp -R "$REPO/src/guardrails" "$FAKE_OLD_GATE"
   printf '0.0.1\n' >"$FAKE_OLD_GATE/VERSION"
   OUT=$(cd "$R" && MAUS_GATE_HOME="$FAKE_OLD_GATE" "$FAKE_OLD_GATE/maus-gate" verify 2>&1); RC=$?
-  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = false ] && printf '%s' "$OUT" | grep -q 'older than'; then
+  if [ "$RC" -eq 2 ] && [ "$(jq -r .overall_pass "$R/artifacts/verify-report.json")" = false ] && said -q 'older than'; then
     pass "sealed repo rejects judge older than .maus/gate-version"
   else fail "gate-version lower-bound block (rc=$RC)" "$OUT"; fi
   FAKE_NEW_GATE="$SANDBOX/fake-new-gate"
@@ -1743,7 +1745,7 @@ FOREIGN="$SANDBOX/foreign-dir"
 mkdir -p "$FOREIGN" && printf 'keep\n' >"$FOREIGN/thesis.txt"
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target custom --dest "$FOREIGN" 2>&1)
 RC=$?
-if [ "$RC" -ne 0 ] && [ -f "$FOREIGN/thesis.txt" ] && printf '%s' "$OUT" | grep -q 'not a MakeAUsefulSlop install'; then
+if [ "$RC" -ne 0 ] && [ -f "$FOREIGN/thesis.txt" ] && said -q 'not a MakeAUsefulSlop install'; then
   pass "installer refuses to replace a non-MAUS directory"
 else
   fail "installer replaced a non-MAUS directory (rc=$RC)" "$OUT"
@@ -1801,14 +1803,14 @@ OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude
 if [ "$RC" -ne 0 ] && [ -f "$CLAUDE_GONE/make-a-useful-slop/notes.txt" ]; then pass "claude-plugin uninstall refuses a marketplace with user files"; else fail "claude-plugin uninstall with user files (rc=$RC)" "$OUT"; fi
 rm "$CLAUDE_GONE/make-a-useful-slop/notes.txt"
 OUT=$(HOME="$SANDBOX_HOME" bash "$REPO/scripts/install-skill.sh" --target claude-plugin --dest "$CLAUDE_GONE" --uninstall 2>&1); RC=$?
-if [ "$RC" -eq 0 ] && [ ! -e "$CLAUDE_GONE" ] && printf '%s' "$OUT" | grep -q 'claude plugin uninstall'; then pass "claude-plugin uninstall removes the marketplace and names the client step"; else fail "claude-plugin uninstall (rc=$RC)" "$OUT"; fi
+if [ "$RC" -eq 0 ] && [ ! -e "$CLAUDE_GONE" ] && said -q 'claude plugin uninstall'; then pass "claude-plugin uninstall removes the marketplace and names the client step"; else fail "claude-plugin uninstall (rc=$RC)" "$OUT"; fi
 
 new_repo repo-uninstall-decoupled
 printf '{"schema":"maus-project-prefs-1","habits":[]}\n' >"$R/.maus/preferences.json"
 git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
 printf 'a.py:x\n' >"$R/.maus/approved-suppressions.txt"
 OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
-if [ "$RC" -ne 0 ] && [ -f "$R/.maus/approved-suppressions.txt" ] && printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then
+if [ "$RC" -ne 0 ] && [ -f "$R/.maus/approved-suppressions.txt" ] && said -q 'approved-suppressions.txt'; then
   pass "repo uninstall refuses to delete untracked .maus gate files without --force"
 else fail "repo uninstall deleted untracked gate files (rc=$RC)" "$OUT"; fi
 rm "$R/.maus/approved-suppressions.txt"
@@ -1824,14 +1826,14 @@ new_legacy_repo repo-uninstall
 git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
 printf 'a.py:x\n' >"$R/.guardrails/approved-suppressions.txt"
 OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
-if [ "$RC" -ne 0 ] && [ -f "$R/.guardrails/approved-suppressions.txt" ] && printf '%s' "$OUT" | grep -q 'approved-suppressions.txt'; then
+if [ "$RC" -ne 0 ] && [ -f "$R/.guardrails/approved-suppressions.txt" ] && said -q 'approved-suppressions.txt'; then
   pass "legacy repo uninstall refuses to delete untracked gate files without --force"
 else fail "legacy repo uninstall deleted untracked gate files (rc=$RC)" "$OUT"; fi
 rm "$R/.guardrails/approved-suppressions.txt"
 (cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall --dry-run >/dev/null 2>&1)
 DRY_OK=$([ -d "$R/.guardrails" ] && [ "$(git -C "$R" config --get core.hooksPath)" = .guardrails ] && echo yes)
 OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
-if [ "$DRY_OK" = yes ] && [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails" ] && ! git -C "$R" config --get core.hooksPath >/dev/null && printf '%s' "$OUT" | grep -q 'git restore .guardrails'; then
+if [ "$DRY_OK" = yes ] && [ "$RC" -eq 0 ] && [ ! -e "$R/.guardrails" ] && ! git -C "$R" config --get core.hooksPath >/dev/null && said -q 'git restore .guardrails'; then
   pass "legacy repo uninstall deletes .guardrails/ and unsets hooksPath; --dry-run changes nothing"
 else fail "legacy repo uninstall (rc=$RC dry=$DRY_OK)" "$OUT"; fi
 new_repo repo-uninstall-husky
@@ -1839,7 +1841,7 @@ git -C "$R" config core.hooksPath .husky
 mkdir -p "$R/.husky" && printf 'maus-gate commit\n' >"$R/.husky/pre-commit"
 git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
 OUT=$(cd "$R" && "$REPO/src/guardrails/maus-gate" uninstall 2>&1); RC=$?
-if [ "$RC" -eq 0 ] && [ "$(git -C "$R" config --get core.hooksPath)" = .husky ] && printf '%s' "$OUT" | grep -q '.husky/pre-commit' && ! printf '%s' "$OUT" | grep -q '  \.guardrails/'; then
+if [ "$RC" -eq 0 ] && [ "$(git -C "$R" config --get core.hooksPath)" = .husky ] && said -q '.husky/pre-commit' && ! said -q '  \.guardrails/'; then
   pass "repo uninstall leaves a foreign hooksPath alone and points at the remaining caller"
 else fail "repo uninstall with husky (rc=$RC)" "$OUT"; fi
 
@@ -1981,7 +1983,7 @@ printf '# Plan\n- 状态：进行中\n' >"$R/docs/spec/plans/unlisted.md"
 printf '# Stray\n' >"$R/stray-note.md"
 git -C "$R" add -A && git -C "$R" -c core.hooksPath=/dev/null commit -qm seed
 OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'unexpected root files: stray-note.md' && printf '%s' "$OUT" | grep -q 'plans missing from docs/INDEX.md: docs/spec/plans/unlisted.md'; then
+if [ "$RC" -eq 0 ] && said -q 'unexpected root files: stray-note.md' && said -q 'plans missing from docs/INDEX.md: docs/spec/plans/unlisted.md'; then
   pass "verify.sh emits non-blocking repo-hygiene notices for stray root docs and unindexed plans"
 else fail "repo-hygiene notice check (rc=$RC)" "$OUT"; fi
 if have gitleaks; then
@@ -1996,7 +1998,7 @@ if have gitleaks; then
     printf '{"compilerOptions":{"strict":false}}\n' >"$R/packages/a/tsconfig.json"
     git -C "$R" add packages/a/tsconfig.json && git -C "$R" -c core.hooksPath=/dev/null commit -qm tamper
     OUT=$(cd "$R" && "$REPO/src/guardrails/verify.sh" 2>&1); RC=$?
-    if [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'packages/a/tsconfig.json'; then
+    if [ "$RC" -eq 2 ] && said -q 'packages/a/tsconfig.json'; then
       pass "verify.sh catches committed tamper in monorepo subpackage tsconfig.json"
     else fail "subpackage tamper detection (rc=$RC)" "$OUT"; fi
   else fail "subpackage reseal setup (rc=$RC)" "$OUT"; fi

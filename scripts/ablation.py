@@ -11,8 +11,8 @@
 import argparse
 import concurrent.futures
 import datetime
+import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -25,8 +25,9 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / 'scripts'))
+sys.path[:0] = [str(REPO / 'scripts'), str(REPO / 'skills/make-a-useful-slop/tools')]
 from ablation_clients import client_for
+from prompt_structure_check import compare_runs
 
 SUITE = REPO / 'tests' / 'ablation'
 OUT = REPO / 'artifacts' / 'ablation'
@@ -52,10 +53,10 @@ def load_suite():
     return doc, groups, cases
 
 
-def matrix(groups, cases, picked, arms, runs):
+def matrix(groups, cases, picked, arms, runs, only=None):
     # Arms alternate inside each repeat, so a slow or degraded hour hits both sides.
     return [(cid, arm, n) for n in range(1, runs + 1) for cid, c in cases.items()
-            if c['group'] in (picked or groups) for arm in arms]
+            if c['group'] in (picked or groups) and cid in (only or cases) for arm in arms]
 
 
 def drop_procedures(text, names):
@@ -140,14 +141,26 @@ def rows_path(model):
     return OUT / re.sub(r'[^\w.-]', '_', model) / 'rows.jsonl'
 
 
+def text_id():
+    """Runs of an older wording say nothing about the current one."""
+    digest = hashlib.sha256()
+    for path in sorted((REPO / 'skills/make-a-useful-slop').rglob('*.md')):
+        if 'resources' not in path.parts:
+            digest.update(path.read_bytes())
+    digest.update((REPO / 'scripts/lib/handoff_core.py').read_bytes())
+    return digest.hexdigest()[:12]
+
+
 def read_rows(model):
-    path = rows_path(model)
-    return [json.loads(x) for x in path.read_text(encoding='utf-8').splitlines()] if path.is_file() else []
+    """Runs of the current wording. Runs without MAUS never go out of date."""
+    path, now = rows_path(model), text_id()
+    rows = [json.loads(x) for x in path.read_text(encoding='utf-8').splitlines()] if path.is_file() else []
+    return [r for r in rows if r['arm'] == 'bare' or r.get('text') == now]
 
 
 def cmd_plan(args):
     _, groups, cases = load_suite()
-    jobs = matrix(groups, cases, args.group, args.arms, args.runs)
+    jobs = matrix(groups, cases, args.group, args.arms, args.runs, args.case)
     print(f'{"group":<10} {"case":<18} {"runs":>5}  arms')
     for cid, c in cases.items():
         count = sum(j[0] == cid for j in jobs)
@@ -211,8 +224,9 @@ def cmd_run(args):
     if not client.in_usd and args.min_quota is None:
         raise SystemExit('--min-quota is required for this model')
     done = {(r['case'], r['arm'], r['n']) for r in read_rows(args.model) if not r['error']}
-    jobs = [j for j in matrix(groups, cases, args.group, args.arms, args.runs) if j not in done]
+    jobs = [j for j in matrix(groups, cases, args.group, args.arms, args.runs, args.case) if j not in done]
     client.ready()
+    text = text_id()
     path = rows_path(args.model)
     path.parent.mkdir(parents=True, exist_ok=True)
     lock, spent, held = threading.Lock(), [0.0], [0.0]
@@ -261,7 +275,7 @@ def cmd_run(args):
             (keep / 'REPLY.txt').write_text(got['reply'], encoding='utf-8')
             row = {'case': cid, 'group': gid, 'arm': arm, 'n': n, 'checks': checks, 'error': got['error'],
                    'usd': got['usd'], 'tokens': got['tokens'], 'turns': got['turns'], 'seconds': round(time.monotonic() - began),
-                   'opened': got['opened'], 'model': got['model']}
+                   'opened': got['opened'], 'fired': got['fired'], 'text': text, 'model': got['model']}
             with lock:
                 held[0] -= args.run_usd if client.in_usd else 0
                 spent[0] += got['usd']
@@ -280,25 +294,15 @@ def cmd_run(args):
     return 0
 
 
-def fisher(a, n1, b, n2):
-    """Two-sided exact test for a/n1 passes vs. b/n2 passes."""
-    total, k = n1 + n2, a + b
-    prob = [math.comb(n1, x) * math.comb(n2, k - x) / math.comb(total, k) if 0 <= k - x <= n2 else 0.0
-            for x in range(min(n1, k) + 1)]
-    return min(1.0, sum(p for p in prob if p <= prob[a] * (1 + 1e-9)))
-
-
 def verdict(full, without, opened):
     if not full or not without:
         return '没测完'
     if not opened:
         return '没触发'
-    a, b = sum(full), sum(without)
-    if fisher(a, len(full), b, len(without)) < 0.1:
-        return '有用' if a / len(full) > b / len(without) else '帮倒忙'
-    if a == len(full) and b == len(without):
+    word = compare_runs(sum(full), len(full), sum(without), len(without))
+    if word == 'same' and all(full):
         return '没看出差别（两边全过）'
-    return '看不出（次数不够或差别太小）'
+    return {'useful': '有用', 'harmful': '帮倒忙'}.get(word, '看不出（次数不够或差别太小）')
 
 
 def mean_cost(rows):
@@ -326,7 +330,7 @@ def summarize(rows, groups):
 
 
 def cmd_report(args):
-    doc, groups, _ = load_suite()
+    doc, groups, cases = load_suite()
     rows = read_rows(args.model)
     if not rows:
         raise SystemExit(f'no results for {args.model}')
@@ -338,6 +342,11 @@ def cmd_report(args):
         print(f'| {t["name"]} | {cell["full"]} | {cell["without"]} | {cell["bare"]} | '
               f'{t["opened"]}/{len(t["won"]["full"])} | {t["cost"]["full"]} / {t["cost"]["without"]} | '
               f'{t["verdict"]} |')
+    good = [r for r in rows if not r['error']]
+    for want, name in ((True, '该启动时启动'), (False, '不该启动时没插手')):
+        tried = [r for r in good if r['arm'] == 'full' and cases[r['case']].get('fires') is want]
+        if tried:
+            print(f'\n{name}：{sum(r.get("fired", False) is want for r in tried)}/{len(tried)}')
     failed = sum(bool(r['error']) for r in rows)
     print(f'\n通过 = 该题所有判分项都对。出错未计入：{failed} 次。' if failed else '\n通过 = 该题所有判分项都对。')
     if args.record:
@@ -360,6 +369,7 @@ def main(argv=None):
         p.set_defaults(fn=fn)
         if name in ('plan', 'run'):
             p.add_argument('--group', action='append', choices=list(load_suite()[1]))
+            p.add_argument('--case', action='append', choices=list(load_suite()[2]))
             p.add_argument('--arms', nargs='+', choices=ARMS, default=['full', 'without'])
             p.add_argument('--runs', type=int, default=3)
         if name in ('run', 'report'):

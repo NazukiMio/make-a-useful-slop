@@ -2,28 +2,54 @@
 
 Load for an existing-project audit, after the first working version of a new project, or on request; not on every task.
 
-## 1. Questions (each answer needs evidence)
+Working code is not a reason to exist. The score comes from doing the user's job three ways: with this project, with the strongest existing project, and with a small script. Reading and guessing give no score there.
 
-Working code is not a reason to exist. Judge the product first, in plain words:
+## 1. Set the job
 
-| Id | Ask | Weak answer |
+- Write one sentence: who wants what done. Leave out this project's name, features and design. Take it from what users do, not from the README's list.
+- Pick one concrete **core task** with a clear result (input, and what done looks like). All three ways do this same task.
+- Prefer a fresh read-only reviewer: builders score too high. Work on a copy with sample data, never the user's real data, and name the folder in every command that writes, so a failed `cd` cannot hit the real project.
+- Tell the user in one line that this takes longer than reading, and what you will try.
+
+## 2. Are the features needed?
+
+List the main features (up to 12, as the user sees them, not by file) and put each in one group, with one line of evidence and one action:
+
+| `kind` | Test | Action |
 | :--- | :--- | :--- |
-| `used` | Who uses it now, for what, and how often? | Names no real user |
-| `demand` | Would people who have never heard of it want it? Who are they, what do they do today, and would the first sentence or screenshot make them try it, or pay? | "Developers", "everyone"; describes features, not a wish |
-| `stay` | Why does a user stay? Why do they leave? Would they miss it? | Tried once after installing, never opened again |
-| `edge` | How much does it repeat existing open-source projects, and is it better to use than the best of them? Link them. | "Ours is integrated / local / simpler", never compared |
-| `script` | Would it be simpler to ask an agent for a small dedicated script and a schedule? What would be lost? | Nothing the user would notice |
-| `focus` | Which features carry the core workflow, and which exist because they were easy to add? Compare size with real use. | Most of the code serves the second kind |
-| `flow` | Does the core workflow work from start to finish? | Stops half way, or needs the author's help |
-| `ease` | For the people it is meant for, through the way they really use it, how much effort does the main job take, the first time and every time after? See section 2. | Effort the job does not need: hidden steps, unclear errors, no undo |
+| `real` | Without it the core job cannot be finished | Keep, make it better |
+| `fake` | Without it no user would notice | Remove |
+| `vanity` | Much code or upkeep, and only the author is impressed | Remove or stop |
+| `missing` | The core job gets stuck here and nobody built it | Build this first |
+| `fantasy` | Depends on something that cannot be done or nobody will provide | Give up |
 
-- `used` and `demand` are separate. A new product may have no users and still be wanted; a tool used daily by its author may appeal to nobody else. Rate both honestly.
-- For `used`, the author's own repeated use counts; "I might use it" does not. For `demand`, look for people asking for this, paying for it or using a rival. Interest in a rival or in the category shows demand for the need, not for this product, so it is `inferred`.
-- `flow` asks whether it works, `ease` whether it is pleasant to get there. Planned or half-done improvements do not count yet.
+Ask each feature why it was built: a user got stuck, or it was easy to add? Checks that guard against rare but costly harm (data loss, leaks) are `real` when that harm can happen here.
 
-## 2. Ease of use
+## 3. Compare
 
-Name the intended user and their main way in, then do the main job through it and compare with how they do it today.
+**Existing project (`edge`).** Search first (`procedures/research.md`), then take the strongest one or two that do the same job. Do the core task with it. If nothing similar exists, compare with how people do the job today. Installing or running someone else's project needs the user's yes: ask once, naming the project and its source, and use a temporary folder with no account and no project data. Tools already installed can be tried at once. If the strongest one is the same project (an installed release, or the source this was copied from), say so, then compare with the next one. Not able to try any: say "docs only" and leave `edge` unscored.
+
+**Small script (`script`).** Before opening this project's code, write the smallest script that does the core task in an empty temporary folder, from section 1 alone, one attempt. If you already know the code, give a fresh helper only section 1 instead. Run the script and this project on the same task.
+
+For each, note the steps, result and where it got stuck, then the gap: what one does that the other does not, and whether this user would miss it. "Ours is integrated, local or simpler" is not a gap until the task shows it.
+
+## 4. Score
+
+Five answers, each with a `score` (0–10), a `basis` and one line of `evidence`:
+
+| Id | Ask |
+| :--- | :--- |
+| `edge` | On the same task, is it better for this user than the strongest existing project? |
+| `script` | On the same task, does it do something the script does not, that this user would miss? |
+| `real` | Do the features serve the core job? The share of `real` rows in section 2 is the ceiling. |
+| `flow` | Does the core task work from start to finish without the author's help? |
+| `ease` | For the intended user and their real way in, how much effort does the core task take, first time and later? See section 5. |
+
+- `basis`: `observed` = you ran it or the user told you how they use it; `inferred` = from code or docs; `none` = nothing found. `edge` and `script` count only when `observed`, with a matching `compare` row. Otherwise leave their `score` out: they show as "not compared" and there is no total. Never run a token comparison to get a number.
+- **0–2** evidence against it, or none. **3–5** no better than what exists, or unproven. **6** pass: holds on the core task. **7–8** clearly better, more than one task tried. **9–10** several independent people over months would object to losing it.
+- Most projects do not reach 6; that is normal. Never raise a score for kindness, effort, code quality or tests; never lower one to look strict.
+
+## 5. Ease of use
 
 | Way in | Look at |
 | :--- | :--- |
@@ -31,27 +57,30 @@ Name the intended user and their main way in, then do the main job through it an
 | Screen or wizard | Is the next action obvious, steps to finish, waiting and failure states, going back, keyboard and repeat use |
 | API, library or agent tool | Time to a first working call, names, error messages, examples that run |
 
-- **Complex is not the same as hard to use.** Professional software may take weeks to learn. Judge whether trained users get faster and whether the difficulty comes from the job; mark down only avoidable effort. Judge beginners' needs only if beginners are the intended user.
-- A good command line can score as high as a good screen. Do not mark a project down for having no screen, unless its intended users cannot work without one.
-- Doing the job through the real way in is `observed`; reading code, docs or an earlier audit is `inferred`. Say in the evidence which user and way in you judged.
-- **UI module on**: also use the latest visual review (`procedures/frontend-visual-review.md`) as evidence. Looks alone neither pass nor fail `ease`.
-- **UI module off**: the check above is enough. Do not load the UI files or turn the module on. If a screen is the main way in, say its looks were not reviewed, and offer the module once as `look` advice when the screen is what holds people back.
-- `ease` counts as one of the eight answers and is never the reason to stop: the tool keeps the result at "narrow" or better if only `ease` would push it to "stop".
+- **Complex is not the same as hard to use.** Professional software may take weeks to learn. Mark down only effort the job does not need, and judge beginners' needs only if beginners are the intended user. A good command line can score as high as a good screen.
+- **UI module on**: also use the latest visual review (`procedures/frontend-visual-review.md`). **Off**: the check above is enough; do not load the UI files. If a screen is the main way in, say its looks were not reviewed.
+- `ease` alone never takes the total below 6 and is never the reason to stop.
 
-## 3. Score
+## 6. Market guess (no score)
 
-Prefer a fresh read-only reviewer: builders score too high.
+Two to four sentences, marked as a guess in the report (Studio already labels the recorded text, so do not repeat it there): who might want it and what they use today, why someone would leave after a week, which outside signals exist. Without usage records nobody can know who uses it or stays. Stars, clones and downloads are background: they can be bought, and they do not say why.
 
-- Give each question a `score` (0–10), a `basis` and one line of `evidence`:
-  - `observed`: you ran it, compared it side by side, saw usage records, or the user told you how they use it. `inferred`: from code or docs only. `none`: nothing found.
-- **0–2** evidence against it, or none. **3–5** plausible but unproven, or no better than what exists. **6** pass: observed to hold. **7–8** observed repeatedly, and better than the strongest alternative side by side. **9–10** several independent users over months would object to losing it.
-- Most projects do not reach 6; that is normal. Never raise a score for kindness, effort, code quality or tests; never lower one to look strict.
-- Record it with `record_review_score` (`track: prod`, `product: {"used": {"score": 4, "basis": "inferred", "evidence": "..."}, ...}` with all eight ids). The tool works out the total: no evidence counts for at most 2, inferred for at most 5, and the total stays within 1 point of the weakest of `stay`, `edge`, `script` and the better of `used` and `demand`.
+## 7. Verdict, advice, record
 
-## 4. Advice and result
+Pick the verdict the evidence supports, not the kindest:
 
-- Every answer below 6 needs `advice`, up to four items, in the user's language and specific to this project:
-  - `{"kind": "fix", "text": "..."}` when an agent can change it: name the feature, file area or flow, what to do with it, and how to tell it worked. "Reduce bloat" is not advice; "remove the clone wizard, unused since November; backup and restore must still pass" is.
-  - `{"kind": "look", "text": "...", "links": [{"title": "...", "url": "https://..."}]}` when no code change can settle it: which existing project to try and which task to do side by side, or a short research plan (question, where to look, what answer would change the decision, when to stop). Link only pages you opened.
-  - Never offer code as the answer to missing users or a missing reason to exist.
-- Result: 6 or more keep going, 3 to 6 narrow it, below 3 stop. Tell the user the result, the weakest answer and the first item to act on. Stopping or cutting is always the user's Decision.
+| `verdict` | When |
+| :--- | :--- |
+| `keep` | Total 6 or more |
+| `narrow` | One part wins the comparison or carries the job; name it and drop the rest |
+| `script` | The script covers what this user needs |
+| `switch` | The existing project does the job better; name it and what to move over |
+| `stop` | No real need left, or it rests on a `fantasy` |
+| `unsure` | A comparison is missing and nothing else settles it; the first advice says how to do that comparison |
+
+- **Advice**: one to three items, most valuable first, in the user's language. `{"kind": "fix", "text": "...", "done": "..."}` when an agent can change it: name the feature, file area or flow and what to do; `done` says how to tell it worked and what must keep working. `{"kind": "look", "text": "...", "done": "...", "links": [{"title": "...", "url": "https://..."}]}` when no code change settles it: what to try or find out; `done` says which answer changes the decision and when to stop. Link only pages you opened. "Reduce bloat" is not advice, and code is never the answer to a missing reason to exist.
+- Write the full report to `artifacts/product-review.md`: job and core task, the comparisons with commands and results, the feature table, scores, market guess, what was not tried.
+- Record it with `record_review_score`, `track: prod`, `report_path`, a one-sentence `summary`, and
+  `product: {"answers": {"edge": {"score": 4, "basis": "observed", "evidence": "..."}, ... all five}, "compare": [{"with": "project", "name": "...", "url": "https://...", "task": "...", "ours": "...", "theirs": "...", "gap": "..."}, {"with": "script", ...}], "features": [{"name": "...", "kind": "real", "evidence": "...", "action": "..."}], "market": "...", "verdict": "narrow", "advice": [...]}`.
+  The tool works out the total: the mean, at most 1 point above the lower of `edge` and `script`.
+- Tell the user the verdict, what the two comparisons showed and the first item to act on. Stopping, cutting or switching is always the user's Decision; the audit itself changes no code.

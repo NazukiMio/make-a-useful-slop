@@ -35,6 +35,8 @@ const WORDS = {
   notes: ['未发批注', 'Unsent notes'],
   lastReview: ['最近评审', 'Last review'],
   none: ['暂无', 'None'],
+  notCompared: ['还没比过', 'Not compared yet'],
+  notTried: ['还没试过', 'Not tried yet'],
   openStudio: ['打开完整 Studio', 'Open full Studio'],
   refresh: ['刷新', 'Refresh'],
 }
@@ -208,10 +210,10 @@ export const register = on => {
                 {w('lastReview')}
               </Text>
               <Text weight="semibold" tabular>
-                {r ? `${r.score} / ${r.max_score}` : w('none')}
+                {!r ? w('none') : r.score == null ? r.track === 'prompt' ? w('notTried') : w('notCompared') : `${r.score} / ${r.max_score}`}
               </Text>
             </Box>
-            {r && (
+            {r && r.score != null && (
               <Progress
                 label={w('lastReview')}
                 value={r.score}

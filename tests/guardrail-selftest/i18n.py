@@ -18,6 +18,7 @@ GUARDRAILS = REPO / 'src/guardrails'
 READS_CHINESE = {
     'spokesperson.py': {'[「『', '」』'},
     'handoff_core.py': {'状态', '(?:新增|加)', '大改架构', '冻结', '始终用中文回复', 'MAUS偏好', 'MAUS全局偏好', '日本語'},
+    'prompt_structure_check.py': {'必须', '不要', '的了和', '[。；！？]'},
     'structure_check.py': {'无', '（共用）', '(共用)', '共用', '[,，、]', '｜', '主模块', '模块', '目录'},
 }
 FILES = [
