@@ -1,6 +1,6 @@
 # Install MakeAUsefulSlop — instructions for the AI
 
-You are an AI coding tool. The user downloaded this folder and asked you to install MakeAUsefulSlop for yourself. Follow this file step by step instead of improvising. The user may not know any commands: talk to them in their own language and in plain words, and run the commands yourself.
+You are an AI coding tool. The user asked you to install MakeAUsefulSlop for yourself. If they gave you a link instead of a folder, get the folder first: `git clone --depth 1 https://github.com/NazukiMio/make-a-useful-slop` into a new temporary folder, then work from there. Follow this file step by step instead of improvising. The user may not know any commands: talk to them in their own language and in plain words, and run the commands yourself.
 
 Keep the release folder together. A full install sets up or reuses the shared Runtime in `~/.local/share/maus/runtime/`. Removing a plugin leaves the Runtime and project data in place.
 
@@ -58,4 +58,4 @@ codex plugin add make-a-useful-slop@make-a-useful-slop-local
    - Codex: start a new chat, then open Settings → Hooks (or type `/hooks`) and trust the MakeAUsefulSlop hooks.
    - Antigravity: turn the plugin on under Customizations.
 3. How to start a project: open a new project folder and say "Use make-a-useful-slop (or `maus`; `maus-o` for Antigravity Official Edition) to build: <what you want>" (or the same in their language). It does not switch itself on in every folder, so research or writing work is left alone.
-4. The downloaded folder is not needed to run it, except after a `--markdown-only` install, which reads templates from it (keep it then); to upgrade later, download the new version and ask you to install it again.
+4. The downloaded folder is not needed to run it, except after a `--markdown-only` install, which reads templates from it (keep it then, outside any temporary folder); to upgrade later, they ask you to install it again from the link.

@@ -16,8 +16,17 @@ You can handle all of these by saying the sentence in the chat; the agent does t
 | The gate blocks a new `.env` | Usually right: ask the agent to add it to `.gitignore`. If it holds no secret, run `maus-gate grant secret` in your own terminal, then commit again. |
 | The same mistake keeps coming back | "Turn this into a rule." The agent adds a check so it is caught automatically. |
 | The gate says its settings need re-locking | The agent shows which files changed. If you agree, run `maus-gate reseal` in your own terminal; the agent cannot do it for you. |
-| Upgrading | Download the new version and ask your AI to install it again (see INSTALL.md). |
+| Upgrading | Ask your AI: "install https://github.com/NazukiMio/make-a-useful-slop again by following its INSTALL.md". |
 | Removing it from your computer | Ask your AI: "uninstall MakeAUsefulSlop following INSTALL.md". |
 | Removing it from a project | Ask the agent to run `maus-gate uninstall --dry-run`, check the list, then run it without `--dry-run`. Nothing is committed and it keeps your personal preferences. |
+
+## When something else fits better
+
+- **You only want secrets, `.env` files and `TODO`s stopped at commit**: ask your AI for a short pre-commit script. In our own test, 15 lines caught the same three slips.
+- **You want a complete way of working for coding agents**: [Superpowers](https://github.com/obra/superpowers) is far more widely used.
+- **Your main problem is how the interface looks**: [Impeccable](https://github.com/pbakaus/impeccable) is made for that.
+- **You want fixed rules that find dead or duplicated code**: [aislop](https://github.com/scanaislop/aislop) runs locally or in CI, without a model.
+
+MakeAUsefulSlop is for when an agent keeps saying "done" and you cannot tell whether it is. We have not compared these side by side.
 
 **Honest limits**: the agent runs in your terminal with your permissions, so the local gate catches slips, not someone determined to skip it. For high-risk projects, also turn on the check in your repository's CI and protect `.maus/` with `CODEOWNERS`; the agent offers this at your first delivery.

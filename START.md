@@ -4,11 +4,11 @@
 
 ## 1. Install
 
-Get this folder first: on its GitHub page, click **Code → Download ZIP** and unzip it. Then hand the folder to your AI tool (Claude Code, Codex, Antigravity, or another one) and say:
+Tell your AI tool (Claude Code, Codex, Antigravity, or another one):
 
-> Install MakeAUsefulSlop for yourself by following INSTALL.md.
+> Install https://github.com/NazukiMio/make-a-useful-slop for yourself by following its INSTALL.md.
 
-It installs itself, checks the result, and tells you the one thing to click next. No commands to type. If you prefer to run the commands yourself, they are in [INSTALL.md](INSTALL.md).
+It installs itself, checks the result, and tells you the one thing to click next. No commands to type. If your tool cannot download it, use **Code → Download ZIP** on that page and hand it the unzipped folder. If you prefer to run the commands yourself, they are in [INSTALL.md](INSTALL.md).
 
 ## 2. Start a project
 
@@ -20,7 +20,7 @@ It does not switch itself on in every folder, so research or writing work is lef
 
 The first time, the agent asks at most one setup question and remembers the answer:
 
-- **Which package?** It checks whether the project touches accounts, money or private data and recommends Light, Standard or Strict with a one-line reason. Reply "OK", or adjust it. [What the packages contain](docs/guide/packages.md)
+- **Does this project touch logins, money or private data?** Your answer sets how strict the checks are. If you already said so, it does not ask. You can change it any time. [What gets checked](docs/guide/packages.md)
 
 It reports in plain words by default; say "more technical" to change that. If your idea is clear it starts building right away, and asks one or two questions only when it could be read two ways or a choice is hard to undo.
 

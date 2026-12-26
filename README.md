@@ -1,6 +1,6 @@
 # MakeAUsefulSlop v0.8.0-beta
 English | [中文版 README](docs/human/README.zh-CN.md) · [Quick Start](START.md) · [Real-world case](docs/showcase/valisememo-one-prompt-frontend.md) · [For maintainers](docs/maintainer/README.md)
-> **Can't run commands?** Hand this folder to your AI tool (Claude Code, Codex, …) and say: "Install MakeAUsefulSlop for yourself by following INSTALL.md". It installs itself and tells you what to click next.
+> **Install it with one sentence.** Tell your AI tool (Claude Code, Codex, …): "Install https://github.com/NazukiMio/make-a-useful-slop for yourself by following its INSTALL.md". It installs itself and tells you what to click next.
 ## It tells you whether the work really passed
 "Done!" is easy to say. With the plugin installed and a Standard or Strict package, every turn that changed code ends with one line saying whether it passed, taken from commits and test results rather than from what the agent says. Before that, the commit gate stops the slips. Here: a leaked key, a new `.env` file and a leftover `TODO`, then a failed check, then the fixed version.
 ```text
@@ -17,7 +17,7 @@ MakeAUsefulSlop: Delivery check passed: committed, and the verification report m
 **And because we can't stop, we are piling floors onto GitHub's mountain of slop at exponential speed.**<br>
 **So I wrote this workflow — to stop one casual idea from letting an AI help you churn out 20,000 lines of slop.**
 
-MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools that combines **fake-requirement filtering, design critique, evidence-based review and lightweight Git gates**: settle what is unclear before writing code, keep cutting fake requirements while building, stop mid-build itchiness from bolting on bloat, and add security checks only when the project actually calls for them.
+MakeAUsefulSlop is a skill (plus optional plugins) for AI coding tools. Its core is three things: **checks that stop the usual ways an agent skips them, a pass-or-fail result tied to the exact commit, and a strict score for whether the product is worth having**. The Studio panel, UI rules and style library are optional, and [other tools may fit better](docs/guide/faq.md#when-something-else-fits-better). The way of working: settle what is unclear before writing code, keep cutting fake requirements while building, stop mid-build itchiness from bolting on bloat, and add security checks only when the project actually calls for them.
 
 ## What pain points does it solve?
 1. **Bare natural language is the only input**: one-sentence coding sounds magical, except AI hallucinations amplify the ambiguity when there are no boundaries or concrete examples.

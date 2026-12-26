@@ -4,11 +4,11 @@
 
 ## 1. 安装
 
-先拿到这个文件夹：在它的 GitHub 页面点 **Code → Download ZIP**，然后解压。再把文件夹交给你的 AI 工具（Claude Code、Codex、Antigravity 或别的），对它说：
+对你的 AI 工具（Claude Code、Codex、Antigravity 或别的）说：
 
-> 按 INSTALL.md 帮你自己装上 MakeAUsefulSlop。
+> 按 https://github.com/NazukiMio/make-a-useful-slop 里的 INSTALL.md 帮你自己装上。
 
-它会自己装好、自己检查，再告诉你接下来要点哪里。你不用敲任何命令。想自己动手的话，命令都在 [INSTALL.md](INSTALL.md) 里。
+它会自己装好、自己检查，再告诉你接下来要点哪里。你不用敲任何命令。如果你的工具没法自己下载，就在那个页面点 **Code → Download ZIP**，把解压后的文件夹交给它。想自己动手的话，命令都在 [INSTALL.md](INSTALL.md) 里。
 
 ## 2. 开始一个项目
 
@@ -18,9 +18,9 @@
 
 它不会在每个文件夹里自动开启，所以做科研、写文章不受影响。已有的项目也一样，说「用 make-a-useful-slop 审一下这个项目」。
 
-第一次用时，AI 最多问一个定档问题，记下来以后不再问：
+第一次用时，AI 最多问一个问题，记下来以后不再问：
 
-- **选哪个套餐？** 它先看项目碰不碰账号、资金、隐私数据，然后推荐轻度、标准或严格，并说一句理由。你回「好」就行，也可以调整。[各套餐包含什么](docs/guide/packages.zh-CN.md)
+- **这个项目碰不碰登录、钱或隐私数据？** 你的回答决定检查有多严。你已经说过的，它就不问。以后随时能改。[都检查些什么](docs/guide/packages.zh-CN.md)
 
 汇报默认用大白话，想换就说「技术一点」。你的意思清楚，它就直接动手；只有话能理解成两种东西，或者选错很难回头，才会先问一两个问题。
 
